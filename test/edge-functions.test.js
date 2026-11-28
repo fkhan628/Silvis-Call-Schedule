@@ -3886,10 +3886,22 @@ check("Prompt 38 edge-functions/README.md: the daily-reminder row names v11 and 
     "Claude Code hashed the workdir's re-downloaded copy afterwards: `" + CLOSE_TEXT_DEPLOYED_SHA256.slice(0, 12) + "...`, the repo file's", "the unauthenticated POST 401 (`function_edge_logs`: 15:41:33Z, version 12)"].forEach((s) => assert.ok(ob.includes(s), "observed: " + s));
   // the first scheduled run on v12 (16:00 UTC, read-only): the cron's {} body passes reminderBody - and what is still not observed
   assert.ok(ob.includes("`daily-reminder` v12's hourly run at 16:00 UTC answered 200 (`net._http_response` id 1759: `dry_run` false, `sent` 0, `failed` 0, `skipped_wrong_hour` 2; `function_edge_logs` POST 200 on version 12 in 3388 ms, pg_net's call) - the cron's `{}` body passes `reminderBody`."), "observed: v12's first hourly run, 200 on version 12");
+  // pins moved deliberately 11/28 evening (Prompt 39, the proof's record step): the offers dry-run proof is observed (Cowork ran
+  // the statements on Faraz's authorization) - the deploy paragraph hands what was read since to the proof's paragraph, which holds
+  // its values and ends with what is still not observed; "not observed yet" stands only there
   {
-    const nA = ob.indexOf("Not observed yet: the offers dry-run proof");
-    assert.ok(nA > ob.indexOf("v12's hourly run at 16:00 UTC answered 200") && ob.indexOf("v12's hourly run at 16:00 UTC answered 200") > 0, "the not-observed sentence follows the first run");
-    ["the offers dry-run proof (Faraz's - the statements above)", "v12's first `offers` run (`silvis-offers-daily`, 13:00 UTC)", "first `open-shifts` run (Monday 2026-11-30 12:00 UTC)", "the first close's text summary (the next period's close)"].forEach((s) => assert.ok(ob.slice(nA).includes(s), "not observed yet: " + s));
+    const iRun = ob.indexOf("v12's hourly run at 16:00 UTC answered 200");
+    const iProof = ob.indexOf("**Observed** (the offers dry-run proof, 2026-11-28 - the statements above, each run once by Cowork on Faraz's authorization, everything else read-only; the values pasted back and recorded by Claude Code)");
+    assert.ok(iRun > 0 && ob.includes("passes `reminderBody`. The offers dry-run proof and the other runs were not observed at the deploy - the next paragraph has what was read since.") && iProof > iRun, "the deploy paragraph hands over to the proof's paragraph, which follows the first run");
+    const pr = ob.slice(iProof);
+    ["first `functions list` - `daily-reminder` ACTIVE, version 12, `verify_jwt` false, updated 2026-11-28 15:41:28 UTC - and no period upcoming (Cowork's read-only read of `call_periods` the same evening: the one period after today, \"Jan 2027 - Jun 2027\", closed on 11/23).",
+      "The first read-back found the dry run's own answer: `net._http_response` id 1768, `200`, `timed_out` false, `error_msg` null, created 2026-11-28 22:48:31.80426+00, `periods` 0 (none upcoming), nothing composed or sent - the proof passed."].forEach((s) => assert.ok(pr.includes(s), "the proof: " + s));
+    const nA = pr.indexOf("Not observed yet:");
+    assert.ok(nA > pr.indexOf("the proof passed."), "the proof's paragraph ends with what is still not observed");
+    ["v12's first `offers` run (`silvis-offers-daily`, 13:00 UTC - 2026-11-29's is the first on v12; 11/28's ran on v11, before the deploy)", "first `open-shifts` run (Monday 2026-11-30 12:00 UTC)", "the first close's text summary (the next period's close)"].forEach((s) => assert.ok(pr.slice(nA).includes(s), "not observed yet: " + s));
+    assert.ok(!/proof/.test(pr.slice(nA)), "the proof is no longer among the not-observed");
+    const ny = [...flat.matchAll(/not observed yet/gi)].map((m) => m.index);
+    assert.ok(ny.length === 1 && ny[0] === flat.indexOf("Not observed yet: v12's first `offers` run"), "'not observed yet' only in the proof paragraph's closing sentence, in any case: " + ny.join(", "));
   }
   assert.ok(ob.includes("The source's own header still reads `v12 on base v11 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo copy stays byte-identical to the deployed v12") && ob.includes("that wording flips, with its pin, at the next source change"), "the flip rule");
   ["`offersClosedLine(words)`", "`detail.rollcall_summary`", "The order: the client first", "`deploy-close-summary.sh`", "`--no-verify-jwt --use-api`", "DEPLOY in capital letters", "not from :50 to :05", "`" + RETRY_DEPLOYED_SHA256["daily-reminder"].slice(0, 12) + "...`", "The 11/23 row stays as it is"].forEach((s) => assert.ok(flat.includes(s), "the record names " + s));
@@ -5703,8 +5715,41 @@ check("11/28 (the body fails closed): edge-functions/README.md - section 3's '20
     "Step 6: ACTIVE, one version up, `verify_jwt` false - v8 (`functions list` read from the log by Claude Code afterwards: updated 2026-11-28 17:54:16 UTC; `calendar-sync` v8, `daily-reminder` v12, `east-feed-refresh` v2 and `send-notification` v13 unchanged)",
     "Claude Code hashed the workdir's re-downloaded copy afterwards: `" + OFFICE_BODY_DEPLOYED_SHA256.slice(0, 12) + "...`, the repo file's byte for byte). Step 7: the unauthenticated POST 401.",
     "The source's own header still reads `v8 on base v7 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
-    "Not observed yet: the pg_net proof (Faraz's - the statements above) and v8's first live run, the Monday digest of 2026-11-30 11:00 UTC (read `function_edge_logs`, as above).",
+    // pin moved deliberately 11/28 evening (Prompt 39, the proof's record step): the pg_net proof is observed - the deploy
+    // paragraph hands what was read since to the proof's paragraph below
+    "its pin, at the next source change. The pg_net proof and v8's first live run were not observed at the deploy - the next paragraph has what was read since.",
   ].forEach((s) => assert.ok(ob.includes(s), "observed: " + s));
+  // Prompt 39 (11/28 evening): the pg_net proof's paragraph - Cowork ran the statements on Faraz's authorization; the values, then
+  // what is still not observed; "not observed yet" stands only in its closing sentence
+  {
+    const iProof = ob.indexOf("**Observed** (the pg_net proof, 2026-11-28 - the statements above, each run once by Cowork on Faraz's authorization, everything else read-only; the values pasted back and recorded by Claude Code)");
+    assert.ok(iProof > ob.indexOf("Step 7: the unauthenticated POST 401.") && iProof < ob.indexOf("Rollback: section 7 (the backup the script took is the deployed v7"), "the proof's paragraph follows the deploy's and comes before the rollback line");
+    const pr = ob.slice(iProof);
+    [
+      "first `functions list` - `office-notifications` ACTIVE, version 8, `verify_jwt` false, updated 2026-11-28 17:54:16 UTC.",
+      "The first read-back of each body found its answer.",
+      "The first body (the key `proof`): `net._http_response` id 1766, `400`, `timed_out` false, `error_msg` null, created 2026-11-28 22:34:06.910894+00, content byte for byte the expected error:",
+      "The plain dry run: id 1767, `200`, `timed_out` false, `error_msg` null, created 2026-11-28 22:34:13.755147+00, content starting",
+      "- a quiet week, nothing sent and nothing written - and then the digest's East section (its lines stay out of this public record). v8 answered both bodies (v7 would have answered the first as a second dry run): the proof passed.",
+    ].forEach((s) => assert.ok(pr.includes(s), "the proof: " + s));
+    const nA = pr.indexOf("Not observed yet:");
+    assert.ok(nA > pr.indexOf("the proof passed.") && pr.slice(nA).startsWith("Not observed yet: v8's first live run, the Monday digest of 2026-11-30 11:00 UTC (read `function_edge_logs`, as above)."), "the proof's paragraph ends with the first live Monday digest, still not observed");
+    assert.ok(!/proof/.test(pr.slice(nA)), "the proof is no longer among the not-observed");
+    const ny = [...flat.matchAll(/not observed yet/gi)].map((m) => m.index);
+    assert.ok(ny.length === 1 && ny[0] === flat.indexOf("Not observed yet: v8's first live run"), "'not observed yet' only in the proof paragraph's closing sentence, in any case: " + ny.join(", "));
+    // the repo is public: the digest's East lines never reach the record - nothing of the dry run past its "sent":0. The words are
+    // the handler's own (review 11/28 evening): every EAST_REASON_LABEL value, EAST_AWAY_LABEL, its fallback "Davenport call", the
+    // section's heading and the East object's keys
+    {
+      const lab = onSrc.slice(onSrc.indexOf("const EAST_REASON_LABEL = {"), onSrc.indexOf("};", onSrc.indexOf("const EAST_REASON_LABEL = {")));
+      const labels = [...lab.matchAll(/: "([^"]+)",/g)].map((m) => m[1]);
+      const away = (onSrc.match(/const EAST_AWAY_LABEL = "([^"]+)";/) || [])[1];
+      assert.ok(labels.length === 5 && away && onSrc.includes("|| \"Davenport call\"") && onSrc.includes("at Davenport this week</p>"), "the handler's East labels read: " + JSON.stringify(labels) + " / " + away);
+      const words = labels.concat([away, "Davenport call", "at Davenport this week", "\"east\":", "\"people\":", "\"lines\":", "\"code\":", "sample_east_section"]);
+      const leaked = words.filter((w) => pr.includes(w));
+      assert.deepStrictEqual(leaked, [], "no East line of the digest in the proof's paragraph");
+    }
+  }
   assert.ok(onSrc.slice(0, onSrc.indexOf("\nimport ")).includes("THE BODY FAILS CLOSED (2026-11-28; v8 on base v7 - prepared, NOT deployed;"), "the source header keeps its as-deployed wording (the flip rule: it flips at the next source change)");
   [
     "v7 reads its body with `req.json()` and a `{}` fallback, and a missing or non-string `mode` as `digest`",
@@ -5762,6 +5807,54 @@ check("11/28 (v8's record step): CLAUDE.md and the tracked docs name office-noti
   assert.deepStrictEqual(hits, [], "no mention of office-notifications v8 in CLAUDE.md or the docs still says it is prepared / not deployed");
   const cm = flatOf("CLAUDE.md");
   assert.ok(cm.includes("and on a typo of `dryRun`) and is deployed - 2026-11-28 17:54:16 UTC, Faraz's `deploy-office-body.sh`, after the read-only check of the weekly job's body") && cm.includes("daily-reminder's - deployed 2026-11-28 17:54:16 UTC (Faraz's `deploy-office-body.sh`, after the weekly job's body read back as `{\"mode\":\"digest\"}`;"), "CLAUDE.md: v8 deployed 2026-11-28 17:54:16 UTC, in both lines");
+});
+// Prompt 39 (11/28 evening, the proofs' record step): Cowork ran both proofs on Faraz's authorization - CLAUDE.md's two "Faraz's own
+// step left" lines are done, each with what it showed, and neither proof is named as a step left anywhere in CLAUDE.md
+check("Prompt 39 record (11/28 evening): CLAUDE.md marks Faraz's two own steps done - daily-reminder v12's offers dry-run proof (22:48 UTC, 200, periods 0) and office-notifications v8's pg_net proof (22:34 UTC, the proof body 400, the plain dry run 200) - and no step left names either proof", () => {
+  const cm = fs.readFileSync(path.join(ROOT, "CLAUDE.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(cm.includes("Faraz's own step, its offers dry-run proof (the two statements of that section): done - 2026-11-28 22:48 UTC, run by Cowork on his authorization: 200, `periods` 0, nothing sent (README §3, its observed paragraph)."), "CLAUDE.md: v12's proof done");
+  assert.ok(cm.includes("Faraz's own step, its pg_net proof (the statements of that section): done - 2026-11-28 22:34 UTC, run by Cowork on his authorization: the proof body 400 with the expected error, the plain dry run 200, nothing sent (README §3, its observed paragraph)."), "CLAUDE.md: v8's proof done");
+  assert.ok(!/own step left: its (offers dry-run|pg_net) proof/.test(cm), "no 'own step left' names either proof");
+});
+// Prompt 39 record: the content the README records for v12's offers dry-run proof is what the deployed v12 answers that body with no
+// period upcoming - the real handler at the read-back's minute, the one period on file after today closed (the live state then) -
+// and the proof's own read-back pattern matches it: the record cannot hold an answer the deployed code would not give
+acheck("Prompt 39 record: v12's offers dry-run proof - the content the README records (section 3, the v12 record's proof paragraph) is the REAL daily-reminder handler's answer, byte for byte, to the proof's body (jsonb's text form) at 2026-11-28 22:48:31Z with the Jan 2027 period closed (none upcoming); nothing written or sent; the read-back's pattern matches it", async () => {
+  const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
+  const i = s3.indexOf("### 2026-11-27 - the close summary as text (daily-reminder v12; Prompt 38)"), j = s3.indexOf("\n### ", i + 10);
+  const rec = s3.slice(i, j < 0 ? undefined : j);
+  const m = rec.match(/\sthe proof passed\. Its content, as read back:\n`(\{"mode":"offers","dry_run":true,[^`\n]*\})`\.\n/);
+  assert.ok(i > 0 && m, "the proof's paragraph records the content on a line of its own");
+  const bodies = [...rec.matchAll(/body := '([^']*)'::jsonb/g)].map((x) => x[1]);
+  assert.deepStrictEqual(bodies.map((b) => JSON.parse(b)), [{ mode: "offers", dryRun: true }], "the proof's one body");
+  const { env } = await zEnv();
+  const w = zWorld({ periods: [{ id: "p39-jan", label: "Jan 2027 - Jun 2027", start_day: "2027-01-04", end_day: "2027-06-30", offers_close_at: "2026-11-23", publish_by: "2026-12-07", status: "closed", rules_only_ids: ["s5"] }], offerRows: [], timeOff: [] });
+  const r = await zCall(zHandler(env, w, "2026-11-28T22:48:31Z"), onJsonbText(JSON.parse(bodies[0])));
+  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.text, m[1], "the recorded content is v12's own answer, byte for byte");
+  assert.ok(zLike("{\"mode\":\"offers\",\"dry_run\":true,%", m[1]) && rec.includes("like '{\"mode\":\"offers\",\"dry_run\":true,%'"), "the proof's read-back pattern matches the recorded content");
+  assert.deepStrictEqual([w.periodPatches.length, w.auditPosts.length, w.mails.length], [0, 0, 0], "nothing written, nothing sent");
+});
+// Prompt 39 record: v8's pg_net proof - the 400 the README records is v8's own answer to the proof's first body, byte for byte, and
+// the dry run's recorded opening is how v8's dry run starts on a quiet week; each matches its own read-back pattern, not the other's
+acheck("Prompt 39 record: v8's pg_net proof - the first body's 400 content the README records (section 3, the v8 record's proof paragraph) is the REAL office-notifications v8 handler's answer byte for byte (nothing read past the gate, nothing sent); the plain dry run's recorded opening is how v8's dry run answers a quiet week (nothing sent, nothing written); each matches its own read-back pattern and not the other's", async () => {
+  const rec = onRecord();
+  const bodies = [...rec.matchAll(/body := '([^']*)'::jsonb/g)].map((x) => x[1]);
+  const likes = [...rec.matchAll(/content::text like '([^']*)'/g)].map((x) => x[1]);
+  const e400 = rec.match(/content byte for byte the expected error:\n`(\{"error":[^`\n]*\})`\.\n/);
+  const dry = rec.match(/created 2026-11-28 22:34:13\.755147\+00, content starting\n`(\{"mode":"digest","dryRun":true,[^`\n]*,)` - a quiet week/);
+  assert.ok(e400 && dry && bodies.length === 2 && likes.length === 2, "the proof's paragraph records the 400 content and the dry run's opening, each on a line of its own");
+  const [first, second] = bodies.map((b) => onJsonbText(JSON.parse(b)));
+  const AT = "2026-11-28T22:34:13Z"; // the plain dry run's created minute (the review re-ran it at this clock: the same answer)
+  const w1 = onWorld(), r1 = await onCall(w1, first, { now: AT });
+  assert.ok(r1.status === 400 && r1.text === e400[1], "the recorded 400 content is v8's own answer to the first body: " + r1.text);
+  onNothing(w1, "the proof's first body");
+  // a quiet week: the schedule and the vacations as the baseline holds them (no change since the last notice)
+  const w2 = onWorld({ days: [{ day: "2026-12-01", primary_id: "s1", backup_id: "s3", external_cover: null }, { day: "2026-12-02", primary_id: "s4", backup_id: "s1", external_cover: null }] });
+  const r2 = await onCall(w2, second, { now: AT });
+  const cut = r2.text.indexOf("\"sent\":0,");
+  assert.ok(r2.status === 200 && cut > 0 && dry[1] === r2.text.slice(0, cut + 9) && w2.mails.length === 0 && w2.states.length === 0, "the recorded opening is v8's quiet-week dry run up to and including its sent:0 - nothing past it, nothing left out: " + r2.text.slice(0, 160));
+  assert.ok(zLike(likes[0], e400[1]) && !zLike(likes[1], e400[1]) && zLike(likes[1], dry[1]) && !zLike(likes[0], dry[1]), "each recorded answer matches its own read-back pattern, not the other's");
 });
 
 (async () => {

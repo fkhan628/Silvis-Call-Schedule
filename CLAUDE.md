@@ -258,8 +258,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   switch (Setup > Rules > East) after the preview, and the seed and its pins follow in a record change; readings to confirm: §8 item 32.
   Prompt 38 (the Activity log crash, Faraz 11/27): the client fix shipped first and ended the crash (2026.11.28a); `daily-reminder`
   v12 was deployed after it (2026-11-28 15:41:28 UTC, Faraz's `deploy-close-summary.sh`; recorded in `edge-functions/README.md` §3,
-  "2026-11-27 - the close summary as text"). Faraz's own step left: its offers dry-run proof (the two statements of that section).
+  "2026-11-27 - the close summary as text"). Faraz's own step, its offers dry-run proof (the two statements of that section): done -
+  2026-11-28 22:48 UTC, run by Cowork on his authorization: 200, `periods` 0, nothing sent (README §3, its observed paragraph).
   The office body (11/28, the follow-up Prompt 38's reviews named): `office-notifications` v8 reads its body failing closed like
   daily-reminder's - deployed 2026-11-28 17:54:16 UTC (Faraz's `deploy-office-body.sh`, after the weekly job's body read back as
-  `{"mode":"digest"}`; recorded in `edge-functions/README.md` §3, "2026-11-28 - the body fails closed"). Faraz's own step left: its
-  pg_net proof (the statements of that section).
+  `{"mode":"digest"}`; recorded in `edge-functions/README.md` §3, "2026-11-28 - the body fails closed"). Faraz's own step, its
+  pg_net proof (the statements of that section): done - 2026-11-28 22:34 UTC, run by Cowork on his authorization: the proof body 400
+  with the expected error, the plain dry run 200, nothing sent (README §3, its observed paragraph).

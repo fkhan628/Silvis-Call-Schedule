@@ -1002,7 +1002,8 @@ app says so - nothing else to undo).
 *Status: DEPLOYED 2026-11-28 15:41:28 UTC by Faraz (`deploy-close-summary.sh`, log `deploy-close-summary-20261128T154103Z.log`,
 DEPLOYED AND VERIFIED): `daily-reminder` v11 -> v12. Prepared 2026-11-27/28 by Claude Code on branch `fix/p38-audit-text` (Faraz
 11/27, Prompt 38: Settings crashed for the scheduler on every open), merged as main `7f65a7b`, `e16a305` and `9fbdacb` (the client
-live as 2026.11.28a, build `f4de34e`); the paragraphs below are the plan as prepared, then the observed paragraph.*
+live as 2026.11.28a, build `f4de34e`); the paragraphs below are the plan as prepared, then the observed paragraphs (the deploy; the
+offers dry-run proof).*
 
 Why: v11's offers close (mode `offers`, the 13:00 UTC run) writes its `period.close` audit row with the roll call as an OBJECT
 `detail.summary` - `{ painted, added_vacations, following_rules }`, roster ids. The first close ("Jan 2027 - Jun 2027",
@@ -1073,9 +1074,19 @@ prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: th
 and that wording flips, with its pin, at the next source change. First scheduled run on the new code (read-only by Claude Code at
 16:00 UTC): `daily-reminder` v12's hourly run at 16:00 UTC answered 200 (`net._http_response` id 1759: `dry_run` false, `sent` 0,
 `failed` 0, `skipped_wrong_hour` 2; `function_edge_logs` POST 200 on version 12 in 3388 ms, pg_net's call) - the cron's `{}` body
-passes `reminderBody`. Not observed yet: the offers dry-run proof (Faraz's - the statements above), v12's first `offers` run
-(`silvis-offers-daily`, 13:00 UTC) and first `open-shifts` run (Monday 2026-11-30 12:00 UTC), and the first close's text summary
-(the next period's close).
+passes `reminderBody`. The offers dry-run proof and the other runs were not observed at the deploy - the next paragraph has what was
+read since.
+
+**Observed** (the offers dry-run proof, 2026-11-28 - the statements above, each run once by Cowork on Faraz's authorization,
+everything else read-only; the values pasted back and recorded by Claude Code): first `functions list` - `daily-reminder` ACTIVE,
+version 12, `verify_jwt` false, updated 2026-11-28 15:41:28 UTC - and no period upcoming (Cowork's read-only read of `call_periods`
+the same evening: the one period after today, "Jan 2027 - Jun 2027", closed on 11/23). The first read-back found the dry run's own
+answer: `net._http_response` id 1768, `200`, `timed_out` false, `error_msg` null, created 2026-11-28 22:48:31.80426+00, `periods` 0
+(none upcoming), nothing composed or sent - the proof passed. Its content, as read back:
+`{"mode":"offers","dry_run":true,"today":"2026-11-28","periods":0,"reminded":0,"closed":0,"sent":0,"failed":0,"skipped_pref_off":0,"skipped_no_email":0,"results":[]}`.
+Not observed yet: v12's first `offers` run (`silvis-offers-daily`, 13:00 UTC - 2026-11-29's is the first on v12; 11/28's ran on
+v11, before the deploy) and first `open-shifts` run (Monday 2026-11-30 12:00 UTC), and the first close's text summary (the next
+period's close).
 
 Rollback: section 7 (the backup the script took is the deployed v11; with v11 back a close writes the object form again, which the
 app's Activity log words from its lists since Prompt 38 - nothing else to undo).
@@ -1085,7 +1096,8 @@ app's Activity log words from its lists since Prompt 38 - nothing else to undo).
 *Status: DEPLOYED 2026-11-28 17:54:16 UTC by Faraz (`deploy-office-body.sh`, log `deploy-office-body-20261128T175401Z.log`,
 DEPLOYED AND VERIFIED): `office-notifications` v7 -> v8. Prepared 2026-11-28 by Claude Code on branch
 `claude/infallible-elbakyan-b69b77` (the follow-up the Prompt 38 reviews named: daily-reminder's fail-closed body for the office
-function), merged as main `578bd46` and `99d1b59`; the paragraphs below are the plan as prepared, then the observed paragraph.*
+function), merged as main `578bd46` and `99d1b59`; the paragraphs below are the plan as prepared, then the observed paragraphs (the
+deploy; the pg_net proof).*
 
 Why: v7 reads its body with `req.json()` and a `{}` fallback, and a missing or non-string `mode` as `digest`. So a body it cannot
 parse runs the LIVE digest - a real e-mail to every active office contact and the baseline rewritten, whenever the schedule or a
@@ -1190,8 +1202,20 @@ read from the log by Claude Code afterwards: updated 2026-11-28 17:54:16 UTC; `c
 CRLF-normalised hashes; Claude Code hashed the workdir's re-downloaded copy afterwards: `91a209cd55f5...`, the repo file's byte for
 byte). Step 7: the unauthenticated POST 401. The source's own header still reads `v8 on base v7 - prepared, NOT deployed` (pinned
 in `test/edge-functions.test.js`) on purpose: the repo copy stays byte-identical to the deployed v8, and that wording flips, with
-its pin, at the next source change. Not observed yet: the pg_net proof (Faraz's - the statements above) and v8's first live run,
-the Monday digest of 2026-11-30 11:00 UTC (read `function_edge_logs`, as above).
+its pin, at the next source change. The pg_net proof and v8's first live run were not observed at the deploy - the next paragraph
+has what was read since.
+
+**Observed** (the pg_net proof, 2026-11-28 - the statements above, each run once by Cowork on Faraz's authorization, everything
+else read-only; the values pasted back and recorded by Claude Code): first `functions list` -
+`office-notifications` ACTIVE, version 8, `verify_jwt` false, updated 2026-11-28 17:54:16 UTC. The first read-back of each body
+found its answer. The first body (the key `proof`): `net._http_response` id 1766, `400`, `timed_out` false, `error_msg` null,
+created 2026-11-28 22:34:06.910894+00, content byte for byte the expected error:
+`{"error":"the body must be a JSON object with a mode and that mode's keys only (unknown key \"proof\" for mode \"digest\"); nothing was sent or written"}`.
+The plain dry run: id 1767, `200`, `timed_out` false, `error_msg` null, created 2026-11-28 22:34:13.755147+00, content starting
+`{"mode":"digest","dryRun":true,"message":"No changes since last digest","would_send":0,"sent":0,` - a quiet week, nothing sent
+and nothing written - and then the digest's East section (its lines stay out of this public record). v8 answered both bodies (v7
+would have answered the first as a second dry run): the proof passed. Not observed yet: v8's first live run, the Monday digest of
+2026-11-30 11:00 UTC (read `function_edge_logs`, as above).
 
 Rollback: section 7 (the backup the script took is the deployed v7; with v7 back a body it cannot parse reads as `{}` again -
 section 5's lines keep their `Invoke-RestMethod` bodies either way; nothing else to undo).
