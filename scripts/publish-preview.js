@@ -136,7 +136,11 @@
 //     list must equal it - one more or one fewer fails preflight (a) - and so must the open slots of what gets WRITTEN
 //     (preflight (c)). The audit row names them.
 //   A dry run without --authorised writes SQL whose DO block raises first (PUBLISH_DRY_RUN): pasted into the SQL editor it
-//     publishes nothing. With --authorised the dry run's SQL is the batch --apply would send.
+//     publishes nothing; so does a batch written while the plan or the preflight FAILED (PUBLISH_REFUSED - a dry run with
+//     --authorised that would refuse, or a refused --apply). With --authorised and every gate passed, the dry run's SQL is
+//     the batch --apply would send.
+//   A preview built --from-plan (preview.fromPlan): every lock of its milestone is one the plan made, so its conflicts pass
+//     preflight (b) only as far as the conversion kept them (keptLocksOf) - one that appeared since fails it.
 //   The signed-in file must be the one the preview was built with (its sha256 equals preview.signedIn.sha256; a preview
 //     built with one needs it, a preview built without one refuses it); one read more than 24 h ago is warned about.
 //   Private files (11/30 review): with --signed-in the report carries rule reasons read from offers and reviews, and a
@@ -499,7 +503,12 @@ function standingOf(plan) {
 // skipped, so a slot the preview filled stays open - and (c) counted it covered because it is listed open. A hand-built
 // plan without ranges (the tests) has no milestone to compare.
 function preflight(ctx, plan, ctxNotes, opts) {
-  const res = { ok: true, hardRemaining: [], lockedFacts: [], missingDays: [], distinctRoleViolations: [], evaluated: 0, ctxNotes: (ctxNotes || []).slice(), openNotAllowed: [], allowedNotOpen: [] };
+  const res = { ok: true, hardRemaining: [], lockedFacts: [], unkeptLocks: [], missingDays: [], distinctRoleViolations: [], evaluated: 0, ctxNotes: (ctxNotes || []).slice(), openNotAllowed: [], allowedNotOpen: [], openHint: null };
+  // opts.keptLocks (Prompt 41, the 11/30 re-review): a preview built --from-plan publishes into an UNPUBLISHED range, so
+  // every lock of its milestone is one the plan made (or the run seeded) - not a fact on record. Such a lock's conflicts
+  // pass only as far as the conversion kept them (keptLocksOf(preview.fromPlan)); one that appeared since - a vacation
+  // entered after the conversion, an availability, East feed or rule change - FAILS (b), as it would for an unlocked slot.
+  const keptLocks = opts && opts.keptLocks instanceof Map ? opts.keptLocks : null;
   const F = plan.final || {};
   const openSet = new Set((plan.openSlots || []).map((o) => o.day + "|" + o.role));
   const ms = (plan.ranges || []).find((r) => r && r.name === "milestone");
@@ -510,7 +519,11 @@ function preflight(ctx, plan, ctxNotes, opts) {
     const openK = new Set(open.map(key)), allowK = new Set(allow.map(key));
     res.openNotAllowed = open.filter((o) => !allowK.has(key(o))).map(key);
     res.allowedNotOpen = allow.filter((o) => !openK.has(key(o))).map(key);
+    // a day the plan refused changes what is written, so the preview's open list and the written one cannot both match
+    // --allow-open: the way out is a preview built again over the rows on file (the 11/30 re-review)
+    if ((res.openNotAllowed.length || res.allowedNotOpen.length) && (plan.refused || []).length) res.openHint = "a day the plan refused (" + plan.refused.map((x) => x.day).filter((d, i, a) => a.indexOf(d) === i).join(", ") + ") changes what is written - build the preview again over the rows on file";
   }
+  const inMilestone = (d) => !!(ms && d >= ms.start && d <= ms.end);
   const ctxHeld = ctx.heldSchedule;
   ctx.heldSchedule = R.heldSnapshot(standingOf(plan));
   try {
@@ -523,7 +536,12 @@ function preflight(ctx, plan, ctxNotes, opts) {
         if (!holder) return;
         const r = R.eligibility(ctx, d, role, holder, { asBlockMember: holdsFullBlock(F, d, role, holder) });
         res.evaluated++;
-        if (r.lockHolder && r.conflicts && r.conflicts.length) res.lockedFacts.push({ day: d, role, id: holder, conflicts: r.conflicts.slice() });
+        if (r.lockHolder && r.conflicts && r.conflicts.length) {
+          const kept = keptLocks ? keptLocks.get(d + "|" + role + "|" + holder) : null;
+          const unkept = keptLocks && inMilestone(d) ? r.conflicts.filter((x) => !(kept && kept.has(x))) : [];
+          if (unkept.length) res.unkeptLocks.push({ day: d, role, id: holder, reasons: unkept });
+          else res.lockedFacts.push({ day: d, role, id: holder, conflicts: r.conflicts.slice() });
+        }
         if (!r.ok) res.hardRemaining.push({ day: d, role, id: holder, reasons: (r.hard || []).slice() });
       });
       if (e && e.primary && e.primary === e.backup) res.distinctRoleViolations.push(d);
@@ -531,8 +549,21 @@ function preflight(ctx, plan, ctxNotes, opts) {
   } finally {
     ctx.heldSchedule = ctxHeld;
   }
-  res.ok = !res.hardRemaining.length && !res.missingDays.length && !res.distinctRoleViolations.length && !res.ctxNotes.length && !res.openNotAllowed.length && !res.allowedNotOpen.length;
+  res.ok = !res.hardRemaining.length && !res.unkeptLocks.length && !res.missingDays.length && !res.distinctRoleViolations.length && !res.ctxNotes.length && !res.openNotAllowed.length && !res.allowedNotOpen.length;
   return res;
+}
+
+// keptLocksOf(fromPlan) -> Map "day|role|id" -> Set(reasons): the lock conflicts a --from-plan conversion kept - the plan's
+// own locks as judged on its result (declared in lockViolationsKept, kept with --keep-plan-locks) and the locks the run
+// seeded (a derived week on an open plan slot). Every other lock of such a preview's milestone carries no conflict that
+// may pass the preflight. An empty map for a plan whose locks are all clean; null for a preview not built from a plan.
+function keptLocksOf(fromPlan) {
+  if (!fromPlan || typeof fromPlan !== "object") return null;
+  const out = new Map();
+  const add = (x, reasons) => { if (!x || !x.day || !x.role || !x.id) return; const k = x.day + "|" + x.role + "|" + x.id; const s = out.get(k) || new Set(); (reasons || []).forEach((r) => s.add(r)); out.set(k, s); };
+  (Array.isArray(fromPlan.lockConflicts) ? fromPlan.lockConflicts : []).forEach((x) => add(x, x.reasons));
+  (Array.isArray(fromPlan.seededLocks) ? fromPlan.seededLocks : []).forEach((x) => add(x, x.reasons));
+  return out;
 }
 
 /* ---------------------------------------------------------------- SQL */
@@ -588,6 +619,7 @@ function publishSql(plan, preview, opts) {
   L.push("-- Atomic: one DO block - a snapshot failure, any CAS mismatch or insert conflict RAISEs and nothing persists.");
   L.push("-- The body uses a tagged dollar quote so a note or audit string containing a bare double-dollar cannot end it early.");
   if (!opts.authDate) L.push("-- DRY RUN without --authorised: the DO block raises first (PUBLISH_DRY_RUN) - this batch publishes nothing.");
+  else if (opts.gatesOk === false) L.push("-- The plan or the preflight FAILED: the DO block raises first (PUBLISH_REFUSED) - this batch publishes nothing.");
   L.push("begin;");
   L.push("do $pub$");
   L.push("declare");
@@ -603,6 +635,9 @@ function publishSql(plan, preview, opts) {
   // 11/30 review: a dry run without --authorised writes the whole batch to be read - pasted into the SQL editor it would
   // publish. Its DO block raises before anything else instead, so it can never commit a row.
   if (!opts.authDate) L.push("  raise exception 'PUBLISH_DRY_RUN: this batch was written by a dry run without --authorised - it publishes nothing (re-run with --authorised YYYY-MM-DD for the batch --apply sends)';");
+  // the 11/30 re-review: also when a gate FAILED - a dry run with --authorised, or a refused --apply, whose plan or
+  // preflight failed writes the batch to be read, and pasted it would publish what the preflight refused
+  else if (opts.gatesOk === false) L.push("  raise exception 'PUBLISH_REFUSED: this batch was written while the plan or the preflight FAILED - it publishes nothing (fix what the report lists and run again)';");
   L.push("  -- 1. snapshot FIRST (the app's reason string; the same data shape as snapshots.capture and importer.js)");
   L.push("  select count(*) into v_before from public.call_schedule_snapshots;");
   L.push("  select count(*) into v_days from public.schedule_days;");
@@ -702,10 +737,11 @@ function renderPreflight(pf, pc) {
   if (pf.ctxNotes && pf.ctxNotes.length) { L.push("preflight ctx: FAIL - the rules ctx is incomplete, (b) cannot be trusted:"); pf.ctxNotes.forEach((n) => L.push("  ctx note: " + n)); }
   L.push("preflight (b) eligibility over the final schedule: " + pf.evaluated + " slot(s) evaluated; hard reasons remaining " + pf.hardRemaining.length + "; locked facts " + pf.lockedFacts.length);
   pf.lockedFacts.forEach((f) => L.push("  locked fact: " + f.day + " " + f.role + " " + f.id + " - " + f.conflicts.join(", ")));
+  (pf.unkeptLocks || []).forEach((f) => L.push("  PLAN LOCK NOT KEPT: " + f.day + " " + f.role + " " + f.id + " - " + f.reasons.join(", ") + " (a conflict the --from-plan conversion did not keep: it appeared since - convert again)"));
   pf.hardRemaining.forEach((h) => L.push("  HARD: " + h.day + " " + h.role + " " + h.id + " - " + h.reasons.join(", ")));
   L.push("preflight (c) coverage: " + (pf.missingDays.length ? "FAIL - uncovered and not listed open: " + pf.missingDays.join(", ") : "ok"));
   const notAllowed = pf.openNotAllowed || [], notOpen = pf.allowedNotOpen || [];
-  L.push("preflight (c) the milestone's open slots as WRITTEN vs --allow-open: " + (notAllowed.length || notOpen.length ? "FAIL" + (notAllowed.length ? " - left open, not listed: " + notAllowed.join(", ") : "") + (notOpen.length ? " - listed, not open: " + notOpen.join(", ") : "") : "ok"));
+  L.push("preflight (c) the milestone's open slots as WRITTEN vs --allow-open: " + (notAllowed.length || notOpen.length ? "FAIL" + (notAllowed.length ? " - left open, not listed: " + notAllowed.join(", ") : "") + (notOpen.length ? " - listed, not open: " + notOpen.join(", ") : "") + (pf.openHint ? " (" + pf.openHint + ")" : "") : "ok"));
   L.push("preflight (d) distinct roles: " + (pf.distinctRoleViolations.length ? "FAIL - " + pf.distinctRoleViolations.join(", ") : "ok"));
   L.push("preflight result: " + (pf.ok && pc.ok ? "PASS" : "FAIL"));
   return L.join("\n");
@@ -996,20 +1032,21 @@ async function main() {
     ctxInfo.notes.forEach((n) => console.log("ctx note: " + n));
     if (ctxInfo.ctx.warnings && ctxInfo.ctx.warnings.length) ctxInfo.ctx.warnings.forEach((w) => console.log("ctx warning: " + w));
     console.log("ctx: East coverage " + (ctxInfo.eastFeedCoverage ? ctxInfo.eastFeedCoverage.from + ".." + ctxInfo.eastFeedCoverage.to : "none") + "; derived weeks " + (ctxInfo.eastDerived.map((d) => d.weekMonday + ":" + d.silvisRole).join(", ") || "none"));
-    pf = preflight(ctxInfo.ctx, plan, ctxInfo.notes, { allowOpen }); // a ctx note is fatal (an incomplete ctx cannot prove anything)
+    pf = preflight(ctxInfo.ctx, plan, ctxInfo.notes, { allowOpen, keptLocks: keptLocksOf(preview.fromPlan) }); // a ctx note is fatal (an incomplete ctx cannot prove anything)
     if (ctxInfo.notes.length) console.error("PREFLIGHT ABORT: the rules ctx is incomplete - " + ctxInfo.notes.join("; "));
   }
   console.log("\n--- preflight ---");
   console.log(renderPreflight(pf, pc));
 
-  const sql = publishSql(plan, preview, { previewFile, tag, authNote, authDate, allowOpen, signedIn });
+  // the 11/30 re-review: the gates are known BEFORE the SQL is written - a batch written while one failed raises first
+  const gatesOk = plan.ok && pc.ok && !!pf && pf.ok;
+  const sql = publishSql(plan, preview, { previewFile, tag, authNote, authDate, allowOpen, signedIn, gatesOk });
   if (sql) {
     fs.mkdirSync(path.dirname(args.out), { recursive: true });
     fs.writeFileSync(args.out, sql, "utf8");
     console.log("\nSQL written: " + args.out + " (" + sql.length + " bytes)");
   } else console.log("\nno SQL: " + (plan.ok ? "nothing to write - the live rows already match the preview" : "the plan aborted"));
 
-  const gatesOk = plan.ok && pc.ok && !!pf && pf.ok;
   // outcome: "dry-run" | "refused" | "nothing" | "sent" - see reportDestination (audit T4: a refused --apply used to
   // overwrite the tracked docs/PUBLISH-2026-09-23.md, the record of the real publish)
   const writeReport = (apply, outcome) => {
@@ -1084,7 +1121,7 @@ async function main() {
 module.exports = {
   TAG, STANDARD_SOURCES, SNAPSHOT_REASON, AUDIT_ACTION, AUTH_NOTE, tagFor, authNoteFor, parseAllowOpen, validateArgs, privateFileProblems,
   buildDesired, planPublish, applyToLive, verifyApplied, verifyUntouched, tallies,
-  previewChecks, preflight, holdsFullBlock, standingOf,
+  previewChecks, preflight, keptLocksOf, holdsFullBlock, standingOf,
   publishSql, auditDetail, renderPlan, renderPreflight, renderReport, renderTallies,
   fetchLive, buildLiveContext, parseCliRows,
   parseArgs, defaultApplyReport, reportDestination, DEFAULT_PREVIEW

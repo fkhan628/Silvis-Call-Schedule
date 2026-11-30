@@ -73,15 +73,23 @@ function holdsFullBlock(F, day, role, id) {
 function gitTreeOf(p) {
   let cur = path.resolve(String(p));
   while (!fs.existsSync(cur)) { const up = path.dirname(cur); if (up === cur) return null; cur = up; }
-  try { cur = fs.realpathSync.native(cur); } catch (e) { /* the resolved path, then */ }
-  let dir = cur;
-  try { if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir); } catch (e) { dir = path.dirname(dir); }
-  for (;;) {
-    if (fs.existsSync(path.join(dir, ".git"))) return dir;
-    const up = path.dirname(dir);
-    if (up === dir) return null;
-    dir = up;
-  }
+  const walk = (start) => {
+    let dir = start;
+    try { if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir); } catch (e) { dir = path.dirname(dir); }
+    for (;;) {
+      if (fs.existsSync(path.join(dir, ".git"))) return dir;
+      const up = path.dirname(dir);
+      if (up === dir) return null;
+      dir = up;
+    }
+  };
+  // the path as written first (11/30 re-review: git walks a junction inside a checkout as a folder of it, so a junction
+  // there pointing at the private folder is INSIDE the checkout), then its real target (a junction outside pointing in)
+  const plain = walk(cur);
+  if (plain) return plain;
+  let real = null;
+  try { real = fs.realpathSync.native(cur); } catch (e) { real = null; }
+  return real && real !== cur ? walk(real) : null;
 }
 
 /* --------------------------------------------------------------- signed-in rows */
@@ -419,21 +427,26 @@ function overSoftLimitVsLive(ctx, out, liveMap, start, end) {
 //   opts: { releaseRejected, keepPlanLocks, seed, bestOf, generate? (generator.generate unless a test passes its own) }
 //   -> { ok, stage, problems[], fromPlan, ctx?, runInput?, result?, out? }
 //   stage 'plan'     planHeld's problems.
-//   stage 'locks'    a LOCKED plan slot with a conflict: each reason must be declared in plan.lockViolationsKept AND
-//                    keepPlanLocks given (--keep-plan-locks), else the run stops.
 //   stage 'rejected' an UNLOCKED plan slot the rules reject and no releaseRejected (--release-rejected). With it the
 //                    rejected slots are opened ONE at a time (pickRelease), everything judged again after each, until
 //                    nothing is rejected.
 //   stage 'output'   generate() ran { fillOpenOnly: true } over the held map; its result is judged again exactly as the
-//                    publish preflight will judge it - a plan slot not kept byte for byte, an unlocked slot rejected or a
-//                    plan lock with a conflict not declared stops it.
+//                    publish preflight will judge it - a plan slot not kept byte for byte, or an unlocked slot rejected,
+//                    stops it.
+//   stage 'locks'    a LOCKED plan slot with a conflict ON THE RESULT: each reason must be declared in
+//                    plan.lockViolationsKept AND keepPlanLocks given (--keep-plan-locks), else the run stops. Judged on the
+//                    result, not on the plan as written (the 11/30 re-review): a lock's conflict can come from an unlocked
+//                    slot the release opens (a cap), and one can appear only once a slot is released (a weekend rule).
 //   stage 'done'     ok. fromPlan:
-//     sources, declared, lockConflicts ({ day, role, id, reasons, undeclared }), declaredUnused,
+//     sources, declared, lockConflicts ({ day, role, id, reasons, undeclared } - on the result), declaredUnused,
+//     lockConflictsAsWritten (the same reading of the plan as written, before any release - for the report only),
 //     rejected (the first pass, each with its nearest alternatives), released (in order: step, leftRejected, nearest),
 //     moved: every slot whose holder or lock flag differs from the plan AS WRITTEN (why: released / filled / derived),
 //     sourceChanges: every day whose output source differs from the one assignPlanSources gave it,
 //     softTerms: eligibility's soft terms of every slot the plan holds, on the output - the run carries those slots fixed, so
-//       its own softPenalties never list them; they are appended to result.diagnostics.softPenalties (plan: true),
+//       its own softPenalties never list them; they are appended to result.diagnostics.softPenalties (plan: true). Raw per
+//       slot: the generator's taper (generator.js genTaperSoftList - the offered bonus capped at the share, the painting
+//       fix-B outside-offers waiver) is not applied to them (softTermsReading says so),
 //     overSoftLimit: overSoftLimitVsLive - it REPLACES result.diagnostics.overSoftLimit (the run's own list stays as
 //       overSoftLimitRun), so the publish's audit row names what the app's Accept row would,
 //     derivedUnlocked: the derived surgeon in his derived role, unlocked - published unlocked as the plan says (the app's
@@ -443,7 +456,7 @@ function convertPlan(input, plan, liveMap, start, end, opts) {
   opts = opts || {};
   const generate = opts.generate || require(path.join(ROOT, "generator.js")).generate;
   const live = liveMap || {};
-  const fromPlan = { sources: null, declared: [], lockConflicts: [], declaredUnused: [], rejected: [], released: [], moved: [], sourceChanges: [], softTerms: [], overSoftLimit: [], overSoftLimitRun: [], derivedUnlocked: [], seededLocks: [] };
+  const fromPlan = { sources: null, declared: [], lockConflicts: [], declaredUnused: [], lockConflictsAsWritten: [], rejected: [], released: [], moved: [], sourceChanges: [], softTerms: [], softTermsReading: "raw eligibility per slot - the generator's taper (offered bonus capped at the share, the outside-offers waiver) not applied", overSoftLimit: [], overSoftLimitRun: [], derivedUnlocked: [], seededLocks: [] };
   const stop = (stage, problems, extra) => Object.assign({ ok: false, stage, problems, fromPlan }, extra || {});
   const ph = planHeld(plan, live, start, end);
   if (ph.problems.length) return stop("plan", ph.problems);
@@ -459,13 +472,10 @@ function convertPlan(input, plan, liveMap, start, end, opts) {
   const planLocks = new Set();
   days.forEach((d) => ROLES.forEach((role) => { if (held[d][role] && held[d][role + "Locked"]) planLocks.add(d + "|" + role); }));
   const near = (c, map, x) => alternativesFor(c, map, x.day, x.role, x.id).slice(0, 3).map((a) => ({ id: a.id, ok: a.ok, hard: a.hard, soft: a.soft }));
-  // 1. the plan's locks
-  const lc = declaredLocks(lockConflicts(ctx, mapOf(), live, start, end, planLocks), ph.declared);
-  fromPlan.lockConflicts = lc.list;
-  fromPlan.declaredUnused = lc.unused;
-  const undeclared = lc.list.filter((x) => x.undeclared.length);
-  if (undeclared.length) return stop("locks", [undeclared.length + " plan lock(s) carry a conflict the plan does not declare in lockViolationsKept: " + undeclared.map((x) => x.day + " " + x.role + " " + x.id + " (" + x.undeclared.join(", ") + ")").join("; ") + " - change the plan (a new file); nothing was run"]);
-  if (lc.list.length && !opts.keepPlanLocks) return stop("locks", [lc.list.length + " plan lock(s) carry the conflicts the plan declares - re-run with --keep-plan-locks to keep them as decided; nothing was run"]);
+  // 1. the plan's locks AS WRITTEN - a reading for the report only. The locks are judged on the RESULT (step 4b): a lock's
+  //    conflict can come from an unlocked slot the release below opens (a cap), and one can appear only once a slot is
+  //    released (a weekend rule) - the 11/30 re-review
+  fromPlan.lockConflictsAsWritten = declaredLocks(lockConflicts(ctx, mapOf(), live, start, end, planLocks), ph.declared).list;
   // 2. the unlocked slots the rules reject, released one at a time
   let rejected = rejectedSlots(ctx, mapOf(), live, start, end);
   fromPlan.rejected = rejected.map((x) => Object.assign({}, x, { nearest: near(ctx, mapOf(), x) }));
@@ -494,9 +504,16 @@ function convertPlan(input, plan, liveMap, start, end, opts) {
     if ((h.primary || h.backup) && (g.source || null) !== h.source) problems.push(d + ": the day's source " + h.source + " came out as " + (g.source || null));
   });
   rejectedSlots(ctxOut, out, live, start, end).forEach((x) => problems.push(x.day + " " + x.role + " " + x.id + ": rejected on the result - " + x.hard.join(", ")));
-  const outLocks = declaredLocks(lockConflicts(ctxOut, out, live, start, end, planLocks), ph.declared);
-  outLocks.list.filter((x) => x.undeclared.length).forEach((x) => problems.push(x.day + " " + x.role + " " + x.id + ": a plan lock with a conflict not declared, on the result - " + x.undeclared.join(", ")));
   if (problems.length) return stop("output", problems, { ctx, runInput, result, out });
+  // 4b. the plan's LOCKS, judged on the result: on an unpublished range a lock is a claim the plan makes, not a fact on
+  //     record (the publish preflight passes a lock holder's conflicts as "locked facts") - each conflict the rules list
+  //     must be declared in lockViolationsKept, and --keep-plan-locks given
+  const outLocks = declaredLocks(lockConflicts(ctxOut, out, live, start, end, planLocks), ph.declared);
+  fromPlan.lockConflicts = outLocks.list;
+  fromPlan.declaredUnused = outLocks.unused;
+  const undeclared = outLocks.list.filter((x) => x.undeclared.length);
+  if (undeclared.length) return stop("locks", [undeclared.length + " plan lock(s) carry a conflict the plan does not declare in lockViolationsKept: " + undeclared.map((x) => x.day + " " + x.role + " " + x.id + " (" + x.undeclared.join(", ") + ")").join("; ") + " - change the plan (a new file); nothing was written"], { ctx, runInput, result, out });
+  if (outLocks.list.length && !opts.keepPlanLocks) return stop("locks", [outLocks.list.length + " plan lock(s) carry the conflicts the plan declares - re-run with --keep-plan-locks to keep them as decided; nothing was written"], { ctx, runInput, result, out });
   // 5. the report
   const releasedKeys = new Set(fromPlan.released.map((x) => x.day + "|" + x.role));
   const seededKeys = new Set();

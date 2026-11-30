@@ -26,7 +26,8 @@
 //      the 11/30 review round: the app's East id resolve and derived weeks, the open slots as written, the dry run that
 //      raises, the conversion end to end (P41-H: locks judged, one release at a time, the result judged again, soft terms
 //      and over-7 read against the live rows), the private files (P41-I); every spawned tool runs under a no-network,
-//      no-child-process preload
+//      no-child-process preload; the re-review round: the locks judged on the RESULT (P41-H 9), the publish gate keeps a
+//      --from-plan preview's lock conflicts only as far as the conversion did (P41-J), PUBLISH_REFUSED, the junction
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -689,6 +690,15 @@ async function p41() {
     const iBody = sqlDry.indexOf("\nbegin\n");
     ok(iBody > 0 && sqlDry.slice(iBody + 7).startsWith("  raise exception 'PUBLISH_DRY_RUN") && sqlDry.indexOf("PUBLISH_DRY_RUN") < sqlDry.indexOf("insert into public.call_schedule_snapshots"), "an unauthorised dry run's DO block raises before its first statement");
     ok(!/PUBLISH_DRY_RUN/.test(sql2), "...a batch with --authorised carries no such raise (it is the batch --apply sends)");
+    // the 11/30 re-review: a batch written while a gate FAILED raises first too (PUBLISH_REFUSED) - a dry run with --authorised
+    // that would refuse, or a refused --apply, leaves no batch on disk that publishes when pasted
+    const sqlRef = PUB.publishSql(plan, FX.preview, { tag: T2, authDate: "2026-11-29", gatesOk: false });
+    const iBodyR = sqlRef.indexOf("\nbegin\n");
+    ok(iBodyR > 0 && sqlRef.slice(iBodyR + 7).startsWith("  raise exception 'PUBLISH_REFUSED") && !/PUBLISH_DRY_RUN/.test(sqlRef), "a batch written while a gate failed raises first (PUBLISH_REFUSED)");
+    ok(!/PUBLISH_REFUSED|PUBLISH_DRY_RUN/.test(PUB.publishSql(plan, FX.preview, { tag: T2, authDate: "2026-11-29", gatesOk: true })), "...authorised with every gate passed, it is the batch --apply sends");
+    const pubSrcD = fs.readFileSync(path.join(REPO, "scripts", "publish-preview.js"), "utf8");
+    const iGates = pubSrcD.indexOf("const gatesOk = plan.ok && pc.ok && !!pf && pf.ok;"), iSqlW = pubSrcD.indexOf("const sql = publishSql(plan, preview, { previewFile, tag, authNote, authDate, allowOpen, signedIn, gatesOk });");
+    ok(iGates > 0 && iSqlW > iGates && pubSrcD.split("const gatesOk = ").length === 2, "main() knows the gates before it writes the SQL, and passes them");
     const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41-workdir-")); // empty: no linked project, nothing to reach
     const r1 = runTool("publish-preview.js", ["--apply", "--workdir", workdir, "--preview", path.join(__dirname, "fixtures", "publish-synthetic-2026-10.json")]);
     ok(r1.status === 1 && /--apply needs --authorised/.test(r1.stderr) && !/live rows:/.test(r1.stdout) && !/TEST-STUB/.test(r1.stdout + r1.stderr), "the CLI refuses --apply without --authorised before reading anything: " + r1.status + " " + r1.stderr.slice(0, 160));
@@ -915,6 +925,46 @@ async function p41() {
     eq(c8.result.diagnostics.overSoftLimit, c8.fromPlan.overSoftLimit, "...and the live reading is what the preview's diagnostics carry (the publish's audit row reads it)");
     ok(c8.fromPlan.softTerms.some((t) => t.id === "a" && /^over-preferred-cap/.test(t.reason) && t.plan === true), "the plan's own soft terms are collected: " + JSON.stringify(c8.fromPlan.softTerms.slice(0, 3)));
     eq(c8.result.diagnostics.softPenalties.filter((t) => t.plan === true).length, c8.fromPlan.softTerms.length, "...and appended to the run's softPenalties, marked plan: true");
+    ok(/taper/.test(c8.fromPlan.softTermsReading), "...and say they are raw (the generator's taper is not applied to them)");
+    // 9. (the 11/30 re-review) the locks are judged on the RESULT. (a) A cap: B (cap 2) holds two LOCKED primaries and an
+    //    unlocked third - as written the locks read over the cap, the release takes the unlocked one, and on the result the
+    //    locks are clean: no flag, no declaration needed (it stopped at 'locks' before); the as-written reading is kept
+    const pCap = rotation("2027-03-01", "2027-03-15", { "2027-03-02": { primary: "b", backup: "d", primaryLocked: true }, "2027-03-07": { primary: "b", backup: "d", primaryLocked: true } });
+    const cCap = conv(cap, pCap, { releaseRejected: true });
+    ok(cCap.ok && cCap.fromPlan.lockConflicts.length === 0 && cCap.fromPlan.lockConflictsAsWritten.length === 2 && cCap.fromPlan.released.map((x) => x.day).join() === "2027-03-12", "a cap: the two locks read over it as written, the release takes the unlocked third, the result's locks are clean - no flag needed: " + JSON.stringify([cCap.stage, cCap.problems, cCap.fromPlan.lockConflictsAsWritten.map((x) => x.day + " " + x.reasons.join(",")), cCap.fromPlan.released.map((x) => x.day)]));
+    // (b) a conflict that appears only once a slot is released: C (no lone weekend day, never a Sunday) holds Sat 3/6 LOCKED
+    //     and Sun 3/7 unlocked - the Sunday is released and the Saturday lock is alone. Declared, it still needs
+    //     --keep-plan-locks (before, the early reading saw no conflict and it was published without the flag)
+    const lone = wRules({ c: { noLoneWeekendDay: true, hardNeverWeekdays: ["Sun"] } });
+    const pLone = { range: ["2027-03-01", "2027-03-07"], schedule: { "2027-03-01": { primary: "a", backup: "b" }, "2027-03-02": { primary: "b", backup: "d" }, "2027-03-03": { primary: "d", backup: "e" }, "2027-03-04": { primary: "e", backup: "a" }, "2027-03-05": { primary: "a", backup: "b" }, "2027-03-06": { primary: "c", backup: "d", primaryLocked: true }, "2027-03-07": { primary: "c", backup: "e" } },
+      lockViolationsKept: [{ day: "2027-03-06", role: "primary", id: "c", reasons: ["lone-weekend-day:Sat"] }] };
+    const cLone = conv(lone, pLone, { releaseRejected: true });
+    ok(!cLone.ok && cLone.stage === "locks" && /--keep-plan-locks/.test(cLone.problems.join(" ")) && cLone.fromPlan.lockConflicts.some((x) => x.day === "2027-03-06" && x.reasons.includes("lone-weekend-day:Sat")) && cLone.fromPlan.released.some((x) => x.day === "2027-03-07"), "a conflict that appears once the Sunday is released stops the run without --keep-plan-locks: " + JSON.stringify([cLone.stage, cLone.problems, cLone.fromPlan.lockConflicts, cLone.fromPlan.lockConflictsAsWritten]));
+    const cLoneK = conv(lone, pLone, { releaseRejected: true, keepPlanLocks: true });
+    ok(cLoneK.ok && cLoneK.fromPlan.declaredUnused.length === 0 && cLoneK.fromPlan.lockConflicts.length === 1, "...with it the run converts and the declaration is used: " + JSON.stringify([cLoneK.stage, cLoneK.problems, cLoneK.fromPlan.declaredUnused]));
+
+    step("P41-J: the publish gate and a --from-plan preview - its locks pass only as far as the conversion kept them");
+    const toPreview = (c, plan) => ({ start: plan.range[0], end: plan.range[1], seed: 3, bestOf: 4, generatedAt: "2026-11-30T12:00:00Z", schedule: c.result.schedule, diagnostics: c.result.diagnostics, fromPlan: c.fromPlan });
+    const gateOf = (rules, c, plan, extra) => { const pv = toPreview(c, plan); const pl = PUB.planPublish(pv, []); const ctxP = R.buildContext(wInput(rules, Object.assign({ schedule: pl.final }, extra || {}))); return { pv, pl, pf: PUB.preflight(ctxP, pl, [], { keptLocks: PUB.keptLocksOf(pv.fromPlan) }) }; };
+    // (i) a clean plan lock passes; a vacation entered AFTER the conversion fails it (it passed as a "locked fact" before)
+    const p11 = rotation("2027-03-01", "2027-03-07");
+    p11.schedule["2027-03-03"] = Object.assign({}, p11.schedule["2027-03-03"], { primaryLocked: true });
+    const c11 = conv(wRules(), p11);
+    ok(c11.ok && c11.fromPlan.lockConflicts.length === 0, "the plan converts clean, its lock included: " + JSON.stringify(c11.problems));
+    const g11 = gateOf(wRules(), c11, p11);
+    ok(g11.pl.ok && g11.pf.ok, "the preflight passes it: " + JSON.stringify([g11.pl.aborts, g11.pf.hardRemaining, g11.pf.unkeptLocks]));
+    const lockHolder = p11.schedule["2027-03-03"].primary;
+    const g11v = gateOf(wRules(), c11, p11, { timeOffRows: [{ person_id: lockHolder, start_date: "2027-03-03", end_date: "2027-03-03", kind: "vacation" }] });
+    ok(!g11v.pf.ok && g11v.pf.unkeptLocks.some((x) => x.day === "2027-03-03" && x.reasons.some((r) => /^time-off:/.test(r))) && !g11v.pf.lockedFacts.some((x) => x.day === "2027-03-03"), "a vacation entered after the conversion on the plan's lock FAILS the preflight - not a 'locked fact': " + JSON.stringify([g11v.pf.unkeptLocks, g11v.pf.lockedFacts]));
+    ok(/PLAN LOCK NOT KEPT: 2027-03-03 primary/.test(PUB.renderPreflight(g11v.pf, PUB.previewChecks(g11v.pv))) && /preflight result: FAIL/.test(PUB.renderPreflight(g11v.pf, PUB.previewChecks(g11v.pv))), "...and the preflight text says so");
+    // (ii) a conflict the conversion kept (declared + --keep-plan-locks) passes as a locked fact
+    const g6 = gateOf(notice, c6c, declare(["hard-never-weekday:Tue"]));
+    ok(g6.pf.ok && g6.pf.lockedFacts.some((x) => x.day === "2027-01-05" && x.conflicts.includes("hard-never-weekday:Tue")) && !g6.pf.unkeptLocks.length, "a conflict the conversion kept passes as a locked fact: " + JSON.stringify([g6.pf.hardRemaining, g6.pf.unkeptLocks]));
+    // (iii) keptLocksOf: the plan's kept locks and the run's seeded ones; no fromPlan -> null (locks on file stay facts)
+    const kl = PUB.keptLocksOf({ lockConflicts: [{ day: "2027-01-05", role: "primary", id: "d", reasons: ["x"] }], seededLocks: [{ day: "2027-03-16", role: "primary", id: "e", reasons: [] }] });
+    eq([kl.size, Array.from(kl.get("2027-01-05|primary|d")), Array.from(kl.get("2027-03-16|primary|e"))], [2, ["x"], []], "keptLocksOf: the kept conflicts and the seeded locks");
+    eq(PUB.keptLocksOf(undefined), null, "...and null for a preview not built from a plan");
+    ok(fs.readFileSync(path.join(REPO, "scripts", "publish-preview.js"), "utf8").includes("pf = preflight(ctxInfo.ctx, plan, ctxInfo.notes, { allowOpen, keptLocks: keptLocksOf(preview.fromPlan) });"), "main() hands the preflight the kept locks of a --from-plan preview");
   }
 
   step("P41-I: private files - the signed-in rows, a plan and what is built from them stay out of every git checkout");
@@ -937,6 +987,17 @@ async function p41() {
     eq(PUB.privateFileProblems(Object.assign({}, inRepoReport, { signedIn: null }), pvPlain, null), [], "a plain preview (no signed-in rows, no plan) keeps the docs/ record default");
     ok(/--signed-in .* lies inside/.test(PUB.privateFileProblems(Object.assign({}, argsOut, { signedIn: path.join(REPO, "x.json") }), pvSigned, si).join(" ")), "a signed-in file inside the repo is refused");
     ok(/--preview .* lies inside/.test(PUB.privateFileProblems(Object.assign({}, argsOut, { signedIn: null, preview: path.join(REPO, "docs", "PREVIEW-x.json") }), pvPlan, null).join(" ")), "a private preview inside the repo is refused");
+    // the 11/30 re-review: a junction INSIDE a checkout pointing at a private folder is inside the checkout (git walks it as a
+    // folder of it): the path as written is read first, then its real target
+    const fakeTree = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41j-tree-"));
+    fs.mkdirSync(path.join(fakeTree, ".git"));
+    const privDir = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41j-priv-"));
+    let linked = false;
+    try { fs.symlinkSync(privDir, path.join(fakeTree, "priv"), "junction"); linked = true; } catch (e) { console.log("     (a junction cannot be made here: " + e.message + " - not exercised)"); }
+    if (linked) {
+      eq(LC.gitTreeOf(path.join(fakeTree, "priv", "p.md")), fakeTree, "a junction inside a checkout pointing outside it is inside the checkout");
+      eq(LC.gitTreeOf(path.join(privDir, "p.md")), null, "...the private folder itself is not");
+    }
     const pubSrc = fs.readFileSync(path.join(REPO, "scripts", "publish-preview.js"), "utf8");
     const iPriv = pubSrc.indexOf("privateFileProblems(args, preview, signedIn)"), iRead = pubSrc.indexOf("const live = await fetchLive(cfg);");
     ok(iPriv > 0 && iRead > iPriv, "main() checks the private files before its first database read");

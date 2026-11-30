@@ -2288,7 +2288,9 @@ node scripts/publish-preview.js --preview <json> --apply --workdir <linked dir> 
 *11/30 (Prompt 41, the Jan 4 - Apr 4 2027 publish): `--authorised YYYY-MM-DD` is required with `--apply` - the rows'
 `updated_by`, the snapshot's `created_by` and the audit row's `actor_name` carry `publish-preview (Faraz, <date>)` and the
 audit note names that authorisation (the 9/23 constants stay the 9/23 publish's record); a dry run without it writes SQL
-whose DO block raises first (`PUBLISH_DRY_RUN` - pasted into the SQL editor, it publishes nothing). `--signed-in` reads the
+whose DO block raises first (`PUBLISH_DRY_RUN` - pasted into the SQL editor, it publishes nothing), and so does a batch
+written while the plan or the preflight failed (`PUBLISH_REFUSED`: a dry run with `--authorised` that would refuse, a
+refused `--apply`). `--signed-in` reads the
 signed-in rows as above; it must be the very file the preview was built with (its sha256 equals `preview.signedIn.sha256`),
 its `read_at` the read's own timestamp, and a file read more than 24 h ago is warned about. `--allow-open` lists the slots
 the milestone may leave open for pick-ups - the preview's open list must equal it exactly (preflight (a)), and so must the
@@ -2300,8 +2302,11 @@ the rows). A calendar decided BEFORE the publish is converted with `scripts/prev
 --plan-sha256 <hex> [--keep-plan-locks] [--release-rejected]` - one function, `scripts/live-ctx.js convertPlan`
 (`test/publish.test.js` P41-H drives it): the plan's days become held rows over the live map (an unpublished range only),
 judged as this preflight judges them (the LIVE rows are the "already held" reading). A LOCKED plan slot is a claim the
-plan makes, not a fact on record: each conflict the rules list for it must be declared in the plan's `lockViolationsKept`
-and `--keep-plan-locks` given, else the run stops. An UNLOCKED plan slot the rules reject stops the run unless
+plan makes, not a fact on record: each conflict the rules list for it ON THE RESULT (after the release and the fill - a
+lock's conflict can come from an unlocked slot the release opens, or appear only once one is released) must be declared
+in the plan's `lockViolationsKept` and `--keep-plan-locks` given, else the run stops; and at the publish such a preview's
+lock conflicts pass preflight (b) only as far as the conversion kept them (`keptLocksOf` - one that appeared since, a
+vacation entered in between, fails it). An UNLOCKED plan slot the rules reject stops the run unless
 `--release-rejected`, which opens such slots ONE at a time - each time the one whose release leaves the fewest rejected,
 the latest day on a tie, so a cap or a run gives back only the slots over it - until none is rejected. `generate()` then
 runs with `{ fillOpenOnly: true }` - every held slot kept byte for byte, only the open slots filled - and its result is
