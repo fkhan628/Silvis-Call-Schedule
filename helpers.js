@@ -2613,11 +2613,16 @@ function suSetupIssues(input) {
   if (openP.length) out.push(openP.length + " open primary day(s) in the next 60 days (first " + fmtMD(openP[0]) + ")");
   return out;
 }
-// suMergePreview(current, preview, respectLocks) -> the schedule map with the
+// suMergePreview(current, preview, respectLocks, keepHeld?) -> the schedule map with the
 // generator's preview days applied. With respectLocks a slot that is locked in
 // the current map keeps its holder (the generator seeds locks itself; this is
 // the belt to its braces). Days outside the preview are untouched.
-function suMergePreview(current, preview, respectLocks) {
+// keepHeld (Prompt 41 review, 11/30): a fill-open-only preview keeps EVERY slot held
+// on file - locked or not, an external cover too - with its lock flag, and a day
+// that keeps one keeps its own source and note: the mode's promise holds at Accept
+// whatever reached the map after the run (Accept also refuses a stale preview -
+// suPreviewStaleDays - this is the belt to that).
+function suMergePreview(current, preview, respectLocks, keepHeld) {
   const next = Object.assign({}, current || {});
   Object.keys(preview || {}).forEach(day => {
     const p = preview[day] || emptyDayAssignment();
@@ -2625,11 +2630,56 @@ function suMergePreview(current, preview, respectLocks) {
     const a = Object.assign(emptyDayAssignment(), p);
     if (respectLocks && cur.primaryLocked && (cur.primary || cur.externalCover)) { a.primary = cur.primary; a.externalCover = cur.externalCover; a.primaryLocked = true; }
     if (respectLocks && cur.backupLocked && cur.backup) { a.backup = cur.backup; a.backupLocked = true; }
+    if (keepHeld) {
+      const heldP = !!(cur.primary || cur.externalCover), heldB = !!cur.backup;
+      if (heldP) { a.primary = cur.primary || null; a.externalCover = cur.externalCover || null; a.primaryLocked = !!cur.primaryLocked; }
+      if (heldB) { a.backup = cur.backup; a.backupLocked = !!cur.backupLocked; }
+      if (heldP || heldB) { a.source = cur.source === undefined ? a.source : cur.source; a.note = cur.note === undefined ? a.note : cur.note; }
+    }
     if (a.primary && a.primary === a.backup) a.backup = cur.backup === a.primary ? null : cur.backup;
     next[day] = a;
   });
   return next;
 }
+// suPreviewBase(map, start, end) -> { from, to, rows } (Prompt 41 review, 11/30, S1): a Generate preview is a decision
+// made over the rows of its run - those rows, kept with the preview, for every day of the months the range touches and a
+// week either side (monthly caps count the whole month; runs and weekend units cross the range's edges); rows[day] is the
+// assignment on file then, or null. null for a range that is not a range.
+// suPreviewStaleDays(base, current) -> [{ day, before, now }]: every day of the base whose row on file changed since -
+// holders, locks, source, external cover or note (sameDayAssignment: the row body, never version or updated_by) - or null
+// when there is no base (fail closed: a preview that carries none is treated as stale). Accept refuses a stale preview:
+// a claim, a trade, a hand edit or another device's write after the run is never overwritten by it.
+// suStaleDayChange({ before, now }, nameOf) -> "P Khan -> OPEN, B ..." or "locks, note or source changed" (the holders are
+// the same); suStaleDayText(c, nameOf) -> "12/24 (P Khan -> OPEN)". An external cover reads "<name> (external)".
+function suPreviewBase(map, start, end) {
+  if (!suIsIso(start) || !suIsIso(end) || end < start) return null;
+  const m = map || {};
+  const from = suAddDays(start.slice(0, 7) + "-01", -7);
+  const y = +end.slice(0, 4), mo = +end.slice(5, 7);
+  const lastOfMonth = fmt(new Date(y, mo, 0));
+  const to = suAddDays(lastOfMonth, 7);
+  const rows = {};
+  for (let d = from; d <= to; d = suAddDays(d, 1)) rows[d] = m[d] ? Object.assign(emptyDayAssignment(), m[d]) : null;
+  return { from, to, rows };
+}
+function suPreviewStaleDays(base, current) {
+  if (!base || !base.rows || typeof base.rows !== "object") return null;
+  const cur = current || {};
+  const out = [];
+  Object.keys(base.rows).sort().forEach(d => {
+    const before = base.rows[d] || null, now = cur[d] || null;
+    if (!sameDayAssignment(d, before, now)) out.push({ day: d, before: before ? Object.assign(emptyDayAssignment(), before) : null, now: now ? Object.assign(emptyDayAssignment(), now) : null });
+  });
+  return out;
+}
+function suStaleDayChange(c, nameOf) {
+  const b = (c && c.before) || emptyDayAssignment(), n = (c && c.now) || emptyDayAssignment();
+  const who = (a, role) => holderLabel(role === "primary" ? (a.primary || (a.externalCover ? "ext:" + a.externalCover : null)) : a.backup, nameOf);
+  const parts = [];
+  ["primary", "backup"].forEach(role => { if (who(b, role) !== who(n, role)) parts.push((role === "primary" ? "P " : "B ") + who(b, role) + " -> " + who(n, role)); });
+  return parts.length ? parts.join(", ") : "locks, note or source changed";
+}
+function suStaleDayText(c, nameOf) { return fmtMD(c.day) + " (" + suStaleDayChange(c, nameOf) + ")"; }
 // suSeedDayMerge(current, planRows, liveRows) -> { next, inserted, updated, skipped, changedDays }
 // Seed rows land only on days that are missing everywhere, or whose LIVE row
 // is still seed-owned (source "import" AND updated_by "seed") and whose
@@ -7603,7 +7653,7 @@ if (typeof module !== "undefined" && module.exports) {
     payRateNum, paySettingsFromRow, paySettingsToRow, payRatesChanged, payHolidaySet, payDayKind, payPrimaryDays, payForDay, payForMonth, payTotalsRows, payCsv, payMoney, payLogValidate, payReadFailureState, payViewState, payStateBeforeRead, payStateAfterRead, payRatesView, payErrorText, payLogAuditText,
     suIsIso, suAddDays, suDaysBetween, suMakeDate, suParseDateList, suCollapseDates, suNextMatchingDates,
     suHolidayCoverage, suHolidayCounts, suOpenPrimaryDays, suCoverageGlance, suAgeDays, suLastAssignedDay, suLastContiguousDay, suFirstOpenSlotDay, suLaterAssignedRanges, suLockedSlotChanges, suDerivesFromEast, suEastListsCached, suSetupIssues,
-    suMergePreview, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
+    suMergePreview, suPreviewBase, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
     fmt, parse, addD, monOf, getMondays, onVac, fmtMD, todayCentral, todayOrCentral, slotIsOpen,
     SHIFT_HANDOFF_HOUR, shiftClockCentral, shiftDayCentral, onCallNow, onCallNowMsg, myNextCallLine,
     GROUP_CALL_DEFAULTS, groupCallRules, groupCallTimeLabel, groupCallRuleSentence, groupCallNow, GROUP_CALL_SHARE_CSS, GROUP_CALL_PRINT_CSS,

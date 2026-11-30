@@ -637,7 +637,7 @@ function CallSchedule() {
   // --- Setup view state (Prompt 6 Slice E) ---
   // previewGen: a generator result shown on the calendar with a dashed outline;
   // NOTHING is written until acceptPreview (snapshot -> CAS sync -> publish dialog).
-  const [previewGen, setPreviewGen] = useState(null); // { schedule, diagnostics, start, end, seed, bestOf, respectLocks, ranAt, ms }
+  const [previewGen, setPreviewGen] = useState(null); // { schedule, diagnostics, base, start, end, seed, bestOf, respectLocks, fillOpenOnly, ranAt, ms }
   const [genBusy, setGenBusy] = useState(false);
   // Prompt 41 (11/30): "Fill open slots only" is ON by default - every held day of the range stays as it is; a full
   // regenerate (unlocked held days replaced) is the explicit untick, and Accept then takes REPLACE typed (acceptPreview)
@@ -3639,10 +3639,13 @@ function CallSchedule() {
     if (!isScheduler || isPublicMode) { showToast("Only the scheduler can change the schedule.", "error"); return false; }
     if (refuseUnreadDay()) return false; // review 9/28: an edit over the unread (empty) map would be CAS-written over the real row after recovery
     const before = schedule[day] || emptyDayAssignment();
-    // Prompt 41 (11/30): the editor sends the row it OPENED on (meta.base); a newer row on file means a claim, a trade or
-    // another device's edit landed while it was open - refuse rather than overwrite it without a word
-    if (meta && meta.base && !sameAssignment(day, meta.base, before)) {
-      showToast("This day changed while it was open (now primary " + holderLabel(before.primary, nameOf) + ", backup " + holderLabel(before.backup, nameOf) + ") - nothing was saved. Close it and open it again to edit the current row.", "error");
+    // Prompt 41 (11/30): the editor sends the row it OPENED on (meta.base); a newer row on file - a claim, a trade, another
+    // device's edit, a reload after a conflict - is refused rather than overwritten without a word. Its review (N4): the
+    // latest map is read too, not only the last render (a realtime row can land between the render and the click).
+    const latest = (scheduleRef.current || schedule)[day] || emptyDayAssignment();
+    const staleRow = meta && meta.base ? (!sameAssignment(day, meta.base, latest) ? latest : !sameAssignment(day, meta.base, before) ? before : null) : null;
+    if (staleRow) {
+      showToast("This day's row changed while the editor was open - " + suStaleDayText({ day, before: meta.base, now: staleRow }, nameOf) + ". Nothing was saved: close it and open it again to edit the row on file.", "error");
       return false;
     }
     const after = { ...emptyDayAssignment(), ...next };
@@ -4336,6 +4339,9 @@ function CallSchedule() {
       // the toast say so (helpers.js suDerivesFromEast / suEastListsCached, the readings of Setup's issue line).
       const eastListsMissing = suDerivesFromEast(surgeons, surgeonRules) && !suEastListsCached(eastFeedRows);
       const inputs = { ...ctxInputs, schedule: scheduleRef.current || schedule, rangeStart: start, rangeEnd: end };
+      // Prompt 41 review (11/30, S1): the rows this run reads, kept with the preview - Accept refuses the preview once any
+      // of them changed (helpers.suPreviewBase / suPreviewStaleDays: the months the range touches and a week either side)
+      const base = suPreviewBase(inputs.schedule, start, end);
       const runOpts = { seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, timeBudgetMs: 25000 };
       const t0 = Date.now();
       let res = null;
@@ -4352,7 +4358,7 @@ function CallSchedule() {
       const ms = Date.now() - t0;
       const dg = res.diagnostics || {};
       if (dg.warnings && dg.warnings.length) console.warn("generate warnings:", dg.warnings);
-      setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, eastListsMissing, start, end, seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, ranAt: new Date().toISOString(), ms, offersStale });
+      setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing, start, end, seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, ranAt: new Date().toISOString(), ms, offersStale });
       setGenOpts(p => ({ ...p, start, end, bestOf }));
       const sd = parse(start); setCalMonth(sd.getMonth()); setCalYear(sd.getFullYear());
       const open = (dg.uncovered || []).length;
@@ -4371,34 +4377,46 @@ function CallSchedule() {
   const acceptPreview = async () => {
     if (!isScheduler || !previewGen) return;
     const pv = previewGen;
-    // Merge first, write later: with "respect locks" off (or whenever the merge
-    // would replace a slot that is LOCKED on file) the scheduler confirms
-    // BEFORE anything is written - the CAS writes land for every viewer and
-    // the publish dialog's close button never rolls them back (finding safe-2).
     const cur = scheduleRef.current || schedule;
-    const next = suMergePreview(cur, pv.schedule, pv.respectLocks);
+    // Prompt 41 review (11/30, S1): a preview is a decision over the rows of its run. A claim, a trade, a hand edit or another
+    // device's write that landed on those days since is never overwritten by it - dialog or not (the dialog lists holder
+    // changes only: a cleared slot, a note or a lock edit is in neither list). Re-roll instead: it runs over the rows on
+    // file now and keeps every held day.
+    const stale = suPreviewStaleDays(pv.base, cur);
+    if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written"), "error"); return; }
+    // the fill-open-only promise holds at Accept too: every slot held on file stays (suMergePreview keepHeld)
+    const keepHeld = pv.fillOpenOnly === true;
+    const next = suMergePreview(cur, pv.schedule, pv.respectLocks, keepHeld);
     const lockedChanges = suLockedSlotChanges(cur, next);
     // RF2 a: a HELD but UNLOCKED slot (a manual / trade / claim / generated / import holder, or an external cover,
-    // not locked in that role) is regenerated by any run that is not fill-open-only - it is named before it is
-    // written, exactly like a locked one. One confirm covers both lists; Cancel writes nothing.
+    // not locked in that role) is regenerated by any run that is not fill-open-only - it is named before it is written.
     const heldChanges = suHeldUnlockedSlotChanges(cur, next);
-    // Prompt 41 (11/30): EVERY replaced held slot is named (no "and N more"), a hand edit (the day editor's manual /
-    // manual-external row) and a holiday-plan slot are marked, and replacing held or locked slots takes the word REPLACE
-    // typed (below) - one OK no longer regenerates a published period's hand edits.
-    const slotMark = (c) => { const src = String(((cur[c.day] || {}).source) || ""); return /^manual(-external)?$/.test(src) ? " (hand edit)" : /^holiday-plan-/.test(src) ? " (holiday plan)" : ""; }; // the day editor writes manual / manual-external (one literal of each, in saveDayEdit)
-    const handEdits = heldChanges.filter(c => slotMark(c) === " (hand edit)").length;
-    const heldText = (list) => `${list.length} held but unlocked assignment(s) will be replaced: ${list.map(c => `${fmtMD(c.day)} ${c.role === "primary" ? "P" : "B"} ${holderLabel(c.from, nameOf)} -> ${holderLabel(c.to, nameOf)}${slotMark(c)}`).join(", ")}${pv.fillOpenOnly ? "" : " (tick 'Fill open slots only' to keep every held day)"}.${handEdits ? ` ${handEdits} of them ${handEdits === 1 ? "is a hand edit" : "are hand edits"} (made in the day editor).` : ""}`;
-    if (!pv.respectLocks || lockedChanges.length || heldChanges.length || pv.offersStale) {
-      const first = lockedChanges[0];
-      const firstText = first ? ` (first: ${fmtMD(first.day)} ${first.role} ${holderLabel(first.from, nameOf)} -> ${holderLabel(first.to, nameOf)})` : "";
-      const lockedText = (!pv.respectLocks || lockedChanges.length) ? `This replaces ${lockedChanges.length} locked / published slot(s)${firstText}${pv.respectLocks ? "" : " - this preview was generated with 'respect locks' OFF"}.\n\n` : "";
+    // Prompt 41 (11/30) and its review: EVERY replaced slot is named, locked ones too; a day the day editor wrote (manual /
+    // manual-external) and a holiday-plan day are marked as DAYS (a row has one source for both roles); the counts and the
+    // warning come right after the instruction and the lists last (a browser may cut a long dialog short); replacing held
+    // or locked slots takes the word REPLACE typed - one OK no longer regenerates a published period's hand edits.
+    const dayMark = (c) => { const src = String(((cur[c.day] || {}).source) || ""); return /^manual(-external)?$/.test(src) ? " (hand-edited day)" : /^holiday-plan-/.test(src) ? " (holiday-plan day)" : ""; }; // the day editor writes manual / manual-external (one literal of each, in saveDayEdit)
+    const replaced = lockedChanges.concat(heldChanges);
+    const markedDays = (mark) => new Set(replaced.filter(c => dayMark(c) === mark).map(c => c.day)).size;
+    const handDays = markedDays(" (hand-edited day)"), planDays = markedDays(" (holiday-plan day)");
+    const slotText = (c) => `${fmtMD(c.day)} ${c.role === "primary" ? "P" : "B"} ${holderLabel(c.from, nameOf)} -> ${holderLabel(c.to, nameOf)}${dayMark(c)}`;
+    const replacing = replaced.length > 0;
+    if (!pv.respectLocks || replacing || pv.offersStale) {
+      const parts = [];
+      if (replacing) {
+        parts.push("Type REPLACE to replace these held slots (anything else writes nothing).");
+        const marked = [handDays ? handDays + " hand-edited day(s)" : "", planDays ? planDays + " holiday-plan day(s)" : ""].filter(Boolean).join(" and ");
+        parts.push(`This replaces ${lockedChanges.length} locked / published slot(s) and ${heldChanges.length} held but unlocked slot(s)${marked ? " - on " + marked : ""}.${pv.respectLocks ? "" : " This preview was generated with 'respect locks' OFF."}${pv.fillOpenOnly ? "" : " (Tick 'Fill open slots only' and re-run to keep every held day.)"}`);
+      } else if (!pv.respectLocks) parts.push("This preview was generated with 'respect locks' OFF; it replaces no held slot.");
       // U3c review: a preview generated while the offers / periods refresh was skipped (session lapsed) says so here too
-      const staleText = pv.offersStale ? `WARNING - this preview was generated while the offers may have been STALE (${pv.offersStale}); offered days may not have been placed first. Sign in again and re-run to be sure.\n\n` : "";
-      const replacing = !pv.respectLocks || lockedChanges.length > 0 || heldChanges.length > 0;
-      const msg = `${replacing ? "Type REPLACE to replace these held slots (anything else writes nothing).\n\n" : ""}${staleText}${lockedText}${heldChanges.length ? heldText(heldChanges) + "\n\n" : ""}The days are written for every viewer as soon as you continue; the publish dialog that follows only sends the office notice.${replacing ? "" : " Continue?"}`;
+      if (pv.offersStale) parts.push(`WARNING - this preview was generated while the offers may have been STALE (${pv.offersStale}); offered days may not have been placed first. Sign in again and re-run to be sure.`);
+      parts.push("The days are written for every viewer as soon as you continue; the publish dialog that follows only sends the office notice." + (replacing ? "" : " Continue?"));
+      if (lockedChanges.length) parts.push(`Locked / published slots replaced (${lockedChanges.length}): ${lockedChanges.map(slotText).join(", ")}`);
+      if (heldChanges.length) parts.push(`Held but unlocked slots replaced (${heldChanges.length}): ${heldChanges.map(slotText).join(", ")}`);
+      const msg = parts.join("\n\n");
       if (replacing) {
         const typed = prompt(msg, "");
-        if (typed !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }
+        if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }
       } else if (!confirm(msg)) { showToast("Nothing was written - the preview is kept.", "info"); return; }
     }
     setSaveStatus("Saving backup snapshot");
@@ -4408,18 +4426,21 @@ function CallSchedule() {
       setSaveStatus("");
       return;
     }
-    // Re-derive from the CURRENT map: a realtime row may have landed while the
-    // snapshot was in flight, and the merge must be over what is on file now.
-    if ((scheduleRef.current || schedule) !== cur) {
-      const cur2 = scheduleRef.current || schedule;
-      const next2 = suMergePreview(cur2, pv.schedule, pv.respectLocks);
-      const locked2 = suLockedSlotChanges(cur2, next2);
-      const held2 = suHeldUnlockedSlotChanges(cur2, next2);
-      if ((locked2.length > lockedChanges.length || held2.length > heldChanges.length) && prompt(`The schedule changed while the snapshot was saving: the merge now replaces ${locked2.length} locked / published slot(s) and ${held2.length} held but unlocked assignment(s). Type REPLACE to continue (anything else writes nothing).`, "") !== "REPLACE") { showToast("Nothing was written - the preview is kept.", "info"); setSaveStatus(""); return; }
-      return acceptMerged(pv, cur2, next2, snap);
+    // Re-derive from the CURRENT map: a row that landed on the preview's days while the snapshot was in flight makes it stale
+    // like any other - nothing more is written (review S3: comparing counts let a different set of slots through under one
+    // REPLACE). A row outside them leaves the merge as it was.
+    const cur2 = scheduleRef.current || schedule;
+    if (cur2 !== cur) {
+      const stale2 = suPreviewStaleDays(pv.base, cur2);
+      if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)"), "error"); setSaveStatus(""); return; }
+      return acceptMerged(pv, cur2, suMergePreview(cur2, pv.schedule, pv.respectLocks, keepHeld), snap);
     }
     return acceptMerged(pv, cur, next, snap);
   };
+  // The refusal of a stale preview, in words: which days changed and how (helpers.suStaleDayText), and what to do.
+  const previewStaleText = (stale, when, written) => stale === null
+    ? written + " - this preview carries no record of the rows it was generated over. Re-roll it (it keeps every held day) or Discard it."
+    : `${written} - this preview is out of date: ${stale.length} day(s) changed ${when}: ${stale.slice(0, 6).map(c => suStaleDayText(c, nameOf)).join("; ")}${stale.length > 6 ? "; and " + (stale.length - 6) + " more" : ""}. Re-roll it (it runs over the rows on file now and keeps every held day) or Discard it.`;
   const acceptMerged = async (pv, cur, next, snap) => {
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     pushUndo(cur, next);
@@ -4521,8 +4542,12 @@ function CallSchedule() {
     if (acc.conflicts.length) parts.push(`${acc.conflicts.length} planned slot(s) are already held differently on file and will be REPLACED:\n- ${conflictText(acc.conflicts).join("\n- ")}`);
     if (acc.keptNotes.length) parts.push(`Day notes kept as on file (the plan note is not added there): ${acc.keptNotes.map(k => fmtMD(k.day) + " \"" + String(k.note).slice(0, 60) + "\"").join("; ")}.`);
     if (acc.skipped.length) parts.push(`Left as on file: ${acc.skipped.map(s => s.unit + " (" + s.why + ")").join("; ")}.`);
-    parts.push(`${swap ? "Apply this swap" : "Accept the " + year + " holiday plan"}: lock ${acc.days.length} day(s) of ${acc.units.length} unit(s) (${acc.units.map(u => u.name).join(", ")}), both roles, for every viewer. A backup snapshot is saved first.${acc.conflicts.length ? " OK replaces the held slots listed above;" : ""} Cancel writes nothing.`);
-    if (!confirm(parts.join("\n\n"))) { showToast("Nothing was written - the plan is kept.", "info"); return false; }
+    parts.push(`${swap ? "Apply this swap" : "Accept the " + year + " holiday plan"}: lock ${acc.days.length} day(s) of ${acc.units.length} unit(s) (${acc.units.map(u => u.name).join(", ")}), both roles, for every viewer. A backup snapshot is saved first.${acc.conflicts.length ? " Typing REPLACE replaces the held slots listed above;" : ""} Cancel writes nothing.`);
+    // Prompt 41 review (S7): replacing held slots takes the word REPLACE typed here as in Generate's Accept - the instruction first
+    if (acc.conflicts.length) {
+      const typedHp = prompt("Type REPLACE to replace the held slots this plan changes (anything else writes nothing).\n\n" + parts.join("\n\n"), "");
+      if (String(typedHp == null ? "" : typedHp).trim() !== "REPLACE") { showToast("Nothing was written - the plan is kept" + (typedHp === null ? "." : " (REPLACE was not typed)."), "info"); return false; }
+    } else if (!confirm(parts.join("\n\n"))) { showToast("Nothing was written - the plan is kept.", "info"); return false; }
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("holiday_plan");
     if (!snap.ok) {
@@ -4537,7 +4562,10 @@ function CallSchedule() {
       rows = holidayPlanAcceptRows(year, plan, base, opts);
       const seen = new Set(acc.conflicts.map(c => c.day + "|" + c.role + "|" + c.from));
       const fresh = rows.conflicts.filter(c => !seen.has(c.day + "|" + c.role + "|" + c.from));
-      if (fresh.length && !confirm(`The schedule changed while the snapshot was saving - ${fresh.length} more planned slot(s) are now held differently:\n- ${conflictText(fresh).join("\n- ")}\n\nReplace them too?`)) { showToast("Nothing was written - the plan is kept.", "info"); setSaveStatus(""); return false; }
+      if (fresh.length) {
+        const typed2 = prompt(`Type REPLACE to replace these too (anything else writes no schedule day; the backup snapshot is already saved).\n\nThe schedule changed while the snapshot was saving - ${fresh.length} more planned slot(s) are now held differently:\n- ${conflictText(fresh).join("\n- ")}`, "");
+        if (String(typed2 == null ? "" : typed2).trim() !== "REPLACE") { showToast("No schedule day was written (the backup snapshot was saved) - the plan is kept.", "info"); setSaveStatus(""); return false; }
+      }
     }
     const next = { ...base, ...rows.rows };
     const changed = diffScheduleDays(base, next).filter(c => c.role === "primary" || c.role === "backup");
@@ -8694,7 +8722,7 @@ function CallSchedule() {
               {/* 10/30: the Why column's provenance is the scheduler's (the column is his only) */}
               {isScheduler && <div data-testid="openshifts-lastgen" data-mode={lastGenerate && typeof lastGenerate === "object" && lastGenerate.mode ? lastGenerate.mode : ""} data-fixed={lastGenerate && typeof lastGenerate === "object" && Number.isInteger(lastGenerate.fixedSlots) ? lastGenerate.fixedSlots : ""} style={{fontSize:11,color:T.muted,marginTop:4,lineHeight:1.5}}>
                 {lastGenerate && typeof lastGenerate === "object" && lastGenerate.at
-                  ? <>Why column: from the last Accept &amp; Publish on {new Date(lastGenerate.at).toLocaleString()}{lastGenerate.range && lastGenerate.range.start ? " over " + fmtMD(lastGenerate.range.start) + " - " + fmtMD(lastGenerate.range.end || lastGenerate.range.start) : ""} ({lastGenerate.mode === "fill-open-only" ? "fill open slots only" : "generate"}{Number.isInteger(lastGenerate.fixedSlots) ? ", " + lastGenerate.fixedSlots + " slot(s) fixed: locks, outside surgeons, claims and trades" : ""}){lastGenerate.carriedFrom ? "; earlier reasons kept for days outside that range" : ""}.</>
+                  ? <>Why column: from the last Accept &amp; Publish on {new Date(lastGenerate.at).toLocaleString()}{lastGenerate.range && lastGenerate.range.start ? " over " + fmtMD(lastGenerate.range.start) + " - " + fmtMD(lastGenerate.range.end || lastGenerate.range.start) : ""} ({lastGenerate.mode === "fill-open-only" ? "fill open slots only" : "generate"}{Number.isInteger(lastGenerate.fixedSlots) ? ", " + lastGenerate.fixedSlots + " slot(s) fixed: " + (lastGenerate.mode === "fill-open-only" ? "every held slot" : "locks, outside surgeons, claims and trades") : ""}){lastGenerate.carriedFrom ? "; earlier reasons kept for days outside that range" : ""}.</>
                   : <>Why column: no generate recorded yet - it fills after the next Accept &amp; Publish.</>}
               </div>}
               {claimSheet && (
@@ -11572,7 +11600,7 @@ function DayEditor(props) {
     if (evalBroken) { setHint("Eligibility check failed - saving is disabled until the rules evaluate again."); return; }
     if (!dirty) { onCancel(); return; }
     if (draft.primary && draft.primary === draft.backup) { setHint("Primary and backup must be different people."); return; }
-    if (stale) { setHint("This day changed while it was open - close it and open it again to edit the current row."); return; }
+    if (stale) { setHint("This day's row changed while the editor was open - close it and open it again to edit the row on file."); return; }
     onSave({ ...draft }, { overrides, base: opened });
   };
   React.useEffect(() => {
@@ -11875,12 +11903,13 @@ function DayEditor(props) {
         ) : null}
 
         {info && <div role="status" data-testid="editor-info" style={{fontSize:12,color:sub,fontWeight:600,marginBottom:8}}>{info}</div>}
-        {canEdit && stale && <div role="alert" data-testid="editor-stale" style={{fontSize:12,color:"#a83232",fontWeight:700,marginBottom:8}}>This day changed while it was open (a claim, a trade or another device) - Save is refused so the newer row is not overwritten. Close it and open it again to edit the current row.</div>}
         {canEdit && evalBroken && <div role="alert" data-testid="editor-eval-error" style={{fontSize:12,color:"#a83232",fontWeight:700,marginBottom:8}}>Eligibility check failed for {Array.from(new Set(evalErrors.map(o => o.name))).join(", ")}: {evalErrors[0].error} - saving is disabled until the rules evaluate again (reload the page; if it persists, tell the scheduler).</div>}
         {hint && <div role="status" data-testid="editor-hint" style={{fontSize:12,color:"#a83232",fontWeight:700,marginBottom:8}}>{hint}</div>}
         {/* Sticky footer: the Cancel / Save row stays in view while the dialog body scrolls (a phone showed it below the fold - Prompt 11);
             it pads by the iOS home-indicator inset like the painter sheets' footers (Prompt 16 A5). */}
         <div data-testid="editor-footer" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",position:"sticky",bottom:-16,background:panelBg,margin:"0 -18px -16px",padding:"8px 18px 12px",paddingBottom:`calc(${SAFE_AREA.bottom} + 12px)`,borderTop:"1px solid " + border}}>
+          {/* Prompt 41 review (N6): the stale line sits in the sticky footer beside Save, so a phone shows why Save is off */}
+          {canEdit && stale && <div role="alert" data-testid="editor-stale" style={{flexBasis:"100%",fontSize:12,color:THEME[dk ? "dark" : "light"].warnText,fontWeight:700}}>This day's row changed while the editor was open ({suStaleDayChange({ before: opened, now: { ...emptyDayAssignment(), ...(entry || {}) } }, nameOf)}) - Save is refused so the newer row is not overwritten. Close it and open it again to edit the row on file.</div>}
           {showTrade && (
             <button type="button" data-testid="editor-trade" data-suggested={tradePick && tradePick.to ? tradePick.to : undefined} onClick={() => onTrade(day, tradeLinkRole, tradePick || undefined)} style={canEdit ? {background:"none",border:"none",color:THEME[dk ? "dark" : "light"].accentText,fontSize:12,cursor:"pointer",fontFamily:font,textDecoration:"underline",padding:0,textAlign:"left"} : {...css.btn(false),padding:"7px 12px",fontSize:12,minHeight:36,textAlign:"left"}}>Propose a trade for this day{tradePick && tradePick.to ? " - suggested: " + tradePick.name : ""}</button>
           )}
@@ -12011,7 +12040,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
   const collapseFor = (id) => !!(surgeonRules && surgeonRules[id] && surgeonRules[id].holidayUnitCountsAsOneDay === true);
   const hasPreview = !!(preview && preview.schedule && Object.keys(preview.schedule).length);
   const sources = [{ key: "published", label: "Published", sched: schedule || {} }];
-  if (hasPreview && withPreview) sources.push({ key: "preview", label: "With preview", sched: suMergePreview(schedule || {}, preview.schedule, preview.respectLocks !== false) });
+  if (hasPreview && withPreview) sources.push({ key: "preview", label: "With preview", sched: suMergePreview(schedule || {}, preview.schedule, preview.respectLocks !== false, preview.fillOpenOnly === true) });
   const dg = preview && preview.diagnostics;
   const nMonths = range.months.length;
   // Prompt 12 J (9/22): TWO targets per surgeon - primary days and backup days. An explicit monthlyTarget
@@ -14275,7 +14304,7 @@ function PeriodsSection({ css, periods, offers, timeOff, roster, groupRules, tod
         <span style={{ flex: 1 }} />
         {!draft && <button type="button" data-testid="prd-new" onClick={openForm} disabled={busy} style={{ ...css.btn(true), padding: "5px 12px", fontSize: 11 }}>New period</button>}
       </div>
-      <p style={{ fontSize: 12, color: "#5B6B82", margin: "0 0 8px", lineHeight: 1.5 }}>A period is one generation window. Surgeons paint the dates they will cover any time ahead; the period's offers freeze on its close date (six weeks before it starts by default). "Generate this period" places what was offered first (offered days first, gaps by each surgeon's rules) over the period's range; a surgeon in "only these days" mode is never placed outside them; a "preferred days" surgeon's painted days are placed first, and until he reaches his fair share for the month Generate does not hold a day he did not paint against him - beyond his share he is kept to his painted days unless no colleague can reasonably take the slot (in each month where he painted at least one day of the period); his listed weeks, or the days he listed for a month, still stand - painting only adds days. The Generate preview lists every placement outside a surgeon's painted days ("Placed outside painted days"), below his share or beyond it. The roll call below is derived from what is on file - who painted days (offers inside the period) and who added vacations (time off overlapping it); everyone else is following their rules. Remind e-mails one surgeon the heads-up (enter vacations; painting days is optional).</p>
+      <p style={{ fontSize: 12, color: "#5B6B82", margin: "0 0 8px", lineHeight: 1.5 }}>A period is one generation window. Surgeons paint the dates they will cover any time ahead; the period's offers freeze on its close date (six weeks before it starts by default). "Generate this period" places what was offered first (offered days first, gaps by each surgeon's rules) over the period's range - into its OPEN slots while 'Fill open slots only' is on (the default: every held day stays; untick it in Generate to regenerate the unlocked held days, which Accept lists and asks you to type REPLACE for); a surgeon in "only these days" mode is never placed outside them; a "preferred days" surgeon's painted days are placed first, and until he reaches his fair share for the month Generate does not hold a day he did not paint against him - beyond his share he is kept to his painted days unless no colleague can reasonably take the slot (in each month where he painted at least one day of the period); his listed weeks, or the days he listed for a month, still stand - painting only adds days. The Generate preview lists every placement outside a surgeon's painted days ("Placed outside painted days"), below his share or beyond it. The roll call below is derived from what is on file - who painted days (offers inside the period) and who added vacations (time off overlapping it); everyone else is following their rules. Remind e-mails one surgeon the heads-up (enter vacations; painting days is optional).</p>
       {lead.next && <div data-testid="prd-lead-warn" data-kind="next-missing" style={{ ...css.warnBox, padding: "5px 9px", marginBottom: 8 }}>Create the next period (from {fmtMD(lead.next.from)}) - choices for it should close by {fmtMD(lead.next.closeBy)}{inWords(lead.next.daysToClose)} so the schedule can be built {closeW} weeks ahead.</div>}
       {draft && (
         <div data-testid="prd-form" style={{ border: "1px solid #c8d8e8", borderRadius: 8, padding: "10px 12px", marginBottom: 10, background: "#f8fbff" }}>
@@ -14374,7 +14403,7 @@ function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, preview, o
         <SuField label="End"><input data-testid="gen-end" type="date" value={end} onChange={e => setOpts(o => ({ ...o, end: e.target.value }))} style={inp} /></SuField>
         <SuField label="Candidates (N)"><input data-testid="gen-n" type="number" min="1" max="2000" value={opts.bestOf} onChange={e => setOpts(o => ({ ...o, bestOf: e.target.value }))} style={{ ...inp, width: 70 }} /></SuField>
         <SuField label="Seed" hint="blank = random; the run toast and the preview line show the seed used - type it here to reproduce a run"><input data-testid="gen-seed" type="text" value={opts.seed} onChange={e => setOpts(o => ({ ...o, seed: e.target.value }))} placeholder="random - the toast shows the seed" style={{ ...inp, width: 200, fontFamily: mono }} /></SuField>
-        <SuCheck testid="gen-respect-locks" label="respect locks" title="Off: locked, already-published slots in the range are regenerated too - Accept asks for confirmation before anything is written" checked={opts.respectLocks !== false} onChange={v => setOpts(o => ({ ...o, respectLocks: v }))} />
+        <SuCheck testid="gen-respect-locks" label="respect locks" title="Off (with 'Fill open slots only' off too): locked, already-published slots in the range are regenerated as well - Accept lists every one and asks you to type REPLACE before anything is written. With 'Fill open slots only' on (the default) every held slot stays, locked or not." checked={opts.respectLocks !== false} onChange={v => setOpts(o => ({ ...o, respectLocks: v }))} />
         <SuCheck testid="gen-fill-open-only" label="Fill open slots only (keep every held day)" title="On: every slot that already has a holder - locked or not - stays exactly as it is and only OPEN slots are filled (the mode the command-line preview used). Off: unlocked held slots inside the range are regenerated - Accept lists every one and asks you to type REPLACE before anything is written. On by default." checked={opts.fillOpenOnly === true} onChange={v => setOpts(o => ({ ...o, fillOpenOnly: v }))} />
         <button data-testid="gen-run" onClick={() => onRun({ ...opts, start, end })} disabled={busy || !rulesImported} style={{ ...css.btn(true), padding: "6px 16px", marginBottom: 8, opacity: (busy || !rulesImported) ? 0.6 : 1 }}>{busy ? "Generating" : "Run"}</button>
         {/* Prompt 16 B9 (a): the busy line says where the run is - the worker keeps the page usable; the inline run blocks it. */}

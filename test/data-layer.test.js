@@ -4415,50 +4415,96 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.deepStrictEqual(heldList({ "2026-11-03": mk("s1", null, false, false) }, {}), [{ day: "2026-11-03", role: "primary", from: "s1", to: null }]);
     assert.deepStrictEqual(heldList({}, { "2026-11-03": mk("s1", null, false, false) }), [], "a day new in next has no held holder in current");
   });
-  check("RF2 a: acceptPreview builds the held-but-unlocked list from the merged map, confirms it BEFORE the snapshot (Cancel aborts, nothing written), keeps the locked sentence, and re-checks both lists after the snapshot", () => {
+  check("RF2 a: acceptPreview builds the held-but-unlocked list from the merged map, gates it BEFORE the snapshot (Cancel aborts, nothing written), lists the locked slots too, and treats a row that lands while the snapshot saves as a stale preview", () => {
     const fn = src.indexOf("const acceptPreview = async () => {");
     const end = src.indexOf("const acceptMerged = async", fn);
     assert.ok(fn > 0 && end > fn, "acceptPreview / acceptMerged not found");
     const body = src.slice(fn, end);
     assert.ok(body.includes("const heldChanges = suHeldUnlockedSlotChanges(cur, next);"), "heldChanges from suHeldUnlockedSlotChanges(cur, next)");
     assert.ok(body.includes("const lockedChanges = suLockedSlotChanges(cur, next);"), "the locked list stays");
-    assert.ok(body.includes("if (!pv.respectLocks || lockedChanges.length || heldChanges.length || pv.offersStale) {"), "one confirm gate over both lists (U3c review 9/23: a preview stamped offersStale joins the same gate)");
-    assert.ok(body.includes("held but unlocked assignment(s) will be replaced: "), "the confirm names and lists the held but unlocked assignments");
-    assert.ok(body.includes("This replaces ${lockedChanges.length} locked / published slot(s)"), "the locked sentence is unchanged");
-    assert.ok(body.includes('${pv.fillOpenOnly ? "" : " (tick \'Fill open slots only\' to keep every held day)"}'), "RF2 review fix: the checkbox pointer is appended only when the preview did NOT run fill-open-only (fail-before: unconditional)");
-    assert.ok(!body.includes("more` : \"\"} (tick 'Fill open slots only'"), "RF2 review fix: the unconditional pointer is gone");
-    const gate = body.indexOf("if (!confirm(msg))"), snap = body.indexOf('snapshots.capture("generate_publish")');
-    assert.ok(gate > 0 && snap > gate, "the confirm precedes the snapshot capture (nothing is written on Cancel)");
-    assert.ok(body.includes("const held2 = suHeldUnlockedSlotChanges(cur2, next2);") && body.includes("held2.length > heldChanges.length"), "the post-snapshot re-derivation re-checks the held list too");
+    assert.ok(body.includes("const replaced = lockedChanges.concat(heldChanges);") && body.includes("const replacing = replaced.length > 0;") && body.includes("if (!pv.respectLocks || replacing || pv.offersStale) {"), "one gate over both lists (U3c review 9/23: a preview stamped offersStale joins it); replacing = an actual locked or held change");
+    assert.ok(body.includes("Held but unlocked slots replaced (${heldChanges.length}): ${heldChanges.map(slotText).join(\", \")}"), "the dialog lists the held but unlocked slots");
+    assert.ok(body.includes("Locked / published slots replaced (${lockedChanges.length}): ${lockedChanges.map(slotText).join(\", \")}"), "Prompt 41 review S2: ...and the locked ones, every one (it named the first only)");
+    assert.ok(body.includes("${pv.fillOpenOnly ? \"\" : \" (Tick 'Fill open slots only' and re-run to keep every held day.)\"}"), "RF2 review fix: the checkbox pointer only when the preview did NOT run fill-open-only");
+    const gate = body.indexOf("} else if (!confirm(msg)) {"), snap = body.indexOf('snapshots.capture("generate_publish")');
+    assert.ok(gate > 0 && snap > gate, "the plain confirm (stale offers, or respect locks off with nothing replaced) precedes the snapshot capture");
+    const after = body.slice(snap);
+    assert.ok(after.includes("const stale2 = suPreviewStaleDays(pv.base, cur2);") && after.includes('if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)"), "error"); setSaveStatus(""); return; }'), "Prompt 41 review S3: a row landing on the preview's days while the snapshot saves refuses the preview - the full statement, its return included");
+    assert.ok(!after.includes("length > heldChanges.length") && !after.includes("length > lockedChanges.length"), "...and no count comparison is left (a different set of slots could pass under one REPLACE)");
   });
-  check("Prompt 41 (11/30) keep-edits guard: Generate keeps every held day by default; replacing held or locked slots takes REPLACE typed and names every slot, hand edits marked; a day editor whose day changed while it was open refuses Save", () => {
+  check("Prompt 41 (11/30) keep-edits guard and its review: Generate keeps every held day by default; Accept refuses a stale preview; replacing held or locked slots takes REPLACE typed, names every slot and marks hand-edited and holiday-plan DAYS, counts first; a day editor whose row changed refuses Save", () => {
     const fn = src.indexOf("const acceptPreview = async () => {"), end = src.indexOf("const acceptMerged = async", fn);
     const body = src.slice(fn, end);
     // the default
     assert.ok(src.includes("respectLocks: true, fillOpenOnly: true });"), "Fill open slots only is on by default");
     assert.strictEqual(src.split("fillOpenOnly: false").length - 1, 0, "no fillOpenOnly: false default left anywhere");
-    // every replaced slot named - no cap - and the marks
-    assert.ok(body.includes("${list.map(c => `${fmtMD(c.day)}") && !body.includes("list.slice(0, 8)") && !/and \$\{list\.length - 8\} more/.test(body), "the held list names every slot (no 'and N more')");
-    assert.ok(body.includes('return /^manual(-external)?$/.test(src) ? " (hand edit)" : /^holiday-plan-/.test(src) ? " (holiday plan)" : "";'), "hand edits and holiday-plan slots are marked");
-    assert.ok(body.includes("const handEdits = heldChanges.filter(c => slotMark(c) === \" (hand edit)\").length;"), "the hand edits are counted");
-    // the typed word, before any write
-    assert.ok(body.includes("const replacing = !pv.respectLocks || lockedChanges.length > 0 || heldChanges.length > 0;"), "replacing = respect locks off, a locked change or a held change");
-    const pr = body.indexOf('const typed = prompt(msg, "");'), tw = body.indexOf('if (typed !== "REPLACE") {'), snap = body.indexOf('snapshots.capture("generate_publish")');
-    assert.ok(pr > 0 && tw > pr && snap > tw, "the REPLACE prompt and its refusal come before the snapshot capture (nothing is written on any other answer)");
-    assert.ok(body.includes('"Type REPLACE to replace these held slots (anything else writes nothing).\\n\\n"'), "the dialog opens with the instruction (a long list cannot push it out of view)");
-    assert.ok(body.includes('} else if (!confirm(msg)) {'), "a stale-offers-only warning keeps its plain confirm");
-    assert.ok(body.includes('&& prompt(`The schedule changed while the snapshot was saving: the merge now replaces') && body.includes('Type REPLACE to continue (anything else writes nothing).`, "") !== "REPLACE")'), "the post-snapshot re-check takes REPLACE too");
-    // the day editor: the base it opened on goes to saveDayEdit; stale = the row on file differs from it
+    // review S1: the preview keeps the rows its run read; Accept refuses a stale one before any dialog or write
+    assert.ok(src.includes("const base = suPreviewBase(inputs.schedule, start, end);") && src.includes("setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing,"), "runGenerate keeps the rows it read with the preview");
+    const st = body.indexOf("const stale = suPreviewStaleDays(pv.base, cur);"), stRef = body.indexOf('if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written"), "error"); return; }');
+    const firstDialog = Math.min(...["prompt(msg", "confirm(msg"].map(x => body.indexOf(x)).filter(i => i >= 0));
+    assert.ok(st > 0 && stRef > st && stRef < firstDialog && stRef < body.indexOf("snapshots.capture("), "a stale preview, or one without a base, is refused - the full statement, its return included - before any dialog or write");
+    assert.ok(body.includes("const keepHeld = pv.fillOpenOnly === true;") && body.includes("const next = suMergePreview(cur, pv.schedule, pv.respectLocks, keepHeld);") && body.includes("suMergePreview(cur2, pv.schedule, pv.respectLocks, keepHeld)"), "a fill-open-only preview keeps every held slot at Accept, in both merges");
+    assert.ok(src.includes("suMergePreview(schedule || {}, preview.schedule, preview.respectLocks !== false, preview.fillOpenOnly === true)"), "the 'With preview' view merges as Accept does");
+    // every replaced slot named - no cap at the call site - and the DAY marks
+    const dlg = body.slice(0, body.indexOf("snapshots.capture("));
+    assert.ok(dlg.includes("${heldChanges.map(slotText).join") && dlg.includes("${lockedChanges.map(slotText).join") && !/(lockedChanges|heldChanges|replaced)\.slice\(/.test(dlg) && !/ more`/.test(dlg), "every slot named, locked and held (no slice, no 'and N more')");
+    assert.ok(body.includes('return /^manual(-external)?$/.test(src) ? " (hand-edited day)" : /^holiday-plan-/.test(src) ? " (holiday-plan day)" : "";'), "hand-edited and holiday-plan DAYS are marked (a row has one source for both roles)");
+    // review S4: the instruction, the counts, the warning, then the lists
+    const pInstr = body.indexOf('parts.push("Type REPLACE to replace these held slots (anything else writes nothing).");'), pCounts = body.indexOf("This replaces ${lockedChanges.length} locked / published slot(s) and ${heldChanges.length} held but unlocked slot(s)"), pWarn = body.indexOf("The days are written for every viewer"), pLocked = body.indexOf("Locked / published slots replaced ("), pHeld = body.indexOf("Held but unlocked slots replaced (");
+    assert.ok(pInstr > 0 && pCounts > pInstr && pWarn > pCounts && pLocked > pWarn && pHeld > pLocked, "the dialog runs: the instruction, the counts, the warning, then the lists (a browser may cut a long dialog short) " + JSON.stringify([pInstr, pCounts, pWarn, pLocked, pHeld]));
+    // the typed word, before any write; whitespace trimmed (review N7)
+    const pr = body.indexOf('const typed = prompt(msg, "");'), tw = body.indexOf('if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }'), snap = body.indexOf('snapshots.capture("generate_publish")');
+    assert.ok(pr > 0 && tw > pr && snap > tw, "the REPLACE prompt and its refusal - the full statement, its return included - come before the snapshot capture");
+    // the day editor
     assert.ok(src.includes("const stale = norm({ ...emptyDayAssignment(), ...(entry || {}) }) !== norm(opened);"), "DayEditor: stale = the row on file differs from the one it opened on");
     assert.ok(src.includes("onSave({ ...draft }, { overrides, base: opened });"), "DayEditor: Save sends the base");
-    assert.ok(src.includes('if (stale) { setHint("This day changed while it was open - close it and open it again to edit the current row."); return; }'), "DayEditor: save() refuses a stale draft itself");
-    assert.ok(src.includes('{canEdit && stale && <div role="alert" data-testid="editor-stale"'), "DayEditor: the stale line");
+    const sv = src.indexOf("  const save = () => {"), svEnd = src.indexOf("onSave({ ...draft }, { overrides, base: opened });", sv);
+    assert.ok(sv > 0 && svEnd > sv && src.slice(sv, svEnd).includes("if (stale) { setHint(\"This day's row changed while the editor was open - close it and open it again to edit the row on file.\"); return; }"), "DayEditor: save() refuses a stale draft itself - the full statement, before onSave");
+    const foot = src.indexOf('<div data-testid="editor-footer"'), staleLine = src.indexOf('{canEdit && stale && <div role="alert" data-testid="editor-stale"');
+    assert.ok(foot > 0 && staleLine > foot && staleLine - foot < 900 && src.split('data-testid="editor-stale"').length === 2, "review N6: the stale line sits at the top of the sticky footer, beside Save - one copy");
+    assert.ok(src.includes("({suStaleDayChange({ before: opened, now: { ...emptyDayAssignment(), ...(entry || {}) } }, nameOf)})"), "review N5: the line says what changed");
     const sd = src.slice(src.indexOf("const saveDayEdit = "), src.indexOf("const proposeTradeForDay"));
-    const g = sd.indexOf("if (meta && meta.base && !sameAssignment(day, meta.base, before)) {");
-    const b4 = sd.indexOf("const before = schedule[day] || emptyDayAssignment();");
+    const b4 = sd.indexOf("const before = schedule[day] || emptyDayAssignment();"), lt = sd.indexOf("const latest = (scheduleRef.current || schedule)[day] || emptyDayAssignment();"), g = sd.indexOf("const staleRow = meta && meta.base ? "), gi = sd.indexOf("if (staleRow) {");
     const firstWrite = Math.min(...["pushUndo(", "setSchedule(", "logAudit("].map(x => sd.indexOf(x)).filter(i => i >= 0));
-    assert.ok(b4 > 0 && g > b4 && g < firstWrite, "saveDayEdit refuses a stale base after reading the row on file and before any write (guard " + g + ", first write " + firstWrite + ")");
-    assert.ok(sd.slice(g, sd.indexOf("const after = ", g)).includes("return false;"), "...and returns false (the editor stays open)");
+    assert.ok(b4 > 0 && lt > b4 && g > lt && gi > g && gi < firstWrite, "saveDayEdit reads the rendered row and the latest map (review N4), then refuses a stale base before any write " + JSON.stringify([b4, lt, g, gi, firstWrite]));
+    assert.ok(sd.slice(gi, sd.indexOf("const after = ", gi)).includes("return false;\n    }"), "...and its refusal returns false (the editor stays open)");
+  });
+  check("Prompt 41 review (S1, S5): the stale readings run - helpers.suPreviewBase / suPreviewStaleDays / suStaleDayChange, suMergePreview keepHeld, and saveDayEdit's staleRow line lifted verbatim", () => {
+    const D = "2027-01-05";
+    const row = (p, b, x) => Object.assign(H.emptyDayAssignment(), { primary: p, backup: b }, x || {});
+    const base = H.suPreviewBase({ [D]: row("s1", "s2"), "2026-12-24": row("s3", "s4"), "2027-02-20": row("s5", "s6") }, "2027-01-04", "2027-01-31");
+    assert.deepStrictEqual([base.from, base.to, Object.keys(base.rows).length], ["2026-12-25", "2027-02-07", 45], "the base: the months the range touches and a week either side");
+    assert.ok(base.rows[D].primary === "s1" && base.rows["2027-01-06"] === null && !("2026-12-24" in base.rows) && !("2027-02-20" in base.rows), "rows on file then, null where none, nothing beyond the window");
+    assert.deepStrictEqual(H.suPreviewStaleDays(base, { [D]: row("s1", "s2") }), [], "nothing changed -> not stale");
+    const cases = [
+      ["a claim on an open slot", { [D]: row("s1", "s2"), "2027-01-06": row("s4", null) }, ["2027-01-06"]],
+      ["a cleared slot", { [D]: row(null, "s2") }, [D]],
+      ["a lock-only edit", { [D]: row("s1", "s2", { primaryLocked: true }) }, [D]],
+      ["a note-only edit", { [D]: row("s1", "s2", { note: "x" }) }, [D]],
+      ["a row on the window's last day", { [D]: row("s1", "s2"), "2027-02-07": row("s2", null) }, ["2027-02-07"]]
+    ];
+    cases.forEach(([what, cur, days]) => assert.deepStrictEqual(H.suPreviewStaleDays(base, cur).map(c => c.day), days, what + " is a change"));
+    assert.deepStrictEqual(H.suPreviewStaleDays(base, { [D]: row("s1", "s2"), "2027-02-08": row("s2", null) }), [], "a row beyond the window is not");
+    assert.strictEqual(H.suPreviewStaleDays(null, {}), null, "no base -> null (fail closed: the caller refuses)");
+    const names = { s1: "Khan", s2: "Burchett", s4: "Philip" }, nameOf = id => names[id] || id;
+    assert.strictEqual(H.suStaleDayText({ day: D, before: row("s1", "s2"), now: row(null, "s2") }, nameOf), "1/5 (P Khan -> OPEN)");
+    assert.strictEqual(H.suStaleDayChange({ before: row(null, "s2", { externalCover: "Atwell" }), now: row("s4", "s2") }, nameOf), "P Atwell (external) -> Philip");
+    assert.strictEqual(H.suStaleDayChange({ before: row("s1", "s2"), now: row("s1", "s2", { backupLocked: true }) }, nameOf), "locks, note or source changed");
+    const cur = { [D]: row("s1", null, { source: "manual", note: "n" }), "2027-01-06": row(null, null), "2027-01-07": row(null, "s2", { externalCover: "Atwell" }) };
+    const pv = { [D]: row("s3", "s4", { source: "generated" }), "2027-01-06": row("s3", "s4", { source: "generated" }), "2027-01-07": row("s3", "s4", { source: "generated" }) };
+    const kept = H.suMergePreview(cur, pv, true, true), plain = H.suMergePreview(cur, pv, true);
+    assert.deepStrictEqual([kept[D].primary, kept[D].backup, kept[D].source, kept[D].note], ["s1", "s4", "manual", "n"], "keepHeld: the held primary stays with its day's source and note; the open backup takes the preview's");
+    assert.deepStrictEqual([kept["2027-01-07"].primary, kept["2027-01-07"].externalCover, kept["2027-01-07"].backup], [null, "Atwell", "s2"], "keepHeld: an external cover and a held backup stay");
+    assert.deepStrictEqual([kept["2027-01-06"].primary, kept["2027-01-06"].backup], ["s3", "s4"], "keepHeld: an open day takes the preview");
+    assert.deepStrictEqual([plain[D].primary, plain[D].source], ["s3", "generated"], "without keepHeld an unlocked held slot is replaced (the full regenerate)");
+    const sd = src.slice(src.indexOf("const saveDayEdit = "), src.indexOf("const proposeTradeForDay"));
+    const i0 = sd.indexOf("const staleRow = "), line = sd.slice(i0, sd.indexOf("\n", i0));
+    const staleRowOf = new Function("sameAssignment", "day", "meta", "latest", "before", line + "\nreturn staleRow;");
+    const same = H.sameDayAssignment;
+    assert.strictEqual(staleRowOf(same, D, { base: row("s1", "s2") }, row("s1", "s2"), row("s1", "s2")), null, "a fresh base saves");
+    assert.strictEqual(staleRowOf(same, D, { base: row("s1", "s2") }, row("s6", "s2"), row("s1", "s2")).primary, "s6", "the latest map differs (a realtime row not rendered yet) -> refused with that row");
+    assert.strictEqual(staleRowOf(same, D, { base: row("s1", "s2") }, row("s1", "s2"), row("s1", "s5")).backup, "s5", "the rendered row differs -> refused");
+    assert.ok(staleRowOf(same, D, { base: row("s1", "s2") }, row("s1", "s2", { primaryLocked: true }), row("s1", "s2", { primaryLocked: true })) !== null, "a lock-only change is a change");
   });
   check("RF2 b: daySyncBusyRef counts the unresolved syncScheduleDays runs (+1 on enqueue, -1 when the run settles); the keepalive flush skips ONLY its schedule_days leg while the count is > 0, re-arms the pending payload and still runs the blob leg", () => {
     assert.ok(src.includes("const daySyncBusyRef = useRef(0);"), "daySyncBusyRef declared as a counter");
@@ -4482,7 +4528,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(!/\breturn\b/.test(guardBlock), "the skip never returns (the blob leg below still runs)");
     assert.ok(guardBlock.includes("schedule_days leg skipped"), "the skip is logged, never silent");
   });
-  check("RF2 c: GeneratePanel has the 'Fill open slots only' checkbox (default off) wired to generate({ fillOpenOnly }), re-roll keeps it, the meta line names it, the Seed placeholder says where the seed shows, and the run toast / meta line show the seed", () => {
+  check("RF2 c: GeneratePanel has the 'Fill open slots only' checkbox (on by default since Prompt 41, 11/30) wired to generate({ fillOpenOnly }), re-roll keeps it, the meta line names it, the Seed placeholder says where the seed shows, and the run toast / meta line show the seed", () => {
     assert.ok(src.includes('<SuCheck testid="gen-fill-open-only" label="Fill open slots only (keep every held day)"'), "checkbox");
     assert.ok(src.includes("checked={opts.fillOpenOnly === true} onChange={v => setOpts(o => ({ ...o, fillOpenOnly: v }))}"), "checkbox state");
     assert.ok(src.includes('useState({ start: "", end: "", bestOf: 200, seed: "", respectLocks: true, fillOpenOnly: true })'), "default ON since Prompt 41 (11/30) - a full regenerate is the explicit untick");
@@ -6366,7 +6412,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(rg.includes('const offersStale = ov.verdict === "stale" ? ov.why : null;') && rg.includes("ranAt: new Date().toISOString(), ms, offersStale });"), "stale rides on previewGen.offersStale");
       assert.ok(rg.includes('WARNING: the offers may be stale (" + offersStale + ") - sign in again and re-run before accepting.'), "the run toast warns");
       assert.ok(src.includes('{preview.offersStale && <span data-testid="gen-preview-offers-warning" role="alert"'), "the preview header shows the warning");
-      assert.ok(src.includes("if (!pv.respectLocks || lockedChanges.length || heldChanges.length || pv.offersStale) {") && src.includes("const staleText = pv.offersStale ? `WARNING - this preview was generated while the offers may have been STALE (${pv.offersStale}); offered days may not have been placed first. Sign in again and re-run to be sure.\\n\\n` : \"\";"), "Accept & Publish forces the confirm and names the stale offers");
+      assert.ok(src.includes("if (!pv.respectLocks || replacing || pv.offersStale) {") && src.includes("if (pv.offersStale) parts.push(`WARNING - this preview was generated while the offers may have been STALE (${pv.offersStale}); offered days may not have been placed first. Sign in again and re-run to be sure.`);"), "Accept & Publish forces the confirm and names the stale offers");
       assert.ok(src.includes("    runGenerate({ ...genOpts, start, end });\n  };") && !/const generatePeriod = [\s\S]*?safeBuildContext/.test(src.slice(src.indexOf("const generatePeriod ="), src.indexOf("const generatePeriod =") + 600)), "'Generate this period' goes through runGenerate (one gate)");
     });
   }
@@ -11418,7 +11464,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(gate > 0 && unread > gate && rows > unread, `gate=${gate} unread=${unread} rows=${rows}`);
       assert.strictEqual(hpCount(HP, "onAcceptPlan={acceptHolidayPlan}"), 1, "acceptHolidayPlan is reached from the card only");
     });
-    check("P25 pins: Accept order - ONE confirm (breaks + replaced slots, Cancel writes nothing) BEFORE the snapshot; snapshots.capture('holiday_plan') BLOCKS on failure before the map moves; the re-derivation after the snapshot; then pushUndo / setSchedule / syncScheduleDays(next); the audit row AFTER the sync", () => {
+    check("P25 pins: Accept order - ONE confirm, or the REPLACE prompt when held slots are replaced (breaks + replaced slots; nothing written otherwise), BEFORE the snapshot; snapshots.capture('holiday_plan') BLOCKS on failure before the map moves; the re-derivation after the snapshot; then pushUndo / setSchedule / syncScheduleDays(next); the audit row AFTER the sync", () => {
       const cf = acc.indexOf('if (!confirm(parts.join("\\n\\n"))) { showToast("Nothing was written - the plan is kept.", "info"); return false; }');
       const snap = acc.indexOf('const snap = await snapshots.capture("holiday_plan");');
       const fail1 = acc.indexOf("if (!snap.ok) {");
@@ -11431,9 +11477,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(cf > 0 && snap > cf && fail1 > snap && failRet > fail1 && rederive > failRet && undo > rederive && set > undo && sync > set && audit > sync, JSON.stringify({ cf, snap, fail1, failRet, rederive, undo, set, sync, audit }));
       assert.ok(acc.slice(fail1, failRet).includes("NOTHING was locked"), "the blocked capture says nothing was locked");
       assert.ok(acc.includes("This plan BREAKS ${breaks.length} rule(s)") && acc.includes("will be REPLACED") && acc.includes("Cancel writes nothing."), "the confirm names the broken rules and the replaced slots");
-      assert.ok(acc.includes("const fresh = rows.conflicts.filter(") && acc.includes("Replace them too?"), "a conflict that appeared while the snapshot was saving asks again");
+      assert.ok(acc.includes("const fresh = rows.conflicts.filter(") && acc.includes("const typed2 = prompt(`Type REPLACE to replace these too") && acc.includes('if (String(typed2 == null ? "" : typed2).trim() !== "REPLACE") { showToast("No schedule day was written (the backup snapshot was saved) - the plan is kept.", "info"); setSaveStatus(""); return false; }'), "a conflict that appeared while the snapshot was saving asks again - REPLACE typed (Prompt 41 review S7), its refusal returns");
+      const hpPr = acc.indexOf('const typedHp = prompt("Type REPLACE to replace the held slots this plan changes (anything else writes nothing).'), hpRef = acc.indexOf('if (String(typedHp == null ? "" : typedHp).trim() !== "REPLACE") { showToast("Nothing was written - the plan is kept" + (typedHp === null ? "." : " (REPLACE was not typed)."), "info"); return false; }');
+      assert.ok(acc.includes("if (acc.conflicts.length) {") && hpPr > 0 && hpRef > hpPr && hpRef < snap, "Prompt 41 review S7: replacing held slots takes REPLACE typed - the prompt and its full refusal before the snapshot");
       assert.strictEqual(hpCount(acc, "snapshots.capture("), 1, "one snapshot");
-      assert.strictEqual(hpCount(acc, "confirm("), 2, "the one confirm + the post-snapshot re-ask");
+      assert.strictEqual(hpCount(acc, "confirm("), 1, "the one confirm when no held slot is replaced");
+      assert.strictEqual(hpCount(acc, "prompt("), 2, "...and the two REPLACE prompts (before the snapshot and after it)");
     });
     check("P25 pins: the CAS write path only - the merged map goes through syncScheduleDays (per-day CAS on version, the wipe guard, the conflict reload); no direct fetch / db write / day-row helper, no wipe grant", () => {
       assert.strictEqual(hpCount(acc, "syncScheduleDays("), 1, "one sync");
@@ -16840,7 +16889,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(i > 0 && j > i, "runGenerate");
       const at = rg.indexOf("const eastListsMissing = suDerivesFromEast(surgeons, surgeonRules) && !suEastListsCached(eastFeedRows);");
       assert.ok(at > rg.indexOf("setGenBusy(true);") && at < rg.indexOf("const inputs = { ...ctxInputs,"), "read once per run, after the refusals, before the inputs are built");
-      assert.ok(rg.includes("diagnostics: dg, eastListsMissing, start, end, seed, bestOf,"), "the preview is stamped");
+      assert.ok(rg.includes("diagnostics: dg, base, eastListsMissing, start, end, seed, bestOf,"), "the preview is stamped");
       assert.ok(rg.includes('${eastListsMissing ? " WARNING: the East week lists are not in the East feed cache - only published and stated East weeks were derived. Refresh in Setup > East feed and re-run before accepting." : ""}`, offersStale || eastListsMissing ? "error" : open ? "info" : "success");'), "the run toast warns, tone error");
       assert.ok(src.includes('{preview.eastListsMissing && <span data-testid="gen-preview-lists-warning" role="alert"') && src.indexOf('data-testid="gen-preview-lists-warning"') > src.indexOf('data-testid="gen-preview-offers-warning"') && src.indexOf('data-testid="gen-preview-lists-warning"') < src.indexOf('data-testid="gen-reroll"'), "the preview header shows it, beside the offers warning and before Accept");
       const hs = read34("helpers.js");
