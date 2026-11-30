@@ -11988,7 +11988,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // Per seed surgeon, verbatim.
     // pin moved deliberately 10/10: Burchett withdrew 1/9-1/10 and 1/16-1/17/2027 (withdrawn 10/10) - s2's seed vacations 5 -> 3.
     const SEED_LINES = {
-      s1: P23_S1_LINES.slice(0, 5).concat(["Holidays: Never covers Christmas (primary or backup); the standing East call also rules out Christmas primary."]),
+      // pin moved deliberately 11/30 (the seed record of Prompt 41 decision 4): the seed's Khan carries his backup target 10 and
+      // the East-day switch - the Limits line ends with the target's words, the East line with the switch's (P23_S1_LINES, the
+      // Prompt 23 fixture without either, keeps the old two lines)
+      s1: P23_S1_LINES.slice(0, 3).concat([
+        "Limits: At most 3 primary days in a row (a holiday unit counts as one), 4 in any role (soft); soft limit 7 primary days a month (the group's); target 10 backup days a month (fewer when away - not below the equal share, nor below the number itself when that is lower).",
+        "East / Davenport: East call days block primary (shifts in East backup weeks count); the East forecast stands in while Davenport is unpublished; on East call every year: Christmas (12/24, 12/25); a backup on an East call day carries no run, rest or weekend-shape penalty and is left out of his other days' run, rest and back-to-back counts.",
+        "Holidays: Never covers Christmas (primary or backup); the standing East call also rules out Christmas primary."]),
       s2: [
         "Availability: Only the listed days in Oct 2026 (primary), Nov-Dec 2026 (both roles).",
         "Primary: Only the 2nd/4th Mon, the 1st Tue, the 2nd/4th Wed and Fri-Sun.",
@@ -12394,17 +12400,22 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // rules.js drops its overrides and standing days, so the switch has nothing to read there (both pinned at the end of
       // this check); the bare clause said the opposite. s1 (East blocks primary) reads the clause bare, as before.
       const NOROLE = " (no effect while East call days block no role)";
+      // pin moved deliberately 11/30 (the seed record of Prompt 41 decision 4): the seed's s1 carries the switch ON, so the
+      // baseline is the seed's rules with the key taken off (plain), and the seed's own s1 line is the line WITH the words
       for (const id of ["s1", "s5"]) {
-        const was = east(seed.surgeonRules[id]);
-        assert.ok(was && !was.includes(FREE), id + ": the seed carries no switch");
+        const plain = JSON.parse(JSON.stringify(seed.surgeonRules[id])); delete plain.eastFeed.backupFreeOnEastDays;
+        const was = east(plain);
+        assert.ok(was && !was.includes(FREE), id + ": without the key the East line carries no switch words");
+        assert.strictEqual(seed.surgeonRules[id].eastFeed.backupFreeOnEastDays, id === "s1" ? true : undefined, id + ": the seed carries the switch on for s1 only (Khan's, since 11/30)");
         const sef = seed.surgeonRules[id].eastFeed, noRole = !(sef.eastBlocksPrimary || sef.eastBlocksBackup);
         assert.strictEqual(noRole, id === "s5", id + ": fixture - s1's East feed blocks a role, s5's blocks none");
-        const withIt = JSON.parse(JSON.stringify(seed.surgeonRules[id])); withIt.eastFeed.backupFreeOnEastDays = true;
-        assert.strictEqual(east(withIt), was.replace(/\.$/, "") + "; " + FREE + (noRole ? NOROLE : "") + ".", id + ": the seed line plus the new words");
-        const off = JSON.parse(JSON.stringify(seed.surgeonRules[id])); off.eastFeed.backupFreeOnEastDays = false;
-        assert.deepStrictEqual(lines(off), lines(seed.surgeonRules[id]), id + ": false reads exactly as the seed, every line");
+        const withIt = JSON.parse(JSON.stringify(plain)); withIt.eastFeed.backupFreeOnEastDays = true;
+        assert.strictEqual(east(withIt), was.replace(/\.$/, "") + "; " + FREE + (noRole ? NOROLE : "") + ".", id + ": the plain line plus the new words");
+        if (id === "s1") assert.strictEqual(east(seed.surgeonRules[id]), east(withIt), "s1: the seed's own East line is the line with the words");
+        const off = JSON.parse(JSON.stringify(plain)); off.eastFeed.backupFreeOnEastDays = false;
+        assert.deepStrictEqual(lines(off), lines(plain), id + ": false reads exactly as without the key, every line");
         // only the East line moves
-        assert.deepStrictEqual(lines(withIt).filter(l => !l.startsWith("East")), lines(seed.surgeonRules[id]).filter(l => !l.startsWith("East")), id + ": no other line moved");
+        assert.deepStrictEqual(lines(withIt).filter(l => !l.startsWith("East")), lines(plain).filter(l => !l.startsWith("East")), id + ": no other line moved");
       }
       // the East feed off: rules.js never applies the switch (it needs the East feature) - the line says only that the feed is off
       assert.strictEqual(east({ eastFeed: { enabled: false, eastBlocksPrimary: true, backupFreeOnEastDays: true } }), "East / Davenport: East feed off.");
@@ -12684,7 +12695,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         s6: ["availabilityMode", "availableWindows", "daysPerWindowWeek", "weekendStyle", "weekendBlockPenalty", "maxConsecutiveDays", "handoffPartnerRequired"],
       };
       // the merged seed (review fixes 10/1): Khan with Prompt 23's keys and Prompt 25's Christmas opt-out; backup fields last
-      want.s1 = ["availabilityMode", "weekdays", "hardNeverWeekdays", "weekendStyle", "primaryContribution", "standaloneFriday", "noLoneWeekendDay", "weekendCap", "maxConsecutiveDays", "maxConsecutiveAnyRole", "holidayUnitCountsAsOneDay", "monthlyCap", "eastFeed", "holidaysOff"];
+      // pin moved deliberately 11/30 (the seed record of Prompt 41 decision 4): his backup target 10 uses the Monthly target field
+      want.s1 = ["availabilityMode", "weekdays", "hardNeverWeekdays", "weekendStyle", "primaryContribution", "standaloneFriday", "noLoneWeekendDay", "weekendCap", "maxConsecutiveDays", "maxConsecutiveAnyRole", "holidayUnitCountsAsOneDay", "monthlyCap", "monthlyTarget", "eastFeed", "holidaysOff"];
       // pin moved deliberately 10/11: Prompt 32 Khan's and Acton's monthlyCap null reads the group default - the same as no key -
       // so the Monthly cap field counts as unused for them (Burchett's { primary: 7 } and Fierce's 14 still use it)
       want.s1 = want.s1.filter(id => id !== "monthlyCap"); want.s3 = want.s3.filter(id => id !== "monthlyCap");
@@ -12764,7 +12776,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(SRC.includes('<option value="__blank">' + H.SU_RULE_VALUE_WORDS.weekendBlockPenalty[""] + "</option>"), "the penalty's blank option");
       // Nit: a null the field does not read (monthlyTarget: null = no key) asks nothing; a null the engine reads still asks
       assert.strictEqual(H.suRuleRemoveConfirm(f("monthlyTarget"), { monthlyTarget: null }, "X"), null, "monthlyTarget: null is the same as no key");
-      assert.strictEqual(H.suRuleRemoveConfirm(f("monthlyTarget"), S.s1, "Khan"), null, "Khan's monthlyTarget: null");
+      // pin moved deliberately 11/30 (the seed record of Prompt 41 decision 4): Khan's target is { backup: 10 } now - Remove asks
+      assert.strictEqual(H.suRuleRemoveConfirm(f("monthlyTarget"), S.s1, "Khan"), 'Remove the rule "Monthly target" for Khan? This deletes: backup 10.', "Khan's monthlyTarget { backup: 10 }: Remove names what goes");
       assert.strictEqual(H.suRuleRemoveConfirm(f("weekendBlockPenalty"), { weekendBlockPenalty: null }, "X"), null, "rules.js reads a null penalty as none");
       assert.strictEqual(H.suRuleRemoveConfirm(f("maxMajorHolidays"), { holidayRules: { maxMajorHolidays: null }, preferences: { maxMajorHolidays: 2 } }, "X"), 'Remove the rule "Most major holidays in 12 months" for X? This deletes: most major holidays (older place) 2.', "the unread null is not an item; the older place still is");
       // pin moved deliberately 10/11: Prompt 32 monthlyCap null = the group default = no key (was "no cap over the group default - still

@@ -537,7 +537,7 @@ runs), `test/data-layer.test.js` "10/18 rest between stretches", `test/importer.
 **The East-day switch (Faraz 11/22, Prompt 37; rules doc §3 Khan, §8 item 32) — `eastFeed.backupFreeOnEastDays`.** A
 generic per-surgeon key, read only when exactly `true` (`P.backupFreeOnEast`; any other value is ignored, one that is
 neither a boolean nor null with a `ctx.warnings` entry); off for everyone until Setup sets it (Khan's is on since 2026-11-30 -
-Prompt 41 decision 4, beside his backup number 10; the seed follows in its own record change). `rdBackupFreeOn(P, day)` answers
+Prompt 41 decision 4, beside his backup number 10; the seed carries it since the same day). `rdBackupFreeOn(P, day)` answers
 whether a day is one of his own East CALL days on which the switch acts: a published busy day of any kind
 (`P.eastBusy`, the overrides applied) or a standing day, with his East feature enabled - never a forecast day. In the
 app it acts only for a feed that blocks primary and not backup (second review 11/22): `ctxInputs`, the preview
@@ -567,7 +567,7 @@ second review the assume-slot leg at a limit of 2, the rest rule's after side an
 `test/generator-regression.js` (seed-level November - December runs with the switch on and a milestone-range run
 with a number beside it: `checkRun` with the style exemption restated, no positive-weight soft on his East-day
 backups, every long-run term of his other days restated from the schedule without his East-day backups, and an
-explicit `false` byte-identical to the seed's own run).
+explicit `false` byte-identical to the run without the key - the seed carries it on since 11/30).
 
 Every rule must be expressible in `call_schedule_data.data.surgeonRules` and editable in Setup — no surgeon-specific
 `if (name === "Philip")` in code. Fierce's derivation and Khan's East dependency are generic features
@@ -3002,8 +3002,8 @@ client and engine only — no SQL, RLS, edge function, pay, trade or `?public=1`
   `weights`; members `weightedShare`, `fillClip`, `makeupPrimary`; tallies `weighted`, `weightedShare`). The Generate panel's
   shares head prints the weighted level, its table *Fill clip P / B* and *W share*; the tallies table *Weighted* and *W share*.
 - **An explicit backup target (Faraz 11/22, Prompt 37; rules doc §3 Khan, §6, §8 item 32).** `monthlyTarget: { backup: N }`
-  (Khan's is 10 since 2026-11-30 - Prompt 41 decision 4, written by SQL the way Setup writes it; the seed follows in its own
-  record change).
+  (Khan's is 10 since 2026-11-30 - Prompt 41 decision 4, written by SQL the way Setup writes it; the seed carries it since the
+  same day, and `checkRun` restates it on every seed run - its `SEED_BT`, with a fixture's `extraTarget` over it).
   `rules.js backupTargetFor(ctx, id, month, inPlay)` is the ONE reading of the number - `{ asked, days, away, target }`,
   target = N × (the days counted that he is not away) ÷ days to 0.1, away = `P.vacation` (the days `eligibility()`
   refuses as time off; an East call day is not one) - called by `genTargets` and by the Totals card (a page global
@@ -3032,7 +3032,8 @@ client and engine only — no SQL, RLS, edge function, pay, trade or `?public=1`
   solution by hand, then a number below, above and at the share, a prorated number, two members, both numbers on one
   member, a number above his fill clip, numbers above the slots), the "Prompt 37 backup-target fixture" (a made-up
   month: no target, 20, 9, 5, a surgeon outside the pool, a hard backup cap, ten days of the month only, held days
-  in play) and seed-level runs through `checkRun`, whose `extraTarget` leg restates the number, the share and the
+  in play) and seed-level runs through `checkRun`, whose target leg (the seed's own numbers since 11/30, a fixture's
+  `extraTarget` over them, `{ id: null }` for none) restates the number, the share and the
   re-fill on its own (January - March with away days; two members; the milestone range with the switch, which ends
   three days into January; the October fill-open-only range); `test/rules.test.js` "rules.backupTargetFor".
 - **Over the soft limit** (`rules.js overSoftLimitDays` / `overSoftLimitMonths`, the one reading). A primary day is over when

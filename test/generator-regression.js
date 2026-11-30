@@ -382,8 +382,18 @@ eq(IDS.map((id) => { const c = R.monthlyCapFor(ctx, id); return { primary: c.pri
 // Targets (9/22, Prompt 12 J - equal-share fairness): nobody has a numeric target; Khan and Sarkar carry an
 // explicit null, which since J reads "equal share" for a pool member (Khan) and "window target" for the
 // windows surgeon (Sarkar) - never a neutral term and never "no target".
+// pin moved deliberately 11/30 (the seed record of Prompt 41 decision 4): Khan carries an explicit BACKUP target, { backup: 10 } -
+// Setup data since 11/30, in the seed so a seed apply keeps it; still no PRIMARY number for anyone. Sarkar keeps her explicit null.
 IDS.forEach((id) => ok(typeof SR[id].monthlyTarget !== "number", "seed: " + CODE[id] + " has a numeric target"));
-eq([KHAN, SARKAR].every((id) => "monthlyTarget" in SR[id] && SR[id].monthlyTarget === null), true, "seed: Khan and Sarkar explicit null target");
+eq([SR[KHAN].monthlyTarget, "monthlyTarget" in SR[SARKAR] && SR[SARKAR].monthlyTarget === null], [{ backup: 10 }, true], "seed: Khan's backup target 10, Sarkar's explicit null");
+ok(IDS.every((id) => !SR[id].monthlyTarget || typeof SR[id].monthlyTarget !== "object" || SR[id].monthlyTarget.primary === undefined), "seed: no primary number anywhere (Khan's object carries backup only)");
+// The explicit backup numbers and East-day switches the seed carries (Prompt 41 decision 4 - the seed record, 11/30): checkRun
+// restates both on every run by default, and a fixture's extraTarget / extraEastFree goes over them ({ id: null } = none for
+// that member). A switch's East call days are the ones this file hands the generator (KHAN_BUSY); his standing Christmas days
+// are also East call days for rules.js, but he opted out of Christmas (holidaysOff), so he never holds them.
+const SEED_BT = {}; IDS.forEach((id) => { const mt = SR[id].monthlyTarget; if (mt && typeof mt === "object" && typeof mt.backup === "number") SEED_BT[id] = { backup: mt.backup }; });
+const SEED_EAST_FREE = {}; IDS.forEach((id) => { const ef = SR[id].eastFeed; if (ef && ef.enabled !== false && ef.backupFreeOnEastDays === true) SEED_EAST_FREE[id] = new Set(id === KHAN ? KHAN_BUSY : []); });
+eq([SEED_BT, Object.keys(SEED_EAST_FREE)], [{ [KHAN]: { backup: 10 } }, [KHAN]], "seed: Khan's backup number 10 and his East-day switch are the only ones (checkRun restates both on every seed run)");
 // J: the equal-share pool = active roster entries with poolMember !== false, no availableWindows and no roster
 // type "external" (the windows surgeon is outside the pool; her window primaries come off the pool's slots).
 const POOL = IDS.filter((id) => SR[id].poolMember !== false && !(Array.isArray(SR[id].availableWindows) && SR[id].availableWindows.length) && (seed.roster.find((r) => r.id === id) || {}).type !== "external");
@@ -620,15 +630,18 @@ function checkFixedViolations(D, label) {
 
 /* ------------------------------------------------------- the checks */
 // deep: also compare diagnostics.tallies[id].range run lengths with runLengths() (every R4 run + the bestOf-200 run).
-function checkRun(out, range, seedNo, deep, extraRows, extraVac, extraHome, extraOffers, extraTarget, extraEastFree) { // extraTarget (Prompt 37): { id: { backup: N } } - an explicit backup target a fixture run set on a pool member (the seed carries none); extraEastFree (Prompt 37): { id: Set<day> } - the East call days of a member whose fixture run turned eastFeed.backupFreeOnEastDays on (a backup holding made only of such days is no style mismatch); extraRows (W): dated rows a fixture run appended to the seed's;
+function checkRun(out, range, seedNo, deep, extraRows, extraVac, extraHome, extraOffers, extraTarget, extraEastFree) { // extraTarget (Prompt 37): { id: { backup: N } } - an explicit backup target a fixture run set on a pool member, over the seed's own (SEED_BT - Khan's 10 since 11/30), { id: null } = none; extraEastFree (Prompt 37): { id: Set<day> } - the East call days of a member whose run has eastFeed.backupFreeOnEastDays on, over the seed's own (SEED_EAST_FREE - Khan's since 11/30), { id: null } = off (a backup holding made only of such days is no style mismatch); extraRows (W): dated rows a fixture run appended to the seed's;
   // extraVac (Prompt 15): { id: Set<day> } - a derived East vacation (unreviewed / away range) restated as a vacation
   // extraHome (Prompt 15 x WF, found rebasing the water-filled share onto East vacations 9/23): { id: Set<day> } - a HOME range
   // the fixture handed him (east-clear: OR-day rule lifted + a PRIMARY bonus). Only the quality-1 pin below reads it.
   CUR.range = range.name; CUR.seed = seedNo; CUR.day = "-";
   const vacHas = (id, d) => VAC[id].has(d) || !!(extraVac && extraVac[id] && extraVac[id].has(d));
+  // 11/30 (the seed record of Prompt 41 decision 4): the seed's own numbers and switches by default, a fixture's over them
+  const TGT = Object.assign({}, SEED_BT, extraTarget || {}); Object.keys(TGT).forEach((id) => { if (!TGT[id]) delete TGT[id]; });
+  const EFREE = Object.assign({}, SEED_EAST_FREE, extraEastFree || {}); Object.keys(EFREE).forEach((id) => { if (!EFREE[id]) delete EFREE[id]; });
   // Prompt 37 (Faraz 11/22), restated: with eastFeed.backupFreeOnEastDays a BACKUP holding of a weekend unit whose every
   // day is one of the member's East call days carries no style term, so it needs no fallback flag (item 11, both halves)
-  const eastFreeHolding = (v, present, role, id) => { if (role !== B || !extraEastFree || !extraEastFree[id]) return false; const held = present.filter((x) => holder(v, x, role) === id); return held.length > 0 && held.every((x) => extraEastFree[id].has(x)); };
+  const eastFreeHolding = (v, present, role, id) => { if (role !== B || !EFREE[id]) return false; const held = present.filter((x) => holder(v, x, role) === id); return held.length > 0 && held.every((x) => EFREE[id].has(x)); };
   // extraOffers (Prompt 14 P2 x WF, found rebasing offers onto the water-filled share 9/23): call_offers rows a fixture run
   // handed the generator. An offer is a dated available row for its date and role(s): it lifts the weekday pattern (W)
   // and the whitelist-month / available-weeks lists on its own date - the per-date lift restated below. Since 10/18 that is
@@ -985,7 +998,7 @@ function checkRun(out, range, seedNo, deep, extraRows, extraVac, extraHome, extr
     // his HARD backup cap is the cap.
     const BT = {};
     POOL.forEach((id) => {
-      const t = extraTarget && extraTarget[id];
+      const t = TGT[id];
       if (!t) return;
       const md = monthDays(m), play = md.filter((d) => (d >= range.start && d <= range.end) || baseHolder(d, B) !== null);
       const away = play.filter((d) => vacHas(id, d)).length, n = Math.min(t.backup, md.length), cap = clipB(id);
@@ -1165,9 +1178,11 @@ function checkRun(out, range, seedNo, deep, extraRows, extraVac, extraHome, extr
     // other 5 pool members' clips fill the 28 slots at level 7), 5 below the primary level, so the weighted fill targets him at
     // wP / wB = 2 backups per missing primary above the backup share: 3.3 + 2 x 5 = 13.3. His 8 locked backups now sit BELOW
     // it and the generator gives him more (a member short of primaries makes it up in backups - Faraz 10/11, DESIGN "Generator" 4)
-    // (these literals are the November with NO explicit backup number; a fixture run that sets one - Prompt 37's extraTarget -
-    // moves the backup level and his weighted backup target, and the restated line below still checks them)
-    if (!extraTarget) eq([nov.primaryShare, nov.backupShare, NF.fillClip.primary, NF.allowedPrimary, NF.backupTarget], [7, 3.3, 2, 2, 13.3], "Fierce November (Prompt 32 step 2): level 7 P / 3.3 B, his primary fill clip 2 (allowed 2), backup target 13.3");
+    // (the first literals are the November with NO explicit backup number; a run with one moves the backup level and his weighted
+    // backup target, and the restated line below still checks them. Review 11/30: the seed carries Khan's 10, so every seed run
+    // reads the second literals - his 9.7 November backups leave the level 1.3 and Fierce 1.3 + 2 x (7 - 2) = 11.3)
+    if (!Object.keys(TGT).length) eq([nov.primaryShare, nov.backupShare, NF.fillClip.primary, NF.allowedPrimary, NF.backupTarget], [7, 3.3, 2, 2, 13.3], "Fierce November (Prompt 32 step 2): level 7 P / 3.3 B, his primary fill clip 2 (allowed 2), backup target 13.3");
+    else if (JSON.stringify(TGT) === JSON.stringify(SEED_BT)) eq([nov.primaryShare, nov.backupShare, NF.fillClip.primary, NF.allowedPrimary, NF.backupTarget], [7, 1.3, 2, 2, 11.3], "Fierce November with the seed's number (Khan 10): level 7 P / 1.3 B, his primary fill clip 2 (allowed 2), backup target 11.3");
     else eq([nov.primaryShare, NF.fillClip.primary, NF.allowedPrimary], [7, 2, 2], "Fierce November with an explicit backup number elsewhere: the PRIMARY side is the no-number November's (level 7, his fill clip 2)");
     eq(NF.backupTarget, round1(Math.min(NF.fillClip.backup, LEVEL["2026-11"].backup + (SW.primary / SW.backup) * (LEVEL["2026-11"].primary - LEVEL["2026-11"].p[FIERCE]))), "Fierce November backup target = the backup share + 2 per missing primary (" + LEVEL["2026-11"].backup + " + 2 x (" + LEVEL["2026-11"].primary + " - " + LEVEL["2026-11"].p[FIERCE] + "))");
     ok(NF.lockedHeld.backup < NF.backupTarget, "Fierce November (Prompt 32 step 2): his 8 locked backups sit below his weighted backup target " + NF.backupTarget);
@@ -1691,7 +1706,12 @@ const soleCandidatePrimaries = (out, id, m) => monthDays(m).filter((d) => d >= R
   // pin re-derived 10/11: Prompt 32 step 2 - the target this bound reads is now Khan's WEIGHTED backup target: November 3.25 ->
   // 3.3 (he sits on the primary level 7, so he carries the backup share at that level) + December 6.2 (equal primaries -> the
   // plain backup share) = 9.5 (was 5.8 + 6.2 = 12): the bound is 1.5 x 9.5 = 14.25 (was 18) - tighter, the same 1.5x
-  eq(kb.target.backup, 9.5, "Khan's Nov-Dec weighted backup target (Prompt 32 step 2): 3.3 + 6.2");
+  // pin moved deliberately 11/30 (the seed record of Prompt 41 decision 4): the seed carries his backup number 10, above his
+  // weighted share in both months (3.3 / 6.2 - the shares above), so the number counts: November 10 x 29 / 30 = 9.7 (R2
+  // starts 11/2 and 11/1 holds no backup on the base schedule: 29 days in play; no away day of his) + December 10 = 19.7; the
+  // bound below is 1.5 x 19.7
+  eq(["2026-11", "2026-12"].map((m) => { const n = DB.impliedTargets.months[m].members[KHAN].backupOverride; return [n.asked, n.days, n.away, n.prorated, n.share, n.target, n.counted]; }), [[10, 30, 0, 9.7, 3.3, 9.7, 29], [10, 31, 0, 10, 6.2, 10, undefined]], "Khan's backup number in November and December (his note): 10 over the days in play, above his share in both");
+  eq(kb.target.backup, 19.7, "Khan's Nov-Dec backup target with the seed's number: 9.7 + 10 (without it the weighted shares, 3.3 + 6.2 = 9.5)");
   // Prompt 32 step 2 (DESIGN "Generator" 9): the milestone preview's over-soft-limit days, observed (seed 1, bestOf 200) and
   // restated in checkRun: Acton's 8th November primary is his locked 11/18 (all eight are locks), Khan's 8th is the generated
   // 11/30 - both against the group's soft 7; nobody is over it in December. Who takes such a day is step 4's tie-break.
@@ -1705,7 +1725,9 @@ const soleCandidatePrimaries = (out, id, m) => monthDays(m).filter((d) => d >= R
     eq(daysList(RANGES[1].start, "2026-11-30").filter((d) => holder(bigView, d, P) === ACTON && holder(INPUT, d, P) !== ACTON), [], "milestone preview: the run gives Acton no November primary (his eight are the import's locks)");
     eq(R.overSoftLimitDays(ctx, bigView, "2026-11-01", "2026-12-31").map((o) => CODE[o.id] + " " + o.day + " #" + o.count), ["BDA 2026-11-18 #8", "FAK 2026-11-30 #8"], "milestone preview: the whole-schedule reading (the calendar badge) still names Acton's held 11/18");
   }
-  ok(kb.backup <= 1.5 * kb.target.backup, "Khan holds " + kb.backup + " backups in Nov-Dec against a backup target of " + kb.target.backup + " - more than 1.5x, the backup sink is back");
+  // review 11/30: with his number the target is 19.7, and 1.5x of it (29.6) no longer catches the sink this pin was written for
+  // (21 backups against a share near 9) - he may hold at most 2 backups over his number in this run (he holds 17)
+  ok(kb.backup <= kb.target.backup + 2, "Khan holds " + kb.backup + " backups in Nov-Dec against a backup target of " + kb.target.backup + " - more than 2 over it, the backup sink is back");
   // WF (9/23): the target is the water-filled share, never floored at the locked days, so a member whose locks already
   // exceed it (Acton's 8 locked November primaries against a level near 5.6) cannot come down to it - the tolerance is
   // read above max(target, locked): generated days beyond that floor, less the sole-candidate days, at most 3; and no
@@ -2820,7 +2842,7 @@ const OSL_WHOLE = { n: 0 };
   eq(W_STATS.forbiddenNoRow, 0, "P15: still no placement anywhere on a hardNeverWeekdays day without a row or a home day");
 
   // ---- Prompt 37 (Faraz 11/22) on the seed: an explicit backup target for Khan, Jan-Mar, with away ranges ----
-  // The seed carries no target (Faraz picks the number in Setup), so these runs set one on a copy of the seed's rules and
+  // The seed carries Khan's 10 since 11/30 (Prompt 41 decision 4); these runs set their own number - or null - on a copy of the seed's rules and
   // give him three made-up away ranges of Mon-Thu days (weekdays only, like the P15 pin above: his weekend blocks stay as
   // they are) - 4 days of January, 8 of February, none of March. checkRun restates everything with its extraTarget leg (the
   // proration by his away days, the share he never falls below, the others re-sharing at their unchanged primary shares)
@@ -2834,7 +2856,8 @@ const OSL_WHOLE = { n: 0 };
     const p37Days = P37_AWAY.reduce((a, r) => a.concat(daysList(r.start, r.end)), []), p37Vac = { [KHAN]: new Set(p37Days) };
     ok(p37Days.length === 12 && p37Days.every((d) => !isWeekend(d) && !lockedIn(d, P) && !lockedIn(d, B) && !isHoliday(d)), "P37 fixture: the away ranges are 12 ordinary Mon-Thu days (no lock, no holiday)");
     const p37Rows = P37_AWAY.map((r) => ({ person_id: KHAN, start: r.start, end: r.end, decision: "away" }));
-    const p37Ctx = (target, label) => evCtx({ [KHAN]: P37_AWAY }, p37Rows, label, target === null ? null : (inp) => { inp.surgeonRules[KHAN] = Object.assign({}, inp.surgeonRules[KHAN], { monthlyTarget: target }); });
+    // 11/30: the seed carries Khan's { backup: 10 }, so the no-target run sets monthlyTarget null itself (and checkRun is told so)
+    const p37Ctx = (target, label) => evCtx({ [KHAN]: P37_AWAY }, p37Rows, label, (inp) => { inp.surgeonRules[KHAN] = Object.assign({}, inp.surgeonRules[KHAN], { monthlyTarget: target }); });
     const monthsR3 = ["2027-01", "2027-02", "2027-03"], khanB = (out) => daysList(R3.start, R3.end).filter((d) => out.schedule[d].backup === KHAN).length;
     const seenBefore = { months: BT_SEEN.months, binding: BT_SEEN.binding };
     [1, 2].forEach((sd) => {
@@ -2843,7 +2866,7 @@ const OSL_WHOLE = { n: 0 };
       const oLo = GEN.generate(p37Ctx({ backup: 2 }, "P37 backup 2"), R3.start, R3.end, { seed: sd, bestOf: BEST_OF[2] });
       const oHi = GEN.generate(p37Ctx({ primary: null, backup: 14 }, "P37 backup 14"), R3.start, R3.end, { seed: sd, bestOf: BEST_OF[2] });
       [o0, oLo, oHi].forEach((o) => p37Days.forEach((d) => ok(o.schedule[d].primary !== KHAN && o.schedule[d].backup !== KHAN, "P37: Khan holds " + d + " although he is away that day")));
-      checkRun(o0, R3, sd, false, null, p37Vac);
+      checkRun(o0, R3, sd, false, null, p37Vac, undefined, undefined, { [KHAN]: null });
       checkRun(oLo, R3, sd, false, null, p37Vac, undefined, undefined, { [KHAN]: { backup: 2 } });
       checkRun(oHi, R3, sd, false, null, p37Vac, undefined, undefined, { [KHAN]: { backup: 14 } });
       CUR.range = "P37 backup-target fixture Jan-Mar"; CUR.seed = sd;
@@ -2917,10 +2940,12 @@ const OSL_WHOLE = { n: 0 };
   // "Nothing (East penalties, the weekend cap, run limits) may keep his backups off those days." With the switch on a
   // generated backup of his on an East call day carries none of the five shape softs in the generator's own soft list,
   // every per-run rule of this file still holds (checkRun, with the style exemption restated), and an explicit false is
-  // the seed's own run (the key absent or false changes nothing, byte for byte).
+  // the run without the key (the key absent or false changes nothing, byte for byte; the seed carries it ON since 11/30).
   {
     const R2 = RANGES[1], SHAPE37 = /^(backup-after-primary|long-run:|short-rest:|back-to-back-weekend|pattern-mismatch:)/, busySet = new Set(KHAN_BUSY);
     const withSwitch = (v) => (inp) => { inp.surgeonRules[KHAN] = Object.assign({}, inp.surgeonRules[KHAN], { eastFeed: Object.assign({}, inp.surgeonRules[KHAN].eastFeed, { backupFreeOnEastDays: v }) }); };
+    // 11/30: the seed carries the switch ON, so the run without it takes the key off itself
+    const noSwitch = (inp) => { const ef = Object.assign({}, inp.surgeonRules[KHAN].eastFeed); delete ef.backupFreeOnEastDays; inp.surgeonRules[KHAN] = Object.assign({}, inp.surgeonRules[KHAN], { eastFeed: ef }); };
     const shapeOnEast = (o) => o.diagnostics.softPenalties.filter((s) => s.id === KHAN && s.role === B && busySet.has(s.day) && SHAPE37.test(s.reason));
     const eastBackups = (o) => KHAN_BUSY.filter((d) => d >= R2.start && d <= R2.end && o.schedule[d].backup === KHAN && !lockedIn(d, B));
     const seen37 = { off: 0, on: 0, shapeOff: 0 };
@@ -2948,10 +2973,10 @@ const OSL_WHOLE = { n: 0 };
     const seen2 = { checked: 0, differs: 0, eastBackups: 0 };
     [1, 2, 3].forEach((sd) => {
       CUR.range = "P37 East-day switch fixture Nov-Dec"; CUR.seed = sd; CUR.day = "-";
-      const oBase = GEN.generate(evCtx({}, [], "P37 switch absent"), R2.start, R2.end, { seed: sd, bestOf: BEST_OF[1] });
+      const oBase = GEN.generate(evCtx({}, [], "P37 switch absent", noSwitch), R2.start, R2.end, { seed: sd, bestOf: BEST_OF[1] });
       const oFalse = GEN.generate(evCtx({}, [], "P37 switch false", withSwitch(false)), R2.start, R2.end, { seed: sd, bestOf: BEST_OF[1] });
       const oOn = GEN.generate(evCtx({}, [], "P37 switch on", withSwitch(true)), R2.start, R2.end, { seed: sd, bestOf: BEST_OF[1] });
-      ok(JSON.stringify(oFalse) === JSON.stringify(oBase), "P37 switch: an explicit false is the seed's own run (schedule and diagnostics), seed " + sd);
+      ok(JSON.stringify(oFalse) === JSON.stringify(oBase), "P37 switch: an explicit false is the run without the key (schedule and diagnostics), seed " + sd);
       eq(shapeOnEast(oOn), [], "P37 switch on, seed " + sd + ": no shape soft on a backup of his on an East call day");
       checkRun(oOn, R2, sd, false, null, null, undefined, undefined, undefined, { [KHAN]: busySet });
       CUR.range = "P37 East-day switch fixture Nov-Dec"; CUR.seed = sd;
@@ -3011,12 +3036,20 @@ const OSL_WHOLE = { n: 0 };
   eq([FIXP.period.start_day, FIXP.period.end_day, FIXP.period.offer_modes, FIXP.period.rules_only_ids], ["2026-11-02", "2027-01-03", { [BURCHETT]: "exhaustive", [ACTON]: "preferred" }, [KHAN, SARKAR]], "fixture: the first period, modes and rules-only list");
   eq(FIXP.offers.length, 25, "fixture: 25 offers");
   ok(FIXP.offers.every((o) => o.note === null && o.source === "email-relay" && o.entered_by === "scheduler"), "fixture: relayed rows, no notes (no reasons in anon-readable data)");
-  const mkInput = (extras) => SA.seedToContextInput(seed, Object.assign({ eastDerived: DERIVED, eastBusyDays: { [KHAN]: KHAN_BUSY }, eastFeedCoverage: EAST_COVER, eastForecast: { [KHAN]: FORECAST } }, extras || {}));
+  const mkInputSeed = (extras) => SA.seedToContextInput(seed, Object.assign({ eastDerived: DERIVED, eastBusyDays: { [KHAN]: KHAN_BUSY }, eastFeedCoverage: EAST_COVER, eastForecast: { [KHAN]: FORECAST } }, extras || {}));
+  // 11/30 (the seed record of Prompt 41 decision 4): this fixture was built on the seed before Khan's backup number and East-day
+  // switch - its fix-B case is Acton BELOW his November backup share, which Khan's 10 takes away - so its runs set both aside
+  // (monthlyTarget null, no switch), checkRun is told so (P2_OFF), and its no-offers comparisons read the same rules. The
+  // seed's own runs restate the number and the switch; "periods: [] = the standard run" below keeps the seed's rules.
+  const srP2 = JSON.parse(JSON.stringify(seed.surgeonRules)); srP2[KHAN].monthlyTarget = null; delete srP2[KHAN].eastFeed.backupFreeOnEastDays;
+  const P2_OFF = { [KHAN]: null };
+  const mkInput = (extras) => mkInputSeed(Object.assign({ surgeonRules: srP2 }, extras || {}));
   const offeredIn = (id, d, role) => FIXP.offers.some((o) => o.person_id === id && o.day === d && (o.role_pref === role || o.role_pref === "either"));
   const ctxP = R.buildContext(mkInput({ periods: [FIXP.period], offers: FIXP.offers }));
+  const ctxNo = R.buildContext(mkInput({})); // review 11/30: the fixture's own rules (P2_OFF) without the offers input - every no-offers comparison below reads it
   if (ctxP.warnings.length) fail("buildContext warnings (offers fixture): " + JSON.stringify(ctxP.warnings));
   const outP = GEN.generate(ctxP, RP.start, RP.end, { seed: 1, bestOf: 2 });
-  checkRun(outP, RP, 1, false, undefined, undefined, undefined, FIXP.offers); // every per-run rule of the file still holds with offers in force (Burchett's list = his November whitelist; Acton's recurring rules)
+  checkRun(outP, RP, 1, false, undefined, undefined, undefined, FIXP.offers, P2_OFF, P2_OFF); // every per-run rule of the file still holds with offers in force (Burchett's list = his November whitelist; Acton's recurring rules)
   CUR.range = RP.name; CUR.seed = 1; CUR.day = "-";
   const DP = outP.diagnostics, pDays = daysList(RP.start, RP.end);
   ok(DP.offers && DP.offers.byPerson && Array.isArray(DP.offers.outsideOffers) && Array.isArray(DP.offers.periods), "diagnostics.offers = { periods, byPerson, outsideOffers }: " + JSON.stringify(Object.keys(DP.offers || {})));
@@ -3045,13 +3078,13 @@ const OSL_WHOLE = { n: 0 };
   eq([DP.offers.byPerson[PHILIP].status, DP.offers.byPerson[FIERCE].status], ["not_started", "not_started"], "Philip / Fierce: not_started");
   ok(!DP.offers.outsideOffers.some((o) => o.id === KHAN || o.id === SARKAR || o.id === PHILIP || o.id === FIERCE), "outsideOffers never names a rules_only / not_started surgeon");
   let sameK = 0;
-  pDays.forEach((d) => ROLES.forEach((role) => { if (JSON.stringify(R.eligibility(ctxP, d, role, KHAN)) === JSON.stringify(R.eligibility(ctx, d, role, KHAN))) sameK++; }));
+  pDays.forEach((d) => ROLES.forEach((role) => { if (JSON.stringify(R.eligibility(ctxP, d, role, KHAN)) === JSON.stringify(R.eligibility(ctxNo, d, role, KHAN))) sameK++; }));
   eq(sameK, pDays.length * 2, "rules_only: Khan's eligibility over November is byte-identical with and without the offers input");
   const noOffersFinal = R.buildContext(mkInput({ schedule: makeView(outP) }));
   const khanGen = pDays.filter((d) => ROLES.some((role) => outP.schedule[d][role] === KHAN && !outP.schedule[d][role + "Locked"]));
   khanGen.forEach((d) => ROLES.forEach((role) => { if (outP.schedule[d][role] === KHAN && !outP.schedule[d][role + "Locked"]) { CUR.day = d; ok(R.eligibility(noOffersFinal, d, role, KHAN).ok, "rules_only: Khan's generated " + d + " " + role + " must pass the no-offers rules on the final schedule"); } }));
   CUR.day = "-";
-  const outNo = GEN.generate(ctx, RP.start, RP.end, { seed: 1, bestOf: 2 });
+  const outNo = GEN.generate(ctxNo, RP.start, RP.end, { seed: 1, bestOf: 2 }); // 11/30: the fixture's own rules (P2_OFF), no offers
   const khanDiff = pDays.filter((d) => ROLES.some((role) => (outP.schedule[d][role] === KHAN) !== (outNo.schedule[d][role] === KHAN)));
   console.log("P2 (offers fixture, seed 1 bestOf 2): Khan (rules_only) holds " + khanGen.length + " generated day(s); " + khanDiff.length + " day(s) differ from the no-offers run of the same seed (other surgeons' offers move the rest of the board - his rules, not his placements, are what stays unchanged): " + khanDiff.join(", "));
   // the terms are in force for the two submitters only
@@ -3103,7 +3136,7 @@ const OSL_WHOLE = { n: 0 };
   eq([php.status, php.mode, php.offered, php.placed, php.unplaced], ["submitted", "preferred", 1, 1, []], "Philip: submitted by one offer, placed");
   ok(outPh.diagnostics.softPenalties.some((s) => s.id === PHILIP && s.day === PH_DAY && s.reason === "offered" && s.weight === -seed.groupRules.weights.offerBonus), "the offered bonus (-weights.offerBonus) is on his " + PH_DAY + " slot in the soft list");
   console.log("P2 (Philip " + PH_DAY + " 'either' offer): without it P " + (outP.schedule[PH_DAY].primary ? CODE[outP.schedule[PH_DAY].primary] : "open") + " / B " + (outP.schedule[PH_DAY].backup ? CODE[outP.schedule[PH_DAY].backup] : "open") + "; with it P " + (e19.primary ? CODE[e19.primary] : "open") + " / B " + (e19.backup ? CODE[e19.backup] : "open"));
-  checkRun(outPh, RP, 1, false, undefined, undefined, undefined, FIXP.offers.concat([FIXP.philipOpenSlotOffer]));
+  checkRun(outPh, RP, 1, false, undefined, undefined, undefined, FIXP.offers.concat([FIXP.philipOpenSlotOffer]), P2_OFF, P2_OFF);
   CUR.range = RP.name; CUR.seed = 1; CUR.day = "-";
   // 10/18 (Faraz, "List always stands"): restated from the seed's own weeks list - with Philip PREFERRED and submitted by his
   // one 11/30 offer, every day of the period outside his listed weeks but that offered one carries outside-available-weeks for
@@ -3130,7 +3163,7 @@ const OSL_WHOLE = { n: 0 };
   ok(outOpen.diagnostics.uncovered.filter((u) => u.day > "2026-12-01").every((u) => typeof u.note === "string"), "every open slot inside the period carries a note");
   // and with periods: [] the generator is byte-identical to the standard run of the same seed
   CUR.range = "R2 + periods []"; CUR.day = "-";
-  const outEmpty = GEN.generate(R.buildContext(mkInput({ periods: [], offers: [] })), RANGES[1].start, RANGES[1].end, { seed: 1, bestOf: BEST_OF[1] });
+  const outEmpty = GEN.generate(R.buildContext(mkInputSeed({ periods: [], offers: [] })), RANGES[1].start, RANGES[1].end, { seed: 1, bestOf: BEST_OF[1] });
   eq(JSON.stringify(outEmpty.schedule), JSON.stringify(a1.schedule), "periods: [] -> the schedule is byte-identical to the standard run (seed 1, R2)");
   eq(outEmpty.diagnostics.offers, { periods: [], byPerson: {}, outsideOffers: [] }, "periods: [] -> diagnostics.offers is empty, never absent");
   eq(JSON.stringify(Object.assign({}, outEmpty.diagnostics, { offers: null })), JSON.stringify(Object.assign({}, a1.diagnostics, { offers: null })), "periods: [] -> every other diagnostic is byte-identical too");
@@ -3163,9 +3196,9 @@ const OSL_WHOLE = { n: 0 };
     const actDecGen = decDays.filter((d) => ROLES.some((role) => outDec.schedule[d][role] === ACTON && !outDec.schedule[d][role + "Locked"]));
     eq(outDec.diagnostics.offers.outsideOffers.filter((o) => o.id === ACTON).map((o) => o.day).filter((d, i, a) => a.indexOf(d) === i), actDecGen, "B10: diagnostics.offers.outsideOffers still names every December placement of his (the e-mail's list is unchanged): " + actDecGen.length + " day(s)");
     ok(actDecGen.length > 0, "B10: Acton holds at least one generated December slot (not vacuous)");
-    checkRun(outDec, { name: "B10 Dec", start: "2026-12-01", end: "2026-12-31" }, 1, false, undefined, undefined, undefined, FIXP.offers);
+    checkRun(outDec, { name: "B10 Dec", start: "2026-12-01", end: "2026-12-31" }, 1, false, undefined, undefined, undefined, FIXP.offers, P2_OFF, P2_OFF);
     // the share: his December target is the same water-filled figure the run reads with no offers at all
-    const outDecNo = GEN.generate(ctx, "2026-12-01", "2026-12-31", { seed: 1, bestOf: 2 });
+    const outDecNo = GEN.generate(R.buildContext(mkInput({})), "2026-12-01", "2026-12-31", { seed: 1, bestOf: 2 }); // 11/30: the fixture's own rules (P2_OFF)
     // pin moved deliberately 10/11: Prompt 32 step 2 - this read "his December targets are identical with and without the
     // offers input". The fill clips now add what the rules allow, and exhaustive Burchett may hold no December day under the
     // offers (not-offered everywhere - burOpen = [] above): his fill clips are 0 / 0, his share goes to the others and Acton's
@@ -3191,7 +3224,11 @@ const OSL_WHOLE = { n: 0 };
 //     final-schedule slot fact (a consequence): Burchett offers Christmas Day but not Christmas Eve.
 {
   const FIXP = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "offers-2026-11.json"), "utf8"));
-  const mkInputS = (seedIn, extras) => SA.seedToContextInput(seedIn, Object.assign({ eastDerived: DERIVED, eastBusyDays: { [KHAN]: KHAN_BUSY }, eastFeedCoverage: EAST_COVER, eastForecast: { [KHAN]: FORECAST } }, extras || {}));
+  // 11/30 (the seed record of Prompt 41 decision 4): these review fixtures were built on the seed before Khan's backup number
+  // and East-day switch - their counts are Acton's against November shares without the number - so, like the offers fixture
+  // above, every run of theirs sets both aside (monthlyTarget null, no switch)
+  const asideKhan = (seedIn) => { const s = JSON.parse(JSON.stringify(seedIn)); s.surgeonRules[KHAN].monthlyTarget = null; delete s.surgeonRules[KHAN].eastFeed.backupFreeOnEastDays; return s; };
+  const mkInputS = (seedIn, extras) => SA.seedToContextInput(asideKhan(seedIn), Object.assign({ eastDerived: DERIVED, eastBusyDays: { [KHAN]: KHAN_BUSY }, eastFeedCoverage: EAST_COVER, eastForecast: { [KHAN]: FORECAST } }, extras || {}));
   const NOV = daysList("2026-11-02", "2026-11-30");
   const tol = seed.groupRules.weights.smoothingTolerance;
   eq(seed.groupRules.weights.offerBonusOverShare, 0, "seed: weights.offerBonusOverShare = 0 (the offered bonus stops at the share)");

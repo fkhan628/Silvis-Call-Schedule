@@ -3692,8 +3692,8 @@ step("derived weeks: derivedPending - the slots the next Generate seeds, for dis
 
 step("Prompt 37 (Faraz 11/22): rules.backupTargetFor - an explicit backup target counts for the days in town");
 {
-  // "A month's target shrinks in proportion to the days he's away." Made-up numbers and dates (the seed carries no target;
-  // Faraz picks the number in Setup): June 2027 has 30 days, July 31. timeOffRows: [] replaces the seed's rows, so every
+  // "A month's target shrinks in proportion to the days he's away." Made-up numbers and dates (set on a copy of the seed's
+  // rules - the seed itself carries Khan's 10 since 11/30, Prompt 41 decision 4): June 2027 has 30 days, July 31. timeOffRows: [] replaces the seed's rows, so every
   // away day below is the test's own.
   const sr37 = (mt) => { const s = clone(seed.surgeonRules); s[KHAN].monthlyTarget = mt; return s; };
   const c37 = (mt, extras) => makeCtx(Object.assign({ schedule: {}, timeOffRows: [], surgeonRules: sr37(mt) }, extras || {}));
@@ -3759,11 +3759,13 @@ step("Prompt 37 (Faraz 11/22): rules.backupTargetFor - an explicit backup target
   ok(/surgeonRules\.s1\.monthlyTarget = \{"backup":"12"\} is not a number or \{ primary, backup \} with numbers \(Prompt 37\)/.test(c37({ backup: "12" }).warnings.join("\n")), "the warning names the key and the value: " + JSON.stringify(c37({ backup: "12" }).warnings));
   eq([undefined, null, 6, { primary: 4 }, { backup: 12 }, { primary: null, backup: 12 }, { primary: 4, backup: 12 }, {}, { backup: null }, -3, { backup: -3 }].map((mt) => c37(mt).warnings.length), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "absent, null, a number, { primary }, { backup }, both, an empty object, a null member, a negative number: no warning");
   eq(R.backupTargetFor(c37({ primary: "4", backup: 12 }), KHAN, JUN), { asked: 12, days: 30, away: 0, target: 12 }, "...and the member that IS a number is still read");
-  // read-only, and nobody on the seed has one
+  // read-only, and on the seed Khan's 10 is the only one
   const vacBefore = JSON.stringify(Array.from(ev37.per[KHAN].vacation).sort());
   R.backupTargetFor(ev37, KHAN, JUN);
   eq(JSON.stringify(Array.from(ev37.per[KHAN].vacation).sort()), vacBefore, "it reads - his vacation set is as it was");
-  eq([KHAN, BURCHETT, ACTON, PHILIP, FIERCE, SARKAR].map((id) => R.backupTargetFor(clean, id, JUN)), [null, null, null, null, null, null], "the seed carries no explicit backup target for anyone");
+  // pin moved deliberately 11/30 (Prompt 41 decision 4, the seed record): the seed carries Khan's backup 10 - Setup data since
+  // 11/30, in the seed so a seed apply keeps it - and nobody else's; June has no away day of his here
+  eq([KHAN, BURCHETT, ACTON, PHILIP, FIERCE, SARKAR].map((id) => R.backupTargetFor(clean, id, JUN)), [{ asked: 10, days: 30, away: 0, target: 10 }, null, null, null, null, null], "the seed carries Khan's backup target 10 and nobody else's");
   // eligibility() does not read a backup target (the generator's shares do): a backup placement answers the same with and without one
   eq(R.eligibility(c12, "2027-06-15", B, KHAN), R.eligibility(c37(null), "2027-06-15", B, KHAN), "eligibility() answers the same with and without a backup target");
   ok(c12.warnings.length === 0 && ev37.warnings.length === 0, "an object target and the East ranges raise no buildContext warning: " + JSON.stringify([c12.warnings, ev37.warnings]));
@@ -3774,12 +3776,16 @@ step("Prompt 37 (Faraz 11/22): eastFeed.backupFreeOnEastDays - a backup on his o
   // "His Davenport 24-hour weekend days ... count as in town: he can be Silvis backup on them. So can his Davenport
   // weeknights. Nothing (East penalties, the weekend cap, run limits) may keep his backups off those days." The seed's
   // Khan: weekendStyle block, any-role limit 4, East blocks primary only. Made-up June 2027 dates (6/1 is a Tuesday:
-  // Fri 6/4, 6/11, 6/18, 6/25); timeOffRows: [] so no seed vacation is in the way. The switch is OFF on the seed.
-  const srFree = (on, more) => { const s = clone(seed.surgeonRules); if (on !== undefined) s[KHAN].eastFeed = Object.assign({}, s[KHAN].eastFeed, { backupFreeOnEastDays: on }); if (more) Object.assign(s[KHAN], more); return s; };
+  // Fri 6/4, 6/11, 6/18, 6/25); timeOffRows: [] so no seed vacation is in the way. The seed carries the switch ON since 11/30
+  // (Prompt 41 decision 4 - the seed record): srFree(undefined) takes the key off, so every "off" run below is off by its own
+  // hand, never by what the seed happens to hold.
+  const srFree = (on, more) => { const s = clone(seed.surgeonRules); if (on !== undefined) s[KHAN].eastFeed = Object.assign({}, s[KHAN].eastFeed, { backupFreeOnEastDays: on }); else delete s[KHAN].eastFeed.backupFreeOnEastDays; if (more) Object.assign(s[KHAN], more); return s; };
   const cF = (on, extras, more) => makeCtx(Object.assign({ schedule: {}, timeOffRows: [], surgeonRules: srFree(on, more) }, extras || {}));
   const SHAPE = /^(backup-after-primary|long-run:|short-rest:|back-to-back-weekend|pattern-mismatch:)/;
   const shape = (r) => r.soft.filter((s) => SHAPE.test(s.reason)), rest = (r) => r.soft.filter((s) => !SHAPE.test(s.reason));
-  ok(!("backupFreeOnEastDays" in seed.surgeonRules[KHAN].eastFeed), "the seed does not carry the switch (Setup data - off until Faraz turns it on)");
+  // pin moved deliberately 11/30 (the seed record): the seed carries the switch on for Khan; the off baseline is explicit
+  eq(seed.surgeonRules[KHAN].eastFeed.backupFreeOnEastDays, true, "the seed carries the switch on for Khan (Setup data, on since 11/30 - Prompt 41 decision 4; in the seed so a seed apply keeps it)");
+  ok(!("backupFreeOnEastDays" in srFree(undefined)[KHAN].eastFeed) && srFree(false)[KHAN].eastFeed.backupFreeOnEastDays === false, "srFree(undefined) has no key (off), srFree(false) is false - the off runs below never read the seed's on");
   // (A) a lone weekend backup the weekend after a whole backup weekend, on his East Saturday 6/12
   const schedA = { "2027-06-04": { backup: KHAN }, "2027-06-05": { backup: KHAN }, "2027-06-06": { backup: KHAN } }, busyA = { [KHAN]: ["2027-06-12"] };
   const aOff = R.eligibility(cF(undefined, { schedule: schedA, eastBusyDays: busyA }), "2027-06-12", B, KHAN), aOn = R.eligibility(cF(true, { schedule: schedA, eastBusyDays: busyA }), "2027-06-12", B, KHAN);

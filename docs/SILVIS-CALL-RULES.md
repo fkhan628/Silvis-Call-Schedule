@@ -98,7 +98,7 @@ decides the Trauma Director role.
   data** (Setup → Rules → Limits → "Backup target (days a month)" - while he has no target, add "Monthly target" from
   "Choose a rule to add..." first): Faraz picks it after the preview, and the seed carries none. ⟶ **11/30 (Faraz,
   Prompt 41 decision 4): 10, with the switch of item 4 on** - written into his rules 2026-11-30 18:46:52 UTC by Claude
-  Code on Faraz's go (SQL, the way Setup writes them, with its audit row); the seed follows in its own record change (§8
+  Code on Faraz's go (SQL, the way Setup writes them, with its audit row); the seed carries it since the same day (§8
   item 32 h).
   1. **Days away shrink it.** *"A month's target shrinks in proportion to the days he's away."* A month's number is
      N × (the days of the month he is not away) ÷ (the days of the month), to one decimal. "Away" is what already
@@ -1716,11 +1716,12 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     as 0 (Setup's box stores what is typed). **confirm** (g) **Not
     built:** `eligibility()`'s per-day primary-target term for a surgeon who has both numbers (§6 key names) - nobody
     has a primary number; and a surgeon outside the pool with a backup number takes nothing off the pool's slots
-    (the pool's targets then add up to more than what is left). (h) **The seed** carries neither the number nor the
-    switch: both are entered in Setup, and the seed, the regression's restated shares and the pins that read "Khan:
+    (the pool's targets then add up to more than what is left). (h) **The seed** carried neither the number nor the
+    switch at first: both are entered in Setup, and the seed, the regression's restated shares and the pins that read "Khan:
     no target" follow in a record change once the number is picked. The number is picked (10, entered 11/30 with the
-    switch on); that change is the next one - until it lands the seed still carries neither, and a seed apply would set
-    his target back to null and drop the switch. (i) **A month the schedule covers only in
+    switch on) and the record change landed the same day: the seed carries both (its 2026-11-30 revision entry), so a
+    seed apply keeps them - the importer writes surgeonRules whole; the regression restates them on every seed run, and
+    its offers fixtures, built before them, set them aside. (i) **A month the schedule covers only in
     part** - a range that ends a few days into a month whose other days are not scheduled yet: the number counts for
     the days in the schedule only (the range plus the days already holding a backup), like the shares it is set
     against. A whole-month number over a few tail days would hand him every one of them and leave the others a

@@ -259,9 +259,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   period was marked published the same day (18:53:34Z); readings to confirm: §8 item 31.
   Prompt 37 (Khan's monthly backup target and the East-day switch, Faraz 11/22): the engine reads `monthlyTarget { backup }` and
   `eastFeed.backupFreeOnEastDays`; Faraz's entries are in Setup since 2026-11-30 18:46:52Z (backup target 10, the switch on - Prompt
-  41 decision 4, written the way Setup writes them, with its audit row). The seed still carries neither: it, the regression's
-  restated shares and the pins that read "Khan: no target" follow in their own record change (until then a seed apply would set his
-  target back to null and drop the switch); readings to confirm: §8 item 32.
+  41 decision 4, written the way Setup writes them, with its audit row). The seed carries both since the 11/30 record change (its
+  2026-11-30 revision entry), so a seed apply keeps them; the regression restates them on every seed run (checkRun's `SEED_BT` /
+  `SEED_EAST_FREE`), and the offers fixtures, built before them, set them aside; readings to confirm: §8 item 32.
   Prompt 38 (the Activity log crash, Faraz 11/27): the client fix shipped first and ended the crash (2026.11.28a); `daily-reminder`
   v12 was deployed after it (2026-11-28 15:41:28 UTC, Faraz's `deploy-close-summary.sh`; recorded in `edge-functions/README.md` §3,
   "2026-11-27 - the close summary as text"). Faraz's own step, its offers dry-run proof (the two statements of that section): done -

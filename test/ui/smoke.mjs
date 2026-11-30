@@ -9691,7 +9691,12 @@ try {
       const friFierce = friOpts.find(o => o.value === "s5");
       if (!friFierce) fail(`Day editor ${blk[0]}: Fierce is not in the Primary dropdown: ` + JSON.stringify(friOpts));
       else if (!blockOk[0]) console.log(`     (Day editor ${blk[0]}: no row-less Fri-Sun triple in the first ${rowlessTriples.length} lets Fierce hold all three days as a block member by the rules on this page (${blockWhy(pickA)}) - the block-member eligibility half is not exercised this run; the editor reads '${friFierce.text}' [${friFierce.eligible}])`);
-      else if (friFierce.eligible !== "true") fail(`Day editor ${blk[0]}: Fierce holds Sat+Sun (${blk[1]}, ${blk[2]}) and must be ELIGIBLE for the Friday as a block member, got '${friFierce.text}' [${friFierce.eligible}]`);
+      else if (friFierce.eligible !== "true") {
+        // 11/30: say what the page held when the Friday read him ineligible - the grid's primary on the block's other two days
+        // (the saved rows the editor's block test reads) and the editor's own options - so a failure names its cause
+        const heldNow = await Promise.all([blk[1], blk[2]].map(d => cellAttr(d, "data-primary").catch(() => "(no cell)")));
+        fail(`Day editor ${blk[0]}: Fierce holds Sat+Sun (${blk[1]}, ${blk[2]}) and must be ELIGIBLE for the Friday as a block member, got '${friFierce.text}' [${friFierce.eligible}] - the grid's primary on ${blk[1]} / ${blk[2]}: ${JSON.stringify(heldNow)}; the Friday's options: ${JSON.stringify(friOpts.map(o => o.value + ":" + o.eligible))}`);
+      }
       else {
         await page.selectOption("[data-testid=editor-primary]", "s5");
         await page.waitForTimeout(250);

@@ -117,10 +117,14 @@ eq(rev1018.length, 1, "one _meta.revisions entry dated 2026-10-18 (Acton's rest 
 // last, so the five entries move one place up and seedLastRevision reads 2026-10-29. Kept intent as before.
 const rev1029 = seed._meta.revisions.filter((t) => /^2026-10-29 \(Claude Code, branch rec\/sarkar-p33/.test(t));
 eq(rev1029.length, 1, "one _meta.revisions entry dated 2026-10-29 (Sarkar's rules, Prompt 33)");
-eq([seed._meta.revisions.indexOf(rev[0]), seed._meta.revisions.indexOf(rev1010[0]), seed._meta.revisions.indexOf(rev1011[0]), seed._meta.revisions.indexOf(rev1011w[0]), seed._meta.revisions.indexOf(rev1018[0]), seed._meta.revisions.indexOf(rev1029[0])], [seed._meta.revisions.length - 6, seed._meta.revisions.length - 5, seed._meta.revisions.length - 4, seed._meta.revisions.length - 3, seed._meta.revisions.length - 2, seed._meta.revisions.length - 1], "it sits right before the 10/11 caps entry, which sits right before the 10/11 weights entry, then the 10/18 rest entry and the 10/29 Sarkar entry (the last)");
+// pin moved deliberately 11/30 (the seed record of Khan's two Setup entries, Prompt 41): the 11/30 entry follows the Sarkar entry
+// and is the last, so the six entries move one place up and seedLastRevision reads 2026-11-30. Kept intent as before.
+const rev1130 = seed._meta.revisions.filter((t) => /^2026-11-30 \(Claude Code, branch claude\/infallible-elbakyan-b69b77, Faraz 11\/30 - Prompt 41 decision 4/.test(t));
+eq(rev1130.length, 1, "one _meta.revisions entry dated 2026-11-30 (Khan's two Setup entries, Prompt 41)");
+eq([seed._meta.revisions.indexOf(rev[0]), seed._meta.revisions.indexOf(rev1010[0]), seed._meta.revisions.indexOf(rev1011[0]), seed._meta.revisions.indexOf(rev1011w[0]), seed._meta.revisions.indexOf(rev1018[0]), seed._meta.revisions.indexOf(rev1029[0]), seed._meta.revisions.indexOf(rev1130[0])], [seed._meta.revisions.length - 7, seed._meta.revisions.length - 6, seed._meta.revisions.length - 5, seed._meta.revisions.length - 4, seed._meta.revisions.length - 3, seed._meta.revisions.length - 2, seed._meta.revisions.length - 1], "it sits right before the 10/11 caps entry, which sits right before the 10/11 weights entry, then the 10/18 rest entry, the 10/29 Sarkar entry and the 11/30 Khan entry (the last)");
 ok(/groupRules\.holidayPlan/.test(rev[0]) && /HOLIDAY_PLAN_DEFAULTS/.test(rev[0]) && /holidaysOff \['Christmas'\]/.test(rev[0]) && /seedCoreHash moves/.test(rev[0]), "it names the block, the code defaults, Khan's opt-out and the core-hash move");
 ok(IMP.impFindContactValues(rev[0]).length === 0 && !/\$\s*\d/.test(rev[0]), "no contact-like value, no amount");
-eq(imp.blob.settings.seedLastRevision, "2026-10-29", "blob settings.seedLastRevision (the 10/29 entry is the last - pin moved deliberately 10/11, 10/18, 10/29)");
+eq(imp.blob.settings.seedLastRevision, "2026-11-30", "blob settings.seedLastRevision (the 11/30 entry is the last - pin moved deliberately 10/11, 10/18, 10/29, 11/30)");
 
 /* =================================================================== B */
 step("B1: holidayPlanHistory reads the schedule's units (split holders listed, external cover kept, empty units skipped)");
