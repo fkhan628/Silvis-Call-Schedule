@@ -4105,9 +4105,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(!ev.includes("r = { ok: true, hard: [], soft: [], error: true };"), "a thrown check still yields ok: true");
     assert.ok(ev.includes('r = { ok: false, hard: ["rules-error:" + msg], soft: [], error: msg };'), "thrown check -> ok:false with rules-error:<message>");
     assert.ok(src.includes("const evalBroken = "), "no evalBroken flag");
-    assert.ok(src.includes('data-testid="editor-save" onClick={save} disabled={!dirty || evalBroken}'), "Save is not disabled by evalBroken");
+    assert.ok(src.includes('data-testid="editor-save" onClick={save} disabled={!dirty || evalBroken || stale}'), "Save is not disabled by evalBroken (Prompt 41: nor by a stale draft)");
     // review (small items): defence in depth - save() itself refuses while evalBroken, not only the button attribute
-    const sv = src.slice(src.indexOf("const save = () => {"), src.indexOf("onSave({ ...draft }, { overrides });"));
+    const sv = src.slice(src.indexOf("const save = () => {"), src.indexOf("onSave({ ...draft }, { overrides, base: opened });"));
     assert.ok(sv.includes('if (evalBroken) { setHint("Eligibility check failed - saving is disabled until the rules evaluate again."); return; }'), "save() does not refuse while evalBroken");
     assert.ok(src.includes('data-testid="editor-eval-error"'), "no eval-error hint line");
     assert.ok(src.includes('case "rules-error": return "eligibility check failed: " + arg;'), "reasonLabel lacks rules-error");
@@ -4173,7 +4173,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.strictEqual(count("rangePresets(lastPublishedDay)"), 0, "the old rangePresets(lastPublishedDay) call remains");
     assert.ok(src.includes("suLaterAssignedRanges(schedule, suAddDays(genStart, -1))"), "laterAssignedRanges = the assigned days from genStart on");
     assert.ok(src.includes('data-testid="gen-last-published" data-gen-start={genStart || ""}'), "gen-last-published span lacks data-gen-start");
-    assert.ok(src.includes('"Range starts at the first open slot on or after today: " + genStart + " (locks are never touched; the run fills every open slot from there and generates the rest). Last saved day (end of the contiguous block): " + lastPublishedDay + "."'), "panel sentence (first open slot)");
+    // Prompt 41 (11/30) - pin moved deliberately: the sentence follows the mode ("Fill open slots only" is on by default)
+    assert.ok(src.includes('"Range starts at the first open slot on or after today: " + genStart + " (locks are never touched; the run fills every open slot from there and " + (opts.fillOpenOnly === true ? "keeps every held day as it is - \'Fill open slots only\'" : "regenerates the unlocked held days - Accept lists them and asks you to type REPLACE") + "). Last saved day (end of the contiguous block): " + lastPublishedDay + "."'), "panel sentence (first open slot)");
     assert.ok(src.includes('"No open slot on or after today - the range starts the day after the last saved day (end of the contiguous block: " + lastPublishedDay + "), or today when that day has passed: " + genStart + "."'), "panel sentence (fallback, names the clamp)");
     assert.strictEqual(count("the presets start the day after"), 0, "old panel sentence remains");
     // AB review fix: the ranges list days with ANY held slot (an open backup beside a held primary is in it), so the
@@ -4430,6 +4431,35 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(gate > 0 && snap > gate, "the confirm precedes the snapshot capture (nothing is written on Cancel)");
     assert.ok(body.includes("const held2 = suHeldUnlockedSlotChanges(cur2, next2);") && body.includes("held2.length > heldChanges.length"), "the post-snapshot re-derivation re-checks the held list too");
   });
+  check("Prompt 41 (11/30) keep-edits guard: Generate keeps every held day by default; replacing held or locked slots takes REPLACE typed and names every slot, hand edits marked; a day editor whose day changed while it was open refuses Save", () => {
+    const fn = src.indexOf("const acceptPreview = async () => {"), end = src.indexOf("const acceptMerged = async", fn);
+    const body = src.slice(fn, end);
+    // the default
+    assert.ok(src.includes("respectLocks: true, fillOpenOnly: true });"), "Fill open slots only is on by default");
+    assert.strictEqual(src.split("fillOpenOnly: false").length - 1, 0, "no fillOpenOnly: false default left anywhere");
+    // every replaced slot named - no cap - and the marks
+    assert.ok(body.includes("${list.map(c => `${fmtMD(c.day)}") && !body.includes("list.slice(0, 8)") && !/and \$\{list\.length - 8\} more/.test(body), "the held list names every slot (no 'and N more')");
+    assert.ok(body.includes('return /^manual(-external)?$/.test(src) ? " (hand edit)" : /^holiday-plan-/.test(src) ? " (holiday plan)" : "";'), "hand edits and holiday-plan slots are marked");
+    assert.ok(body.includes("const handEdits = heldChanges.filter(c => slotMark(c) === \" (hand edit)\").length;"), "the hand edits are counted");
+    // the typed word, before any write
+    assert.ok(body.includes("const replacing = !pv.respectLocks || lockedChanges.length > 0 || heldChanges.length > 0;"), "replacing = respect locks off, a locked change or a held change");
+    const pr = body.indexOf('const typed = prompt(msg, "");'), tw = body.indexOf('if (typed !== "REPLACE") {'), snap = body.indexOf('snapshots.capture("generate_publish")');
+    assert.ok(pr > 0 && tw > pr && snap > tw, "the REPLACE prompt and its refusal come before the snapshot capture (nothing is written on any other answer)");
+    assert.ok(body.includes('"Type REPLACE to replace these held slots (anything else writes nothing).\\n\\n"'), "the dialog opens with the instruction (a long list cannot push it out of view)");
+    assert.ok(body.includes('} else if (!confirm(msg)) {'), "a stale-offers-only warning keeps its plain confirm");
+    assert.ok(body.includes('&& prompt(`The schedule changed while the snapshot was saving: the merge now replaces') && body.includes('Type REPLACE to continue (anything else writes nothing).`, "") !== "REPLACE")'), "the post-snapshot re-check takes REPLACE too");
+    // the day editor: the base it opened on goes to saveDayEdit; stale = the row on file differs from it
+    assert.ok(src.includes("const stale = norm({ ...emptyDayAssignment(), ...(entry || {}) }) !== norm(opened);"), "DayEditor: stale = the row on file differs from the one it opened on");
+    assert.ok(src.includes("onSave({ ...draft }, { overrides, base: opened });"), "DayEditor: Save sends the base");
+    assert.ok(src.includes('if (stale) { setHint("This day changed while it was open - close it and open it again to edit the current row."); return; }'), "DayEditor: save() refuses a stale draft itself");
+    assert.ok(src.includes('{canEdit && stale && <div role="alert" data-testid="editor-stale"'), "DayEditor: the stale line");
+    const sd = src.slice(src.indexOf("const saveDayEdit = "), src.indexOf("const proposeTradeForDay"));
+    const g = sd.indexOf("if (meta && meta.base && !sameAssignment(day, meta.base, before)) {");
+    const b4 = sd.indexOf("const before = schedule[day] || emptyDayAssignment();");
+    const firstWrite = Math.min(...["pushUndo(", "setSchedule(", "logAudit("].map(x => sd.indexOf(x)).filter(i => i >= 0));
+    assert.ok(b4 > 0 && g > b4 && g < firstWrite, "saveDayEdit refuses a stale base after reading the row on file and before any write (guard " + g + ", first write " + firstWrite + ")");
+    assert.ok(sd.slice(g, sd.indexOf("const after = ", g)).includes("return false;"), "...and returns false (the editor stays open)");
+  });
   check("RF2 b: daySyncBusyRef counts the unresolved syncScheduleDays runs (+1 on enqueue, -1 when the run settles); the keepalive flush skips ONLY its schedule_days leg while the count is > 0, re-arms the pending payload and still runs the blob leg", () => {
     assert.ok(src.includes("const daySyncBusyRef = useRef(0);"), "daySyncBusyRef declared as a counter");
     const sync = src.slice(src.indexOf("const syncScheduleDays = (nextSchedule) => {"), src.indexOf("const syncScheduleDaysNow = async"));
@@ -4455,7 +4485,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   check("RF2 c: GeneratePanel has the 'Fill open slots only' checkbox (default off) wired to generate({ fillOpenOnly }), re-roll keeps it, the meta line names it, the Seed placeholder says where the seed shows, and the run toast / meta line show the seed", () => {
     assert.ok(src.includes('<SuCheck testid="gen-fill-open-only" label="Fill open slots only (keep every held day)"'), "checkbox");
     assert.ok(src.includes("checked={opts.fillOpenOnly === true} onChange={v => setOpts(o => ({ ...o, fillOpenOnly: v }))}"), "checkbox state");
-    assert.ok(src.includes('useState({ start: "", end: "", bestOf: 200, seed: "", respectLocks: true, fillOpenOnly: false })'), "default off");
+    assert.ok(src.includes('useState({ start: "", end: "", bestOf: 200, seed: "", respectLocks: true, fillOpenOnly: true })'), "default ON since Prompt 41 (11/30) - a full regenerate is the explicit untick");
     // Prompt 16 B9 (a): the one options object (runOpts) goes to the worker run and to the inline fallback alike.
     assert.ok(src.includes("const runOpts = { seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, timeBudgetMs: 25000 };") && src.includes("generate(built.ctx, start, end, runOpts)") && src.includes("generateInWorker(inputs, start, end, runOpts)"), "generate() receives fillOpenOnly (T's option) on both paths");
     assert.ok(src.includes("fillOpenOnly: o.fillOpenOnly === true, ranAt:"), "the preview records the mode");

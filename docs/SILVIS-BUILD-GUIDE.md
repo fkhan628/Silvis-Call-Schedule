@@ -1232,7 +1232,9 @@ RF2 (9/23) pins: `test/data-layer.test.js` [RF2] exercises `suHeldUnlockedSlotCh
 - **Review fixes 2 — app safety (RF2, 9/23 overnight)**: Accept & Publish names every **held but unlocked** slot the
   merge replaces (manual / trade / claim / generated / import holder or external cover, not locked in that role) in the
   same confirm as the locked ones, before the snapshot — Cancel writes nothing; Generate has a **"Fill open slots only
-  (keep every held day)"** checkbox (T's `fillOpenOnly`, default off, kept on re-roll, named in the toast / meta line /
+  (keep every held day)"** checkbox (T's `fillOpenOnly`, default off - **ON since Prompt 41 (11/30)**: a full regenerate
+  is the explicit untick, Accept then names EVERY replaced slot, marks the hand edits and takes REPLACE typed; and a day
+  editor whose day changed while it was open refuses Save - kept on re-roll, named in the toast / meta line /
   audit detail) and the Seed field says where the seed shows (`random - the toast shows the seed`); the keepalive flush
   yields to an in-flight CAS sync (§10); `scripts/import-seed.js` reads the blob's `updated_by` and prints **BLOB WAS
   EDITED IN THE APP at <ts> by <who>** when the live blob's seed-owned keys (pool roster, surgeonRules, groupRules,

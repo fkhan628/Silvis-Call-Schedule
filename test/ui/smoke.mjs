@@ -6668,6 +6668,37 @@ try {
     if (echoBlobWrites.length) fail("A4: a realtime schedule_days echo triggered a call_schedule_data write: " + JSON.stringify(echoBlobWrites.map(w => w.method + " " + w.path)));
     else ok("A4: the clean echo produced no call_schedule_data write either (the blob leg is not keyed on the schedule)");
 
+    // (e) Prompt 41 (11/30): an editor left OPEN while a foreign row lands on its day says so, its Save is disabled and
+    //     nothing is written - before the fix its frozen draft overwrote the newer row (a claim, a trade, another device)
+    {
+      const [yo, mo] = other.split("-");
+      await showMonth(Number(yo), Number(mo) - 1);
+      await page.click(`[data-day="${other}"]`);
+      await page.waitForSelector("[data-testid=day-editor]", { timeout: 5000 });
+      const curB = await page.$eval("[data-testid=editor-backup]", el => el.value);
+      await page.selectOption("[data-testid=editor-backup]", curB === "s2" ? "s3" : "s2");
+      if (await page.$("[data-testid=override-confirm]")) await page.click("[data-testid=override-accept]");
+      const beforeStale = writes.length;
+      rtSendDayRow(dayRow(other, { primary_id: "s6", backup_id: "s5", version: 6 })); // the foreign row (a claim, a trade) lands
+      noteEdit(other, { primary_id: "s6", backup_id: "s5" });
+      const staleShown = await waitFor(async () => !!(await page.$("[data-testid=editor-stale]")), 4000);
+      const saveDisabled = await page.$eval("[data-testid=editor-save]", el => el.disabled).catch(() => null);
+      await page.click("[data-testid=editor-save]", { force: true, timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const staleWrites = writes.slice(beforeStale).filter(w => w.path.startsWith("/rest/v1/schedule_days"));
+      if (!staleShown) fail(`Prompt 41 stale editor: the editor on ${other} never said its day changed (no [data-testid=editor-stale]) after a foreign v6 row landed`);
+      else if (saveDisabled !== true) fail(`Prompt 41 stale editor: Save is not disabled once the day changed (disabled=${saveDisabled})`);
+      else if (staleWrites.length) fail("Prompt 41 stale editor: the stale draft was written over the newer row: " + JSON.stringify(staleWrites.map(w => w.method + " " + w.path)));
+      else ok(`Prompt 41 stale editor: a foreign row landing on ${other} while its editor was open -> 'changed while it was open' shown, Save disabled, nothing written`);
+      const onDiscard = (d) => d.accept().catch(() => {});
+      page.on("dialog", onDiscard);
+      if (await page.$("[data-testid=day-editor]")) { await page.keyboard.press("Escape"); await page.waitForSelector("[data-testid=day-editor]", { state: "detached", timeout: 3000 }).catch(() => {}); }
+      page.off("dialog", onDiscard);
+      const pOther = await cellAttr(other, "data-primary");
+      if (pOther !== "s6") fail(`Prompt 41 stale editor: the calendar lost the foreign row on ${other} (data-primary ${pOther})`);
+      else ok(`Prompt 41 stale editor: ${other} keeps the foreign row (P s6, v6) after the editor closed`);
+    }
+
     // (d) wire-1: the keepalive flush on background must keep the CAS
     //     contract. A foreign row at v3 arrives for `third`; a local edit on
     //     it goes pending; the tab hides inside the 800ms debounce. Expected:
@@ -11631,7 +11662,7 @@ try {
       const laterRx = laterRanges.length ? new RegExp("Days with a held slot from the start on: " + laterRanges.map(r => laterLabel(r).replace(/\//g, "\\/") + "( \\([^)]*\\))?").join(", ") + " - locked slots stay as they are while 'respect locks' is on; the open slots on those days are filled") : null;
       const rxEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const sentenceRx = firstOpen
-        ? new RegExp(rxEsc(`Range starts at the first open slot on or after today: ${expStart} (locks are never touched; the run fills every open slot from there and generates the rest). Last saved day (end of the contiguous block): ${lastPub}.`))
+        ? new RegExp(rxEsc(`Range starts at the first open slot on or after today: ${expStart} (locks are never touched; the run fills every open slot from there and keeps every held day as it is - 'Fill open slots only'). Last saved day (end of the contiguous block): ${lastPub}.`)) // Prompt 41: the sentence follows the mode, ON by default
         : new RegExp(rxEsc(`No open slot on or after today - the range starts the day after the last saved day (end of the contiguous block: ${lastPub}), or today when that day has passed: ${expStart}.`));
       console.log(`     (derived from the ${rowDays.length} live row days ${spanFirst}..${spanLast}: first open slot on/after today ${todayCentral} = ${firstOpen || "none"}; longest contiguous block of ${bestLen} row(s) ends ${lastPub} -> default start ${expStart}; held-slot ranges from the start on: ${laterRanges.map(laterLabel).join(", ") || "none"})`);
       const teoy = await page.getAttribute("[data-testid=gen-preset-through-end-of-year]", "title");
@@ -11670,11 +11701,13 @@ try {
       await page.fill("[data-testid=gen-n]", "3");
       await page.fill("[data-testid=gen-seed]", "7");
       await page.uncheck("[data-testid=gen-respect-locks]");
+      await page.uncheck("[data-testid=gen-fill-open-only]"); // Prompt 41: ON by default - this check is the full regenerate
       await page.click("[data-testid=gen-run]");
       await page.waitForSelector("[data-testid=gen-diagnostics]", { timeout: 90000 });
       await page.waitForTimeout(500);
       const dialogs = [];
-      const onDlg = (d) => { dialogs.push(d.message()); d.dismiss(); };
+      const dlgTypes = [];
+      const onDlg = (d) => { dialogs.push(d.message()); dlgTypes.push(d.type()); d.dismiss(); };
       page.on("dialog", onDlg);
       const before = writes.length;
       await page.click("[data-testid=gen-accept]");
@@ -11684,23 +11717,25 @@ try {
       const kept = await page.$("[data-testid=gen-preview]");
       const txt = await bodyText();
       if (dialogs.length !== 1 || !/This replaces \d+ locked \/ published slot\(s\)/.test(dialogs[0]) || !/'respect locks' OFF/.test(dialogs[0])) fail("Accept (respect locks off): expected one confirm naming the locked / published slots and the OFF checkbox, got " + JSON.stringify(dialogs));
+      else if (dlgTypes[0] !== "prompt" || !/^Type REPLACE to replace these held slots/.test(dialogs[0])) fail("Prompt 41 Accept (respect locks off): replacing locked slots must take REPLACE typed (a prompt that opens with the instruction), got a " + dlgTypes[0] + ": " + dialogs[0].slice(0, 120));
       else if (bad.length) fail("Accept (respect locks off, confirm dismissed): something was written: " + JSON.stringify(bad.map(w => w.method + " " + w.path)));
       else if (!kept || !/Nothing was written - the preview is kept/.test(txt)) fail(`Accept (respect locks off, dismissed): preview kept=${!!kept}, toast=${/Nothing was written/.test(txt)}`);
       else ok(`Accept with 'respect locks' OFF over ${mdOf(rlWeek[0])}-${mdOf(rlWeek[1])}: confirm BEFORE any write ("${dialogs[0].split("\n")[0].slice(0, 110)}"); dismissed -> zero snapshot / schedule_days / audit writes, preview kept`);
       await page.click("[data-testid=gen-discard]");
       await page.waitForSelector("[data-testid=gen-preview]", { state: "detached", timeout: 3000 });
       await page.check("[data-testid=gen-respect-locks]");
+      await page.check("[data-testid=gen-fill-open-only]"); // back to the default
     }
 
-    // RF2 c: the 'Fill open slots only' checkbox exists, is OFF by default, and the Seed field says where the seed shows
+    // RF2 c: the 'Fill open slots only' checkbox exists, is ON by default (Prompt 41, 11/30 - OFF before), and the Seed field says where the seed shows
     {
       const foo = await page.$("[data-testid=gen-fill-open-only]");
       const fooChecked = foo ? await foo.isChecked().catch(() => null) : null;
       const seedPh = await page.getAttribute("[data-testid=gen-seed]", "placeholder");
       if (!foo) fail("RF2 GeneratePanel: no [data-testid=gen-fill-open-only] checkbox");
-      else if (fooChecked !== false) fail("RF2 GeneratePanel: 'Fill open slots only' must be OFF by default, isChecked=" + fooChecked);
+      else if (fooChecked !== true) fail("Prompt 41 GeneratePanel: 'Fill open slots only' must be ON by default, isChecked=" + fooChecked);
       else if (seedPh !== "random - the toast shows the seed") fail("RF2 GeneratePanel: Seed placeholder is " + JSON.stringify(seedPh));
-      else ok("RF2 GeneratePanel: 'Fill open slots only (keep every held day)' checkbox present and OFF by default; Seed placeholder 'random - the toast shows the seed'");
+      else ok("RF2 GeneratePanel: 'Fill open slots only (keep every held day)' checkbox present and ON by default (Prompt 41); Seed placeholder 'random - the toast shows the seed'");
     }
 
     // ---- Prompt 14 part 3b (U3b): Periods inside the Generate card ----
@@ -12154,6 +12189,7 @@ try {
     await page.fill("[data-testid=gen-end]", genEnd);
     await page.fill("[data-testid=gen-n]", "10");
     await page.fill("[data-testid=gen-seed]", "7");
+    await page.uncheck("[data-testid=gen-fill-open-only]"); // Prompt 41: ON by default - RF2 a and the write set below test the full regenerate
     const beforeGen = writes.length;
     // Prompt 16 B9 (a) review fix: the ASSEMBLED worker path, not just its parts - Playwright reports the dedicated
     // Worker the run creates (a blob: URL), its importScripts fetch rules.js from this server a second time, the busy
@@ -12257,8 +12293,25 @@ try {
     const lockedIn = (d, role) => { const l = liveByDay[d]; return !!(l && l[role + "_locked"]); };
     const heldUnlocked = [];
     previewGrid.forEach(c => { ["primary", "backup"].forEach(role => { const from = curHolder(c.day, role); if (from && !lockedIn(c.day, role) && pvHolderOf(c, role) !== from) heldUnlocked.push(`${mdOf(c.day)} ${role === "primary" ? "P" : "B"} ${from}`); }); });
-    const acceptDialogs = [];
-    const onAcceptDlg = (d) => { acceptDialogs.push(d.message()); d.accept(); };
+    const acceptDialogs = [], acceptTypes = [];
+    const onAcceptDlg = (d) => { acceptDialogs.push(d.message()); acceptTypes.push(d.type()); if (d.type() === "prompt") d.accept("REPLACE"); else d.accept(); };
+    // Prompt 41 (11/30): replacing held slots takes REPLACE typed - any other word writes nothing and keeps the preview
+    if (heldUnlocked.length) {
+      const wrongDlgs = [];
+      const onWrong = (d) => { wrongDlgs.push(d.type() + ": " + d.message().slice(0, 80)); if (d.type() === "prompt") d.accept("replace"); else d.dismiss(); };
+      page.on("dialog", onWrong);
+      const bW = writes.length;
+      await page.click("[data-testid=gen-accept]");
+      await page.waitForTimeout(1500);
+      page.off("dialog", onWrong);
+      const wrote = writesSince(bW).filter(w => /\/rest\/v1\/(schedule_days|call_schedule_snapshots|audit_log)/.test(w.path));
+      const keptW = !!(await page.$("[data-testid=gen-preview]"));
+      const toastW = await bodyText();
+      if (wrongDlgs.length !== 1 || !/^prompt: Type REPLACE to replace these held slots/.test(wrongDlgs[0])) fail("Prompt 41 Accept: expected one REPLACE prompt for the held slots, got " + JSON.stringify(wrongDlgs));
+      else if (wrote.length) fail("Prompt 41 Accept: a wrong word ('replace') still wrote: " + JSON.stringify(wrote.map(w => w.method + " " + w.path)));
+      else if (!keptW || !/Nothing was written - the preview is kept \(REPLACE was not typed\)/.test(toastW)) fail(`Prompt 41 Accept (wrong word): preview kept=${keptW}, toast names it=${/REPLACE was not typed/.test(toastW)}`);
+      else ok(`Prompt 41 Accept: ${heldUnlocked.length} held slot(s) to replace -> a REPLACE prompt; the wrong word 'replace' wrote nothing (no snapshot, schedule_days or audit write), the preview is kept and the toast says why`);
+    }
     page.on("dialog", onAcceptDlg);
 
     // ---- Accept & Publish with a FAILING snapshot: nothing is written, the preview is kept ----
@@ -12322,6 +12375,8 @@ try {
         if (n !== heldUnlocked.length) fail(`RF2 Accept confirm: the app counts ${n} held but unlocked assignment(s), the harness derived ${heldUnlocked.length} (${heldUnlocked.slice(0, 8).join(", ")}${heldUnlocked.length > 8 ? ", ..." : ""}): ` + m.slice(0, 300));
         else if (m.indexOf("will be replaced: " + first + " ") < 0) fail(`RF2 Accept confirm: the first listed slot should be ${first}: ` + m.slice(0, 300));
         else if (!/tick 'Fill open slots only' to keep every held day/.test(m)) fail("RF2 Accept confirm: the confirm does not point at the fill-open-only checkbox: " + m.slice(0, 300));
+        else if (acceptTypes.some(t => t !== "prompt")) fail("Prompt 41 Accept: replacing held slots must be a REPLACE prompt on both clicks, got " + JSON.stringify(acceptTypes));
+        else if (heldUnlocked.length > 8 && m.indexOf(" more") >= 0 && / and \d+ more/.test(m)) fail("Prompt 41 Accept: the list must name every slot (no 'and N more'): " + m.slice(0, 300));
         else ok(`RF2 Accept confirm on both clicks, BEFORE the snapshot: "${m.split("\n")[0].slice(0, 150)}" - ${n} held but unlocked assignment(s) = derived, first ${first}; accepted`);
       }
     }
