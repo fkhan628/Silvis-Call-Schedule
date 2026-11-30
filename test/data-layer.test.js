@@ -12333,12 +12333,17 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // the same two days with East blocking primary ARE East call days (the control: the fixture can answer true)
       const blocksP = R.buildContext({ roster: [{ id: "a", name: "A", code: "AAA", active: true }, { id: "b", name: "B", code: "BBB", active: true }], surgeonRules: { a: { eastFeed: { enabled: true, eastBlocksPrimary: true, backupFreeOnEastDays: true }, eastStanding: [{ name: "Eve", days: ["12-24"] }] }, b: {} }, groupRules: {}, holidays: {}, schedule: {}, eastOverrides: { a: { [DAY]: true } }, today: "2027-01-15" });
       assert.deepStrictEqual([R.backupFreeOnEastDay(blocksP, "a", DAY), R.backupFreeOnEastDay(blocksP, "a", "2027-12-24"), blocksP.warnings.filter(w => /eastStanding|eastOverrides/.test(w))], [true, true, []], "with East blocking primary both days are East call days, no warning");
-      const SRCG = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n"), PGG = fs.readFileSync(path.join(ROOT, "scripts", "preview-generate.js"), "utf8").replace(/\r\n/g, "\n");
+      const SRCG = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n"), LCG = fs.readFileSync(path.join(ROOT, "scripts", "live-ctx.js"), "utf8").replace(/\r\n/g, "\n");
       assert.strictEqual(SRCG.split("      if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n        meta.busyDays = true;\n").length - 1, 1, "ctxInputs derives East busy days only for a feed that blocks a role");
-      assert.strictEqual(PGG.split("    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n      let eastId = ").length - 1, 1, "...and so does scripts/preview-generate.js");
-      const PPG = fs.readFileSync(path.join(ROOT, "scripts", "publish-preview.js"), "utf8").replace(/\r\n/g, "\n");
-      assert.strictEqual(PPG.split("    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n      let eastId = ").length - 1, 1, "...and scripts/publish-preview.js, the third caller");
-      for (const [name, text, gate] of [["index-source.html", SRCG, "      if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n        meta.busyDays = true;\n"], ["scripts/preview-generate.js", PGG, "    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n      let eastId = "], ["scripts/publish-preview.js", PPG, "    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n      let eastId = "]]) {
+      // Prompt 41 (11/30) - pin moved deliberately: the two command-line copies of the context (scripts/preview-generate.js,
+      // scripts/publish-preview.js) are ONE now, scripts/live-ctx.js buildCtxInputs, which both scripts call (test/publish.test.js
+      // P41-A pins that neither carries a copy of its own); the gate and the one writer are pinned there.
+      assert.strictEqual(LCG.split("    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n      const eastId = await resolveId(s.code);\n").length - 1, 1, "...and so does scripts/live-ctx.js, the command-line tools' one copy");
+      for (const name of ["scripts/preview-generate.js", "scripts/publish-preview.js"]) {
+        const t = fs.readFileSync(path.join(ROOT, name), "utf8");
+        assert.ok(!t.includes("eastBusyDays[s.id] =") && t.includes("LC.buildCtxInputs("), name + " derives no East busy day itself - it calls scripts/live-ctx.js");
+      }
+      for (const [name, text, gate] of [["index-source.html", SRCG, "      if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n        meta.busyDays = true;\n"], ["scripts/live-ctx.js", LCG, "    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {\n      const eastId = await resolveId(s.code);\n"]]) {
         assert.strictEqual(text.split("eastBusyDays[s.id] =").length - 1, 1, name + ": East busy days are written in ONE place");
         // ...INSIDE the gate's block: the writer comes after the gate line and no line closes that block before it (the
         // closer = a line break, the gate's own indentation, "}"). Reading check 11/23: the first form of this pin was a

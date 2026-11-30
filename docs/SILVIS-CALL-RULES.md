@@ -1210,6 +1210,10 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     the cached feed rows, as the app does; the review rows still need a sign-in, so it reads every range as unreviewed - a
     vacation, stricter than the app for a range reviewed *home* - and it reads no offers or periods (rules only). The
     publish script's own preflight still passes none (more permissive, never stricter). The 60-day horizon stays open.
+    ⟶ **11/30 (Prompt 41):** the command-line path is answered - both tools build the rules context through one copy
+    (`scripts/live-ctx.js`), so the publish preflight reads the East vacation ranges too, and with `--signed-in <file>` (the
+    signed-in rows saved once as one JSON file - private, never the repo) both read the reviews, the offers and the periods
+    exactly as the app does. The 60-day horizon stays open.
 18. **Sarkar as backup inside her windows under the convex term (raised by the 9/23 WF review).** A candidate with no
     target for a role — the windows surgeon as backup (§6, item N: no backup target) — carries a zero deviation delta, so once
     every pool member stands at or above his backup share she becomes the preferred backup on a window day (the what-if hands

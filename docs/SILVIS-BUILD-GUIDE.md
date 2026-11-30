@@ -2254,6 +2254,12 @@ the `docs/SCHEMA-REVIEW.md` section; `<dir>` = the workdir linked with `supabase
    restated in the script) and says so in its report; `eastVacationReviews` still needs a sign-in, so there every range
    reads unreviewed - a vacation, stricter than the app for a range reviewed home - and the offers and periods are not
    read either (rules only). `publish-preview.js`'s preflight still passes neither (more permissive, never stricter).
+   ⟶ **11/30 (Prompt 41):** both tools build their rules context through ONE copy, `scripts/live-ctx.js`
+   `buildCtxInputs` (the app's ctxInputs restated; `test/publish.test.js` P41-A pins its keys against the app's), so the
+   publish preflight reads the East vacation ranges too (P41-B: a Khan primary on his East vacation day now fails it).
+   With `--signed-in <file>` (the signed-in rows `call_offers`, `call_periods`, `east_vacation_reviews` as one JSON file,
+   read once with a sign-in - the SELECT is in `publish-preview.js`'s header; private, never in the repo) both read the
+   reviews, offers and periods exactly as the app does; without it they say "rules only" in their reports.
 3. **Server-side enforcement** (`claim_open_slot`, `apply_trade`, the `time_off` trigger) — open; see `SILVIS-CALL-RULES.md` §8 item 17. ⟶ 10/14 (Prompt 31 Part A): the
    `time_off` vacation guard counts these ranges since 9/30 and, with revision x, reads them through the database's derived rows
    (§25.1); `claim_open_slot` / `apply_trade` / `OF002` stay out (decision 17).
@@ -2273,10 +2279,22 @@ nobody else can sign in as him, so `scripts/publish-preview.js` publishes a prev
 `scripts/preview-generate.js` **server-side**, mirroring the app's path exactly and proving what it did.
 
 ```
-node scripts/publish-preview.js                                  # dry run (default): plan + preflight, SQL + report to the scratch path
-node scripts/publish-preview.js --apply --workdir <linked dir>   # runs the SQL through `supabase db query --linked -f`, then verifies
-   [--preview docs/PREVIEW-<start>-to-<end>.json] [--out <sql>] [--report <md>] [--force-app-edited]
+node scripts/publish-preview.js --preview <json>                                          # dry run (default): plan + preflight, SQL + report to the scratch path
+node scripts/publish-preview.js --preview <json> --apply --workdir <linked dir> --authorised YYYY-MM-DD   # runs the SQL through `supabase db query --linked -f`, then verifies
+   [--signed-in <file>] [--allow-open <day:role,...>] [--out <sql>] [--report <md>] [--force-app-edited]
 ```
+
+*11/30 (Prompt 41, the Jan 4 - Apr 4 2027 publish): `--authorised YYYY-MM-DD` is required with `--apply` - the rows'
+`updated_by`, the snapshot's `created_by` and the audit row's `actor_name` carry `publish-preview (Faraz, <date>)` and the
+audit note names that authorisation (the 9/23 constants stay the 9/23 publish's record); `--signed-in` reads the signed-in
+rows as above; `--allow-open` lists the slots the milestone may leave open for pick-ups - the preview's open list must equal
+it exactly. A calendar decided BEFORE the publish is converted with `scripts/preview-generate.js --from-plan <plan.json>
+--plan-sha256 <hex> [--release-rejected]`: the plan's days become held rows over the live map (an unpublished range only),
+`generate()` runs with `{ fillOpenOnly: true }` - every held slot kept byte for byte, only open slots filled - so the
+preview is the plan with the generator's own diagnostics; a held slot the real rules reject (read as this preflight reads
+it) stops the run unless `--release-rejected` opens it for that pass to refill, and the report lists every slot that moved.
+Sources a plan does not give: `manual` for a hand lock, `east-derived` for the derived surgeon's own locked slot, else
+`generated` (`scripts/live-ctx.js assignPlanSources`).*
 
 *9/23 (audit T1 / T4): the 9/23 preview (`PREVIEW-2026-11-02-to-2027-01-03.{md,json}`, since B10 in the private folder - `docs/HISTORY.md`; the JSON's copy is `test/fixtures/publish-preview-2026-09-23.json`) and the committed `docs/PUBLISH-2026-09-23.md` are the record of the 9/23 publish and are never regenerated or overwritten in place — `preview-generate.js` writes to the OS temp dir unless `--out` names a file (a new range gets a new file name), and `publish-preview.js` writes a dry run's, a refused apply's or a nothing-to-apply run's report to the scratch path and a real apply's report to a new dated `docs/PUBLISH-<YYYY-MM-DD>-<hhmm>.md` (UTC) unless `--report` names one; every script under `scripts/` answers `--help` and refuses an unknown flag without running anything (`test/ci.test.js` section 6).*
 
@@ -2284,8 +2302,8 @@ node scripts/publish-preview.js --apply --workdir <linked dir>   # runs the SQL 
 
 - **Input**: the preview's `.schedule` (milestone `.start..end`) and `.backfill.schedule` (`.backfill.range`, the
   fill-open-only pass). A day in both must be identical (else abort). Live rows come from the seven anon-readable
-  sources `preview-generate.js` reads (`client_versions`, the eighth anon-readable table, is not an input); the rules ctx is rebuilt the same way (that builder is duplicated in the tool
-  because `preview-generate.js` is a top-level runner without exports).
+  sources `preview-generate.js` reads (`client_versions`, the eighth anon-readable table, is not an input); the rules ctx is rebuilt the same way (since Prompt 41
+  through the one shared builder, `scripts/live-ctx.js` - until then a duplicate here, which had stopped matching).
 - **Plan, per day and role**: a locked live role is never changed and the preview must hold the same holder (else
   abort); a held, unlocked slot whose live source is not `import` / `generated` / `east-derived` is app-edited — the
   change is refused and listed, the day skipped, the run continues (`--force-app-edited` lifts that; unused); an
@@ -2302,7 +2320,8 @@ node scripts/publish-preview.js --apply --workdir <linked dir>   # runs the SQL 
   generated stays `import` — else `generated`; a derived week with no import lock is `east-derived`; a live app source
   whose held slots are untouched is kept); a live lock stays, otherwise the preview's flag (generated slots unlocked,
   a derived-week lock locked); an existing note is never overwritten (a new generated day gets `null`);
-  `updated_by = 'publish-preview (Faraz, 2026-09-23 overnight)'`; `version` by compare-and-swap. **After `--apply`
+  `updated_by = 'publish-preview (Faraz, 2026-09-23 overnight)'` on 9/23 (since Prompt 41 the run's own
+  `publish-preview (Faraz, <--authorised date>)`); `version` by compare-and-swap. **After `--apply`
   the updated days are app-owned**: `import-seed` applies only where `updated_by` is still `seed`, so it will no
   longer touch the 31 updated October/November days (their `updated_by` is the tag) — a later seed correction to any
   of them goes through the app (the importer's dry run lists them as BLOCKED). By design: it is what stops a

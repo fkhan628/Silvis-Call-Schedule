@@ -108,6 +108,26 @@
 // (no SQL is run). process.exitCode, not process.exit(): let the event loop
 // drain after fetch() (see scripts/import-seed.js header).
 // No email address or phone number is ever read, printed or written here.
+//
+// Prompt 41 (11/30, the Jan 4 - Apr 4 2027 publish):
+//   --authorised YYYY-MM-DD (required with --apply): the date of Faraz's authorisation of THIS publish. The rows'
+//     updated_by, the snapshot's created_by and the audit row's actor_name carry tagFor(date) = "publish-preview (Faraz,
+//     <date>)", the audit note authNoteFor(date). TAG / AUTH_NOTE below stay the 9/23 publish's record (its rows carry
+//     that tag) and the default of the pure functions the tests drive; a dry run without --authorised writes
+//     "publish-preview (dry run - not authorised)" into its SQL.
+//   --signed-in <file>: the signed-in rows (call_offers, call_periods, east_vacation_reviews) as one JSON file
+//     (scripts/live-ctx.js readSignedIn; private - never in the repo), read once with a sign-in, e.g. in the SQL editor:
+//       select json_build_object('read_at', now(),
+//         'call_offers', coalesce((select json_agg(json_build_object('person_id', person_id, 'day', day, 'role_pref', role_pref) order by day, person_id) from public.call_offers), '[]'::json),
+//         'call_periods', coalesce((select json_agg(json_build_object('id', id, 'label', label, 'start_day', start_day, 'end_day', end_day, 'offers_close_at', offers_close_at, 'publish_by', publish_by, 'status', status, 'rules_only_ids', rules_only_ids, 'offer_modes', offer_modes) order by start_day) from public.call_periods), '[]'::json),
+//         'east_vacation_reviews', coalesce((select json_agg(json_build_object('person_id', person_id, 'start', "start", 'end', "end", 'decision', decision) order by person_id, "start") from public.east_vacation_reviews), '[]'::json)
+//       )::text as signed_in;
+//     With it the preflight reads offers, periods and the East vacation reviews as the app does; without it, rules only and
+//     every East vacation range unreviewed (a vacation).
+//   The preflight's rules context is scripts/live-ctx.js buildCtxInputs - the ONE copy both tools use (until 11/30 this
+//     file carried its own, which never learned the East vacation ranges: Khan's Davenport-away days passed the preflight).
+//   --allow-open <day:role,...>: the milestone may leave exactly these slots open (left for pick-ups); the preview's open
+//     list must equal it - one more or one fewer fails preflight (a). The audit row names them.
 
 "use strict";
 
@@ -121,12 +141,17 @@ const H = require(path.join(ROOT, "helpers.js"));
 const R = require(path.join(ROOT, "rules.js"));
 const EF = require(path.join(ROOT, "east-feed.js"));
 const IMP = require(path.join(ROOT, "importer.js"));
+const LC = require(path.join(ROOT, "scripts", "live-ctx.js"));
 
 const TAG = "publish-preview (Faraz, 2026-09-23 overnight)";
 const STANDARD_SOURCES = ["import", "generated", "east-derived"];
 const SNAPSHOT_REASON = "generate_publish";          // index-source.html: snapshots.capture("generate_publish")
 const AUDIT_ACTION = "schedule.generate_accept";     // index-source.html: logAudit("schedule.generate_accept", ...)
 const AUTH_NOTE = "published from the command line on Faraz's authorisation of 2026-09-22 evening";
+// Prompt 41: each publish names its own authorisation (header). A date, never a free text: it lands in an anon-readable
+// column (schedule_days.updated_by).
+function tagFor(authDate) { return authDate ? "publish-preview (Faraz, " + authDate + ")" : "publish-preview (dry run - not authorised)"; }
+function authNoteFor(authDate) { return authDate ? "published from the command line on Faraz's authorisation of " + authDate : "dry run - no authorisation given (--apply needs --authorised YYYY-MM-DD)"; }
 const ROLES = ["primary", "backup"];
 // B10 (9/23): no default preview file any more - the 9/23 preview left docs/ with the history files (private folder,
 // docs/HISTORY.md; test/fixtures/publish-preview-2026-09-23.json is a copy with the ER-panel source slug renamed to office-er-call-panels-<date>, otherwise identical, for test/publish.test.js).
@@ -324,20 +349,21 @@ function planPublish(preview, liveRows, opts) {
 
 // applyToLive(liveRows, plan) -> the rows as they must read after --apply
 // (the simulation the test and the post-apply verification share).
-function applyToLive(liveRows, plan) {
+function applyToLive(liveRows, plan, tag) {
   const byDay = {};
   (liveRows || []).forEach((r) => { byDay[String(r.day).slice(0, 10)] = Object.assign({}, r); });
   const ts = new Date().toISOString();
   (plan.rows || []).forEach((p) => {
     const prev = byDay[p.day] || {};
-    byDay[p.day] = Object.assign({}, prev, p.row, { version: p.action === "update" ? p.seenVersion + 1 : 1, updated_by: TAG, updated_at: ts });
+    byDay[p.day] = Object.assign({}, prev, p.row, { version: p.action === "update" ? p.seenVersion + 1 : 1, updated_by: tag || TAG, updated_at: ts });
   });
   return Object.keys(byDay).sort().map((d) => byDay[d]);
 }
 
 // verifyApplied(plan, afterRows) -> { ok, problems[] }: every planned row is on
 // file with the planned body, the expected version and the tag.
-function verifyApplied(plan, afterRows) {
+function verifyApplied(plan, afterRows, tag) {
+  const T = tag || TAG;
   const after = {};
   (afterRows || []).forEach((r) => { after[String(r.day).slice(0, 10)] = r; });
   const problems = [];
@@ -348,7 +374,7 @@ function verifyApplied(plan, afterRows) {
     Object.keys(want).forEach((k) => { if (JSON.stringify(want[k]) !== JSON.stringify(got[k])) problems.push(p.day + ": " + k + " is " + JSON.stringify(got[k]) + ", planned " + JSON.stringify(want[k])); });
     const expVersion = p.action === "update" ? p.seenVersion + 1 : 1;
     if (a.version !== expVersion) problems.push(p.day + ": version is " + a.version + ", expected " + expVersion);
-    if (a.updated_by !== TAG) problems.push(p.day + ": updated_by is '" + a.updated_by + "', expected the tool tag");
+    if (a.updated_by !== T) problems.push(p.day + ": updated_by is '" + a.updated_by + "', expected the tool tag");
   });
   return { ok: problems.length === 0, problems };
 }
@@ -393,29 +419,31 @@ function tallies(final, roster, ranges) {
 
 /* ---------------------------------------------------------- preflight */
 
-// previewChecks(preview) -> (a): diagnostics gates. problems[] non-empty = fail.
-function previewChecks(preview) {
+// previewChecks(preview, opts?) -> (a): diagnostics gates. problems[] non-empty = fail.
+// opts.allowOpen (Prompt 41): [{ day, role }] the milestone may leave open - its open list must equal it exactly.
+function previewChecks(preview, opts) {
   const dg = (preview && preview.diagnostics) || {};
   const bd = (preview && preview.backfill && preview.backfill.diagnostics) || {};
   const problems = [];
   const hv = dg.hardViolations || [], bhv = bd.hardViolations || [];
   if (hv.length) problems.push("milestone diagnostics.hardViolations: " + hv.length + " - " + JSON.stringify(hv).slice(0, 400));
   const milestoneOpen = (dg.uncovered || []).map((u) => ({ day: u.day, role: u.role }));
-  if (milestoneOpen.length) problems.push("the milestone leaves " + milestoneOpen.length + " slot(s) open: " + milestoneOpen.map((o) => o.day + " " + o.role).join(", "));
+  const allow = (opts && Array.isArray(opts.allowOpen)) ? opts.allowOpen : null;
+  if (allow) {
+    const key = (o) => o.day + ":" + o.role;
+    const openK = new Set(milestoneOpen.map(key)), allowK = new Set(allow.map(key));
+    const notAllowed = milestoneOpen.filter((o) => !allowK.has(key(o))), notOpen = allow.filter((o) => !openK.has(key(o)));
+    if (notAllowed.length) problems.push("the milestone leaves " + notAllowed.length + " slot(s) open that --allow-open does not list: " + notAllowed.map(key).join(", "));
+    if (notOpen.length) problems.push("--allow-open lists " + notOpen.length + " slot(s) the milestone does not leave open: " + notOpen.map(key).join(", ") + " (the list must equal the open slots exactly)");
+  } else if (milestoneOpen.length) problems.push("the milestone leaves " + milestoneOpen.length + " slot(s) open: " + milestoneOpen.map((o) => o.day + " " + o.role).join(", "));
   if (bhv.length) problems.push("backfill diagnostics.hardViolations: " + bhv.length + " - " + JSON.stringify(bhv).slice(0, 400));
   const backfillOpen = (bd.uncovered || []).map((u) => ({ day: u.day, role: u.role, reasons: u.reasons || {} }));
   const lockViolations = [].concat(dg.lockViolations || [], bd.lockViolations || []);
-  return { ok: problems.length === 0, problems, milestoneOpen, backfillOpen, lockViolations, fixedViolations: [].concat(dg.fixedViolations || [], bd.fixedViolations || []) };
+  return { ok: problems.length === 0, problems, milestoneOpen, allowedOpen: allow ? allow.slice() : [], backfillOpen, lockViolations, fixedViolations: [].concat(dg.fixedViolations || [], bd.fixedViolations || []) };
 }
 
-// generator.js genHoldsFullBlock, restated: the surgeon holds Fri+Sat+Sun in this role.
-function holdsFullBlock(F, day, role, id) {
-  const w = weekdayMon0(day);
-  if (w < 4) return false;
-  const fri = addDays(day, -(w - 4));
-  for (let k = 0; k < 3; k++) { const e = F[addDays(fri, k)]; if (!e || e[role] !== id) return false; }
-  return true;
-}
+// generator.js genHoldsFullBlock, restated (one copy since Prompt 41: scripts/live-ctx.js): the surgeon holds Fri+Sat+Sun in this role.
+const holdsFullBlock = LC.holdsFullBlock;
 
 // standingOf(plan) -> the LIVE holders { day: { primary, backup } } (review 2, 10/1): plan.live (planPublish's live rows)
 // when the plan carries it, else plan.final with every planned change put back to its `from` holder (a hand-built plan
@@ -484,8 +512,9 @@ function auditDetail(plan, preview, opts) {
   const bf = preview.backfill && preview.backfill.range;
   const uncovered = ((preview.diagnostics && preview.diagnostics.uncovered) || []).length;
   const bUncovered = ((preview.backfill && preview.backfill.diagnostics && preview.backfill.diagnostics.uncovered) || []).length;
+  const note = (opts && opts.authNote) || AUTH_NOTE;
   const summary = "Accepted a generated schedule " + H.fmtMD(preview.start) + " - " + H.fmtMD(preview.end) + " (seed " + preview.seed + ", best of " + preview.bestOf + "): " +
-    plan.changes.length + " slot change(s), " + uncovered + " open slot(s) - " + AUTH_NOTE +
+    plan.changes.length + " slot change(s), " + uncovered + " open slot(s) - " + note +
     (bf ? "; backfill " + H.fmtMD(bf.start) + " - " + H.fmtMD(bf.end) + " (" + bUncovered + " open slot(s) left)" : "") +
     (plan.refused.length ? "; " + plan.refused.length + " app-edited slot(s) left alone" : "");
   return {
@@ -494,7 +523,12 @@ function auditDetail(plan, preview, opts) {
     changes: plan.changes.length, uncovered, outcome: "ok", error: null,
     // Prompt 32 step 4: the preview's over-soft-limit days as the app's Accept row names them - [{ day, id }], ids and days only
     overSoftLimit: H.overSoftLimitAudit((preview.diagnostics && preview.diagnostics.overSoftLimit) || []),
-    mode: "command-line", note: AUTH_NOTE, tool: "scripts/publish-preview.js", authorisedBy: "s1",
+    mode: "command-line", note, tool: "scripts/publish-preview.js", authorisedBy: "s1",
+    // Prompt 41: the authorisation's date, the open slots left for pick-ups, the signed-in file (its hash and counts - never a row)
+    authorised: (opts && opts.authDate) || null,
+    allowedOpen: (opts && Array.isArray(opts.allowOpen)) ? opts.allowOpen.map((o) => o.day + " " + o.role) : [],
+    signedIn: (opts && opts.signedIn) ? { sha256: opts.signedIn.sha256, readAt: opts.signedIn.readAt, counts: opts.signedIn.counts } : null,
+    fromPlan: (preview && preview.fromPlan) ? { sha256: preview.fromPlan.sha256 || null, released: (preview.fromPlan.released || []).map((r) => r.day + " " + r.role) } : null,
     previewFile: (opts && opts.previewFile) || null, previewGeneratedAt: preview.generatedAt || null,
     inserted: plan.rows.filter((r) => r.action === "insert").length, updated: plan.rows.filter((r) => r.action === "update").length,
     refused: plan.refused.length, refusedSlots: plan.refused.map((r) => r.day + " " + r.role + " " + (r.from || "OPEN") + " -> " + (r.to || "OPEN") + " (" + (r.liveSource || "") + ")"),
@@ -506,6 +540,7 @@ function auditDetail(plan, preview, opts) {
 // publishSql(plan, preview, opts) -> the batch, or null when there is nothing to write.
 function publishSql(plan, preview, opts) {
   opts = opts || {};
+  const tag = opts.tag || TAG;   // Prompt 41: the run's own tag (tagFor(--authorised)); TAG = the 9/23 record
   if (!plan || !plan.ok || !plan.rows.length) return null;
   const now = opts.now || new Date().toISOString();
   const updates = plan.rows.filter((r) => r.action === "update"), inserts = plan.rows.filter((r) => r.action === "insert");
@@ -546,7 +581,7 @@ function publishSql(plan, preview, opts) {
   L.push("           'call_offers',   (select coalesce(jsonb_agg(to_jsonb(o) order by o.person_id, o.day), '[]'::jsonb) from public.call_offers o),");
   L.push("           'call_periods',  (select coalesce(jsonb_agg(to_jsonb(p) order by p.start_day), '[]'::jsonb) from public.call_periods p)),");
   L.push("         (select updated_at from public.call_schedule_data where id = 'main'),");
-  L.push("         " + S(TAG));
+  L.push("         " + S(tag));
   L.push("  returning id into v_snap;");
   L.push("  select count(*) into v_after from public.call_schedule_snapshots;");
   L.push("  if v_snap is null or v_after <> v_before + 1 then raise exception 'PUBLISH_ABORT: snapshot not captured (before %, after %)', v_before, v_after; end if;");
@@ -560,13 +595,13 @@ function publishSql(plan, preview, opts) {
       L.push("    primary_id = " + S(r.primary_id) + ", backup_id = " + S(r.backup_id) + ",");
       L.push("    primary_locked = " + B(r.primary_locked) + ", backup_locked = " + B(r.backup_locked) + ",");
       L.push("    source = " + S(r.source) + ", external_cover = " + S(r.external_cover) + ", note = " + S(r.note) + ",");
-      L.push("    version = version + 1, updated_by = " + S(TAG) + ", updated_at = now()");
+      L.push("    version = version + 1, updated_by = " + S(tag) + ", updated_at = now()");
       L.push("  where day = " + S(p.day) + " and version = " + p.seenVersion + ";");
       L.push("  get diagnostics v_n = row_count;");
       L.push("  if v_n <> 1 then raise exception 'PUBLISH_CAS_MISMATCH: " + p.day + " expected version " + p.seenVersion + " - % row(s) matched; the row changed since the dry run', v_n; end if;");
     } else {
       L.push("  insert into public.schedule_days (day, primary_id, backup_id, primary_locked, backup_locked, source, external_cover, note, version, updated_by)");
-      L.push("  values (" + [S(p.day), S(r.primary_id), S(r.backup_id), B(r.primary_locked), B(r.backup_locked), S(r.source), S(r.external_cover), S(r.note), "1", S(TAG)].join(", ") + ")");
+      L.push("  values (" + [S(p.day), S(r.primary_id), S(r.backup_id), B(r.primary_locked), B(r.backup_locked), S(r.source), S(r.external_cover), S(r.note), "1", S(tag)].join(", ") + ")");
       L.push("  on conflict (day) do nothing;");
       L.push("  get diagnostics v_n = row_count;");
       L.push("  if v_n <> 1 then raise exception 'PUBLISH_INSERT_CONFLICT: " + p.day + " already exists - the table changed since the dry run'; end if;");
@@ -574,12 +609,12 @@ function publishSql(plan, preview, opts) {
   });
   L.push("");
   L.push("  -- 3. every planned row and nothing else carries this run's stamp (now() is the transaction's timestamp)");
-  L.push("  select count(*) into v_n from public.schedule_days where updated_by = " + S(TAG) + " and updated_at = now();");
+  L.push("  select count(*) into v_n from public.schedule_days where updated_by = " + S(tag) + " and updated_at = now();");
   L.push("  if v_n <> " + plan.rows.length + " then raise exception 'PUBLISH_ABORT: expected % row(s) written by this run, found %', " + plan.rows.length + ", v_n; end if;");
   L.push("");
   L.push("  -- 4. audit: the app's schedule.generate_accept shape (actor_name = the tool tag)");
   L.push("  insert into public.audit_log (actor_id, actor_name, action, detail)");
-  L.push("  values (null, " + S(TAG) + ", " + S(AUDIT_ACTION) + ", " + J(auditDetail(plan, preview, opts)) +
+  L.push("  values (null, " + S(tag) + ", " + S(AUDIT_ACTION) + ", " + J(auditDetail(plan, preview, opts)) +
     " || jsonb_build_object('snapshotId', v_snap, 'snapshotsBefore', v_before, 'snapshotsAfter', v_after, 'snapshot', jsonb_build_object('schedule_days', v_days, 'time_off', v_to, 'availability', v_av)))");
   L.push("  returning id into v_audit;");
   L.push("  if v_audit is null then raise exception 'PUBLISH_ABORT: audit row not written'; end if;");
@@ -587,12 +622,12 @@ function publishSql(plan, preview, opts) {
   L.push("commit;");
   L.push("-- what --apply verifies (the tag is a constant: days_by_tool is scoped to the LATEST run's stamp, never all-time)");
   L.push("select");
-  L.push("  (select id from public.call_schedule_snapshots where created_by = " + S(TAG) + " and reason = " + S(SNAPSHOT_REASON) + " order by created_at desc limit 1) as snapshot_id,");
-  L.push("  (select (detail ->> 'snapshotsBefore')::bigint from public.audit_log where actor_name = " + S(TAG) + " and action = " + S(AUDIT_ACTION) + " order by created_at desc limit 1) as snapshots_before,");
+  L.push("  (select id from public.call_schedule_snapshots where created_by = " + S(tag) + " and reason = " + S(SNAPSHOT_REASON) + " order by created_at desc limit 1) as snapshot_id,");
+  L.push("  (select (detail ->> 'snapshotsBefore')::bigint from public.audit_log where actor_name = " + S(tag) + " and action = " + S(AUDIT_ACTION) + " order by created_at desc limit 1) as snapshots_before,");
   L.push("  (select count(*) from public.call_schedule_snapshots) as snapshots_after,");
-  L.push("  (select id from public.audit_log where actor_name = " + S(TAG) + " and action = " + S(AUDIT_ACTION) + " order by created_at desc limit 1) as audit_id,");
-  L.push("  (select max(updated_at) from public.schedule_days where updated_by = " + S(TAG) + ") as stamped_at,");
-  L.push("  (select count(*) from public.schedule_days where updated_by = " + S(TAG) + " and updated_at = (select max(updated_at) from public.schedule_days where updated_by = " + S(TAG) + ")) as days_by_tool,");
+  L.push("  (select id from public.audit_log where actor_name = " + S(tag) + " and action = " + S(AUDIT_ACTION) + " order by created_at desc limit 1) as audit_id,");
+  L.push("  (select max(updated_at) from public.schedule_days where updated_by = " + S(tag) + ") as stamped_at,");
+  L.push("  (select count(*) from public.schedule_days where updated_by = " + S(tag) + " and updated_at = (select max(updated_at) from public.schedule_days where updated_by = " + S(tag) + ")) as days_by_tool,");
   L.push("  (select count(*) from public.schedule_days) as schedule_days;");
   L.push("");
   return L.join("\n");
@@ -622,7 +657,7 @@ function renderPlan(plan, nameOf) {
 function renderPreflight(pf, pc) {
   const L = [];
   L.push("preflight (a) preview diagnostics: " + (pc.ok ? "ok" : "FAIL") + (pc.problems.length ? " - " + pc.problems.join(" | ") : "") +
-    "; milestone open " + pc.milestoneOpen.length + "; backfill open " + pc.backfillOpen.length + (pc.backfillOpen.length ? " (" + pc.backfillOpen.map((o) => o.day + " " + o.role).join(", ") + ")" : "") +
+    "; milestone open " + pc.milestoneOpen.length + ((pc.allowedOpen || []).length ? " (--allow-open " + pc.allowedOpen.map((o) => o.day + " " + o.role).join(", ") + ")" : "") + "; backfill open " + pc.backfillOpen.length + (pc.backfillOpen.length ? " (" + pc.backfillOpen.map((o) => o.day + " " + o.role).join(", ") + ")" : "") +
     "; known locked facts from the preview " + pc.lockViolations.length);
   if (!pf) { L.push("preflight (b)-(d): not run"); return L.join("\n"); }
   if (pf.ctxNotes && pf.ctxNotes.length) { L.push("preflight ctx: FAIL - the rules ctx is incomplete, (b) cannot be trusted:"); pf.ctxNotes.forEach((n) => L.push("  ctx note: " + n)); }
@@ -651,7 +686,8 @@ function renderReport(input) {
   L.push("# Publish " + plan.ranges.map((r) => r.start + " -> " + r.end).join(" and ") + " (" + mode + ")");
   L.push("");
   L.push("*" + (mode === "apply" ? "Published" : "Dry run, nothing written") + " " + new Date().toISOString() + " by scripts/publish-preview.js from " + previewFile + " (generatedAt " + (preview.generatedAt || "?") + ", seed " + preview.seed + ", bestOf " + preview.bestOf + "). " +
-    "Mirrors the app's Accept & Publish; no office notice and no mail were sent - the app's publish dialog does that later. " + AUTH_NOTE + ".*");
+    "Mirrors the app's Accept & Publish; no office notice and no mail were sent - the app's publish dialog does that later. " + (input.authNote || AUTH_NOTE) + ". " +
+    "Rules context: " + LC.signedInSummary(input.signedIn || null) + ".*");
   L.push("");
   L.push("## Counts per month");
   L.push("");
@@ -737,67 +773,39 @@ async function fetchLive(cfg) {
   return { blob: (blobRows[0] && blobRows[0].data) || {}, blobUpdatedAt: blobRows[0] ? blobRows[0].updated_at : null, dayRows, timeOffRows, availabilityRows, feedRows, forecastRows, overrideRows };
 }
 
-// buildLiveContext(live, schedule, range, heldSchedule?) -> { ctx, notes[] }: the ctx build of
-// scripts/preview-generate.js, duplicated faithfully (that script is a top-level
-// runner with no exports), with `schedule` = the FINAL map and the union range.
+// buildLiveContext(live, schedule, range, heldSchedule?, opts?) -> { ctx, notes[], eastFeedCoverage, eastDerived }: the
+// app's ctxInputs through scripts/live-ctx.js buildCtxInputs - the ONE copy both tools use (Prompt 41, 11/30; until then
+// this was a second copy that never learned the East vacation ranges) - with `schedule` = the FINAL map and the union range.
 // heldSchedule (review 2, 10/1): the standing rows for the rules' "already held" reading - main passes the live
 // map (plan.live); absent, the ctx snapshots `schedule` (rules.buildContext's default). preflight() installs the live
-// holders from the plan either way.
-async function buildLiveContext(live, schedule, range, heldSchedule) {
-  const notes = [];
-  const blob = live.blob || {};
-  const roster = blob.roster || [];
-  const surgeonRules = blob.surgeonRules || {};
-  const groupRules = blob.groupRules || {};
-  const holidays = blob.holidays || { units: {} };
-  if (!roster.length || !Object.keys(surgeonRules).length) throw new Error("blob has no roster/surgeonRules - run the seed import first");
-  const weeks = live.feedRows.map((r) => ({ weekMonday: r.week_monday, data: r.data }));
-  const eastFeedCoverage = EF.coverageOf ? EF.coverageOf(weeks) : null;
-  const forecastAll = typeof EF.forecastFromFeedRows === "function" ? EF.forecastFromFeedRows(live.forecastRows.map((r) => ({ weekMonday: r.week_monday, data: r.data }))) : {};
-  const forecast = typeof EF.forecastOutsideCoverage === "function" ? EF.forecastOutsideCoverage(forecastAll, eastFeedCoverage) : forecastAll;
-  const eastOverrides = typeof EF.overridesByPerson === "function" ? EF.overridesByPerson(live.overrideRows) : {};
-  const fc0 = (live.forecastRows[0] && live.forecastRows[0].data) || {};
-  const forecastCode = fc0.code ? String(fc0.code).toUpperCase() : null;   // rows built before 9/23 carry no code -> roster resolve below
-  const fakIdEast = fc0.fakId || null;
-  const eastBusyDays = {}, eastForecast = {}, eastDerived = [];
-  for (const s of roster) {
-    const ef = (surgeonRules[s.id] || {}).eastFeed || {};
-    if (!ef.enabled) continue;
-    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {
-      let eastId = forecastCode && String(s.code || "").toUpperCase() === forecastCode ? fakIdEast : null;
-      if (!eastId) {   // resolve by code from the Davenport roster (read-only), exactly as preview-generate.js does
-        try { const feed = await EF.fetchEastWeeks("2026-09-28", "2026-09-28"); eastId = EF.eastResolveFakId ? EF.eastResolveFakId(feed.roster, s.code) : (feed.roster.find((r) => r.name === s.code) || {}).id; }
-        catch (e) { notes.push("East roster resolve failed for " + s.code + ": " + e.message); }
-      }
-      if (eastId) {
-        const d = EF.deriveKhanBusyDays(weeks, eastId, { eastBackupCountsAsBusy: ef.eastBackupCountsAsBusy !== false });
-        eastBusyDays[s.id] = EF.applyOverrides ? EF.applyOverrides(d.busy, live.overrideRows, s.id) : d.busy;
-      } else notes.push("no East id for " + s.code + " - his East busy days are NOT in the ctx");
-      if (ef.forecast) eastForecast[s.id] = forecast;
-    }
-    if (ef.deriveFrom || ef.statedWeeks) {
-      for (const w of EF.deriveFierceWeeks(weeks, { deriveFrom: ef.deriveFrom, statedWeeks: ef.statedWeeks })) eastDerived.push({ weekMonday: w.weekMonday, surgeonId: s.id, silvisRole: w.silvisRole, source: w.source });
-    }
-  }
-  const input = { roster, surgeonRules, groupRules, holidays, timeOffRows: live.timeOffRows, availabilityRows: live.availabilityRows, schedule, eastBusyDays, eastForecast, eastOverrides, eastFeedCoverage, eastDerived, rangeStart: range.start, rangeEnd: range.end };
-  if (heldSchedule) input.heldSchedule = heldSchedule;
-  const ctx = R.buildContext(input);
-  return { ctx, notes, eastFeedCoverage, eastDerived };
+// holders from the plan either way. opts.signedIn (readSignedIn): offers, periods and the East vacation reviews, as the
+// app reads them; absent, rules only and every East vacation range unreviewed. opts.fetchEastRoster: tests stub the GET.
+async function buildLiveContext(live, schedule, range, heldSchedule, opts) {
+  opts = opts || {};
+  const built = await LC.buildCtxInputs(live, { schedule, rangeStart: range.start, rangeEnd: range.end, heldSchedule: heldSchedule || undefined, signedIn: opts.signedIn || null, fetchEastRoster: opts.fetchEastRoster });
+  const ctx = R.buildContext(built.input);
+  return { ctx, notes: built.notes, eastFeedCoverage: built.eastFeedCoverage, eastDerived: built.eastDerived, eastVacationRanges: built.eastVacationRanges };
 }
 
 /* --------------------------------------------------------------- CLI */
 
 function parseArgs(argv) {
-  const a = { preview: DEFAULT_PREVIEW, mode: "dry-run", workdir: process.env.SILVIS_SUPABASE_WORKDIR || null, out: null, report: null, forceAppEdited: false };
+  const a = { preview: DEFAULT_PREVIEW, mode: "dry-run", workdir: process.env.SILVIS_SUPABASE_WORKDIR || null, out: null, report: null, forceAppEdited: false,
+    signedIn: null, authorised: null, allowOpen: null };
+  // Prompt 41: a flag that takes a value refuses a missing one (it used to read the next flag as its value)
+  const value = (i, flag) => { const v = argv[i]; if (v === undefined || /^--/.test(v)) { console.error(flag + " needs a value"); usage(); process.exit(1); } return v; };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
     if (t === "--dry-run") a.mode = "dry-run";
     else if (t === "--apply") a.mode = "apply";
-    else if (t === "--preview") a.preview = path.resolve(argv[++i]);
-    else if (t === "--workdir") a.workdir = argv[++i];
-    else if (t === "--out") a.out = path.resolve(argv[++i]);
-    else if (t === "--report") a.report = path.resolve(argv[++i]);
+    else if (t === "--preview") a.preview = path.resolve(value(++i, t));
+    else if (t === "--workdir") a.workdir = value(++i, t);
+    else if (t === "--out") a.out = path.resolve(value(++i, t));
+    else if (t === "--report") a.report = path.resolve(value(++i, t));
     else if (t === "--force-app-edited") a.forceAppEdited = true;
+    else if (t === "--signed-in") a.signedIn = path.resolve(value(++i, t));        // Prompt 41
+    else if (t === "--authorised") a.authorised = value(++i, t);                     // Prompt 41: YYYY-MM-DD
+    else if (t === "--allow-open") a.allowOpen = value(++i, t);                      // Prompt 41: day:role,...
     else if (t === "-h" || t === "--help") { usage(); process.exit(0); }
     else { console.error("unknown argument: " + t); usage(); process.exit(1); }
   }
@@ -809,9 +817,39 @@ function parseArgs(argv) {
   return a;
 }
 
+// parseAllowOpen("2027-01-10:primary,2027-02-16:primary") -> { list: [{ day, role }], errors: [] } (Prompt 41)
+function parseAllowOpen(text) {
+  const list = [], errors = [], seen = new Set();
+  String(text || "").split(",").map((x) => x.trim()).filter(Boolean).forEach((tok) => {
+    const m = /^(\d{4}-\d{2}-\d{2}):(primary|backup)$/.exec(tok);
+    if (!m || new Date(m[1] + "T00:00:00Z").toISOString().slice(0, 10) !== m[1]) { errors.push("--allow-open: '" + tok + "' is not YYYY-MM-DD:primary or YYYY-MM-DD:backup"); return; }
+    if (seen.has(tok)) { errors.push("--allow-open: '" + tok + "' is listed twice"); return; }
+    seen.add(tok); list.push({ day: m[1], role: m[2] });
+  });
+  if (text !== null && text !== undefined && !list.length && !errors.length) errors.push("--allow-open: the list is empty");
+  return { list, errors };
+}
+
+// validateArgs(args, today) -> errors[] (Prompt 41). today = the Central date (helpers.todayCentral) unless given.
+function validateArgs(args, today) {
+  const errors = [];
+  const t = today || H.todayCentral();
+  if (args.authorised !== null && args.authorised !== undefined) {
+    const d = args.authorised;
+    if (!isIso(d) || new Date(d + "T00:00:00Z").toISOString().slice(0, 10) !== d) errors.push("--authorised wants a real YYYY-MM-DD date (got '" + d + "')");
+    else if (d > t) errors.push("--authorised " + d + " lies after today (" + t + ") - it is the date Faraz authorised this publish");
+  }
+  if (args.mode === "apply" && !args.authorised) errors.push("--apply needs --authorised YYYY-MM-DD: the date of Faraz's authorisation of THIS publish (the rows, the snapshot and the audit row carry it; the 9/23 tag is the record of the 9/23 publish)");
+  if (args.allowOpen !== null && args.allowOpen !== undefined) parseAllowOpen(args.allowOpen).errors.forEach((e) => errors.push(e));
+  return errors;
+}
+
 function usage() {
-  console.log("usage: node scripts/publish-preview.js --preview <preview json written by scripts/preview-generate.js> [--dry-run | --apply --workdir <linked dir>] [--out <sql path>] [--report <md path>] [--force-app-edited]\n" +
+  console.log("usage: node scripts/publish-preview.js --preview <preview json written by scripts/preview-generate.js> [--dry-run | --apply --workdir <linked dir> --authorised YYYY-MM-DD] [--signed-in <file>] [--allow-open <day:role,...>] [--out <sql path>] [--report <md path>] [--force-app-edited]\n" +
     "  --preview is required (since B10, 9/23: the 9/23 preview record lives in the private folder - docs/HISTORY.md).\n" +
+    "  --authorised: the date of Faraz's authorisation of this publish - required with --apply; it names the rows' tag and the audit note.\n" +
+    "  --signed-in: the signed-in rows (offers, periods, East vacation reviews) as one JSON file (the SELECT in this file's header) - the preflight then reads them as the app does.\n" +
+    "  --allow-open: the slots the milestone may leave open, exactly (left for pick-ups); one more or one fewer fails preflight (a).\n" +
     "  --report defaults to a NEW dated docs/PUBLISH-<YYYY-MM-DD>-<hhmm>.md (UTC) for an --apply that sends the batch; a dry run,\n" +
     "  a refused --apply and a nothing-to-apply run write to the scratch path. Never point --report at an existing publish record.");
 }
@@ -857,14 +895,23 @@ function parseCliRows(stdout) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  // Prompt 41: the authorisation, the open slots allowed and the signed-in file - checked before anything is read
+  const argErrors = validateArgs(args);
+  if (argErrors.length) { argErrors.forEach((e) => console.error(e)); usage(); return 1; }
+  const authDate = args.authorised || null, tag = tagFor(authDate), authNote = authNoteFor(authDate);
+  const allowOpen = args.allowOpen ? parseAllowOpen(args.allowOpen).list : null;
+  const signedIn = args.signedIn ? LC.readSignedIn(args.signedIn) : null;
   if (!args.preview) { console.error("--preview <file> is required (B10, 9/23: there is no default preview file any more - see docs/HISTORY.md)"); usage(); process.exit(1); }
   const preview = JSON.parse(fs.readFileSync(args.preview, "utf8"));
   const previewFile = path.relative(ROOT, args.preview).replace(/\\/g, "/");
   const cfg = readConfig();
   console.log("Silvis publish-preview - " + args.mode + " - " + previewFile + " (generatedAt " + preview.generatedAt + ", seed " + preview.seed + ", bestOf " + preview.bestOf + ")");
   console.log("project " + cfg.url + " (anon read)");
+  console.log("tag " + tag + "; " + authNote);
+  console.log("rules context: " + LC.signedInSummary(signedIn));
+  if (allowOpen) console.log("--allow-open: " + allowOpen.map((o) => o.day + " " + o.role).join(", "));
 
-  const pc = previewChecks(preview);
+  const pc = previewChecks(preview, { allowOpen });
   const live = await fetchLive(cfg);
   const roster = live.blob.roster || [];
   const nameOf = (id) => { const r = roster.find((x) => x.id === id); return r ? r.name : (id == null ? "OPEN" : id); };
@@ -877,7 +924,7 @@ async function main() {
   const union = { start: plan.ranges[0].start, end: plan.ranges[plan.ranges.length - 1].end };
   let pf = null, ctxInfo = null;
   if (plan.ok) {
-    ctxInfo = await buildLiveContext(live, plan.final, union, plan.live);
+    ctxInfo = await buildLiveContext(live, plan.final, union, plan.live, { signedIn });
     ctxInfo.notes.forEach((n) => console.log("ctx note: " + n));
     if (ctxInfo.ctx.warnings && ctxInfo.ctx.warnings.length) ctxInfo.ctx.warnings.forEach((w) => console.log("ctx warning: " + w));
     console.log("ctx: East coverage " + (ctxInfo.eastFeedCoverage ? ctxInfo.eastFeedCoverage.from + ".." + ctxInfo.eastFeedCoverage.to : "none") + "; derived weeks " + (ctxInfo.eastDerived.map((d) => d.weekMonday + ":" + d.silvisRole).join(", ") || "none"));
@@ -887,7 +934,7 @@ async function main() {
   console.log("\n--- preflight ---");
   console.log(renderPreflight(pf, pc));
 
-  const sql = publishSql(plan, preview, { previewFile });
+  const sql = publishSql(plan, preview, { previewFile, tag, authNote, authDate, allowOpen, signedIn });
   if (sql) {
     fs.mkdirSync(path.dirname(args.out), { recursive: true });
     fs.writeFileSync(args.out, sql, "utf8");
@@ -900,7 +947,7 @@ async function main() {
   const writeReport = (apply, outcome) => {
     const dest = reportDestination(args, outcome);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, renderReport({ plan, preview, roster, mode: args.mode, previewFile, preflight: pf, previewChecks: pc, apply }), "utf8");
+    fs.writeFileSync(dest, renderReport({ plan, preview, roster, mode: args.mode, previewFile, preflight: pf, previewChecks: pc, apply, authNote, signedIn }), "utf8");
     console.log("report written: " + dest);
   };
 
@@ -932,7 +979,7 @@ async function main() {
   let after, verify, untouched, replan;
   try {
     after = await fetchLive(cfg);
-    verify = verifyApplied(plan, after.dayRows);
+    verify = verifyApplied(plan, after.dayRows, tag);
     untouched = verifyUntouched(live.dayRows, after.dayRows, plan);
     replan = planPublish(preview, after.dayRows, { forceAppEdited: args.forceAppEdited });
   } catch (e) {
@@ -967,7 +1014,7 @@ async function main() {
 }
 
 module.exports = {
-  TAG, STANDARD_SOURCES, SNAPSHOT_REASON, AUDIT_ACTION, AUTH_NOTE,
+  TAG, STANDARD_SOURCES, SNAPSHOT_REASON, AUDIT_ACTION, AUTH_NOTE, tagFor, authNoteFor, parseAllowOpen, validateArgs,
   buildDesired, planPublish, applyToLive, verifyApplied, verifyUntouched, tallies,
   previewChecks, preflight, holdsFullBlock, standingOf,
   publishSql, auditDetail, renderPlan, renderPreflight, renderReport, renderTallies,

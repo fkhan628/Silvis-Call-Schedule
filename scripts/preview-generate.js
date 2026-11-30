@@ -56,6 +56,18 @@
  * (east_vacation_reviews) need a sign-in and are NOT read: every range reads as unreviewed, which the rules treat as a
  * vacation - right for an away or unreviewed range, stricter than the app for one reviewed home. The call_offers and
  * call_periods rows need a sign-in too and are not read: nobody's painted days are placed first and no period governs.
+ * --signed-in <file> (Prompt 41, 11/30): those three signed-in tables as ONE JSON file a person saved (the SELECT in
+ * scripts/publish-preview.js's header; private - never in the repo): offers, periods and the East vacation reviews then reach
+ * buildContext exactly as the app's ctxInputs passes them, and the report names the file's hash and counts, never a row.
+ * The rules context is scripts/live-ctx.js buildCtxInputs - the ONE copy this script and publish-preview.js share.
+ * --from-plan <file> --plan-sha256 <hex> [--release-rejected] (Prompt 41): publish a calendar decided beforehand. The plan's
+ * days ({ range: [start, end], schedule: { day: { primary, backup, primaryLocked?, backupLocked?, source? } } }) become HELD
+ * rows over the live map (the range must hold no live row) and generate() runs with { fillOpenOnly: true }: every held slot
+ * is kept byte for byte and only the open ones are filled, so the JSON is the plan with the generator's own diagnostics
+ * (lockViolations, fixedViolations, uncovered). A held slot the real rules reject, read as the publish preflight reads it,
+ * stops the run - unless --release-rejected opens it for the fill-open-only pass to refill (listed in the report and the
+ * JSON's fromPlan). A plan entry without a source gets the one the app would leave: 'manual' for a hand lock, 'east-derived'
+ * for the derived surgeon's own locked slot, else 'generated'. The plan's hash is checked before anything is read.
  */
 const fs = require("fs");
 const os = require("os");
@@ -65,26 +77,31 @@ const H = require(path.join(REPO, "helpers.js"));
 const R = require(path.join(REPO, "rules.js"));
 const EF = require(path.join(REPO, "east-feed.js"));
 const G = require(path.join(REPO, "generator.js"));
+const LC = require(path.join(REPO, "scripts", "live-ctx.js"));
+const crypto = require("crypto");
 
 function usage() {
-  console.log("usage: node scripts/preview-generate.js [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--bestOf N] [--seed N] [--out <report.md>] [--backfill YYYY-MM-DD..YYYY-MM-DD] [--rules-override <rules.json>] [--today YYYY-MM-DD] [--east-lists cache|live|none]\n" +
+  console.log("usage: node scripts/preview-generate.js [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--bestOf N] [--seed N] [--out <report.md>] [--backfill YYYY-MM-DD..YYYY-MM-DD] [--rules-override <rules.json>] [--today YYYY-MM-DD] [--east-lists cache|live|none] [--signed-in <file>] [--from-plan <file> --plan-sha256 <hex> [--release-rejected]]\n" +
     "  Reads the LIVE anon-readable rows and runs generator.generate() - nothing is written to the database.\n" +
     "  --rules-override: { surgeonRules: { id: { key: value|null } }, groupRules: { key: value|null } } applied to the blob in memory only (null deletes a key).\n" +
     "  --today: the rules' today for the hardNeverWeekdays notice (default: the Central date now).\n" +
     "  --east-lists: the two East week lists - cache (default: the copy the cached rows carry), live (read from Davenport now, GET only, in memory) or none (ignored).\n" +
+    "  --signed-in: the signed-in rows (offers, periods, East vacation reviews) as one JSON file - the run then reads them as the app does.\n" +
+    "  --from-plan: a decided calendar as held rows, fill-open-only over it (--plan-sha256 = its sha256, checked first; --release-rejected opens the slots the real rules reject).\n" +
     "  --out defaults to <os tmpdir>/silvis-preview-<start>-to-<end>.md (+ .json beside it); writing under docs/ is an explicit choice:\n" +
     "  the committed docs/PREVIEW-*.{md,json} are the record of a publish and are never regenerated in place (a new range = a new file name).");
 }
 // The same contract as scripts/import-seed.js / east-forecast.js (audit T1, 9/23): -h/--help is help (exit 0), an
 // unknown token or a flag missing its value is refused (exit 1) - a typo can never start a live-data generate.
 function parseArgs(argv) {
-  const a = { start: "2026-11-02", end: "2027-01-03", bestOf: 200, seed: 7, out: null, backfill: null, rulesOverride: null, today: null, eastLists: "cache" };
+  const a = { start: "2026-11-02", end: "2027-01-03", bestOf: 200, seed: 7, out: null, backfill: null, rulesOverride: null, today: null, eastLists: "cache",
+    signedIn: null, fromPlan: null, planSha256: null, releaseRejected: false, startGiven: false, endGiven: false };
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   const value = (i, flag) => { const v = argv[i]; if (v === undefined || /^--/.test(v)) { console.error("FAIL: " + flag + " needs a value"); usage(); process.exit(1); } return v; };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i];
-    if (t === "--start") a.start = value(++i, t);
-    else if (t === "--end") a.end = value(++i, t);
+    if (t === "--start") { a.start = value(++i, t); a.startGiven = true; }
+    else if (t === "--end") { a.end = value(++i, t); a.endGiven = true; }
     else if (t === "--bestOf") a.bestOf = Number(value(++i, t));
     else if (t === "--seed") a.seed = Number(value(++i, t));
     else if (t === "--out") a.out = path.resolve(value(++i, t));
@@ -92,9 +109,27 @@ function parseArgs(argv) {
     else if (t === "--rules-override") a.rulesOverride = path.resolve(value(++i, t)); // Prompt 23: in-memory blob override (read-only)
     else if (t === "--today") a.today = value(++i, t); // Prompt 23: the rules' today (ctx.today)
     else if (t === "--east-lists") a.eastLists = value(++i, t); // Prompt 34: cache | live | none
+    else if (t === "--signed-in") a.signedIn = path.resolve(value(++i, t)); // Prompt 41
+    else if (t === "--from-plan") a.fromPlan = path.resolve(value(++i, t)); // Prompt 41
+    else if (t === "--plan-sha256") a.planSha256 = value(++i, t); // Prompt 41
+    else if (t === "--release-rejected") a.releaseRejected = true; // Prompt 41
     else if (t === "-h" || t === "--help") { usage(); process.exit(0); }
     else { console.error("unknown argument: " + t); usage(); process.exit(1); }
   }
+  // Prompt 41: --from-plan reads its range from the plan (hash first); an explicit --start / --end must agree with it
+  if (a.fromPlan !== null) {
+    const fail = (m) => { console.error("FAIL: " + m); process.exit(1); };
+    if (!/^[0-9a-f]{64}$/.test(String(a.planSha256 || ""))) fail("--from-plan needs --plan-sha256 <the plan file's sha256, 64 hex> - it is checked before anything is read");
+    if (a.backfill !== null) fail("--from-plan and --backfill do not go together");
+    let bytes; try { bytes = fs.readFileSync(a.fromPlan); } catch (e) { fail("--from-plan " + a.fromPlan + " cannot be read (" + e.message + ")"); }
+    const sha = crypto.createHash("sha256").update(bytes).digest("hex");
+    if (sha !== a.planSha256) fail("the plan's sha256 is " + sha + ", not the --plan-sha256 given (" + a.planSha256 + ") - nothing was run");
+    let plan; try { plan = JSON.parse(bytes.toString("utf8")); } catch (e) { fail("--from-plan is not JSON (" + e.message + ")"); }
+    if (!plan || !Array.isArray(plan.range) || plan.range.length !== 2 || !isDate(plan.range[0]) || !isDate(plan.range[1])) fail("the plan has no range [start, end]");
+    if ((a.startGiven && a.start !== plan.range[0]) || (a.endGiven && a.end !== plan.range[1])) fail("--start / --end differ from the plan's range " + plan.range.join(".."));
+    a.start = plan.range[0]; a.end = plan.range[1];
+    a.fromPlanData = { file: a.fromPlan, sha256: sha, plan };
+  } else if (a.planSha256 !== null || a.releaseRejected) { console.error("FAIL: --plan-sha256 / --release-rejected need --from-plan"); process.exit(1); }
   if (!isDate(a.start) || !isDate(a.end) || a.start > a.end) { console.error("FAIL: --start / --end want YYYY-MM-DD with start <= end (got " + a.start + " / " + a.end + ")"); process.exit(1); }
   if (!(a.bestOf > 0) || !Number.isFinite(a.seed)) { console.error("FAIL: --bestOf wants a positive number and --seed a number"); process.exit(1); }
   if (a.backfill !== null) {
@@ -214,64 +249,77 @@ function md(s) { return String(s == null ? "" : s).replace(/\|/g, "\\|"); }
     if (st.state === "none") console.warn("WARNING: the East week lists are not in the cache - only published and stated East weeks derive in this run (--east-lists live reads them from Davenport in memory; Setup > East feed > Refresh from Davenport caches them)");
   }
   console.log("East week lists: " + eastListsNote);
-  // East: derive per surgeon from rules (no name branches)
-  const weeks = feedRows.map(r => ({ weekMonday: r.week_monday, data: r.data }));
-  // Prompt 12 C (9/22): published > override > forecast. The forecast is pruned to
-  // the weeks Davenport has NOT published (rules.js ignores it inside the coverage
-  // anyway), and the east_overrides rows go to buildContext as their own input
-  // (input.eastOverrides) so a busy:false override clears a forecast-busy day too.
-  const eastFeedCoverage = EF.coverageOf ? EF.coverageOf(weeks) : null;
-  const forecastAll = typeof EF.forecastFromFeedRows === "function" ? EF.forecastFromFeedRows(forecastRows.map(r => ({ weekMonday: r.week_monday, data: r.data }))) : {};
-  const forecast = typeof EF.forecastOutsideCoverage === "function" ? EF.forecastOutsideCoverage(forecastAll, eastFeedCoverage) : forecastAll;
-  const eastOverrides = typeof EF.overridesByPerson === "function" ? EF.overridesByPerson(overrideRows) : {};
-  // RG-8 (9/23): a forecast row's id is taken only for the roster code it was built for (data.code beside
-  // data.fakId; rows built before 9/23 carry no code and fall through to the roster resolve, which handles every code)
-  const fc0 = (forecastRows[0] && forecastRows[0].data) || {};
-  const forecastCode = fc0.code ? String(fc0.code).toUpperCase() : null;
-  const fakIdEast = fc0.fakId || null;
-  const eastBusyDays = {}, eastForecast = {}, eastDerived = [], eastDerivedWarnings = [];
-  const eastVacationRanges = {}; // Prompt 37: { rosterId: [{ start, end }] } - the East person's vacation ranges from the cached east_feed rows, by CODE (the app's ctxInputs)
-  for (const s of roster) {
-    const ef = (surgeonRules[s.id] || {}).eastFeed || {};
-    if (!ef.enabled) continue;
-    if ((ef.eastBlocksPrimary || ef.eastBlocksBackup) && s.code && s.type !== "external") { // the app's eastVacationPerson(s, ef), restated
-      const ranges = EF.eastVacations(feedRows, s.code);
-      if (ranges.length) eastVacationRanges[s.id] = ranges;
-    }
-    if (ef.eastBlocksPrimary || ef.eastBlocksBackup) {
-      let eastId = forecastCode && String(s.code || "").toUpperCase() === forecastCode ? fakIdEast : null;
-      if (!eastId) { // resolve by code from the Davenport roster (read-only)
-        try { const feed = await EF.fetchEastWeeks("2026-09-28", "2026-09-28"); eastId = EF.eastResolveFakId ? EF.eastResolveFakId(feed.roster, s.code) : (feed.roster.find(r => r.name === s.code) || {}).id; } catch (e) { console.warn("East roster resolve failed:", e.message); }
-      }
-      if (eastId) {
-        const d = EF.deriveKhanBusyDays(weeks, eastId, { eastBackupCountsAsBusy: ef.eastBackupCountsAsBusy !== false });
-        eastBusyDays[s.id] = EF.applyOverrides ? EF.applyOverrides(d.busy, overrideRows, s.id) : d.busy;
-      }
-      if (ef.forecast) eastForecast[s.id] = forecast;
-    }
-    if (ef.deriveFrom || ef.statedWeeks) {
-      // a published week, then the East week lists (listedWeeksOpt undefined = the rows' own copy), then the stated weeks
-      const opts = { deriveFrom: ef.deriveFrom, statedWeeks: ef.statedWeeks };
-      if (listedWeeksOpt !== undefined) opts.listedWeeks = listedWeeksOpt;
-      const dd = EF.deriveFierceWeeksDetail(weeks, opts);
-      for (const w of dd.weeks) eastDerived.push({ weekMonday: w.weekMonday, surgeonId: s.id, silvisRole: w.silvisRole, source: w.source });
-      for (const w of dd.warnings) eastDerivedWarnings.push(nameOf(s.id) + ": " + EF.eastDerivedWarningText(w));
-    }
+  // ---- the rules context (Prompt 41): scripts/live-ctx.js buildCtxInputs - the app's ctxInputs, ONE copy for this script
+  // and publish-preview.js (published > override > forecast; the East vacation ranges by roster code; the derived weeks:
+  // a published week, then the East week lists - listedWeeksOpt - then the stated weeks; the signed-in rows when given)
+  const SIGNED_IN = ARGS.signedIn ? LC.readSignedIn(ARGS.signedIn) : null;
+  console.log("rules context: " + LC.signedInSummary(SIGNED_IN));
+  const liveMap = Object.assign({}, schedule);
+  // --from-plan (Prompt 41): the plan's days as held rows over the live map (the range must hold no live row)
+  const FROM_PLAN = ARGS.fromPlanData || null;
+  let planHeld = null;
+  if (FROM_PLAN) {
+    const ph = LC.planHeld(FROM_PLAN.plan, liveMap, START, END);
+    if (ph.problems.length) { ph.problems.forEach((p) => console.error("PLAN: " + p)); throw new Error("--from-plan: " + ph.problems.length + " problem(s) in the plan - nothing was run"); }
+    planHeld = ph.held;
+    Object.assign(schedule, planHeld);
   }
-  const input = { roster, surgeonRules, groupRules, holidays, timeOffRows, availabilityRows, schedule, eastBusyDays, eastForecast, eastOverrides, eastFeedCoverage, eastDerived, eastVacationRanges, rangeStart: START, rangeEnd: END };
-  if (TODAY) input.today = TODAY; // Prompt 23: else rules.js reads the Central date
-  const ctx = R.buildContext(input);
+  const ctxOpts = { schedule, rangeStart: START, rangeEnd: END, signedIn: SIGNED_IN };
+  if (TODAY) ctxOpts.today = TODAY;
+  if (FROM_PLAN) ctxOpts.heldSchedule = liveMap; // the rules' "already held" reading = the standing rows, as the publish preflight reads them
+  if (listedWeeksOpt !== undefined) ctxOpts.listedWeeks = listedWeeksOpt;
+  const built = await LC.buildCtxInputs({ blob, dayRows, timeOffRows, availabilityRows, feedRows, forecastRows, overrideRows }, ctxOpts);
+  built.notes.forEach((n) => console.warn("East: " + n));
+  const eastFeedCoverage = built.eastFeedCoverage, eastDerived = built.eastDerived, eastVacationRanges = built.eastVacationRanges;
+  const eastDerivedWarnings = built.eastDerivedWarnings.map((x) => nameOf(x.surgeonId) + ": " + EF.eastDerivedWarningText(x.warning));
+  const input = built.input;
+  let ctx = R.buildContext(input);
+  let fromPlan = null;
+  if (FROM_PLAN) {
+    const sources = LC.assignPlanSources(ctx, planHeld, START, END);
+    ctx = R.buildContext(input); // a held row's source is a row fact the generator keeps
+    const rejected = LC.rejectedSlots(ctx, schedule, liveMap, START, END);
+    rejected.forEach((x) => {
+      const alts = LC.alternativesFor(ctx, schedule, x.day, x.role, x.id).slice(0, 3);
+      x.nearest = alts.map((a) => ({ id: a.id, ok: a.ok, hard: a.hard, soft: a.soft }));
+      console.warn("PLAN slot the real rules reject: " + x.day + " " + x.role + " " + nameOf(x.id) + " - " + x.hard.join(", ") + "; nearest: " + alts.map((a) => nameOf(a.id) + (a.ok ? " eligible (soft " + a.soft + ")" : " no - " + a.hard.join(","))).join(" | "));
+    });
+    let released = [];
+    if (rejected.length) {
+      if (!ARGS.releaseRejected) throw new Error(rejected.length + " plan slot(s) the real rules reject (listed above) - re-run with --release-rejected to open them for the fill-open-only pass, or change the plan; nothing was run");
+      released = LC.releaseSlots(planHeld, rejected);
+      Object.assign(schedule, planHeld);
+      ctx = R.buildContext(input);
+      const again = LC.rejectedSlots(ctx, schedule, liveMap, START, END);
+      if (again.length) throw new Error("after the release " + again.length + " plan slot(s) are still rejected: " + again.map((x) => x.day + " " + x.role).join(", ") + " - nothing was run");
+    }
+    fromPlan = { file: path.basename(FROM_PLAN.file), sha256: FROM_PLAN.sha256, sources, rejected, released, moved: null };
+    console.log("from plan: " + path.basename(FROM_PLAN.file) + " sha256 " + FROM_PLAN.sha256.slice(0, 12) + "; sources " + JSON.stringify(sources) + "; rejected " + rejected.length + "; released " + released.length);
+  }
   const t1 = Date.now();
-  const result = G.generate(ctx, START, END, { seed: SEED, bestOf: BEST_OF, respectLocks: true });
+  const result = G.generate(ctx, START, END, { seed: SEED, bestOf: BEST_OF, respectLocks: true, fillOpenOnly: !!FROM_PLAN });
   const t2 = Date.now();
   const sched = result.schedule || {};
   const dg = result.diagnostics || {};
+  if (fromPlan) { // every slot whose output differs from the plan (a released slot refilled, or an open one now filled)
+    const moved = [];
+    for (let d = START; d <= END; d = new Date(Date.parse(d + "T00:00:00Z") + 86400000).toISOString().slice(0, 10)) ["primary", "backup"].forEach((role) => { const want = (FROM_PLAN.plan.schedule[d] || {})[role] || null; const got = (sched[d] || {})[role] || null; if (want !== got) moved.push({ day: d, role, from: want, to: got }); });
+    fromPlan.moved = moved;
+  }
 
   // ---- report
   const L = [];
   L.push(`# Generate preview ${START} -> ${END}`);
   L.push("");
-  L.push(`*Generated ${new Date().toISOString()} by scripts/preview-generate.js from the LIVE rows (read-only; nothing published). seed ${SEED}, bestOf ${BEST_OF}, candidates tried ${dg.candidatesTried != null ? dg.candidatesTried : "?"}, generate() ${t2 - t1} ms, data fetch ${t1 - t0} ms. East feed coverage ${eastFeedCoverage ? eastFeedCoverage.from + ".." + eastFeedCoverage.to : "none"}; forecast rows ${forecastRows.length}; derived weeks ${eastDerived.map(d => d.weekMonday + ":" + d.silvisRole + "(" + EF.eastSourceLabel(d.source) + ")").join(", ") || "none"}; East week lists ${eastListsNote}; East vacation ranges ${Object.keys(eastVacationRanges).map(id => nameOf(id) + " " + eastVacationRanges[id].filter(r => r.end >= START && r.start <= END).length + " in the range (" + eastVacationRanges[id].length + " cached)").join(", ") || "none"} - each read as unreviewed, a vacation (the review rows need a sign-in); offers and periods not read (sign-in only): rules only; rules today ${ctx.today || "-"}${TODAY ? " (--today)" : " (the Central date)"}.*`);
+  L.push(`*Generated ${new Date().toISOString()} by scripts/preview-generate.js from the LIVE rows (read-only; nothing published). seed ${SEED}, bestOf ${BEST_OF}, candidates tried ${dg.candidatesTried != null ? dg.candidatesTried : "?"}, generate() ${t2 - t1} ms, data fetch ${t1 - t0} ms. East feed coverage ${eastFeedCoverage ? eastFeedCoverage.from + ".." + eastFeedCoverage.to : "none"}; forecast rows ${forecastRows.length}; derived weeks ${eastDerived.map(d => d.weekMonday + ":" + d.silvisRole + "(" + EF.eastSourceLabel(d.source) + ")").join(", ") || "none"}; East week lists ${eastListsNote}; East vacation ranges ${Object.keys(eastVacationRanges).map(id => nameOf(id) + " " + eastVacationRanges[id].filter(r => r.end >= START && r.start <= END).length + " in the range (" + eastVacationRanges[id].length + " cached)").join(", ") || "none"}${SIGNED_IN ? "; " + LC.signedInSummary(SIGNED_IN) : " - each read as unreviewed, a vacation (the review rows need a sign-in); offers and periods not read (sign-in only): rules only"}${fromPlan ? "; FROM THE PLAN " + fromPlan.file + " (sha256 " + fromPlan.sha256.slice(0, 12) + "): fill-open-only over its days as held rows, " + fromPlan.released.length + " released, " + fromPlan.moved.length + " moved" : ""}; rules today ${ctx.today || "-"}${TODAY ? " (--today)" : " (the Central date)"}.*`);
+  if (fromPlan) {
+    L.push(""); L.push("## From the plan"); L.push("");
+    L.push(`*${md(fromPlan.file)}, sha256 ${fromPlan.sha256}. Every slot of the range is the plan's, kept byte for byte by the fill-open-only pass, except the ones below. Sources given: ${md(JSON.stringify(fromPlan.sources))}.*`); L.push("");
+    L.push(`Slots the real rules reject (as the publish preflight reads them): ${fromPlan.rejected.length}`); L.push("");
+    fromPlan.rejected.forEach((x) => L.push(`- ${x.day} ${x.role} ${nameOf(x.id)}: ${md(x.hard.join(", "))}; nearest: ${md((x.nearest || []).map((a) => nameOf(a.id) + (a.ok ? " eligible (soft " + a.soft + ")" : " no - " + a.hard.join(","))).join(" | "))}`));
+    L.push(""); L.push(`Released for the fill-open-only pass: ${fromPlan.released.length}; moved vs the plan: ${fromPlan.moved.length}`); L.push("");
+    fromPlan.moved.forEach((m) => L.push(`- ${m.day} ${m.role}: ${nameOf(m.from)} -> ${nameOf(m.to)}`));
+  }
   if (overrideApplied.length) { L.push(""); L.push(`**Rules override (in memory only - nothing saved): ${md(ARGS.rulesOverride)}** - ${md(overrideApplied.join(", "))}.`); }
   if (eastDerivedWarnings.length) { L.push(""); L.push(`**Derived-week warnings:** ${md(eastDerivedWarnings.join("; "))}.`); }
   L.push("");
@@ -454,6 +502,6 @@ function md(s) { return String(s == null ? "" : s).replace(/\|/g, "\\|"); }
 
   fs.writeFileSync(OUT, L.join("\n"), "utf8");
   const jsonOut = OUT.replace(/\.md$/, ".json");
-  fs.writeFileSync(jsonOut, JSON.stringify({ start: START, end: END, seed: SEED, bestOf: BEST_OF, generatedAt: new Date().toISOString(), rulesToday: ctx.today || null, eastLists: { mode: ARGS.eastLists, note: eastListsNote }, rulesOverride: overrideApplied.length ? { file: ARGS.rulesOverride, keys: overrideApplied } : null, weekendCaps: capRows, schedule: sched, diagnostics: dg, backfill }, null, 1), "utf8");
+  fs.writeFileSync(jsonOut, JSON.stringify({ start: START, end: END, seed: SEED, bestOf: BEST_OF, generatedAt: new Date().toISOString(), rulesToday: ctx.today || null, eastLists: { mode: ARGS.eastLists, note: eastListsNote }, rulesOverride: overrideApplied.length ? { file: ARGS.rulesOverride, keys: overrideApplied } : null, weekendCaps: capRows, schedule: sched, diagnostics: dg, backfill, signedIn: SIGNED_IN ? { file: path.basename(SIGNED_IN.file), sha256: SIGNED_IN.sha256, readAt: SIGNED_IN.readAt, counts: SIGNED_IN.counts } : null, fromPlan }, null, 1), "utf8");
   console.log(`report: ${OUT}\njson:   ${jsonOut}\nopen slots: ${unc.length} | soft penalties: ${soft.length} | generate ${t2 - t1} ms` + (backfill ? `\nbackfill ${backfill.range.start}..${backfill.range.end}: ${backfill.openSlots.length} open input slots, ${backfill.openSlots.filter(r => r.placed).length} filled, ${backfill.openSlots.filter(r => !r.placed).length} still open | generate ${backfill.generateMs} ms` : ""));
 })().catch(e => { console.error("FAIL:", e && e.stack || e); process.exit(1); });
