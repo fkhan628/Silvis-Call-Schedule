@@ -191,7 +191,7 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
 - No surgeon-specific `if (name === ...)` in code: every rule is data in `call_schedule_data.data.surgeonRules` and
   editable in Setup. Fierce's derived weeks and Khan's East dependency are generic `eastFeed` features; Acton's rest
   preference is the generic soft `restBetweenStretches { minDaysOff, weight }` (10/18 - `short-rest` between call stretches,
-  both roles; Setup > Rules > Limits; it acts once Faraz enters it there); Khan's backup target is the generic `monthlyTarget { backup }` (prorated through the ONE reading `rules.backupTargetFor`) and his East-day switch the generic `eastFeed.backupFreeOnEastDays` (a backup on his own East call day carries no shape soft and is left out of his other days' run, rest and back-to-back counts) - Prompt 37, 11/22; both are Setup data and act once Faraz enters them. Since 11/11 (Faraz, on Prompt 34's preview)
+  both roles; Setup > Rules > Limits; it acts once Faraz enters it there); Khan's backup target is the generic `monthlyTarget { backup }` (prorated through the ONE reading `rules.backupTargetFor`) and his East-day switch the generic `eastFeed.backupFreeOnEastDays` (a backup on his own East call day carries no shape soft and is left out of his other days' run, rest and back-to-back counts) - Prompt 37, 11/22; both are Setup data - Khan's since 2026-11-30 (backup 10, the switch on; Prompt 41 decision 4, written by SQL the way Setup writes them). Since 11/11 (Faraz, on Prompt 34's preview)
   `buildContext` reads two more generic things about a derived week (`rdDerivedUnitsAndVacations`; data:
   `groupRules.eastFeed.derivedWeeks { keepHolidayUnit, yieldToVacation }`, on unless exactly `false`): a holiday unit with a
   day in the week is the derived surgeon's in that role on all its days ("Give Fierce Memorial Day"), and the lock yields on
@@ -222,7 +222,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   assuming success. Silent failures are this codebase family's signature bug class.
 - Tests that fake a CLI (supabase) must inject it explicitly (SUPABASE_BIN / an absolute POSIX path), prove it resolves
   first, and never use a workdir holding the real project ref - a fake that did not resolve set live secrets on 10/3.
-- Current milestone: **a published schedule through 2026-12-31** — **published 2026-09-23** from the committed preview
+- Current milestone: **a published schedule through 2027-04-04** — **Jan 4 – Apr 4 2027 published 2026-11-30** from
+  Faraz's expected calendar (Prompt 41; `docs/PUBLISH-2026-11-30.md`: 91 days, five primaries left open for the board, the
+  period marked published), after **the 9/23 publish** from the committed preview
   (`docs/PUBLISH-2026-09-23.md`: 2026-10-07 → 2027-01-03 over the import locks (to 11/29); east-derived primary locks run
   12/7–12/13 and manual backup locks reach 12/18 — Generate never touches any lock). Generate's default range
   and its 3 / 6 / 9 / 12-month presets start at the first open slot on or after today (Prompt 12 AB); locks are never
@@ -244,18 +246,22 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   row from `cron`, `ok` true; README §3 step 6). Readings taken, to confirm: §8 items 25-27 (no-primary days, East
   vacations' open questions, the rest rule) and item 29 (Prompt 34: a Monday on both lists, the general reading of the
   Memorial Day call; the day before a vacation was answered 11/12 - it stays his - which leaves a holiday unit ending the
-  day before one). Faraz's own Prompt 34 step: the `east-feed-refresh` v3 deploy and its
-  dry-run proof (`edge-functions/README.md` §3, "2026-11-11 - the East week lists") - v3 is prepared and waits for it.
+  day before one). Prompt 34's server step: `east-feed-refresh` v3 deployed 2026-11-30 18:43:25 UTC (by Claude Code on
+  Faraz's go - the steps of `deploy-east-lists.sh` run by hand), its dry-run proof 200 `ok` true, and a first refresh at 18:44
+  UTC cached both lists (recorded in `edge-functions/README.md` §3, "2026-11-11 - the East week lists"); v3's first scheduled
+  run is the one of 12/1 10:30 UTC, to read then.
   Prompt 35 (APP shifts and APP vacations, 11/17): revision ac applied 2026-11-18 03:04:10Z (Faraz's `apply-app-shifts.sh`; recorded in
   `docs/SCHEMA-REVIEW.md` "2026-11-17 - APP shifts and APP vacations"); APP shifts and vacations work from the build that ships Prompt
   35's client (pushed on Faraz's go - an earlier build's APP Save is refused, nothing written); readings to confirm: §8 item 30.
   Prompt 36 (the period, Faraz 11/22): the next period is Jan 2027 - Apr 2027 (1/4 - Sun 4/4) and April 5 onward gets its own period
-  later; the seed and the docs carry it. Faraz's own step: the one guarded SQL statement that cuts the live `call_periods` row back,
-  run in the SQL editor before any seed apply (`docs/SCHEMA-REVIEW.md` "2026-11-22 - data change" - prepared 11/22, not applied;
-  until it runs the live row still ends 6/30); readings to confirm: §8 item 31.
+  later; the seed and the docs carry it. The one guarded SQL statement that cuts the live `call_periods` row back: applied as written
+  2026-11-30 18:42:20Z (by Claude Code on Faraz's go - Prompt 41; `docs/SCHEMA-REVIEW.md` "2026-11-22 - data change"), and the
+  period was marked published the same day (18:53:34Z); readings to confirm: §8 item 31.
   Prompt 37 (Khan's monthly backup target and the East-day switch, Faraz 11/22): the engine reads `monthlyTarget { backup }` and
-  `eastFeed.backupFreeOnEastDays`; the seed carries neither - Faraz enters the number (Setup > Rules > Limits > Backup target) and the
-  switch (Setup > Rules > East) after the preview, and the seed and its pins follow in a record change; readings to confirm: §8 item 32.
+  `eastFeed.backupFreeOnEastDays`; Faraz's entries are in Setup since 2026-11-30 18:46:52Z (backup target 10, the switch on - Prompt
+  41 decision 4, written the way Setup writes them, with its audit row). The seed still carries neither: it, the regression's
+  restated shares and the pins that read "Khan: no target" follow in their own record change (until then a seed apply would set his
+  target back to null and drop the switch); readings to confirm: §8 item 32.
   Prompt 38 (the Activity log crash, Faraz 11/27): the client fix shipped first and ended the crash (2026.11.28a); `daily-reminder`
   v12 was deployed after it (2026-11-28 15:41:28 UTC, Faraz's `deploy-close-summary.sh`; recorded in `edge-functions/README.md` §3,
   "2026-11-27 - the close summary as text"). Faraz's own step, its offers dry-run proof (the two statements of that section): done -
@@ -265,3 +271,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   `{"mode":"digest"}`; recorded in `edge-functions/README.md` §3, "2026-11-28 - the body fails closed"). Faraz's own step, its
   pg_net proof (the statements of that section): done - 2026-11-28 22:34 UTC, run by Cowork on his authorization: the proof body 400
   with the expected error, the plain dry run 200, nothing sent (README §3, its observed paragraph).
+  Prompt 41 (the Jan 4 - Apr 4 expected calendar, Faraz 11/29): later edits stick - Generate fills open slots only by default,
+  replacing a held day takes REPLACE typed, a stale preview or day editor is refused (build guide, "Prompt 41 (11/30) - later
+  edits stick"); live as 2026.11.30a. The calendar was published 2026-11-30 by Claude Code on Faraz's go (`docs/PUBLISH-2026-11-30.md`:
+  the period cut, v3, the forecast and Khan's Setup entries first; the publish dialog's baseline set at 20:00:21Z, so its list is
+  this publish's 177 changes). Faraz's own step: the dialog's Send (Settings > Office notifications > Publish and notify office -
+  the office notice, the group's e-mail and the open-shifts note for the five open primaries).

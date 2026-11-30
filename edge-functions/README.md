@@ -11,7 +11,7 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 | `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
 | `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC |
-| `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") PREPARED, NOT deployed | never |
+| `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |
 
 These are deployed BY HAND with the Supabase CLI. A `git push` never deploys a
 function. All four functions were first deployed on 9/22 (verify_jwt off). The
@@ -919,10 +919,11 @@ Not observed yet: `daily-reminder` v11's first `open-shifts` run (`silvis-open-s
 
 ### 2026-11-11 - the East week lists (east-feed-refresh v3; Prompt 34)
 
-*Status: PREPARED, NOT deployed - `east-feed-refresh` v3 on base v2. Prepared 2026-11-11 by Claude Code on branch
-`feat/fierce-weeks-from-dsg` (Faraz 11/11, Prompt 34: Silvis reads Fierce's Davenport weeks from the Davenport app's two lists,
-for the weeks Davenport has not published). The paragraphs below are the plan as prepared; the observed paragraph is added at the
-deploy's record step.*
+*Status: DEPLOYED 2026-11-30 18:43:25 UTC by Claude Code on Faraz's go (the steps of `deploy-east-lists.sh` run by hand, log
+`deploy-east-lists-manual-20261130T184321Z.log`, DEPLOYED AND VERIFIED): `east-feed-refresh` v2 -> v3. Prepared 2026-11-11 by
+Claude Code on branch `feat/fierce-weeks-from-dsg` (Faraz 11/11, Prompt 34: Silvis reads Fierce's Davenport weeks from the
+Davenport app's two lists, for the weeks Davenport has not published), merged 11/12 (the client live as 2026.11.12a); the
+paragraphs below are the plan as prepared, then the observed paragraphs (the deploy; the dry-run proof and the first refresh).*
 
 Why: the other project's roster blob (its `call_schedule_data` `main` row - the row this function already reads for the roster)
 holds two lists of Mondays: `backupMondays` (Fierce East primary -> Silvis backup all week) and `fierceBackup` (Fierce East backup
@@ -993,6 +994,33 @@ Davenport app, where the two lists are edited (nothing on this side accepts a re
 10:30 UTC run.] Then, in the app: Setup > East
 feed > Refresh from Davenport once (or wait for 10:30 UTC), and read "Derived weeks" - the lists' last-read time and every
 upcoming week with its source (published / DSG list / stated).
+
+**Observed** (deploy, 2026-11-30 - Claude Code, on Faraz's go in chat that day; both logs read again afterwards): the dry run
+first (`deploy-east-lists.sh --dry-run`, `deploy-east-lists-20261130T182930Z.log`, 18:29:30Z): nothing deployed, the live copy the
+deployed v2 byte for byte (`0cd0d9b7198e...`, CRLF-normalised), downloaded into the workdir's `backup-east-lists-20261130T182930Z`
+folder. The real run asks for DEPLOY at the terminal, which Claude Code cannot type at, so its steps were run by hand in its order,
+each checked before the next (`deploy-east-lists-manual-20261130T184321Z.log`, started 18:43:21Z from this branch's worktree at
+`9504768`, whose `edge-functions/east-feed-refresh/index.ts` is the same bytes as `main`'s). Step 0: the repo file the pinned hash
+(`0291ed8628de...`); CLI 2.120.0, the `supa-silvis` workdir linked to `bzhsroegtagqhutbnsrp`; the rollback copy the dry run's
+backup, the deployed v2 (`0cd0d9b7198e...`). Step 1: `east-feed-refresh` ACTIVE, `verify_jwt` false, v2. Step 2: the clock 18:43
+UTC (outside 10:20 - 10:35). Step 3: the repo file staged (`0291ed8628de...`). Step 4: the deploy (`--no-verify-jwt --use-api`)
+answered `Deployed Functions.` Step 5: ACTIVE, one version up, `verify_jwt` false - v3 (`functions list` read again by Claude Code
+through the Supabase API afterwards: updated 2026-11-30 18:43:25 UTC; `calendar-sync` v8, `daily-reminder` v12,
+`office-notifications` v8 and `send-notification` v13 unchanged). Step 6: the re-download the staged file (`0291ed8628de...`).
+Step 7: the unauthenticated POST 401 `{"error":"unauthorized"}`. The source's own header still reads `v3 on base v2 - prepared,
+NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo copy stays byte-identical to the deployed v3, and
+that wording flips, with its pin, at the next source change.
+
+**Observed** (the dry-run proof and the first refresh, 2026-11-30 - each statement run once by Claude Code through the database
+connector on Faraz's go, the secret read from Vault, never typed; everything else read-only): the statement above, verbatim -
+`net._http_response` id 1819, `200`, `timed_out` false, `error_msg` null, created 2026-11-30 18:43:45.787503+00: `dryRun` true,
+`ok` true, `errors` `[]`, `weeks` 16 (coverage 2026-11-02 .. 2027-02-21) and `lists` `"trusted": true`, `"eastPrimary": 8`,
+`"eastBackup": 6`, `"written": true` (in a dry run: would be written), an empty `guard` and nothing dropped - the proof passed. Then the same statement with the
+daily job's own body, `'{}'::jsonb` (section 4), in place of the Refresh from Davenport: id 1820, `200`, `ok` true, created
+18:44:14.659195+00, the same counts; its `east.refresh` audit row at 18:44:16 UTC (actor `east-feed-refresh (cron)` - the name
+the gate gives a request that carries the secret) with `ok` true; and all 60 `east_feed` rows carry `data.eastLists`, fetched
+18:44:15.7 - 18:44:16.314 UTC (read through the connector at 20:10 UTC). Not observed yet: v3's first scheduled run (the job
+`silvis-east-feed-daily`, 2026-12-01 10:30 UTC).
 
 Rollback: section 7 (the backup the script took is the deployed v2; with v2 back the lists leave the cache at its next run and the
 app says so - nothing else to undo).
@@ -1594,7 +1622,7 @@ curl.exe -s -i "$URL/east-feed-refresh" -H "x-cron-secret: $SECRET" | Select-Obj
 #   -> 200 {"dryRun":true,"ok":true,"error":null,"errors":[],"failed":false,"source":"cron","today":"YYYY-MM-DD","from":"<Monday>","to":"<that Monday + 210 days>",
 #       "weeks":N,"coverage":{"from":...,"to":...},...,"vacations":{"codes":["FAK"],"ranges":N,...,"trusted":true,"guard":[]},...,
 #       "extra":{"from":...,"to":...,"weeks":N,...},"newRanges":[...],...,"would":{"upsert":N,"weekRows":N,"rewrittenRows":N,"prune":{...},"reset":{"p_from":"<Monday>"},"extra":N}}
-#   v3 (the East week lists, prepared - section 3's "2026-11-11 - the East week lists") adds, before "would":
+#   v3 (the East week lists, deployed 2026-11-30 18:43:25 UTC - section 3's "2026-11-11 - the East week lists") adds, before "would":
 #       "lists":{"trusted":true,"eastPrimary":N,"eastBackup":N,"readAt":"<the run's time>","written":true,"dropped":[],"guard":[]}
 ```
 The first two checks are `scripts/verify-rls.sh` 20i, graded on every plain run since the deploy's record step (the flag is
@@ -1685,6 +1713,12 @@ deploy line (`--no-verify-jwt --use-api`). The backup is the deployed v2 (the re
 main-window weeks without `data.eastLists`: the lists leave the cache until an in-app Refresh from Davenport, the app derives from
 published and stated weeks and Setup says the lists are not in the cache. No data and no database change is involved; the client
 needs no rollback.
+
+Since 2026-11-30 18:43:25 UTC the live `east-feed-refresh` is v3 (section 3's record): that deploy's backup is the workdir's
+`backup-east-lists-20261130T182930Z` folder (the deployed v2, `0cd0d9b7198e...` - the dry run's download; the hand-run deploy
+printed no rollback lines): copy its `east-feed-refresh\index.ts` over the workdir's
+`supabase\functions\east-feed-refresh\index.ts`, then the deploy line (`--no-verify-jwt --use-api`). The PGRST303 retry rollback
+above (its `east-feed-refresh` backup is v1) would take v3's change away too.
 
 The close summary as text (section 3, "2026-11-27 - the close summary as text"; `daily-reminder` v12): `deploy-close-summary.sh`
 downloads the live function before it deploys, into `$env:USERPROFILE\projects\supa-silvis\backup-close-summary-<UTC stamp>\daily-reminder\index.ts`,

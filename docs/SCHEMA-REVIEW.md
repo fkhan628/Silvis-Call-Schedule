@@ -1772,15 +1772,16 @@ observed: applied by Faraz in the Supabase SQL editor, committed 2026-10-01 04:3
 
 ### 2026-11-22 - data change: the same row is cut back to Jan 2027 - Apr 2027 (Faraz 11/22, Prompt 36)
 
-**Status: PREPARED 2026-11-22 - not applied.** Faraz 11/22: the next schedule runs Jan 4 - Apr 4, 2027 (a Sunday, so the
+**Status: APPLIED 2026-11-30 18:42:20 UTC** (prepared 2026-11-22; run as written by Claude Code on Faraz's go in chat,
+11/30 - Prompt 41, ahead of the Jan 4 - Apr 4 publish; the observed paragraph at the end). Faraz 11/22: the next schedule runs Jan 4 - Apr 4, 2027 (a Sunday, so the
 run after it starts on a Monday); the days from April 5 get their own period later. The end was first set to 2027-03-31
 the same day and moved to 2027-04-04 before anything was run; the statement recorded here is the 4/4 one. One
 `call_periods` row changes - `end_day` -> 2027-04-04, `label` -> "Jan 2027 - Apr 2027", `updated_at` - and one `audit_log`
 row (`period.update`) is written. No schema, RLS, policy, schedule row, lock, offer, availability row or vacation
 changes: `call_periods` has no foreign key and no trigger pointing at it, and offers, availability rows and vacations
 belong to a period only by their dates, so everything dated after 2027-04-04 stays on file, outside any period, until the
-next period covers it. Faraz runs the statement below in the Supabase SQL editor, once (the 10/1 route). No Claude Code
-session applies it.
+next period covers it. The plan was that Faraz runs the statement below in the Supabase SQL editor, once (the 10/1 route);
+on 11/30 he asked Claude Code to run it with the other publish steps (the observed paragraph).
 
 Before (the live row as given for Prompt 36 on 11/22; the statement finds the row by its start day, re-checks the label,
 the end day, the close and publish-by dates and the status, and stops on any difference. It does not compare
@@ -1888,7 +1889,15 @@ after that, the 11/23 roll call and its `period.close` audit row name "Jan 2027 
 June; neither is rewritten. Until the statement runs, "Generate this period" proposes 1/4 - 6/30, New period refuses a
 start in April (it overlaps), and offers dated April 5 - June 30 stay frozen for the surgeons.
 
-observed: _not applied - waiting for Faraz_
+observed: applied 2026-11-30 18:42:20 UTC - `period-jan-apr4.sql`'s statement as written, run once by Claude Code through the
+Supabase database connector on Faraz's go (11/30), before any seed apply. It found the row closed (the 11/23 close), "Jan
+2027 - Jun 2027", 2027-01-04 .. 2027-06-30, offers close 2026-11-23, publish by 2026-12-07, `rules_only_ids` ["s5"],
+`offer_modes` {} - and left it "Jan 2027 - Apr 2027", 2027-01-04 .. 2027-04-04 (id `993950f2-...`), the rest as found; one
+`period.update` audit row (18:42:20.278047Z) with the previous label and end and the per-surgeon offer counts. Read back
+through the connector, not in the app (Setup > Periods was not opened). Then, outside this statement: the 91 days of the
+range were published at 18:51:27 UTC (`docs/PUBLISH-2026-11-30.md`), and a second guarded statement moved the row's status
+closed -> published at 18:53:34 UTC (it refused unless the status was `closed`, the end 2027-04-04 and the range held 91 day
+rows; its own `period.update` audit row, `previous_status` closed).
 
 ## 2026-09-30 - vacation guard: time_off_vacation_guard (Faraz 9/30, Prompt 27; `sql/migrations/2026-09-30-vacation-guard.sql`)
 

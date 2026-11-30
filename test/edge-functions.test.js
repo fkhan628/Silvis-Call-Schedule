@@ -50,10 +50,13 @@ const sha256Of = (rel) => require("crypto").createHash("sha256").update(fs.readF
 // 2026-11-11 (Prompt 34, the East week lists - README section 3, "2026-11-11 - the East week lists"): east-feed-refresh's source
 // changed, so it is no longer the deployed v2 (RETRY_DEPLOYED_SHA256 above stays the record of v2's bytes - the README quotes it,
 // and the deploy script's backup must equal it). Its header's retry wording flipped to deployed, as the flip rule says, and the
-// new paragraph reads "v3 on base v2 - prepared, NOT deployed". This is the PREPARED v3, raw bytes: the file deploy-east-lists.sh
-// stages (its NEW hash) - a source change moves this pin and that script's hash together. It becomes the deployed pin at the
-// deploy's record step.
-const EAST_LISTS_PREPARED_SHA256 = "0291ed8628defb4abc666b8093cdbf0705a6c3ef0011a9eba655eeedcbda461c";
+// new paragraph reads "v3 on base v2 - prepared, NOT deployed". It was the PREPARED v3, raw bytes: the file deploy-east-lists.sh
+// stages (its NEW hash) - a source change moves this pin and that script's hash together. Pin kept deliberately 11/30 (the
+// deploy's record step; it was EAST_LISTS_PREPARED_SHA256 until then): this IS the deployed v3 - east-feed-refresh v2 -> v3,
+// deployed 2026-11-30 18:43:25 UTC by Claude Code on Faraz's go (the script's steps run by hand: the staged file this hash, the
+// re-download equal to it). The header keeps the as-deployed "prepared, NOT deployed" wording; that wording flips, with this pin,
+// at the next source change.
+const EAST_LISTS_DEPLOYED_SHA256 = "0291ed8628defb4abc666b8093cdbf0705a6c3ef0011a9eba655eeedcbda461c";
 // 2026-11-27 (Prompt 38, the close summary as text - README section 3, "2026-11-27 - the close summary as text"): daily-reminder's
 // source changed, so it is no longer the deployed v11 (RETRY_DEPLOYED_SHA256 above stays the record of v11's bytes - the README
 // quotes it, and the deploy script's backup must equal it). Its header's retry wording flipped to deployed, as the flip rule says,
@@ -3838,7 +3841,7 @@ check("P34 guard = the in-app refresh's: the @eastRefresh eastListsGuard / eastL
   const sameAt = [row("2027-01-04", { eastLists: { eastPrimary: ["2027-02-22"], eastBackup: [], readAt: "2026-11-12T10:30:08.000Z" } }), row("2027-01-11", { eastLists: { eastPrimary: ["2027-04-19"], eastBackup: [], readAt: "2026-11-12T10:30:08.000Z" } })];
   assert.deepStrictEqual([ER.eastCachedLists(erClone(sameAt)), ER.eastCachedLists(erClone(sameAt)).eastPrimary], [ef.eastCachedLists(erClone(sameAt)), ["2027-02-22"]], "the cached copy: one readAt on two rows - the first row's, on both sides");
 });
-check("P34 edge-functions/README.md: the east-feed-refresh row names v3 as PREPARED, NOT deployed; section 3's '2026-11-11 - the East week lists' says why, the change (the lists from the blob already read - no request added; the seven mirrored functions; data.eastLists on the main upsert; the lists block in the answer and the audit row; the guard that keeps both cached lists), the order (the client first, the deploy the same day - v2 drops the key each morning until then), the deploy script and what it checks (the live copy = the deployed v2's bytes), the dry-run proof (the secret from Vault, never typed) and the rollback; section 5's sample and section 7's rollback name it; ASCII", () => {
+check("P34 edge-functions/README.md: the east-feed-refresh row names v3 deployed 2026-11-30 18:43:25 UTC; section 3's '2026-11-11 - the East week lists' (Status DEPLOYED; the observed paragraphs - the hand-run deploy, the dry-run proof and the first refresh) says why, the change (the lists from the blob already read - no request added; the seven mirrored functions; data.eastLists on the main upsert; the lists block in the answer and the audit row; the guard that keeps both cached lists), the order (the client first, the deploy the same day - v2 drops the key each morning until then), the deploy script and what it checks (the live copy = the deployed v2's bytes), the dry-run proof (the secret from Vault, never typed) and the rollback; section 5's sample and section 7's rollback name it; ASCII", () => {
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const i = s3.indexOf("### 2026-11-11 - the East week lists (east-feed-refresh v3; Prompt 34)");
   assert.ok(i > s3.indexOf("### 2026-10-26 - the PGRST303 retry") && s3.indexOf("### 2026-10-26 - the PGRST303 retry") > 0, "the subsection follows the retry's");
@@ -3846,7 +3849,29 @@ check("P34 edge-functions/README.md: the east-feed-refresh row names v3 as PREPA
   // the next ### heading, so that subsection's own Status line (DEPLOYED once its record step lands) is not read as this one's
   const j3 = s3.indexOf("\n### ", i + 10);
   const rec = s3.slice(i, j3 < 0 ? undefined : j3), flat = rec.replace(/\s+/g, " ");
-  assert.ok(flat.includes("*Status: PREPARED, NOT deployed - `east-feed-refresh` v3 on base v2.") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED, NOT deployed");
+  // pins moved deliberately 11/30 (the deploy's record step): Status DEPLOYED, the two observed paragraphs, the row's and section
+  // 7's v3
+  assert.ok(flat.includes("*Status: DEPLOYED 2026-11-30 18:43:25 UTC by Claude Code on Faraz's go (the steps of `deploy-east-lists.sh` run by hand, log `deploy-east-lists-manual-20261130T184321Z.log`, DEPLOYED AND VERIFIED): `east-feed-refresh` v2 -> v3.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-11-30 18:43:25 UTC, v2 -> v3");
+  {
+    const obAt = flat.indexOf("**Observed** (deploy, 2026-11-30");
+    const prAt = flat.indexOf("**Observed** (the dry-run proof and the first refresh, 2026-11-30");
+    const planEnd = flat.indexOf("Then, in the app: Setup > East feed");
+    assert.ok(planEnd > 0 && obAt > planEnd && prAt > obAt && flat.indexOf("Rollback: section 7") > prAt, "the two observed paragraphs, after the plan and before the rollback line");
+    const ob = flat.slice(obAt, prAt), pr = flat.slice(prAt);
+    ["`deploy-east-lists-20261130T182930Z.log`, 18:29:30Z): nothing deployed, the live copy the deployed v2 byte for byte (`" + RETRY_DEPLOYED_SHA256["east-feed-refresh"].slice(0, 12) + "...`, CRLF-normalised)", "`backup-east-lists-20261130T182930Z`",
+      "asks for DEPLOY at the terminal, which Claude Code cannot type at, so its steps were run by hand in its order", "started 18:43:21Z", "Step 0: the repo file the pinned hash (`" + EAST_LISTS_DEPLOYED_SHA256.slice(0, 12) + "...`)",
+      "Step 1: `east-feed-refresh` ACTIVE, `verify_jwt` false, v2.", "Step 2: the clock 18:43 UTC (outside 10:20 - 10:35).", "answered `Deployed Functions.`",
+      "Step 5: ACTIVE, one version up, `verify_jwt` false - v3 (`functions list` read again by Claude Code through the Supabase API afterwards: updated 2026-11-30 18:43:25 UTC;",
+      "Step 6: the re-download the staged file (`" + EAST_LISTS_DEPLOYED_SHA256.slice(0, 12) + "...`).", "Step 7: the unauthenticated POST 401",
+      "The source's own header still reads `v3 on base v2 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo copy stays byte-identical to the deployed v3",
+      "that wording flips, with its pin, at the next source change."].forEach((s) => assert.ok(ob.includes(s), "observed (deploy): " + s));
+    // review (11/30): in a dry run `written` means "would be written" - the record says so beside the value
+    ["`net._http_response` id 1819, `200`, `timed_out` false, `error_msg` null", "`ok` true, `errors` `[]`", "`\"trusted\": true`, `\"eastPrimary\": 8`, `\"eastBackup\": 6`, `\"written\": true` (in a dry run: would be written), an empty `guard` and nothing dropped - the proof passed.",
+      "the daily job's own body, `'{}'::jsonb` (section 4)", "id 1820, `200`, `ok` true", "all 60 `east_feed` rows carry `data.eastLists`",
+      "Not observed yet: v3's first scheduled run (the job `silvis-east-feed-daily`, 2026-12-01 10:30 UTC)."].forEach((s) => assert.ok(pr.includes(s), "observed (the proof): " + s));
+    const ny = [...flat.matchAll(/not observed yet/gi)].map((m) => m.index);
+    assert.ok(ny.length === 1 && ny[0] > prAt, "'not observed yet' only in the proof paragraph's closing sentence, in any case: " + ny.join(", "));
+  }
   ["`backupMondays` (Fierce East primary -> Silvis backup all week)", "`fierceBackup` (Fierce East backup -> Silvis primary all week)", "no request is added",
     "`efIsMonday`, `eastListsFromBlob`, `eastCachedLists`, `eastListsGuard`, `eastListsGuardText`, `eastListsPlan` and `eastAttachLists`",
     "`data.eastLists = { eastPrimary, eastBackup, readAt, dropped }`", "`lists { trusted, eastPrimary, eastBackup, readAt, written, dropped, guard }`",
@@ -3858,11 +3883,14 @@ check("P34 edge-functions/README.md: the east-feed-refresh row names v3 as PREPA
   assert.ok(rec.includes("coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')") && !/eyJ|sb_secret_/.test(rec), "the secret comes from Vault; no key or secret value in the record");
   ER_API.slice(-7).forEach((k) => assert.ok(flat.includes("`" + k + "`"), "the record names " + k));
   const efRow = readme.split("\n").find((l) => l.startsWith("| `east-feed-refresh` |")) || "";
-  assert.ok(efRow.includes("v3 (the East week lists - Prompt 34, section 3's \"2026-11-11 - the East week lists\") PREPARED, NOT deployed | never |"), "the row names v3, prepared");
+  assert.ok(efRow.includes("v3 (the East week lists - Prompt 34, section 3's \"2026-11-11 - the East week lists\") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |") && !/NOT deployed/.test(efRow), "the row names v3 deployed 2026-11-30 18:43:25 UTC - no NOT deployed left");
   const s5 = readme.slice(readme.indexOf("### east-feed-refresh (Prompt 31 Part A"), readme.indexOf("## 6."));
   assert.ok(s5.includes("\"lists\":{\"trusted\":true,\"eastPrimary\":N,\"eastBackup\":N"), "section 5's dry-run sample names the lists block");
+  // review (11/30): section 5's sample comment names v3 deployed - the README is outside the docs sweep below, so it is pinned here
+  assert.ok(s5.includes("#   v3 (the East week lists, deployed 2026-11-30 18:43:25 UTC - section 3's \"2026-11-11 - the East week lists\") adds, before \"would\":") && !/v3 \(the East week lists, prepared/.test(s5), "section 5's sample: v3 deployed, never 'prepared'");
   const s7 = readme.slice(readme.indexOf("## 7."));
   assert.ok(s7.includes("The East week lists (section 3, \"2026-11-11 - the East week lists\"; `east-feed-refresh` v3)") && s7.includes("backup-east-lists-<UTC stamp>") && s7.includes("The backup is the deployed v2 (the retry stays)"), "section 7: the rollback of the lists deploy");
+  assert.ok(s7.includes("Since 2026-11-30 18:43:25 UTC the live `east-feed-refresh` is v3 (section 3's record): that deploy's backup is the workdir's") && s7.includes("`backup-east-lists-20261130T182930Z` folder (the deployed v2, `" + RETRY_DEPLOYED_SHA256["east-feed-refresh"].slice(0, 12) + "...` - the dry run's download;") && s7.includes("(its `east-feed-refresh` backup is v1) would take v3's change away too."), "section 7: the deployed v3's own backup folder, and the retry rollback that would take v3 away (11/30 record step)");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII");
 });
 // Prompt 38 (review, 11/27): the v12 records are pinned the way the v3 ones above are - the README cannot drift from
@@ -3942,7 +3970,8 @@ check("Prompt 38 edge-functions/README.md: the daily-reminder row names v11 and 
 // paragraph still said "from v12 - Prompt 38, prepared"), so CLAUDE.md and every tracked doc are swept: no mention of
 // daily-reminder v12 / the close summary as text / rollcall_summary / deploy-close-summary.sh there still says prepared or not
 // deployed. Windowed around each mention - P31A5's sweep by block (data-layer) would read CLAUDE.md's milestone bullet as one
-// block, and that bullet also holds east-feed-refresh's prepared v3. The README's record has its own pins (the check above).
+// block, and that bullet also held east-feed-refresh's prepared v3 (deployed since 11/30 - the sweep after this one). The
+// README's record has its own pins (the check above).
 check("Prompt 38 record (11/28): CLAUDE.md and the tracked docs name daily-reminder v12 deployed 2026-11-28 (CLAUDE.md's two lines, the build guide's Text-only bullet and offers-mode paragraph, SCHEMA-REVIEW's audit_log row), and no mention of v12 / the close summary as text / rollcall_summary / deploy-close-summary.sh there still says prepared, NOT deployed or waits for its deploy", () => {
   const docs = ["CLAUDE.md"].concat(fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => "docs/" + f));
   assert.ok(docs.includes("docs/SILVIS-BUILD-GUIDE.md") && docs.includes("docs/SCHEMA-REVIEW.md") && docs.includes("docs/SILVIS-CALL-RULES.md"), "the sweep reads CLAUDE.md and the docs: " + docs.join(", "));
@@ -3965,6 +3994,35 @@ check("Prompt 38 record (11/28): CLAUDE.md and the tracked docs name daily-remin
   assert.ok(cm.includes("instead of running the live hourly reminder) is deployed - 2026-11-28 15:41:28 UTC, Faraz's `deploy-close-summary.sh`") && cm.includes("`daily-reminder` v12 was deployed after it (2026-11-28 15:41:28 UTC, Faraz's `deploy-close-summary.sh`;"), "CLAUDE.md: v12 deployed 2026-11-28 15:41:28 UTC, in both lines");
   assert.ok(guide.includes("- deployed 2026-11-28 15:41:28 UTC by Faraz (`deploy-close-summary.sh`; `edge-functions/README.md`") && guide.includes("(and, from v12 - Prompt 38, deployed 2026-11-28 - the close's one line of e-mail words"), "the build guide: v12 deployed, in both places");
   assert.ok(sr.includes("in v12 (deployed 2026-11-28 15:41:28 UTC - `edge-functions/README.md` section 3) as text"), "SCHEMA-REVIEW's audit_log row: v12 deployed");
+});
+// Prompt 34 record (11/30): the v3 deploy's record step sweeps CLAUDE.md and every tracked doc the way the Prompt 38 record does -
+// no mention of east-feed-refresh v3 / the East week lists / deploy-east-lists.sh there still says prepared, NOT deployed or waits
+// for its deploy (CLAUDE.md's Prompt 34 line, the build guide's section 26 status line and 26.6 heading, and the rules doc's item 29
+// said so until this step). Windowed around each mention, as above. The README's record has its own pins (the P34 check).
+check("Prompt 34 record (11/30): CLAUDE.md and the tracked docs name east-feed-refresh v3 deployed 2026-11-30 18:43:25 UTC (CLAUDE.md's Prompt 34 line, the build guide's section 26 status line, 26.6 heading and deployed paragraph, the rules doc's item 29), and no mention of v3 / the East week lists / deploy-east-lists.sh there still says prepared, NOT deployed or waits for its deploy", () => {
+  const docs = ["CLAUDE.md"].concat(fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => "docs/" + f));
+  assert.ok(docs.includes("docs/SILVIS-BUILD-GUIDE.md") && docs.includes("docs/SILVIS-CALL-RULES.md"), "the sweep reads CLAUDE.md and the docs: " + docs.join(", "));
+  const flatOf = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
+  // review (11/30): "the server function v3" is a name too, and "until ... v3 is deployed" is old words (two passages kept them)
+  const NAMES = /east-feed-refresh`? v3|v3 \(the East week lists|the East week lists|deploy-east-lists|function's v3|function v3/g;
+  const OLD = /prepared, NOT deployed|NOT deployed|not deployed|is prepared|waits for (it|its deploy|Faraz's deploy)|prepared; the deploy is|Faraz's own Prompt 34 step|[Uu]ntil (the server function |`?east-feed-refresh`? )?v3 is deployed/;
+  const hits = [];
+  let seen = 0;
+  docs.forEach((rel) => {
+    const t = flatOf(rel);
+    for (const m of t.matchAll(NAMES)) {
+      seen++;
+      const w = t.slice(Math.max(0, m.index - 220), m.index + 260);
+      if (OLD.test(w)) hits.push(rel + ": ..." + w.slice(0, 220) + "...");
+    }
+  });
+  assert.ok(seen >= 5, "the sweep met the v3 mentions (" + seen + ")");
+  assert.deepStrictEqual(hits, [], "no mention of east-feed-refresh v3 in CLAUDE.md or the docs still says it is prepared / not deployed");
+  const cm = flatOf("CLAUDE.md"), guide = flatOf("docs/SILVIS-BUILD-GUIDE.md"), rules = flatOf("docs/SILVIS-CALL-RULES.md");
+  assert.ok(cm.includes("Prompt 34's server step: `east-feed-refresh` v3 deployed 2026-11-30 18:43:25 UTC"), "CLAUDE.md: v3 deployed 2026-11-30 18:43:25 UTC");
+  assert.ok(guide.includes("### 26.6 The server function - `east-feed-refresh` v3 (deployed 2026-11-30)") && guide.includes("`east-feed-refresh` v3 was deployed 2026-11-30 18:43:25 UTC") && guide.includes("**Deployed 2026-11-30 18:43:25 UTC** (v2 -> v3;"), "the build guide: section 26's status line, 26.6's heading and its deployed paragraph");
+  assert.ok(rules.includes("`east-feed-refresh` v3 was deployed 2026-11-30 18:43:25 UTC, and its first refresh at 18:44 UTC cached both lists"), "the rules doc's item 29 (i): v3 deployed");
+  assert.ok(rules.includes("until the server function v3 was deployed (2026-11-30), meant the names") && guide.includes("until `east-feed-refresh` v3 was deployed (2026-11-30, 26.6) the daily 10:30 UTC run rewrote the cache without them"), "the held initials' passages (rules doc section 3 Fierce, guide 26.8) say what the daily run did BEFORE the deploy, in the past tense");
 });
 acheck("A2 handler (critic A7): Davenport answers NO vacation for FAK while the cache holds his ranges in the window (an RLS-blocked read looks the same) - the cache keeps every list (the in-app plan would have cleared them), no review is reset, the weeks and the extra leg still refresh, ok:false names FAK; a cached range only BEFORE the window is a real 'none' (trusted, the reset runs)", async () => {
   const w = erWorld({ fail: { "dav:time_off": "empty" } }), exp = await erClientExpect(w);
@@ -4159,16 +4217,18 @@ check("A2 source pins: the handler's FIRST statement is the gate (CRON_SECRET fr
   // 10/27 (the deploy's record step): v2 is deployed (2026-10-27 03:30:13 UTC), so the header keeps its as-deployed wording
   // pin moved deliberately 11/11 (Prompt 34, the East week lists - the next source change): the flip rule ran - the header now
   // records v2 as deployed (2026-10-27 03:30:13 UTC; its bytes are RETRY_DEPLOYED_SHA256's, kept as the record) and names the
-  // pending v3 on base v2; this source is that prepared v3 (EAST_LISTS_PREPARED_SHA256, at the top of this file)
+  // pending v3 on base v2; this source is that prepared v3 (EAST_LISTS_PREPARED_SHA256, at the top of this file) - pin kept
+  // deliberately 11/30 (the deploy's record step): v3 is deployed (2026-11-30 18:43:25 UTC), so the header keeps its as-deployed
+  // wording and the pin is EAST_LISTS_DEPLOYED_SHA256
   {
     const top = erSrc.split("\n").slice(0, 30).join("\n");
     assert.ok(!/NOT DEPLOYED/.test(top) && /^\/\/ Deployed 2026-10-20 01:42:59 UTC by Faraz \(v1\)\. /m.test(top), "the header records v1 as deployed 2026-10-20 01:42:59 UTC");
     assert.ok(/^\/\/ TOKEN RACE RETRY \(2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz; edge-functions\/README\.md$/m.test(top) && !/v2 on base v1 - prepared/.test(top), "the header records the retry (v2) as deployed 2026-10-27 03:30:13 UTC - the wording flipped at this source change");
-    assert.ok(/^\/\/ THE EAST WEEK LISTS \(Prompt 34, Faraz 2026-11-11; v3 on base v2 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(top) && /^\/\/ section 3 "2026-11-11 - the East week lists"\)/m.test(top), "the header names the pending v3 on base v2 - prepared, NOT deployed - and its README record");
+    assert.ok(/^\/\/ THE EAST WEEK LISTS \(Prompt 34, Faraz 2026-11-11; v3 on base v2 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(top) && /^\/\/ section 3 "2026-11-11 - the East week lists"\)/m.test(top), "the header keeps v3's as-deployed wording (v3 on base v2 - prepared, NOT deployed: the flip rule) and names its README record");
     assert.strictEqual(top.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   }
   assert.notStrictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), RETRY_DEPLOYED_SHA256["east-feed-refresh"], "the source is no longer the deployed v2 (it carries the East week lists)");
-  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_PREPARED_SHA256, "edge-functions/east-feed-refresh/index.ts must stay byte-identical to the PREPARED v3 (the East week lists - the file deploy-east-lists.sh stages) until its deploy and record - a source change moves this pin and the deploy script's hash together");
+  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_DEPLOYED_SHA256, "edge-functions/east-feed-refresh/index.ts must stay byte-identical to the DEPLOYED v3 (the East week lists - deployed 2026-11-30 18:43:25 UTC, the file deploy-east-lists.sh staged) - a source change flips the header wording and moves this pin with a new deploy and record");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(erSrc), "the source is ASCII");
 });
 check("A2 pins on the in-app refresh this function mirrors (index-source.html refreshEastFeed) - the lines the re-statement above runs: the main read with the codes, the plan (planVacationCache or keepCachedVacations), the two row maps, the merge-duplicates upsert, coverageOf + the forecast prune, the reload, the reset floor fromMon, the extra leg (fetchEastWeeks over eastWin.extra, eastExtraWeeks, keepCachedVacations over the reloaded cache) - and their order", () => {
@@ -5289,11 +5349,12 @@ check("10/26 retry: no PostgREST call of this project bypasses rest() - each fun
     assert.strictEqual(s.split("restFetchWithRetry(").length - 1, 2, n + ": restFetchWithRetry defined once, called once (by rest())");
   });
 });
-check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 11/11, daily-reminder 11/27 and office-notifications 11/28): the two untouched functions (calendar-sync v8 on v7, send-notification v13 on v12 - deployed 2026-10-27 03:30 UTC) keep the as-deployed 'prepared, NOT deployed' wording and are the deployed files RETRY_DEPLOYED_SHA256 pins (raw bytes); east-feed-refresh, daily-reminder and office-notifications (FLIPPED) record the retry as deployed and are their next version (NEXT: east-feed-refresh's prepared v3, daily-reminder's deployed v12, office-notifications' deployed v8)", () => {
+check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 11/11, daily-reminder 11/27 and office-notifications 11/28): the two untouched functions (calendar-sync v8 on v7, send-notification v13 on v12 - deployed 2026-10-27 03:30 UTC) keep the as-deployed 'prepared, NOT deployed' wording and are the deployed files RETRY_DEPLOYED_SHA256 pins (raw bytes); east-feed-refresh, daily-reminder and office-notifications (FLIPPED) record the retry as deployed and are their next version (NEXT: east-feed-refresh's deployed v3, daily-reminder's deployed v12, office-notifications' deployed v8)", () => {
   const V = { "calendar-sync": [8, 7], "daily-reminder": [11, 10], "east-feed-refresh": [2, 1], "office-notifications": [7, 6], "send-notification": [13, 12] };
   // pin moved deliberately 11/11 (Prompt 34): east-feed-refresh met its next source change (the East week lists, v3 prepared), so
-  // ITS header flipped to the deployed wording and its source is the prepared v3 (EAST_LISTS_PREPARED_SHA256); the other four are
-  // untouched - still their deployed bytes, still the as-deployed wording
+  // ITS header flipped to the deployed wording and its source was the prepared v3; the other four were untouched - still their
+  // deployed bytes, still the as-deployed wording; pin kept deliberately 11/30 (the deploy's record step): that v3 is deployed
+  // (2026-11-30 18:43:25 UTC) - EAST_LISTS_DEPLOYED_SHA256
   // pin moved deliberately 11/27 (Prompt 38): daily-reminder met its next source change too (the close summary as text, v12
   // prepared) - its header flipped the same way and its source was the prepared v12; pin kept deliberately 11/28 (the deploy's
   // record step): that v12 is deployed (2026-11-28 15:41:28 UTC) - CLOSE_TEXT_DEPLOYED_SHA256
@@ -5301,7 +5362,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // header flipped the same way (v7 deployed 2026-10-27 03:30:15 UTC, the deploy's third) and its source was the prepared v8; pin
   // kept deliberately 11/28 (the deploy's record step): that v8 is deployed (2026-11-28 17:54:16 UTC) - OFFICE_BODY_DEPLOYED_SHA256
   const FLIPPED = { "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
-  const NEXT = { "east-feed-refresh": EAST_LISTS_PREPARED_SHA256, "daily-reminder": CLOSE_TEXT_DEPLOYED_SHA256, "office-notifications": OFFICE_BODY_DEPLOYED_SHA256 };
+  const NEXT = { "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": CLOSE_TEXT_DEPLOYED_SHA256, "office-notifications": OFFICE_BODY_DEPLOYED_SHA256 };
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5310,7 +5371,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - prepared; daily-reminder v12, the close summary as text - deployed 2026-11-28 15:41:28 UTC; office-notifications v8, the body fails closed - deployed 2026-11-28 17:54:16 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - deployed 2026-11-30 18:43:25 UTC; daily-reminder v12, the close summary as text - deployed 2026-11-28 15:41:28 UTC; office-notifications v8, the body fails closed - deployed 2026-11-28 17:54:16 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");

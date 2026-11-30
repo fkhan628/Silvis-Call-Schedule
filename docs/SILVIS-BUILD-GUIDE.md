@@ -536,7 +536,8 @@ runs), `test/data-layer.test.js` "10/18 rest between stretches", `test/importer.
 
 **The East-day switch (Faraz 11/22, Prompt 37; rules doc §3 Khan, §8 item 32) — `eastFeed.backupFreeOnEastDays`.** A
 generic per-surgeon key, read only when exactly `true` (`P.backupFreeOnEast`; any other value is ignored, one that is
-neither a boolean nor null with a `ctx.warnings` entry); off for everyone until Setup sets it. `rdBackupFreeOn(P, day)` answers
+neither a boolean nor null with a `ctx.warnings` entry); off for everyone until Setup sets it (Khan's is on since 2026-11-30 -
+Prompt 41 decision 4, beside his backup number 10; the seed follows in its own record change). `rdBackupFreeOn(P, day)` answers
 whether a day is one of his own East CALL days on which the switch acts: a published busy day of any kind
 (`P.eastBusy`, the overrides applied) or a standing day, with his East feature enabled - never a forecast day. In the
 app it acts only for a feed that blocks primary and not backup (second review 11/22): `ctxInputs`, the preview
@@ -1159,7 +1160,7 @@ RF2 (9/23) pins: `test/data-layer.test.js` [RF2] exercises `suHeldUnlockedSlotCh
   explicit backup cap (≤ 7 days, ≤ 1 weekend) remains.
 - **Khan contributes primary on weekends when available** (⟶ superseded 9/30, Prompt 23: weekdays preferred, at most 2
   weekends a month across DSG and Silvis - §5); his backup count is balanced like everyone else's (⟶ 11/22, Prompt 37:
-  or follows an explicit backup target once one is set in Setup - §23); East
+  or follows an explicit backup target once one is set in Setup - §23; Khan's is 10 since 11/30, Prompt 41); East
   cross-reference covers all Davenport call (service weeks, nights, weekends, backup weeks, holiday coverage, forecast).
 - **Outside surgeons ("internal locums")**: roster entries of `type: "external"`, written in by hand in the day editor,
   never generated, tallied separately, exported like anyone else. Legacy `externalCover` stays for the Atwell import.
@@ -1506,7 +1507,7 @@ Nothing in Prompt 13 publishes a schedule, and no part of it sends mail on its o
 
 ## 17. Offers — paint the dates you'll cover; the generator fills the gaps (Faraz 9/22 evening; Prompt 14)
 
-**Prompt 36 (Faraz 11/22) - the next period is Jan 2027 – Apr 2027 (1/4 – Sun 4/4); the days from April 5 get their own period later.** Data and docs only - no rule, engine, schema or client change. The `call_periods` row that starts 2027-01-04 is cut back from 6/30 to **Sun 4/4** (label "Jan 2027 - Apr 2027"; the end was first set to Wed 3/31 the same day and moved before anything was run); `offers_close_at` 11/23, `publish_by` 12/7, the status, `rules_only_ids` and `offer_modes` stay. **How:** the app cannot change a period's label or dates once it is created - after Create it writes a period's row only through Close now (the status) and the painter's `set_offer_mode` (the `offer_modes` / `rules_only_ids` entries) - so the live change is one guarded SQL statement Faraz runs in the SQL editor: its checks, the one-row update and the `period.update` audit row are a single statement, as on 10/1 (`docs/SCHEMA-REVIEW.md` 2026-11-22; its read-only check query and its undo are kept with it outside the repo, with an offline test against `sql/schema.sql`). An in-app "Edit dates" was weighed and not built: it would ship new code to every user and check every refusal in the browser only, where the one statement's checks run in the database. The seed's `offerPeriods[1]` carries the cut-back row (the CLI seed apply upserts a period by `start_day` and would write 6/30 back), and the statement runs before any seed apply. **A day outside every period:** `call_offers`, `availability` and `time_off` rows belong to a period only by their dates (no foreign key), so the rows dated after 4/4 are untouched. For such a day `rules.offerState` answers null - no status, no mode, no `offered` bonus, no `not-offered` / `outside-offers`, and the generator's offers-first fill does not see it - while the offer row still reads as a dated available row (item W: `rdBuildOffers` writes every offer into `P.avail`, whatever its date). `OF003` and the painter's read-only days apply only inside a period closed by date or status, so those rows are their surgeon's to change again; the heads-ups and the roll call read an upcoming period's own range. **The next period** is New period (part 3b below): start = the day after the last period on file, Mon 4/5/2027; `groupRules.offerPeriods.lengthMonths` stays 6, and the form's 3-month preset gives 4/5 – 6/30 (close 2/22, publish by 3/8). Known edges, recorded as readings in the rules doc §8 item 31: the period ends on a Sunday, so no week or derived week is split, but April is - its first four days are generated with this period (monthly counts stay calendar months; an explicit backup target counts for the days in play, §23); the painter's footer names the current period's line under every month.
+**Prompt 36 (Faraz 11/22) - the next period is Jan 2027 – Apr 2027 (1/4 – Sun 4/4); the days from April 5 get their own period later.** Data and docs only - no rule, engine, schema or client change. The `call_periods` row that starts 2027-01-04 is cut back from 6/30 to **Sun 4/4** (label "Jan 2027 - Apr 2027"; the end was first set to Wed 3/31 the same day and moved before anything was run); `offers_close_at` 11/23, `publish_by` 12/7, the status, `rules_only_ids` and `offer_modes` stay. **How:** the app cannot change a period's label or dates once it is created - after Create it writes a period's row only through Close now (the status) and the painter's `set_offer_mode` (the `offer_modes` / `rules_only_ids` entries) - so the live change is one guarded SQL statement Faraz runs in the SQL editor: its checks, the one-row update and the `period.update` audit row are a single statement, as on 10/1 (`docs/SCHEMA-REVIEW.md` 2026-11-22; its read-only check query and its undo are kept with it outside the repo, with an offline test against `sql/schema.sql`). An in-app "Edit dates" was weighed and not built: it would ship new code to every user and check every refusal in the browser only, where the one statement's checks run in the database. The seed's `offerPeriods[1]` carries the cut-back row (the CLI seed apply upserts a period by `start_day` and would write 6/30 back), and the statement runs before any seed apply. **A day outside every period:** `call_offers`, `availability` and `time_off` rows belong to a period only by their dates (no foreign key), so the rows dated after 4/4 are untouched. For such a day `rules.offerState` answers null - no status, no mode, no `offered` bonus, no `not-offered` / `outside-offers`, and the generator's offers-first fill does not see it - while the offer row still reads as a dated available row (item W: `rdBuildOffers` writes every offer into `P.avail`, whatever its date). `OF003` and the painter's read-only days apply only inside a period closed by date or status, so those rows are their surgeon's to change again; the heads-ups and the roll call read an upcoming period's own range. **The next period** is New period (part 3b below): start = the day after the last period on file, Mon 4/5/2027; `groupRules.offerPeriods.lengthMonths` stays 6, and the form's 3-month preset gives 4/5 – 6/30 (close 2/22, publish by 3/8). Known edges, recorded as readings in the rules doc §8 item 31: the period ends on a Sunday, so no week or derived week is split, but April is - its first four days are generated with this period (monthly counts stay calendar months; an explicit backup target counts for the days in play, §23); the painter's footer names the current period's line under every month. **Applied** as written 2026-11-30 18:42:20Z (by Claude Code on Faraz's go - Prompt 41, ahead of the Jan 4 - Apr 4 publish; `docs/SCHEMA-REVIEW.md` 2026-11-22), and the period was marked published the same day (`docs/PUBLISH-2026-11-30.md`).
 
 **Prompt 26 (Faraz 9/30) - the heads-up before a freeze: vacations in, painting optional** ("the generator makes most of the decisions and less work to paint"). Wording, audience and labels only - no rule, offer, period or `offer_status()` change. The cron's reminders (daily-reminder mode `offers`, 14 and 3 days before the freeze) go to **every pool surgeon** with a linked account and an e-mail (schedule updates on), **whatever their offer status**: subject "Silvis call - the <period> schedule is built from your rules on <Mon 11/23>", body "Before <freeze>, enter your vacations for <period> in the app. If there are days you'd like to work, or can't, paint them too. Otherwise there is nothing to do - the schedule follows your rules."; the **last call** (the smallest of two or more offsets - 3 days) says the same in one line with the days left; the **office coordinators** get the first one (14 days) in their own words ("when one asks you, enter it for them under Time off"). In the app the deadline notice says the same with "Enter vacations" and "Paint days (optional)" and shows to every pool surgeon on My schedule from `noticeDaysBeforeClose` (on the Calendar while urgent); the nav's count badge is gone; "not started" reads **"following your rules"** to the person and "following their rules" to the scheduler; the freeze roll call (the cron's close summary, the Periods box, Close now) lists who **painted days** and who **added vacations** (time off overlapping the period) and everyone else as following their rules - never "missing" or "never answered". The Periods "Remind" button sends the same first heads-up to any pool surgeon. Code: `helpers.js` `offerDeadlineNotices` (every pool member, a `status` per row; window and urgent unchanged), `offerHeadsUpWords` / `offerFreezeDay` (the Remind words; `edge-functions.test.js` pins them equal to the cron's first heads-up), `offerFreezeRollcall` / `offerFreezeWords` (the roll call with vacations); `edge-functions/daily-reminder/index.ts` the plain-JS `@offersMail` block (`offersReminderKind`, `offersCoordinators`, `offersHeadsUpPlan`, `offersHeadsUpText`, `offersVacationRanges`, `offersCloseSummary`) beside the unchanged `@offerTimeline-mirror`; `send-notification`'s `offers_reminder` / `offers_closed` frames ("Schedule Heads-up" / "Period Frozen") equal the cron's. Deployed 2026-10-01 04:11 UTC: `daily-reminder` v7 and `send-notification` v9 (`edge-functions/README.md` §3 - byte-identical to main 325b1e1), ahead of the first e-mail, Mon 2026-11-09 13:00 UTC (apply the period fold before it, or the heads-up names Jan 2027 only).
 
@@ -3000,7 +3001,9 @@ client and engine only — no SQL, RLS, edge function, pay, trade or `?public=1`
   `{ primary, backup }`; the weighted view rides beside it (`impliedTargets` months `weightedShare`, `makeupRounds`,
   `weights`; members `weightedShare`, `fillClip`, `makeupPrimary`; tallies `weighted`, `weightedShare`). The Generate panel's
   shares head prints the weighted level, its table *Fill clip P / B* and *W share*; the tallies table *Weighted* and *W share*.
-- **An explicit backup target (Faraz 11/22, Prompt 37; rules doc §3 Khan, §6, §8 item 32).** `monthlyTarget: { backup: N }`.
+- **An explicit backup target (Faraz 11/22, Prompt 37; rules doc §3 Khan, §6, §8 item 32).** `monthlyTarget: { backup: N }`
+  (Khan's is 10 since 2026-11-30 - Prompt 41 decision 4, written by SQL the way Setup writes it; the seed follows in its own
+  record change).
   `rules.js backupTargetFor(ctx, id, month, inPlay)` is the ONE reading of the number - `{ asked, days, away, target }`,
   target = N × (the days counted that he is not away) ÷ days to 0.1, away = `P.vacation` (the days `eligibility()`
   refuses as time off; an East call day is not one) - called by `genTargets` and by the Totals card (a page global
@@ -3563,9 +3566,10 @@ window is Part B's (section 24.5); the Davenport side is never written.
 
 *Faraz's decision of 2026-11-11 (Prompt 34): "Silvis reads Fierce's Davenport weeks from the DSG app, for the weeks Davenport
 hasn't published." Built 11/11 on branch `feat/fierce-weeks-from-dsg`; the client and the rules ship with the merge, the server
-function's v3 is prepared and waits for its deploy (26.6). Merged 11/12 (the client live as 2026.11.12a); the same day
-Faraz answered the day-before-a-vacation reading (26.5 item 2; branch `fix/derived-day-before`). Rules doc: section 3
-(Fierce) and section 8 item 29.*
+function's v3 with its own deploy (26.6). Merged 11/12 (the client live as 2026.11.12a); the same day
+Faraz answered the day-before-a-vacation reading (26.5 item 2; branch `fix/derived-day-before`). `east-feed-refresh` v3 was
+deployed 2026-11-30 18:43:25 UTC, then its dry-run proof and a first refresh at 18:44 UTC caching both lists (26.6). Rules
+doc: section 3 (Fierce) and section 8 item 29.*
 
 ### 26.1 The source - two lists, one fact
 
@@ -3730,7 +3734,7 @@ the added day, standing locks on his vacation - the re-check's - the holder unab
 on the unit's days or on the added day itself, he himself locked into the other role, a unit published to him and then
 given away - and a unit held in part, or added by a week that starts on the holiday).
 
-### 26.6 The server function - `east-feed-refresh` v3 (prepared; the deploy is Faraz's step)
+### 26.6 The server function - `east-feed-refresh` v3 (deployed 2026-11-30)
 
 The same, function for function, in the `@eastRefresh` block (UTC): `efIsMonday`, `eastListsFromBlob`, `eastCachedLists`,
 `eastListsGuard`, `eastListsGuardText`, `eastListsPlan`, `eastAttachLists`; `eastFetchWeeks` returns the lists; `eastMainPlan`
@@ -3744,10 +3748,17 @@ refused leaves it to the main leg's weeks), two refreshes after a long gap, dryR
 in-app refresh's. One line outside the lists changed with it: `eastTrailingRoles` reads a `trailingEdgeRoles` that is no
 list as the default, as `rules.js` does since 11/11 (26.5).
 
-**An older writer drops the key.** v2's 10:30 UTC run (and an old client's Refresh) rewrites the main-window payloads from
-Davenport's raw rows. Until v3 is deployed the lists leave the cache each morning and come back at the next in-app Refresh;
-meanwhile the app derives from published and stated weeks and says the lists are missing. So: merge, deploy v3 the same day
-(`deploy-east-lists.sh`, private; `edge-functions/README.md` section 3), press Refresh once, read Setup > East feed.
+**An older writer drops the key.** An old client's Refresh (and v2's 10:30 UTC run, while v2 was live) rewrites the
+main-window payloads from Davenport's raw rows. Until v3 was deployed the lists left the cache each morning and came back at
+the next in-app Refresh; meanwhile the app derived from published and stated weeks and said the lists were missing. The plan
+was: merge, deploy v3 the same day (`deploy-east-lists.sh`, private; `edge-functions/README.md` section 3), press Refresh
+once, read Setup > East feed - the deploy came on 11/30 (below).
+
+**Deployed 2026-11-30 18:43:25 UTC** (v2 -> v3; by Claude Code on Faraz's go, the script's steps run by hand - its DEPLOY
+prompt reads the terminal): the dry-run proof answered `200` with `ok` true, both lists trusted (8 East-primary and 6
+East-backup Mondays) and `written` true (in a dry run: would be written); one live run at 18:44 UTC (the daily job's own
+body) cached them on all 60 `east_feed` rows. The record, with v3's first scheduled run still to read (12/1 10:30 UTC): `edge-functions/README.md` section 3,
+"2026-11-11 - the East week lists".
 
 ### 26.7 Tests, the preview and the ship
 
@@ -3759,7 +3770,8 @@ meanwhile the app derives from published and stated weeks and says the lists are
   on lists the harness serves).
 - **The preview** (read-only; `scripts/preview-generate.js --east-lists cache|live|none`: the cache's copy, the lists read
   from Davenport in memory the way the refresh reads them, or none): rules doc section 8 item 29 (g).
-- **The ship:** no apply. The merge is the client; then the one function deploy and its dry-run proof by Faraz.
+- **The ship:** no apply. The merge is the client; then the one function deploy and its dry-run proof - planned as Faraz's
+  step, done 2026-11-30 by Claude Code on his go (26.6).
 
 ### 26.8 Held initials - his name on a derived week before any row exists (Faraz 11/12; display only)
 
@@ -3799,9 +3811,9 @@ the two ways offered he chose: show the name, write nothing.*
 - **The offer painter:** the P / B line of such a day reads "<name> (held)" in place of OPEN (`ofp-held`; the row's
   `data-held`), for every painter.
 - **Where the names come from, day to day:** a week Davenport has published derives from the cached feed and stays. A week
-  that is only on the two lists (26.2) shows while the lists are in the cache - and until `east-feed-refresh` v3 is deployed
-  (26.6) the daily 10:30 UTC run rewrites the cache without them: those names disappear each morning and come back with the
-  next in-app Refresh from Davenport (Setup's issues say when the lists are missing; the calendar itself does not).
+  that is only on the two lists (26.2) shows while the lists are in the cache - and until `east-feed-refresh` v3 was deployed
+  (2026-11-30, 26.6) the daily 10:30 UTC run rewrote the cache without them: those names disappeared each morning and came back
+  with the next in-app Refresh from Davenport (Setup's issues say when the lists are missing; the calendar itself does not).
 - **Tests:** `test/rules.test.js` (the reading case by case, and `eligibility` unchanged on a pending day);
   `test/derived-weeks.test.js` (pending implies seeded, with and without rows in the way); `test/data-layer.test.js` (the
   gate lifted and run - public, signed out, each read missing, a past day, the preview overlay - the two call sites, the

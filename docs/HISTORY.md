@@ -6,7 +6,8 @@ kept in the private OneDrive folder under `docs/history/` (not tracked; Faraz's 
 `docs/SILVIS-BUILD-GUIDE.md` (architecture), `docs/SILVIS-CALL-RULES.md` (the rules), `docs/silvis-seed.json` (the
 data), `docs/SCHEMA-REVIEW.md` (every applied migration with its observed probe), `docs/ONBOARDING.md` (users) and
 `edge-functions/README.md` (deploys and cron jobs). `docs/PUBLISH-2026-09-23.md` stays in the repo as the audit trail of
-the 9/23 publish.*
+the 9/23 publish, and `docs/PUBLISH-2026-11-30.md` as that of the Jan 4 - Apr 4 2027 publish (its private inputs: the
+`prompt-41/` row below).*
 
 | Document | Date | One line | Where |
 |---|---|---|---|
@@ -42,6 +43,7 @@ the 9/23 publish.*
 | `OVERNIGHT-2026-10-19.md` | 2026-10-19 | The overnight report of 10/18-19: revision y built, reviewed and merged (not applied), its apply script, Part A's dry run against live, the worktree cleanup, the open items weighed (the reset backstop, the push follow-ups, the regression's CI timing). | kept in the private folder |
 | `REPORT-PUSH-FOLLOWUPS-2026-10-20.md` | 2026-10-20 | Report-first findings for three phone push follow-ups: A `send-notification`'s header still saying "NOT deployed" (left until its next source change - D1), B the re-arm's stale `push_subscriptions` rows and the card reading On with no row behind it (D2-D7), C the day-before shift reminder as phone push (D8-D16), D17 one migration. Faraz 10/20 ("finish the backlog"): every recommended decision. Built as revision z, `sql/migrations/2026-10-20-push-followups.sql` (the database record is `docs/SCHEMA-REVIEW.md` "2026-10-20 - phone push follow-ups (revision z)"), and `daily-reminder` v10 (`edge-functions/README.md` "Deploy record - push reminders (revision z)"; guide section 22.5). | kept in the private folder |
 | `REPORT-RESET-BACKSTOP-2026-10-20.md` | 2026-10-20 | Report-first design of the reset backstop (drafted as revision z, built as revision aa): why, the draft, what it changes, decisions D1-D10 (Faraz 10/20: all as recommended), blast radius, proof. Built as `sql/migrations/2026-10-21-east-reset-backstop.sql`; the database record is `docs/SCHEMA-REVIEW.md` "2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)". | kept in the private folder |
+| `prompt-41/` (`PLAN-2027-01-04-TO-2027-04-04.json`, `plan-preview-20261130T1849Z.json` / `.md`, `signed-in-20261130T1849Z.json`, `publish-dryrun-20261130T1849Z.sql` / `.md`, `publish-apply-20261130T1851Z.sql`, `PUBLISH-REPORT-20261130T1851Z.md`) | 2026-11-30 | Prompt 41: Faraz's expected calendar for Jan 4 - Apr 4 2027 (the PLAN file), the plan preview converted from it, the signed-in read the publish tool's rules context used, the dry run, the applied SQL and the tool's own report. Private by rule - the PLAN and the signed-in read never enter the repo; the public record is `docs/PUBLISH-2026-11-30.md`. | kept in the private folder |
 
 Citations of these files elsewhere (SQL migration headers, seed revision entries, test comments) name the design document
 they came from; the document is in the private folder, not in this repo. The one exception is

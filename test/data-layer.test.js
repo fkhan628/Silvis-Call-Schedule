@@ -17007,13 +17007,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(i29 > s8.indexOf("28. **Sarkar's November and December weeks") && s8.indexOf("28. **Sarkar's November and December weeks") > 0, "item 29 follows item 28");
       const item = s8.slice(i29);
       ["no schema change", "`data.eastLists = { eastPrimary, eastBackup, readAt, dropped }`", "The read guard - the rule chosen", "all 60 of its published weeks matched", "Reading taken - a Monday in both lists", "confirm the general reading", "the day before a vacation: ANSWERED 11/12.", "So a derived week yields on the vacation's own days (a holiday unit whole) and never on the day before", "Khan 36 / 36; Burchett 31 / 34; Acton 34 / 35; Philip 36 / 32; Fierce 37 / 41",
-        "Open slots 4 → 4", "Khan 35 / 35 → 35 / 35; Burchett 34 / 34 → 33 / 32; Acton 36 / 37 → 34 / 36; Philip 35 / 35 → 37 / 33; Fierce 34 / 37 → 35 / 42", "the published schedule ends 1/3/2027", "`east-feed-refresh` v3 is prepared and waits for Faraz's deploy"]
+        "Open slots 4 → 4", "Khan 35 / 35 → 35 / 35; Burchett 34 / 34 → 33 / 32; Acton 36 / 37 → 34 / 36; Philip 35 / 35 → 37 / 33; Fierce 34 / 37 → 35 / 42", "the published schedule then ended 1/3/2027", "Since the 11/30 publish (Jan 4 – Apr 4) the list-only weeks in its range are published rows: Fierce's locked backups 2/22 – 2/28 and his locked primaries 3/29 – 4/4.", "`east-feed-refresh` v3 was deployed 2026-11-30 18:43:25 UTC, and its first refresh at 18:44 UTC cached both lists"]
         .forEach(s => assert.ok(item.includes(s), "item 29: " + s));
+      // pins moved deliberately 11/30 (the v3 deploy's record step): item 29 (i) and the 26.6 heading say v3 is deployed; (h) is
+      // dated - on 11/11 no published day was affected, and since the 11/30 publish its list-only weeks in range are published rows
       const s7 = guide.slice(guide.indexOf("\n## 7. East feed"), guide.indexOf("\n## 8. UI"));
       assert.ok(flat(s7).includes("11/11 (Prompt 34, §26): between the two sits the Davenport app's own pair of week lists"), "section 7 points at section 26");
       const s26 = guide.slice(guide.indexOf("\n## 26. Fierce's weeks from the DSG lists (Faraz 11/11; Prompt 34)"));
       assert.ok(guide.indexOf("\n## 26. Fierce's weeks from the DSG lists (Faraz 11/11; Prompt 34)") > 0 && s26.length > 2000, "section 26");
-      ["### 26.1 The source - two lists, one fact", "### 26.2 The cache - no schema change", "### 26.3 The read guard (`eastListsGuard`) - the rule chosen", "### 26.4 Precedence, warnings and Setup", "### 26.5 Faraz's two calls on the preview (11/11) - `rules.js` `rdDerivedUnitsAndVacations`", "### 26.6 The server function - `east-feed-refresh` v3 (prepared; the deploy is Faraz's step)", "### 26.7 Tests, the preview and the ship"]
+      ["### 26.1 The source - two lists, one fact", "### 26.2 The cache - no schema change", "### 26.3 The read guard (`eastListsGuard`) - the rule chosen", "### 26.4 Precedence, warnings and Setup", "### 26.5 Faraz's two calls on the preview (11/11) - `rules.js` `rdDerivedUnitsAndVacations`", "### 26.6 The server function - `east-feed-refresh` v3 (deployed 2026-11-30)", "### 26.7 Tests, the preview and the ship"]
         .reduce((at, h) => { const k = s26.indexOf("\n" + h); assert.ok(k > at, "sub-heading in order: " + h); return k; }, -1);
       assert.deepStrictEqual([seed34.groupRules.eastFeed.derivedWeeks.keepHolidayUnit, seed34.groupRules.eastFeed.derivedWeeks.yieldToVacation, seed34.groupRules.eastFeed.derivedWeeks.yieldDayBefore], [true, true, false], "the seed carries the three switches: the two 11/11 readings on, the day-before yield off (Faraz 11/12)");
     });
@@ -17085,10 +17087,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // (6) the docs
       const rulesH = read34("docs", "SILVIS-CALL-RULES.md").replace(/\s+/g, " "), guideH = read34("docs", "SILVIS-BUILD-GUIDE.md"), guideF = guideH.replace(/\s+/g, " ");
       assert.ok(rulesH.includes("11/12 (Faraz): his initials show on his East weeks before the schedule is made."), "rules doc section 3");
-      assert.ok(rulesH.includes("A missing name never means Generate will not put him there") && rulesH.includes("until the server function v3 is deployed"), "...with what a missing name does not mean and the undeployed function's effect");
+      // pins moved deliberately 11/30 (the v3 deploy's record step): the function is deployed, so both passages say in the past
+      // tense what the daily run did before it
+      assert.ok(rulesH.includes("A missing name never means Generate will not put him there") && rulesH.includes("until the server function v3 was deployed (2026-11-30), meant the names"), "...with what a missing name does not mean and what the function did before its deploy");
       assert.ok(guideH.includes("\n### 26.8 Held initials - his name on a derived week before any row exists (Faraz 11/12; display only)"), "build guide 26.8");
       assert.ok(guideH.includes("`derivedPending(ctx, schedule, day)`") && read34("CLAUDE.md").includes("`derivedPending`"), "the function is named in the guide and in CLAUDE.md");
-      assert.ok(guideF.includes("the reverse does not hold") && guideF.includes("until `east-feed-refresh` v3 is deployed"), "the guide says what a missing held name does NOT mean, and what the undeployed function does to the listed weeks each morning");
+      assert.ok(guideF.includes("the reverse does not hold") && guideF.includes("until `east-feed-refresh` v3 was deployed (2026-11-30, 26.6) the daily 10:30 UTC run rewrote the cache without them"), "the guide says what a missing held name does NOT mean, and what the function did to the listed weeks each morning before its deploy");
       assert.ok(read34("docs", "ONBOARDING.md").replace(/\s+/g, " ").includes('a name in italics with "(held)"'), "the surgeons' guide names the painter's held line");
     });
   }

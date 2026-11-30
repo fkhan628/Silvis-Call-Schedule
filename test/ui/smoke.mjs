@@ -8233,7 +8233,13 @@ try {
     const rowOf = (d) => npp.$eval(`[data-testid=ofp-day][data-day="${d}"]`, el => ({ state: el.getAttribute("data-state"), np: el.getAttribute("data-noprimary"), draft: el.getAttribute("data-np-draft"), npWhy: el.getAttribute("data-np-why"), pill: ((el.querySelector("[data-testid=ofp-np-pill]") || {}).textContent || "").trim() }));
     const servedEnds = periodStore.map(p => String(p.end_day || "").slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
     const lastEnd = servedEnds.length ? servedEnds[servedEnds.length - 1] : todayCentral;
-    const target = (() => { const y = +lastEnd.slice(0, 4), m = +lastEnd.slice(5, 7); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
+    // 11/30 (the Jan 4 - Apr 4 2027 publish): the month after every served period can hold published rows now - the publish put a
+    // row on every day of Feb 2027 (2/5 + 2/6: Fierce primary, Burchett himself backup on 2/6), and there the lift question below
+    // was no longer asked. So the painter's month is the first one after every served period AND every live schedule row, as VG_D1
+    // reads the live rows.
+    const lastLive = liveRowsEarly.reduce((m, r) => (r && r.day > m ? r.day : m), "");
+    const lastHeld = [lastEnd, lastLive].sort().pop();
+    const target = (() => { const y = +lastHeld.slice(0, 4), m = +lastHeld.slice(5, 7); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
     const openAt = async (ym) => {
       await clickNav(npp, "[data-testid=nav-paint-offers]");
       await npp.waitForSelector("[data-testid=ofp-sheet][data-person=s2]", { timeout: 8000 });
