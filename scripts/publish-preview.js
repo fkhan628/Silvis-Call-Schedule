@@ -4,8 +4,10 @@
 // publish and move forward without my go - just ensure it is accurate").
 //
 //   node scripts/publish-preview.js --preview <preview json from scripts/preview-generate.js>
-//                                   [--dry-run | --apply --workdir <linked supabase dir>]
+//                                   [--dry-run | --apply --workdir <linked supabase dir> --authorised YYYY-MM-DD]
+//                                   [--signed-in <file>] [--allow-open <day:role,...>]
 //                                   [--out <sql path>] [--report <md path>] [--force-app-edited]
+//   (the Prompt 41 options are described at the end of this header)
 //
 // Mirrors the app's Setup -> Generate -> Accept & Publish path (index-source.html
 // acceptPreview -> snapshots.capture("generate_publish") -> suMergePreview ->
@@ -83,10 +85,11 @@
 //   'schedule.generate_accept' (actor_name the tag, note: published from the
 //   command line on Faraz's authorisation). Any RAISE rolls everything back.
 // PREFLIGHT (before any SQL): (a) preview.diagnostics.hardViolations empty and
-//   the milestone's uncovered list empty (the backfill may leave slots open -
-//   listed); (b) the rules ctx rebuilt as scripts/preview-generate.js builds it
-//   (its ctx build is DUPLICATED here, line for line where it matters, because
-//   that script is a top-level async runner with no exports) with the FINAL
+//   the milestone's uncovered list empty - or exactly the --allow-open list (the
+//   backfill may leave slots open - listed); (b) the rules ctx built as
+//   scripts/preview-generate.js builds it (both call scripts/live-ctx.js
+//   buildCtxInputs - one copy since 11/30; until then this file carried its own,
+//   which drifted) with the FINAL
 //   schedule (live rows overlaid with the planned rows) and rules.eligibility
 //   run for every placed slot of both ranges: a lock holder's conflicts are the
 //   known locked facts (the preview's lockViolations), any other hard reason
@@ -95,7 +98,10 @@
 //   the final map, so a preview's own new row inside the notice ABORTS while an
 //   unchanged live row passes); a ctx the builder could not complete (no East id for an eastBlocks
 //   surgeon) FAILS the preflight outright - never a silent PASS;
-//   (c) every day of both ranges has a covered slot or is listed open;
+//   (c) every day of both ranges has a covered slot or is listed open, and (Prompt 41,
+//   11/30 review) the milestone's open slots in the FINAL state equal --allow-open
+//   exactly (none without it): a day the plan refuses (an app edit or a claim landed
+//   after the preview) is skipped whole and can leave open a slot the preview filled;
 //   (d) primary <> backup on every written row.
 // --apply VERIFY: the batch's final SELECT (snapshot id, snapshots +1, audit id,
 //   rows stamped at THIS run's timestamp), an anon re-read proving every planned
@@ -127,7 +133,16 @@
 //   The preflight's rules context is scripts/live-ctx.js buildCtxInputs - the ONE copy both tools use (until 11/30 this
 //     file carried its own, which never learned the East vacation ranges: Khan's Davenport-away days passed the preflight).
 //   --allow-open <day:role,...>: the milestone may leave exactly these slots open (left for pick-ups); the preview's open
-//     list must equal it - one more or one fewer fails preflight (a). The audit row names them.
+//     list must equal it - one more or one fewer fails preflight (a) - and so must the open slots of what gets WRITTEN
+//     (preflight (c)). The audit row names them.
+//   A dry run without --authorised writes SQL whose DO block raises first (PUBLISH_DRY_RUN): pasted into the SQL editor it
+//     publishes nothing. With --authorised the dry run's SQL is the batch --apply would send.
+//   The signed-in file must be the one the preview was built with (its sha256 equals preview.signedIn.sha256; a preview
+//     built with one needs it, a preview built without one refuses it); one read more than 24 h ago is warned about.
+//   Private files (11/30 review): with --signed-in the report carries rule reasons read from offers and reviews, and a
+//     preview built with the signed-in rows or from a plan is private - the signed-in file, such a preview, the --report
+//     and the --out must all lie outside every git checkout (an --apply then needs an explicit --report: the default
+//     docs/PUBLISH-*.md is inside the repo; the public publish record is written by hand afterwards, from the rows).
 
 "use strict";
 
@@ -184,6 +199,8 @@ function addDays(s, k) { return fromDayNum(dayNum(s) + k); }
 function weekdayMon0(s) { return ((dayNum(s) + 3) % 7 + 7) % 7; }   // 1970-01-01 was a Thursday: Mon=0 .. Sun=6
 function listDays(start, end) { const out = []; for (let d = start; d <= end; d = addDays(d, 1)) out.push(d); return out; }
 function isIso(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s); }
+// a real calendar day: an impossible month or day is false, never a RangeError (11/30 review)
+function realDay(s) { if (!isIso(s)) return false; const t = Date.parse(s + "T00:00:00Z"); return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === s; }
 
 /* ------------------------------------------------------------ desired */
 
@@ -476,10 +493,24 @@ function standingOf(plan) {
 // The preflight therefore evaluates with ctx.heldSchedule = the live holders (standingOf(plan)), whatever the ctx was
 // built with, and puts the ctx's own snapshot back afterwards: an unchanged live slot passes, a new or changed slot
 // inside the notice fails.
-function preflight(ctx, plan, ctxNotes) {
-  const res = { ok: true, hardRemaining: [], lockedFacts: [], missingDays: [], distinctRoleViolations: [], evaluated: 0, ctxNotes: (ctxNotes || []).slice() };
+// opts.allowOpen (Prompt 41, 11/30 review): the milestone range's open slots in the FINAL state (plan.openSlots) must equal
+// it exactly - none without it. Preflight (a) compares the PREVIEW's open list; this compares what gets written, which
+// differs when planPublish refuses a day (an app edit or a claim that landed after the preview): the whole day is
+// skipped, so a slot the preview filled stays open - and (c) counted it covered because it is listed open. A hand-built
+// plan without ranges (the tests) has no milestone to compare.
+function preflight(ctx, plan, ctxNotes, opts) {
+  const res = { ok: true, hardRemaining: [], lockedFacts: [], missingDays: [], distinctRoleViolations: [], evaluated: 0, ctxNotes: (ctxNotes || []).slice(), openNotAllowed: [], allowedNotOpen: [] };
   const F = plan.final || {};
   const openSet = new Set((plan.openSlots || []).map((o) => o.day + "|" + o.role));
+  const ms = (plan.ranges || []).find((r) => r && r.name === "milestone");
+  if (ms) {
+    const key = (o) => o.day + ":" + o.role;
+    const open = (plan.openSlots || []).filter((o) => o.day >= ms.start && o.day <= ms.end);
+    const allow = (opts && Array.isArray(opts.allowOpen)) ? opts.allowOpen : [];
+    const openK = new Set(open.map(key)), allowK = new Set(allow.map(key));
+    res.openNotAllowed = open.filter((o) => !allowK.has(key(o))).map(key);
+    res.allowedNotOpen = allow.filter((o) => !openK.has(key(o))).map(key);
+  }
   const ctxHeld = ctx.heldSchedule;
   ctx.heldSchedule = R.heldSnapshot(standingOf(plan));
   try {
@@ -500,7 +531,7 @@ function preflight(ctx, plan, ctxNotes) {
   } finally {
     ctx.heldSchedule = ctxHeld;
   }
-  res.ok = !res.hardRemaining.length && !res.missingDays.length && !res.distinctRoleViolations.length && !res.ctxNotes.length;
+  res.ok = !res.hardRemaining.length && !res.missingDays.length && !res.distinctRoleViolations.length && !res.ctxNotes.length && !res.openNotAllowed.length && !res.allowedNotOpen.length;
   return res;
 }
 
@@ -528,7 +559,11 @@ function auditDetail(plan, preview, opts) {
     authorised: (opts && opts.authDate) || null,
     allowedOpen: (opts && Array.isArray(opts.allowOpen)) ? opts.allowOpen.map((o) => o.day + " " + o.role) : [],
     signedIn: (opts && opts.signedIn) ? { sha256: opts.signedIn.sha256, readAt: opts.signedIn.readAt, counts: opts.signedIn.counts } : null,
-    fromPlan: (preview && preview.fromPlan) ? { sha256: preview.fromPlan.sha256 || null, released: (preview.fromPlan.released || []).map((r) => r.day + " " + r.role) } : null,
+    // ids, days and rule tokens only: the plan's released slots and the lock conflicts it declared and kept (--keep-plan-locks)
+    fromPlan: (preview && preview.fromPlan) ? {
+      sha256: preview.fromPlan.sha256 || null, released: (preview.fromPlan.released || []).map((r) => r.day + " " + r.role),
+      locksKept: (preview.fromPlan.lockConflicts || []).map((x) => x.day + " " + x.role + " " + x.id + ": " + (x.reasons || []).join(","))
+    } : null,
     previewFile: (opts && opts.previewFile) || null, previewGeneratedAt: preview.generatedAt || null,
     inserted: plan.rows.filter((r) => r.action === "insert").length, updated: plan.rows.filter((r) => r.action === "update").length,
     refused: plan.refused.length, refusedSlots: plan.refused.map((r) => r.day + " " + r.role + " " + (r.from || "OPEN") + " -> " + (r.to || "OPEN") + " (" + (r.liveSource || "") + ")"),
@@ -552,6 +587,7 @@ function publishSql(plan, preview, opts) {
   L.push("-- No office notice and no mail: the app's publish dialog does that later, by Faraz.");
   L.push("-- Atomic: one DO block - a snapshot failure, any CAS mismatch or insert conflict RAISEs and nothing persists.");
   L.push("-- The body uses a tagged dollar quote so a note or audit string containing a bare double-dollar cannot end it early.");
+  if (!opts.authDate) L.push("-- DRY RUN without --authorised: the DO block raises first (PUBLISH_DRY_RUN) - this batch publishes nothing.");
   L.push("begin;");
   L.push("do $pub$");
   L.push("declare");
@@ -564,6 +600,9 @@ function publishSql(plan, preview, opts) {
   L.push("  v_n integer;");
   L.push("  v_audit uuid;");
   L.push("begin");
+  // 11/30 review: a dry run without --authorised writes the whole batch to be read - pasted into the SQL editor it would
+  // publish. Its DO block raises before anything else instead, so it can never commit a row.
+  if (!opts.authDate) L.push("  raise exception 'PUBLISH_DRY_RUN: this batch was written by a dry run without --authorised - it publishes nothing (re-run with --authorised YYYY-MM-DD for the batch --apply sends)';");
   L.push("  -- 1. snapshot FIRST (the app's reason string; the same data shape as snapshots.capture and importer.js)");
   L.push("  select count(*) into v_before from public.call_schedule_snapshots;");
   L.push("  select count(*) into v_days from public.schedule_days;");
@@ -665,6 +704,8 @@ function renderPreflight(pf, pc) {
   pf.lockedFacts.forEach((f) => L.push("  locked fact: " + f.day + " " + f.role + " " + f.id + " - " + f.conflicts.join(", ")));
   pf.hardRemaining.forEach((h) => L.push("  HARD: " + h.day + " " + h.role + " " + h.id + " - " + h.reasons.join(", ")));
   L.push("preflight (c) coverage: " + (pf.missingDays.length ? "FAIL - uncovered and not listed open: " + pf.missingDays.join(", ") : "ok"));
+  const notAllowed = pf.openNotAllowed || [], notOpen = pf.allowedNotOpen || [];
+  L.push("preflight (c) the milestone's open slots as WRITTEN vs --allow-open: " + (notAllowed.length || notOpen.length ? "FAIL" + (notAllowed.length ? " - left open, not listed: " + notAllowed.join(", ") : "") + (notOpen.length ? " - listed, not open: " + notOpen.join(", ") : "") : "ok"));
   L.push("preflight (d) distinct roles: " + (pf.distinctRoleViolations.length ? "FAIL - " + pf.distinctRoleViolations.join(", ") : "ok"));
   L.push("preflight result: " + (pf.ok && pc.ok ? "PASS" : "FAIL"));
   return L.join("\n");
@@ -822,7 +863,7 @@ function parseAllowOpen(text) {
   const list = [], errors = [], seen = new Set();
   String(text || "").split(",").map((x) => x.trim()).filter(Boolean).forEach((tok) => {
     const m = /^(\d{4}-\d{2}-\d{2}):(primary|backup)$/.exec(tok);
-    if (!m || new Date(m[1] + "T00:00:00Z").toISOString().slice(0, 10) !== m[1]) { errors.push("--allow-open: '" + tok + "' is not YYYY-MM-DD:primary or YYYY-MM-DD:backup"); return; }
+    if (!m || !realDay(m[1])) { errors.push("--allow-open: '" + tok + "' is not YYYY-MM-DD:primary or YYYY-MM-DD:backup"); return; }
     if (seen.has(tok)) { errors.push("--allow-open: '" + tok + "' is listed twice"); return; }
     seen.add(tok); list.push({ day: m[1], role: m[2] });
   });
@@ -836,7 +877,7 @@ function validateArgs(args, today) {
   const t = today || H.todayCentral();
   if (args.authorised !== null && args.authorised !== undefined) {
     const d = args.authorised;
-    if (!isIso(d) || new Date(d + "T00:00:00Z").toISOString().slice(0, 10) !== d) errors.push("--authorised wants a real YYYY-MM-DD date (got '" + d + "')");
+    if (!realDay(d)) errors.push("--authorised wants a real YYYY-MM-DD date (got '" + d + "')");
     else if (d > t) errors.push("--authorised " + d + " lies after today (" + t + ") - it is the date Faraz authorised this publish");
   }
   if (args.mode === "apply" && !args.authorised) errors.push("--apply needs --authorised YYYY-MM-DD: the date of Faraz's authorisation of THIS publish (the rows, the snapshot and the audit row carry it; the 9/23 tag is the record of the 9/23 publish)");
@@ -844,12 +885,34 @@ function validateArgs(args, today) {
   return errors;
 }
 
+// privateFileProblems(args, preview, signedIn) -> problems[] (Prompt 41, 11/30 review). The signed-in file must be the one
+// the preview was built with (preview.signedIn.sha256): a preview built with it needs it - without it the preflight reads
+// rules only and every East vacation range unreviewed - and a preview built without it refuses it. A preview built with the
+// signed-in rows or from a plan is private, and so is the signed-in file: none may lie inside a git checkout, and while one
+// is in play every file this run writes (--report, --out) stays outside one too - the report carries rule reasons read
+// from offers and reviews, and the repo is public.
+function privateFileProblems(args, preview, signedIn) {
+  const problems = [];
+  const pvSigned = preview && preview.signedIn ? preview.signedIn : null;
+  if (signedIn && pvSigned && signedIn.sha256 !== pvSigned.sha256) problems.push("--signed-in " + path.basename(signedIn.file) + " (sha256 " + signedIn.sha256.slice(0, 12) + ") is not the file the preview was built with (sha256 " + String(pvSigned.sha256 || "?").slice(0, 12) + ") - give that file, or build the preview again with this one");
+  if (pvSigned && !signedIn) problems.push("the preview was built with the signed-in rows (sha256 " + String(pvSigned.sha256 || "?").slice(0, 12) + ") - give the same file with --signed-in: without it the preflight reads rules only and every East vacation range unreviewed");
+  if (signedIn && preview && !pvSigned) problems.push("--signed-in was given, but the preview was built without the signed-in rows - build the preview again with the same --signed-in file");
+  const isPrivate = !!(signedIn || pvSigned || (preview && preview.fromPlan));
+  if (!isPrivate) return problems;
+  [["--signed-in", args.signedIn], ["--preview", args.preview], ["--report", args.report], ["--out", args.out]].forEach(([flag, p]) => {
+    const t = p ? LC.gitTreeOf(p) : null;
+    if (t) problems.push(flag + " " + p + " lies inside the git checkout " + t + " - with the signed-in rows or a plan in play the files are private (the repo is public); put it outside every checkout" + (flag === "--report" ? " (an --apply needs an explicit --report then: the default docs/PUBLISH-*.md is in the repo; the public publish record is written by hand from the rows)" : ""));
+  });
+  return problems;
+}
+
 function usage() {
   console.log("usage: node scripts/publish-preview.js --preview <preview json written by scripts/preview-generate.js> [--dry-run | --apply --workdir <linked dir> --authorised YYYY-MM-DD] [--signed-in <file>] [--allow-open <day:role,...>] [--out <sql path>] [--report <md path>] [--force-app-edited]\n" +
     "  --preview is required (since B10, 9/23: the 9/23 preview record lives in the private folder - docs/HISTORY.md).\n" +
     "  --authorised: the date of Faraz's authorisation of this publish - required with --apply; it names the rows' tag and the audit note.\n" +
     "  --signed-in: the signed-in rows (offers, periods, East vacation reviews) as one JSON file (the SELECT in this file's header) - the preflight then reads them as the app does.\n" +
-    "  --allow-open: the slots the milestone may leave open, exactly (left for pick-ups); one more or one fewer fails preflight (a).\n" +
+    "  --allow-open: the slots the milestone may leave open, exactly (left for pick-ups); one more or one fewer fails preflight (a), and so does a different open list in what gets written (c).\n" +
+    "  With --signed-in, or a preview built with the signed-in rows or from a plan, every file read or written must lie outside every git checkout (an --apply then needs an explicit --report).\n" +
     "  --report defaults to a NEW dated docs/PUBLISH-<YYYY-MM-DD>-<hhmm>.md (UTC) for an --apply that sends the batch; a dry run,\n" +
     "  a refused --apply and a nothing-to-apply run write to the scratch path. Never point --report at an existing publish record.");
 }
@@ -903,6 +966,11 @@ async function main() {
   const signedIn = args.signedIn ? LC.readSignedIn(args.signedIn) : null;
   if (!args.preview) { console.error("--preview <file> is required (B10, 9/23: there is no default preview file any more - see docs/HISTORY.md)"); usage(); process.exit(1); }
   const preview = JSON.parse(fs.readFileSync(args.preview, "utf8"));
+  // Prompt 41 (11/30 review): the signed-in file is the preview's own, and the private files stay out of every checkout
+  const privProblems = privateFileProblems(args, preview, signedIn);
+  if (privProblems.length) { privProblems.forEach((p) => console.error(p)); console.error("nothing was read from the database and nothing was written"); return 1; }
+  const signedInAge = LC.signedInAgeHours(signedIn);
+  if (signedInAge !== null && signedInAge > 24) console.warn("WARNING: the signed-in rows were read " + Math.round(signedInAge) + " h ago (" + signedIn.readAt + ") - offers, periods or East vacation reviews may have moved since; read them again and rebuild the preview before an --apply");
   const previewFile = path.relative(ROOT, args.preview).replace(/\\/g, "/");
   const cfg = readConfig();
   console.log("Silvis publish-preview - " + args.mode + " - " + previewFile + " (generatedAt " + preview.generatedAt + ", seed " + preview.seed + ", bestOf " + preview.bestOf + ")");
@@ -928,7 +996,7 @@ async function main() {
     ctxInfo.notes.forEach((n) => console.log("ctx note: " + n));
     if (ctxInfo.ctx.warnings && ctxInfo.ctx.warnings.length) ctxInfo.ctx.warnings.forEach((w) => console.log("ctx warning: " + w));
     console.log("ctx: East coverage " + (ctxInfo.eastFeedCoverage ? ctxInfo.eastFeedCoverage.from + ".." + ctxInfo.eastFeedCoverage.to : "none") + "; derived weeks " + (ctxInfo.eastDerived.map((d) => d.weekMonday + ":" + d.silvisRole).join(", ") || "none"));
-    pf = preflight(ctxInfo.ctx, plan, ctxInfo.notes);           // a ctx note is fatal (an incomplete ctx cannot prove anything)
+    pf = preflight(ctxInfo.ctx, plan, ctxInfo.notes, { allowOpen }); // a ctx note is fatal (an incomplete ctx cannot prove anything)
     if (ctxInfo.notes.length) console.error("PREFLIGHT ABORT: the rules ctx is incomplete - " + ctxInfo.notes.join("; "));
   }
   console.log("\n--- preflight ---");
@@ -1014,7 +1082,7 @@ async function main() {
 }
 
 module.exports = {
-  TAG, STANDARD_SOURCES, SNAPSHOT_REASON, AUDIT_ACTION, AUTH_NOTE, tagFor, authNoteFor, parseAllowOpen, validateArgs,
+  TAG, STANDARD_SOURCES, SNAPSHOT_REASON, AUDIT_ACTION, AUTH_NOTE, tagFor, authNoteFor, parseAllowOpen, validateArgs, privateFileProblems,
   buildDesired, planPublish, applyToLive, verifyApplied, verifyUntouched, tallies,
   previewChecks, preflight, holdsFullBlock, standingOf,
   publishSql, auditDetail, renderPlan, renderPreflight, renderReport, renderTallies,

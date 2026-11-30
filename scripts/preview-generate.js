@@ -24,7 +24,8 @@
  * dump lands beside it). Writing under docs/ is an explicit choice (audit T1,
  * 9/23): the committed docs/PREVIEW-*.{md,json} are the record of a publish
  * (scripts/publish-preview.js reads the JSON as its default preview), never
- * regenerated in place - a new range gets a new file name.
+ * regenerated in place - a new range gets a new file name. Never with
+ * --signed-in or --from-plan: those files are private (see below).
  *
  * --backfill A..B (Prompt 12 T, 9/22): after the milestone generate, run a
  * SECOND generate over A..B with { fillOpenOnly: true } on the same live rows
@@ -57,17 +58,28 @@
  * vacation - right for an away or unreviewed range, stricter than the app for one reviewed home. The call_offers and
  * call_periods rows need a sign-in too and are not read: nobody's painted days are placed first and no period governs.
  * --signed-in <file> (Prompt 41, 11/30): those three signed-in tables as ONE JSON file a person saved (the SELECT in
- * scripts/publish-preview.js's header; private - never in the repo): offers, periods and the East vacation reviews then reach
- * buildContext exactly as the app's ctxInputs passes them, and the report names the file's hash and counts, never a row.
+ * scripts/publish-preview.js's header; private - never in a git checkout): offers, periods and the East vacation reviews
+ * then reach buildContext exactly as the app's ctxInputs passes them. The console and the report's first lines name the
+ * file's hash and counts; the report's and the JSON's diagnostics then carry what the rules read from those rows (offer
+ * placements, the review states, rule reasons), so both stay private: --out must lie outside every git checkout. A file
+ * read more than 24 h ago is warned about (offers and reviews move).
  * The rules context is scripts/live-ctx.js buildCtxInputs - the ONE copy this script and publish-preview.js share.
- * --from-plan <file> --plan-sha256 <hex> [--release-rejected] (Prompt 41): publish a calendar decided beforehand. The plan's
- * days ({ range: [start, end], schedule: { day: { primary, backup, primaryLocked?, backupLocked?, source? } } }) become HELD
- * rows over the live map (the range must hold no live row) and generate() runs with { fillOpenOnly: true }: every held slot
- * is kept byte for byte and only the open ones are filled, so the JSON is the plan with the generator's own diagnostics
- * (lockViolations, fixedViolations, uncovered). A held slot the real rules reject, read as the publish preflight reads it,
- * stops the run - unless --release-rejected opens it for the fill-open-only pass to refill (listed in the report and the
- * JSON's fromPlan). A plan entry without a source gets the one the app would leave: 'manual' for a hand lock, 'east-derived'
- * for the derived surgeon's own locked slot, else 'generated'. The plan's hash is checked before anything is read.
+ * --from-plan <file> --plan-sha256 <hex> [--keep-plan-locks] [--release-rejected] (Prompt 41): publish a calendar decided
+ * beforehand. scripts/live-ctx.js convertPlan does it (ONE function; test/publish.test.js P41-H drives it): the plan's days
+ * ({ range: [start, end], schedule: { day: { primary, backup, primaryLocked?, backupLocked?, source? } },
+ * lockViolationsKept?: [{ day, role, id, reasons }] }) become HELD rows over the live map (the range must hold no live
+ * row), judged by the real rules as the publish preflight judges them (the LIVE rows are the "already held" reading).
+ * A LOCKED plan slot is a claim the plan makes on an unpublished range, not a fact on record: each conflict the rules list
+ * for it must be declared in the plan's lockViolationsKept AND --keep-plan-locks given, else the run stops. An UNLOCKED
+ * plan slot the rules reject stops the run - unless --release-rejected opens such slots ONE at a time (the one whose
+ * release leaves the fewest rejected, the latest day on a tie) until nothing is rejected. generate() then runs
+ * { fillOpenOnly: true }: every held slot kept byte for byte, only the open ones filled; the result is judged again
+ * before anything is written. The report and the JSON's fromPlan name every slot that moved (holder or lock flag) and
+ * every source change, the plan's own soft terms (also in the soft section) and the over-soft-limit days read against
+ * the live rows (what the publish's audit row names). A plan entry without a source gets the one the app would leave:
+ * 'manual' for a hand lock, 'east-derived' for the derived surgeon's own locked slot, else 'generated'. The plan's hash
+ * (either case) is checked before anything is read; the plan is private like the signed-in file (never in a git
+ * checkout, nor the --out it writes).
  */
 const fs = require("fs");
 const os = require("os");
@@ -81,13 +93,14 @@ const LC = require(path.join(REPO, "scripts", "live-ctx.js"));
 const crypto = require("crypto");
 
 function usage() {
-  console.log("usage: node scripts/preview-generate.js [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--bestOf N] [--seed N] [--out <report.md>] [--backfill YYYY-MM-DD..YYYY-MM-DD] [--rules-override <rules.json>] [--today YYYY-MM-DD] [--east-lists cache|live|none] [--signed-in <file>] [--from-plan <file> --plan-sha256 <hex> [--release-rejected]]\n" +
+  console.log("usage: node scripts/preview-generate.js [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--bestOf N] [--seed N] [--out <report.md>] [--backfill YYYY-MM-DD..YYYY-MM-DD] [--rules-override <rules.json>] [--today YYYY-MM-DD] [--east-lists cache|live|none] [--signed-in <file>] [--from-plan <file> --plan-sha256 <hex> [--keep-plan-locks] [--release-rejected]]\n" +
     "  Reads the LIVE anon-readable rows and runs generator.generate() - nothing is written to the database.\n" +
     "  --rules-override: { surgeonRules: { id: { key: value|null } }, groupRules: { key: value|null } } applied to the blob in memory only (null deletes a key).\n" +
     "  --today: the rules' today for the hardNeverWeekdays notice (default: the Central date now).\n" +
     "  --east-lists: the two East week lists - cache (default: the copy the cached rows carry), live (read from Davenport now, GET only, in memory) or none (ignored).\n" +
     "  --signed-in: the signed-in rows (offers, periods, East vacation reviews) as one JSON file - the run then reads them as the app does.\n" +
-    "  --from-plan: a decided calendar as held rows, fill-open-only over it (--plan-sha256 = its sha256, checked first; --release-rejected opens the slots the real rules reject).\n" +
+    "  --from-plan: a decided calendar as held rows, fill-open-only over it (--plan-sha256 = its sha256, checked first; --keep-plan-locks keeps the lock conflicts the plan declares; --release-rejected opens the slots the real rules reject, one at a time).\n" +
+    "  With --signed-in or --from-plan the files read and the --out written must lie outside every git checkout (they are private).\n" +
     "  --out defaults to <os tmpdir>/silvis-preview-<start>-to-<end>.md (+ .json beside it); writing under docs/ is an explicit choice:\n" +
     "  the committed docs/PREVIEW-*.{md,json} are the record of a publish and are never regenerated in place (a new range = a new file name).");
 }
@@ -95,7 +108,7 @@ function usage() {
 // unknown token or a flag missing its value is refused (exit 1) - a typo can never start a live-data generate.
 function parseArgs(argv) {
   const a = { start: "2026-11-02", end: "2027-01-03", bestOf: 200, seed: 7, out: null, backfill: null, rulesOverride: null, today: null, eastLists: "cache",
-    signedIn: null, fromPlan: null, planSha256: null, releaseRejected: false, startGiven: false, endGiven: false };
+    signedIn: null, fromPlan: null, planSha256: null, releaseRejected: false, keepPlanLocks: false, startGiven: false, endGiven: false };
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   const value = (i, flag) => { const v = argv[i]; if (v === undefined || /^--/.test(v)) { console.error("FAIL: " + flag + " needs a value"); usage(); process.exit(1); } return v; };
   for (let i = 0; i < argv.length; i++) {
@@ -113,23 +126,35 @@ function parseArgs(argv) {
     else if (t === "--from-plan") a.fromPlan = path.resolve(value(++i, t)); // Prompt 41
     else if (t === "--plan-sha256") a.planSha256 = value(++i, t); // Prompt 41
     else if (t === "--release-rejected") a.releaseRejected = true; // Prompt 41
+    else if (t === "--keep-plan-locks") a.keepPlanLocks = true; // Prompt 41 (11/30 review): keep the lock conflicts the plan declares
     else if (t === "-h" || t === "--help") { usage(); process.exit(0); }
     else { console.error("unknown argument: " + t); usage(); process.exit(1); }
   }
   // Prompt 41: --from-plan reads its range from the plan (hash first); an explicit --start / --end must agree with it
   if (a.fromPlan !== null) {
     const fail = (m) => { console.error("FAIL: " + m); process.exit(1); };
-    if (!/^[0-9a-f]{64}$/.test(String(a.planSha256 || ""))) fail("--from-plan needs --plan-sha256 <the plan file's sha256, 64 hex> - it is checked before anything is read");
+    if (!/^[0-9a-fA-F]{64}$/.test(String(a.planSha256 || ""))) fail("--from-plan needs --plan-sha256 <the plan file's sha256, 64 hex> - it is checked before anything is read");
+    a.planSha256 = a.planSha256.toLowerCase(); // PowerShell's Get-FileHash prints it in capitals
     if (a.backfill !== null) fail("--from-plan and --backfill do not go together");
+    const planTree = LC.gitTreeOf(a.fromPlan);
+    if (planTree) fail("--from-plan " + a.fromPlan + " lies inside the git checkout " + planTree + " - the plan is private (the private folder or the Project); nothing was read");
     let bytes; try { bytes = fs.readFileSync(a.fromPlan); } catch (e) { fail("--from-plan " + a.fromPlan + " cannot be read (" + e.message + ")"); }
     const sha = crypto.createHash("sha256").update(bytes).digest("hex");
     if (sha !== a.planSha256) fail("the plan's sha256 is " + sha + ", not the --plan-sha256 given (" + a.planSha256 + ") - nothing was run");
-    let plan; try { plan = JSON.parse(bytes.toString("utf8")); } catch (e) { fail("--from-plan is not JSON (" + e.message + ")"); }
+    // the hash is over the bytes as saved; a byte-order mark in front (PowerShell 5.1 writes one) is dropped before the parse,
+    // and the parser's own message is left out (it quotes a piece of the private file)
+    let planText = bytes.toString("utf8");
+    if (planText.charCodeAt(0) === 0xFEFF) planText = planText.slice(1);
+    let plan; try { plan = JSON.parse(planText); } catch (e) { fail("--from-plan is not JSON - nothing was run (the parser's message is left out: it would quote the private file)"); }
     if (!plan || !Array.isArray(plan.range) || plan.range.length !== 2 || !isDate(plan.range[0]) || !isDate(plan.range[1])) fail("the plan has no range [start, end]");
     if ((a.startGiven && a.start !== plan.range[0]) || (a.endGiven && a.end !== plan.range[1])) fail("--start / --end differ from the plan's range " + plan.range.join(".."));
     a.start = plan.range[0]; a.end = plan.range[1];
     a.fromPlanData = { file: a.fromPlan, sha256: sha, plan };
-  } else if (a.planSha256 !== null || a.releaseRejected) { console.error("FAIL: --plan-sha256 / --release-rejected need --from-plan"); process.exit(1); }
+  } else if (a.planSha256 !== null || a.releaseRejected || a.keepPlanLocks) { console.error("FAIL: --plan-sha256 / --release-rejected / --keep-plan-locks need --from-plan"); process.exit(1); }
+  if (a.signedIn !== null) {
+    const siTree = LC.gitTreeOf(a.signedIn);
+    if (siTree) { console.error("FAIL: --signed-in " + a.signedIn + " lies inside the git checkout " + siTree + " - the signed-in rows are private (offers, review decisions); move the file out, nothing was read"); process.exit(1); }
+  }
   if (!isDate(a.start) || !isDate(a.end) || a.start > a.end) { console.error("FAIL: --start / --end want YYYY-MM-DD with start <= end (got " + a.start + " / " + a.end + ")"); process.exit(1); }
   if (!(a.bestOf > 0) || !Number.isFinite(a.seed)) { console.error("FAIL: --bestOf wants a positive number and --seed a number"); process.exit(1); }
   if (a.backfill !== null) {
@@ -150,6 +175,9 @@ function parseArgs(argv) {
     a.rulesOverrideData = o;
   }
   if (!a.out) a.out = path.join(os.tmpdir(), `silvis-preview-${a.start}-to-${a.end}.md`);
+  // 11/30 review: with the signed-in rows or a plan the report and the JSON carry private readings - never into a checkout
+  const outTree = (a.signedIn !== null || a.fromPlan !== null) ? LC.gitTreeOf(a.out) : null;
+  if (outTree) { console.error("FAIL: --out " + a.out + " lies inside the git checkout " + outTree + " - with --signed-in / --from-plan the report and the JSON are private; write them outside (the default is the OS temp folder)"); process.exit(1); }
   return a;
 }
 const ARGS = parseArgs(process.argv.slice(2));
@@ -254,58 +282,41 @@ function md(s) { return String(s == null ? "" : s).replace(/\|/g, "\\|"); }
   // a published week, then the East week lists - listedWeeksOpt - then the stated weeks; the signed-in rows when given)
   const SIGNED_IN = ARGS.signedIn ? LC.readSignedIn(ARGS.signedIn) : null;
   console.log("rules context: " + LC.signedInSummary(SIGNED_IN));
+  const signedInAge = LC.signedInAgeHours(SIGNED_IN);
+  if (signedInAge !== null && signedInAge > 24) console.warn("WARNING: the signed-in rows were read " + Math.round(signedInAge) + " h ago (" + SIGNED_IN.readAt + ") - offers, periods or East vacation reviews may have moved since; read them again before a publish");
   const liveMap = Object.assign({}, schedule);
-  // --from-plan (Prompt 41): the plan's days as held rows over the live map (the range must hold no live row)
   const FROM_PLAN = ARGS.fromPlanData || null;
-  let planHeld = null;
-  if (FROM_PLAN) {
-    const ph = LC.planHeld(FROM_PLAN.plan, liveMap, START, END);
-    if (ph.problems.length) { ph.problems.forEach((p) => console.error("PLAN: " + p)); throw new Error("--from-plan: " + ph.problems.length + " problem(s) in the plan - nothing was run"); }
-    planHeld = ph.held;
-    Object.assign(schedule, planHeld);
-  }
   const ctxOpts = { schedule, rangeStart: START, rangeEnd: END, signedIn: SIGNED_IN };
   if (TODAY) ctxOpts.today = TODAY;
-  if (FROM_PLAN) ctxOpts.heldSchedule = liveMap; // the rules' "already held" reading = the standing rows, as the publish preflight reads them
   if (listedWeeksOpt !== undefined) ctxOpts.listedWeeks = listedWeeksOpt;
   const built = await LC.buildCtxInputs({ blob, dayRows, timeOffRows, availabilityRows, feedRows, forecastRows, overrideRows }, ctxOpts);
   built.notes.forEach((n) => console.warn("East: " + n));
   const eastFeedCoverage = built.eastFeedCoverage, eastDerived = built.eastDerived, eastVacationRanges = built.eastVacationRanges;
   const eastDerivedWarnings = built.eastDerivedWarnings.map((x) => nameOf(x.surgeonId) + ": " + EF.eastDerivedWarningText(x.warning));
   const input = built.input;
-  let ctx = R.buildContext(input);
-  let fromPlan = null;
-  if (FROM_PLAN) {
-    const sources = LC.assignPlanSources(ctx, planHeld, START, END);
-    ctx = R.buildContext(input); // a held row's source is a row fact the generator keeps
-    const rejected = LC.rejectedSlots(ctx, schedule, liveMap, START, END);
-    rejected.forEach((x) => {
-      const alts = LC.alternativesFor(ctx, schedule, x.day, x.role, x.id).slice(0, 3);
-      x.nearest = alts.map((a) => ({ id: a.id, ok: a.ok, hard: a.hard, soft: a.soft }));
-      console.warn("PLAN slot the real rules reject: " + x.day + " " + x.role + " " + nameOf(x.id) + " - " + x.hard.join(", ") + "; nearest: " + alts.map((a) => nameOf(a.id) + (a.ok ? " eligible (soft " + a.soft + ")" : " no - " + a.hard.join(","))).join(" | "));
-    });
-    let released = [];
-    if (rejected.length) {
-      if (!ARGS.releaseRejected) throw new Error(rejected.length + " plan slot(s) the real rules reject (listed above) - re-run with --release-rejected to open them for the fill-open-only pass, or change the plan; nothing was run");
-      released = LC.releaseSlots(planHeld, rejected);
-      Object.assign(schedule, planHeld);
-      ctx = R.buildContext(input);
-      const again = LC.rejectedSlots(ctx, schedule, liveMap, START, END);
-      if (again.length) throw new Error("after the release " + again.length + " plan slot(s) are still rejected: " + again.map((x) => x.day + " " + x.role).join(", ") + " - nothing was run");
-    }
-    fromPlan = { file: path.basename(FROM_PLAN.file), sha256: FROM_PLAN.sha256, sources, rejected, released, moved: null };
-    console.log("from plan: " + path.basename(FROM_PLAN.file) + " sha256 " + FROM_PLAN.sha256.slice(0, 12) + "; sources " + JSON.stringify(sources) + "; rejected " + rejected.length + "; released " + released.length);
-  }
+  const altText = (alts) => (alts || []).map((a) => nameOf(a.id) + (a.ok ? " eligible (soft " + a.soft + ")" : " no - " + a.hard.join(","))).join("; ");
+  let ctx, result, fromPlan = null;
   const t1 = Date.now();
-  const result = G.generate(ctx, START, END, { seed: SEED, bestOf: BEST_OF, respectLocks: true, fillOpenOnly: !!FROM_PLAN });
+  if (FROM_PLAN) {
+    // --from-plan (Prompt 41): scripts/live-ctx.js convertPlan - the plan's days held over the live map, its locks and its
+    // slots judged as the publish preflight judges them (the LIVE rows are the rules' "already held" reading), the rejected
+    // ones released one at a time (--release-rejected), fill-open-only, the result judged again before anything is written
+    const cv = LC.convertPlan(input, FROM_PLAN.plan, liveMap, START, END, { releaseRejected: ARGS.releaseRejected, keepPlanLocks: ARGS.keepPlanLocks, seed: SEED, bestOf: BEST_OF });
+    const fp = cv.fromPlan;
+    fp.lockConflicts.forEach((x) => console.warn("PLAN lock with a conflict: " + x.day + " " + x.role + " " + nameOf(x.id) + " - " + x.reasons.join(", ") + (x.undeclared.length ? " - NOT declared in the plan's lockViolationsKept: " + x.undeclared.join(", ") : " (declared)")));
+    fp.rejected.forEach((x) => console.warn("PLAN slot the real rules reject: " + x.day + " " + x.role + " " + nameOf(x.id) + " - " + x.hard.join(", ") + "; nearest: " + altText(x.nearest)));
+    fp.released.forEach((x) => console.warn("released (" + x.step + "): " + x.day + " " + x.role + " " + nameOf(x.from) + " - " + x.hard.join(", ") + " (" + x.leftRejected + " rejected after it)"));
+    if (!cv.ok) { cv.problems.forEach((p) => console.error("PLAN (" + cv.stage + "): " + p)); throw new Error("--from-plan stopped at '" + cv.stage + "' (" + cv.problems.length + " problem(s), listed above) - nothing was written"); }
+    ctx = cv.ctx; result = cv.result;
+    fromPlan = Object.assign({ file: path.basename(FROM_PLAN.file), sha256: FROM_PLAN.sha256 }, fp);
+    console.log("from plan: " + fromPlan.file + " sha256 " + fromPlan.sha256.slice(0, 12) + "; sources " + JSON.stringify(fp.sources) + "; plan locks with declared conflicts " + fp.lockConflicts.length + "; rejected " + fp.rejected.length + ", released " + fp.released.length + "; moved " + fp.moved.length + "; the plan's soft terms " + fp.softTerms.length + "; over the soft limit (vs the live rows) " + fp.overSoftLimit.length);
+  } else {
+    ctx = R.buildContext(input);
+    result = G.generate(ctx, START, END, { seed: SEED, bestOf: BEST_OF, respectLocks: true });
+  }
   const t2 = Date.now();
   const sched = result.schedule || {};
   const dg = result.diagnostics || {};
-  if (fromPlan) { // every slot whose output differs from the plan (a released slot refilled, or an open one now filled)
-    const moved = [];
-    for (let d = START; d <= END; d = new Date(Date.parse(d + "T00:00:00Z") + 86400000).toISOString().slice(0, 10)) ["primary", "backup"].forEach((role) => { const want = (FROM_PLAN.plan.schedule[d] || {})[role] || null; const got = (sched[d] || {})[role] || null; if (want !== got) moved.push({ day: d, role, from: want, to: got }); });
-    fromPlan.moved = moved;
-  }
 
   // ---- report
   const L = [];
@@ -314,11 +325,21 @@ function md(s) { return String(s == null ? "" : s).replace(/\|/g, "\\|"); }
   L.push(`*Generated ${new Date().toISOString()} by scripts/preview-generate.js from the LIVE rows (read-only; nothing published). seed ${SEED}, bestOf ${BEST_OF}, candidates tried ${dg.candidatesTried != null ? dg.candidatesTried : "?"}, generate() ${t2 - t1} ms, data fetch ${t1 - t0} ms. East feed coverage ${eastFeedCoverage ? eastFeedCoverage.from + ".." + eastFeedCoverage.to : "none"}; forecast rows ${forecastRows.length}; derived weeks ${eastDerived.map(d => d.weekMonday + ":" + d.silvisRole + "(" + EF.eastSourceLabel(d.source) + ")").join(", ") || "none"}; East week lists ${eastListsNote}; East vacation ranges ${Object.keys(eastVacationRanges).map(id => nameOf(id) + " " + eastVacationRanges[id].filter(r => r.end >= START && r.start <= END).length + " in the range (" + eastVacationRanges[id].length + " cached)").join(", ") || "none"}${SIGNED_IN ? "; " + LC.signedInSummary(SIGNED_IN) : " - each read as unreviewed, a vacation (the review rows need a sign-in); offers and periods not read (sign-in only): rules only"}${fromPlan ? "; FROM THE PLAN " + fromPlan.file + " (sha256 " + fromPlan.sha256.slice(0, 12) + "): fill-open-only over its days as held rows, " + fromPlan.released.length + " released, " + fromPlan.moved.length + " moved" : ""}; rules today ${ctx.today || "-"}${TODAY ? " (--today)" : " (the Central date)"}.*`);
   if (fromPlan) {
     L.push(""); L.push("## From the plan"); L.push("");
-    L.push(`*${md(fromPlan.file)}, sha256 ${fromPlan.sha256}. Every slot of the range is the plan's, kept byte for byte by the fill-open-only pass, except the ones below. Sources given: ${md(JSON.stringify(fromPlan.sources))}.*`); L.push("");
-    L.push(`Slots the real rules reject (as the publish preflight reads them): ${fromPlan.rejected.length}`); L.push("");
-    fromPlan.rejected.forEach((x) => L.push(`- ${x.day} ${x.role} ${nameOf(x.id)}: ${md(x.hard.join(", "))}; nearest: ${md((x.nearest || []).map((a) => nameOf(a.id) + (a.ok ? " eligible (soft " + a.soft + ")" : " no - " + a.hard.join(","))).join(" | "))}`));
-    L.push(""); L.push(`Released for the fill-open-only pass: ${fromPlan.released.length}; moved vs the plan: ${fromPlan.moved.length}`); L.push("");
-    fromPlan.moved.forEach((m) => L.push(`- ${m.day} ${m.role}: ${nameOf(m.from)} -> ${nameOf(m.to)}`));
+    L.push(`*${md(fromPlan.file)}, sha256 ${fromPlan.sha256}. Every slot of the range is the plan's, kept byte for byte by the fill-open-only pass, except the ones under "Moved". Judged as the publish preflight judges it (the LIVE rows are the rules' "already held" reading). Sources given: ${md(JSON.stringify(fromPlan.sources))}.*`); L.push("");
+    L.push(`Plan locks with conflicts (each one declared in the plan's lockViolationsKept, kept with --keep-plan-locks): ${fromPlan.lockConflicts.length}`); L.push("");
+    fromPlan.lockConflicts.forEach((x) => L.push(`- ${x.day} ${x.role} ${nameOf(x.id)}: ${md(x.reasons.join(", "))}`));
+    if (fromPlan.declaredUnused.length) { L.push(""); L.push(`Declared in the plan, not found by the rules now: ${md(fromPlan.declaredUnused.map((x) => x.day + " " + x.role + " " + nameOf(x.id) + " (" + x.reasons.join(", ") + ")").join("; "))}`); }
+    L.push(""); L.push(`Unlocked plan slots the real rules reject (the first pass): ${fromPlan.rejected.length}`); L.push("");
+    fromPlan.rejected.forEach((x) => L.push(`- ${x.day} ${x.role} ${nameOf(x.id)}: ${md(x.hard.join(", "))}; nearest: ${md(altText(x.nearest))}`));
+    L.push(""); L.push(`Released for the fill-open-only pass, one at a time (each time the slot whose release leaves the fewest rejected, the latest day on a tie): ${fromPlan.released.length}`); L.push("");
+    fromPlan.released.forEach((x) => L.push(`- ${x.step}. ${x.day} ${x.role} ${nameOf(x.from)}: ${md(x.hard.join(", "))} (${x.leftRejected} rejected after it)`));
+    L.push(""); L.push(`Moved vs the plan as written (holder or lock flag): ${fromPlan.moved.length}`); L.push("");
+    fromPlan.moved.forEach((m) => L.push(`- ${m.day} ${m.role}: ${nameOf(m.from)}${m.lockedFrom ? " (locked)" : ""} -> ${nameOf(m.to)}${m.lockedTo ? " (locked)" : ""} - ${m.why}`));
+    if (fromPlan.sourceChanges.length) { L.push(""); L.push(`Source changes vs the source the plan's day was given: ${md(fromPlan.sourceChanges.map((s) => s.day + " " + s.from + " -> " + s.to).join(", "))}`); }
+    if (fromPlan.seededLocks.length) { L.push(""); L.push(`Locks the run added (a derived week on an open plan slot): ${md(fromPlan.seededLocks.map((s) => s.day + " " + s.role + " " + nameOf(s.id) + (s.reasons.length ? " (" + s.reasons.join(", ") + ")" : "")).join("; "))}`); }
+    if (fromPlan.derivedUnlocked.length) { L.push(""); L.push(`The derived surgeon in his derived role UNLOCKED, as the plan says (published unlocked; lock the slot in the plan to publish it locked 'east-derived'): ${md(fromPlan.derivedUnlocked.map((s) => s.day + " " + s.role + " " + nameOf(s.id)).join(", "))}`); }
+    const planSoftWeight = fromPlan.softTerms.reduce((t, s) => t + (Number(s.weight) || 0), 0);
+    L.push(""); L.push(`The plan's own soft terms: ${fromPlan.softTerms.length} (weight ${planSoftWeight}) - listed with the run's own under "Soft penalties" below (the score counts only the run's). Over the soft limit, read against the live rows: ${fromPlan.overSoftLimit.length} day(s), listed below (the run's own list, read against its input, named ${fromPlan.overSoftLimitRun.length}).`);
   }
   if (overrideApplied.length) { L.push(""); L.push(`**Rules override (in memory only - nothing saved): ${md(ARGS.rulesOverride)}** - ${md(overrideApplied.join(", "))}.`); }
   if (eastDerivedWarnings.length) { L.push(""); L.push(`**Derived-week warnings:** ${md(eastDerivedWarnings.join("; "))}.`); }

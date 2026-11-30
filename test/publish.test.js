@@ -22,7 +22,11 @@
 //   G  idempotence: planning against the post-apply state yields zero rows
 //   H  the real preview file: shape, no overlap, preview checks pass
 //   P41 (11/30) one rules context for both tools (scripts/live-ctx.js, keys = the app's ctxInputs), the East
-//      vacation ranges in the preflight, the signed-in file (fails closed), --authorised, --allow-open, the plan conversion
+//      vacation ranges in the preflight, the signed-in file (fails closed), --authorised, --allow-open, the plan conversion;
+//      the 11/30 review round: the app's East id resolve and derived weeks, the open slots as written, the dry run that
+//      raises, the conversion end to end (P41-H: locks judged, one release at a time, the result judged again, soft terms
+//      and over-7 read against the live rows), the private files (P41-I); every spawned tool runs under a no-network,
+//      no-child-process preload
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -538,6 +542,21 @@ async function p41() {
   const stubRoster = async () => [{ id: "e6", name: "FAK" }];
   const row = (p, b, extra) => Object.assign({ primary: p, backup: b, primaryLocked: false, backupLocked: false, source: "generated", externalCover: null, note: null }, extra || {});
   const planOf = (days, final, live) => ({ ok: true, days, final, live: live || {}, openSlots: [], aborts: [] });
+  // 11/30 review (CLAUDE.md: a test that could reach a CLI injects or blocks it): every tool this file spawns runs with a
+  // preload that makes any network read or child process THROW, in an empty temp folder - a regression that runs past the
+  // refusal under test fails loudly here and reaches neither the live rows nor the supabase CLI. Proved to bite first.
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41-stub-"));
+  const STUB = path.join(stubDir, "no-network-no-cli.js");
+  fs.writeFileSync(STUB, [
+    "globalThis.fetch = async () => { throw new Error('TEST-STUB: no network in this test'); };",
+    "const cp = require('child_process');",
+    "['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'].forEach((k) => { cp[k] = () => { throw new Error('TEST-STUB: no child process in this test'); }; });"
+  ].join("\n"), "utf8");
+  const runTool = (script, args) => spawnSync(process.execPath, ["-r", STUB, path.join(REPO, "scripts", script)].concat(args), { encoding: "utf8", timeout: 20000, cwd: stubDir, env: Object.assign({}, process.env, { SILVIS_SUPABASE_WORKDIR: "" }) });
+  {
+    const probe = spawnSync(process.execPath, ["-r", STUB, "-e", "fetch('http://127.0.0.1:9').then(() => process.exit(0), (e) => { console.log(e.message); try { require('child_process').spawnSync('node'); } catch (x) { console.log(x.message); } process.exit(3); })"], { encoding: "utf8", timeout: 20000, cwd: stubDir });
+    ok(probe.status === 3 && /TEST-STUB: no network/.test(probe.stdout) && /TEST-STUB: no child process/.test(probe.stdout), "the preload stub bites (fetch and child processes throw) before any tool is spawned: " + probe.status + " " + probe.stdout);
+  }
 
   step("P41-A: the context keys are the app's ctxInputs keys; both tools use the one copy");
   {
@@ -581,9 +600,32 @@ async function p41() {
     ok(!PUB.preflight(wrapped.ctx, planOf([DAY], final), wrapped.notes).ok, "the publish script's own context blocks Khan on his East vacation day (the copy it replaced passed it)");
     const wrappedSi = await PUB.buildLiveContext(live, final, { start: DAY, end: DAY }, {}, { fetchEastRoster: stubRoster, signedIn: si });
     ok(PUB.preflight(wrappedSi.ctx, planOf([DAY], final), wrappedSi.notes).ok, "...and with --signed-in (the range reviewed home) it passes");
-    const bx = await LC.buildCtxInputs(live, { schedule: final, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: async () => { throw new Error("offline"); } });
+    // 11/30 review: on a week WITHOUT his East vacation (else that blocks the slot whatever the note says), so the note alone fails it
+    const bx = await LC.buildCtxInputs(liveOf([feedWeek(DAY)]), { schedule: final, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: async () => { throw new Error("offline"); } });
     ok(bx.notes.some((n) => /East roster resolve failed for FAK/.test(n)) && bx.eastFeedCoverage === null, "an unresolved East id is a note (fatal for the preflight) and claims no coverage: " + JSON.stringify(bx.notes));
-    ok(!PUB.preflight(R.buildContext(bx.input), planOf([DAY], final), bx.notes).ok, "...and the preflight fails on it");
+    const pfBx = PUB.preflight(R.buildContext(bx.input), planOf([DAY], final), bx.notes);
+    ok(!pfBx.ok && pfBx.hardRemaining.length === 0 && pfBx.ctxNotes.length === bx.notes.length, "...and the preflight fails on the note alone (no hard reason): " + JSON.stringify(pfBx.hardRemaining));
+    ok(PUB.preflight(R.buildContext(bx.input), planOf([DAY], final), []).ok, "control: the same context without the note passes the slot");
+    // the app's id resolve (11/30 review): the forecast row's id only for the ONE code that needs one; the roster's last
+    // duplicate wins and an entry without an id is skipped; no feed rows -> no roster read
+    const callWeek = (id) => ({ week_monday: DAY, data: Object.assign({}, feedWeek(DAY).data, { dayCall: id }) }); // his service week Mon - Sat
+    const busyOf = (b) => Array.from(b.input.eastBusyDays.s1 || []);
+    let rosterReads = 0;
+    const dupRoster = async () => { rosterReads++; return [{ id: "e1", name: "FAK" }, { id: "", name: "FAK" }, { id: "e6", name: "FAK" }]; };
+    const bLast = await LC.buildCtxInputs(liveOf([callWeek("e6")]), { schedule: {}, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: dupRoster });
+    ok(bLast.notes.length === 0 && rosterReads === 1 && busyOf(bLast).includes(DAY), "the roster is read once; its LAST duplicate gives the id (the app's map) and an entry without an id is skipped: " + JSON.stringify([bLast.notes, rosterReads, busyOf(bLast)]));
+    const bFirst = await LC.buildCtxInputs(liveOf([callWeek("e1")]), { schedule: {}, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: dupRoster });
+    ok(!busyOf(bFirst).includes(DAY), "...the first duplicate does not (the old reading took it)");
+    rosterReads = 0;
+    const fcRow = { week_monday: "2027-06-07", data: { fakId: "e9", code: "FAK" } };
+    const bFc = await LC.buildCtxInputs(Object.assign(liveOf([callWeek("e9")]), { forecastRows: [fcRow] }), { schedule: {}, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: dupRoster });
+    ok(bFc.notes.length === 0 && rosterReads === 0 && busyOf(bFc).includes(DAY), "a forecast row built for the one code that needs an id answers it - no roster read: " + JSON.stringify([bFc.notes, rosterReads]));
+    const bNoFeed = await LC.buildCtxInputs(liveOf([]), { schedule: {}, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: dupRoster });
+    eq([bNoFeed.notes, rosterReads], [[], 0], "no feed rows: no busy days to read, no roster read (the app's own guard)");
+    // 11/30 review: every derived week reaches buildContext as the app passes them - the weeks before deriveFrom too
+    // (buildContext reads them into his East days and his East-primary cap count, and applies deriveFrom itself)
+    const bD = await LC.buildCtxInputs(liveOf([]), { schedule: {}, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: stubRoster });
+    ok(bD.eastDerived.some((w) => w.surgeonId === "s5" && w.weekMonday === "2026-10-12") && bD.eastDerived.some((w) => w.surgeonId === "s5" && w.weekMonday === "2026-11-09"), "the derived weeks include Fierce's stated week before his deriveFrom (10/12), as the app's ctxInputs passes it: " + JSON.stringify(bD.eastDerived.map((w) => w.weekMonday)));
   }
 
   step("P41-C: the signed-in file fails closed");
@@ -608,8 +650,16 @@ async function p41() {
     refused("bad-decision.json", (o) => { o.east_vacation_reviews[0].decision = "maybe"; }, /decision is not/);
     refused("backwards-range.json", (o) => { o.east_vacation_reviews[0].end = "2027-03-01"; }, /not a date range/);
     refused("extra-key.json", (o) => { o.user_profiles = []; }, /unknown key 'user_profiles'/);
-    let msg = null; try { LC.readSignedIn(put("not-json.json", null, "{nope")); } catch (e) { msg = e.message; }
-    ok(msg && /is not JSON/.test(msg), "text that is not JSON is refused: " + msg);
+    // 11/30 review: read_at reaches the SQL body (the audit row) - only a timestamp gets through, and it must be there
+    refused("no-read-at.json", (o) => { delete o.read_at; }, /read_at must be the read's timestamp/);
+    refused("read-at-dollar.json", (o) => { o.read_at = "2026-11-30 06:15:33$pub$; drop table x; --"; }, /read_at must be the read's timestamp/);
+    refused("read-at-day.json", (o) => { o.read_at = "2026-11-30"; }, /read_at must be the read's timestamp/);
+    const pgStamp = LC.readSignedIn(put("pg-stamp.json", Object.assign(clone(good), { read_at: "2026-11-29T23:41:26.08235+00:00" })));
+    eq(pgStamp.readAt, "2026-11-29T23:41:26.08235+00:00", "the SQL editor's now() as json prints it reads");
+    ok(Math.abs(LC.signedInAgeHours(pgStamp, Date.parse("2026-11-30T23:41:26.08235Z")) - 24) < 1e-6 && LC.signedInAgeHours(null) === null, "signedInAgeHours: hours since read_at (the tools warn past 24)");
+    const notJson = put("not-json.json", null, '{"call_offers": [{"person_id": "s4", "note": secret-note}]');
+    let msg = null; try { LC.readSignedIn(notJson); } catch (e) { msg = e.message; }
+    ok(msg && /is not JSON/.test(msg) && !/secret|s4|person_id/.test(msg.split(notJson).join("")), "text that is not JSON is refused, and the message quotes none of it: " + msg);
   }
 
   step("P41-D: every publish names its own authorisation");
@@ -631,10 +681,18 @@ async function p41() {
     ok(/real YYYY-MM-DD/.test(PUB.validateArgs({ mode: "dry-run", authorised: "2026-11-31", allowOpen: null }, "2026-11-30").join(" ")), "a date that does not exist is refused");
     eq(PUB.validateArgs({ mode: "apply", authorised: "2026-11-29", allowOpen: "2026-10-13:primary" }, "2026-11-30"), [], "a past date and a good list pass");
     eq(PUB.validateArgs({ mode: "dry-run", authorised: null, allowOpen: null }, "2026-11-30"), [], "a dry run needs no date");
-    const run = (args) => spawnSync(process.execPath, [path.join(REPO, "scripts", "publish-preview.js")].concat(args), { encoding: "utf8", timeout: 20000, env: Object.assign({}, process.env, { SILVIS_SUPABASE_WORKDIR: "" }) });
-    const r1 = run(["--apply", "--workdir", "C:/nowhere/supabase", "--preview", path.join(__dirname, "fixtures", "publish-synthetic-2026-10.json")]);
-    ok(r1.status === 1 && /--apply needs --authorised/.test(r1.stderr) && !/live rows:/.test(r1.stdout), "the CLI refuses --apply without --authorised before reading anything: " + r1.status + " " + r1.stderr.slice(0, 160));
-    const r2 = run(["--authorised"]);
+    // 11/30 review: an impossible month is a message, never a RangeError
+    const imp = PUB.validateArgs({ mode: "dry-run", authorised: "2026-13-01", allowOpen: "2027-13-01:primary" }, "2026-11-30").join(" | ");
+    ok(/--authorised wants a real YYYY-MM-DD/.test(imp) && /'2027-13-01:primary' is not YYYY-MM-DD/.test(imp), "an impossible month in --authorised / --allow-open is refused with its message: " + imp);
+    // 11/30 review: a dry run without --authorised writes SQL that raises first - pasted into the SQL editor it publishes nothing
+    const sqlDry = PUB.publishSql(plan, FX.preview, {});
+    const iBody = sqlDry.indexOf("\nbegin\n");
+    ok(iBody > 0 && sqlDry.slice(iBody + 7).startsWith("  raise exception 'PUBLISH_DRY_RUN") && sqlDry.indexOf("PUBLISH_DRY_RUN") < sqlDry.indexOf("insert into public.call_schedule_snapshots"), "an unauthorised dry run's DO block raises before its first statement");
+    ok(!/PUBLISH_DRY_RUN/.test(sql2), "...a batch with --authorised carries no such raise (it is the batch --apply sends)");
+    const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41-workdir-")); // empty: no linked project, nothing to reach
+    const r1 = runTool("publish-preview.js", ["--apply", "--workdir", workdir, "--preview", path.join(__dirname, "fixtures", "publish-synthetic-2026-10.json")]);
+    ok(r1.status === 1 && /--apply needs --authorised/.test(r1.stderr) && !/live rows:/.test(r1.stdout) && !/TEST-STUB/.test(r1.stdout + r1.stderr), "the CLI refuses --apply without --authorised before reading anything: " + r1.status + " " + r1.stderr.slice(0, 160));
+    const r2 = runTool("publish-preview.js", ["--authorised"]);
     ok(r2.status === 1 && /--authorised needs a value/.test(r2.stderr), "a flag missing its value is refused: " + r2.stderr.slice(0, 120));
   }
 
@@ -654,6 +712,20 @@ async function p41() {
     eq(PUB.parseAllowOpen("2027-01-10:primary, 2027-03-18:primary").list, [{ day: "2027-01-10", role: "primary" }, { day: "2027-03-18", role: "primary" }], "the list parses (spaces allowed)");
     ok(PUB.parseAllowOpen("2027-01-10:primary,2027-01-10:primary").errors.some((e) => /listed twice/.test(e)), "a slot listed twice is refused");
     ok(PUB.parseAllowOpen("2027-01-10:either").errors.length === 1 && PUB.parseAllowOpen("").errors.some((e) => /empty/.test(e)), "a role that is not primary / backup, and an empty list, are refused");
+    // 11/30 review: the open slots of what gets WRITTEN must equal --allow-open too. A day planPublish refuses (an app edit
+    // that landed after the preview) is skipped whole, so its open backup stays open although the preview filled it.
+    const M1 = "2027-03-09", M2 = "2027-03-10";
+    const pvE = { start: M1, end: M2, seed: 1, bestOf: 1, generatedAt: "2026-11-30T12:00:00Z", schedule: { [M1]: row("s2", "s3"), [M2]: row("s4", "s6") }, diagnostics: { hardViolations: [], uncovered: [] } };
+    const liveE = [{ day: M1, primary_id: "s5", backup_id: null, primary_locked: false, backup_locked: false, source: "manual", external_cover: null, note: null, version: 2, updated_by: "s1" }];
+    const plE = PUB.planPublish(pvE, liveE);
+    ok(plE.ok && plE.refused.some((r) => r.day === M1) && plE.openSlots.some((o) => o.day === M1 && o.role === "backup"), "the app-edited day is refused and its backup stays open in the final state: " + JSON.stringify([plE.refused.map((r) => r.day + " " + r.role), plE.openSlots]));
+    ok(PUB.previewChecks(pvE).ok, "...while the preview itself leaves nothing open (check (a) passes)");
+    const ctxE = R.buildContext(SA.seedToContextInput(seed, { eastDerived: [], eastFeedCoverage: null, eastBusyDays: {}, schedule: plE.final, today: "2026-11-30" }));
+    const pfE = PUB.preflight(ctxE, plE, []);
+    ok(!pfE.ok && pfE.openNotAllowed.includes(M1 + ":backup"), "the preflight fails on the open slot no --allow-open lists: " + JSON.stringify(pfE.openNotAllowed));
+    ok(/left open, not listed: 2027-03-09:backup/.test(PUB.renderPreflight(pfE, PUB.previewChecks(pvE))), "...and says which");
+    const pfE2 = PUB.preflight(ctxE, plE, [], { allowOpen: [{ day: M1, role: "backup" }, { day: M2, role: "primary" }] });
+    eq([pfE2.openNotAllowed, pfE2.allowedNotOpen], [[], [M2 + ":primary"]], "an --allow-open slot that is not open as written is named too");
   }
 
   step("P41-F: the plan conversion - held rows, sources, the real rules, the release, fill-open-only");
@@ -705,25 +777,169 @@ async function p41() {
     const g = G.generate(ctxG, D[0], D[2], { seed: 1, bestOf: 2, respectLocks: true, fillOpenOnly: true });
     ok(D.every((d) => ["primary", "backup"].every((r) => g.schedule[d][r] === held[d][r] && !!g.schedule[d][r + "Locked"] === !!held[d][r + "Locked"]) && D.every((d) => g.schedule[d].source === held[d].source)), "fill-open-only returns the plan unchanged - holders, lock flags and sources: " + JSON.stringify(D.map((d) => g.schedule[d])));
     eq(g.diagnostics.mode, "fill-open-only", "the run's mode");
+    // ...and fills only what is open (11/30 review: the plan above holds every slot, so "only open" was never exercised)
+    const heldO = clone(held); heldO[D[2]].backup = null;
+    const gO = G.generate(mkP(Object.assign({}, heldO)), D[0], D[2], { seed: 1, bestOf: 2, respectLocks: true, fillOpenOnly: true });
+    ok(D.every((d) => ["primary", "backup"].every((r) => (d === D[2] && r === "backup") || (gO.schedule[d][r] === heldO[d][r] && !!gO.schedule[d][r + "Locked"] === !!heldO[d][r + "Locked"]))), "with one slot open, every held slot is kept byte for byte: " + JSON.stringify(D.map((d) => gO.schedule[d])));
+    ok(!!gO.schedule[D[2]].backup || (gO.diagnostics.uncovered || []).some((u) => u.day === D[2] && u.role === "backup"), "...and the open slot is filled, or reported open: " + JSON.stringify([gO.schedule[D[2]], gO.diagnostics.uncovered]));
   }
 
-  step("P41-G: the preview script's plan path - the hash first, fill-open-only, no backfill");
+  step("P41-G: the preview script's plan path - the hash first (either case), convertPlan, no backfill, private files");
   {
     const gen = fs.readFileSync(path.join(REPO, "scripts", "preview-generate.js"), "utf8");
-    const iSha = gen.indexOf("sha !== a.planSha256"), iParse = gen.indexOf("plan = JSON.parse(bytes");
+    const iSha = gen.indexOf("sha !== a.planSha256"), iParse = gen.indexOf("plan = JSON.parse(planText)");
     ok(iSha > 0 && iParse > iSha, "the plan's sha256 is compared before the plan is parsed");
-    ok(/fillOpenOnly: !!FROM_PLAN/.test(gen), "a plan run is fill-open-only");
+    ok(/LC\.convertPlan\(input, FROM_PLAN\.plan, liveMap, START, END, \{ releaseRejected: ARGS\.releaseRejected, keepPlanLocks: ARGS\.keepPlanLocks/.test(gen), "a plan run is scripts/live-ctx.js convertPlan (P41-H), given both flags");
+    ok(/if \(!cv\.ok\) \{[^\n]*throw new Error/.test(gen) && gen.indexOf("if (!cv.ok)") < gen.indexOf("fs.writeFileSync(OUT"), "a stopped conversion throws before anything is written");
+    eq(gen.split("G.generate(ctx, START, END").length - 1, 1, "the script's own milestone generate is the rules-only one (the plan's run is convertPlan's)");
     ok(/--from-plan and --backfill do not go together/.test(gen) && /--from-plan needs --plan-sha256/.test(gen), "--from-plan needs its hash and refuses --backfill");
-    ok(/if \(!ARGS\.releaseRejected\) throw new Error/.test(gen), "a rejected plan slot stops the run unless --release-rejected is given");
-    const run = (args) => spawnSync(process.execPath, [path.join(REPO, "scripts", "preview-generate.js")].concat(args), { encoding: "utf8", timeout: 20000 });
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41g-"));
     const pf = path.join(tmp, "plan.json"); fs.writeFileSync(pf, JSON.stringify({ range: ["2027-03-29", "2027-03-31"], schedule: {} }), "utf8");
-    const r1 = run(["--from-plan", pf]);
+    const r1 = runTool("preview-generate.js", ["--from-plan", pf]);
     ok(r1.status === 1 && /--from-plan needs --plan-sha256/.test(r1.stderr), "no hash -> refused before any read: " + r1.stderr.slice(0, 120));
-    const r2 = run(["--from-plan", pf, "--plan-sha256", "0".repeat(64)]);
+    const r2 = runTool("preview-generate.js", ["--from-plan", pf, "--plan-sha256", "0".repeat(64)]);
     ok(r2.status === 1 && /the plan's sha256 is [0-9a-f]{64}, not the --plan-sha256 given/.test(r2.stderr), "a wrong hash -> refused before any read: " + r2.stderr.slice(0, 160));
-    const r3 = run(["--release-rejected"]);
+    const r3 = runTool("preview-generate.js", ["--release-rejected"]);
     ok(r3.status === 1 && /need --from-plan/.test(r3.stderr), "--release-rejected alone is refused");
+    const r3k = runTool("preview-generate.js", ["--keep-plan-locks"]);
+    ok(r3k.status === 1 && /need --from-plan/.test(r3k.stderr), "--keep-plan-locks alone is refused");
+    // 11/30 review: PowerShell's Get-FileHash prints the hash in capitals and PS 5.1 saves a byte-order mark - both pass
+    const bomPlan = path.join(tmp, "bom-plan.json");
+    fs.writeFileSync(bomPlan, String.fromCharCode(0xFEFF) + JSON.stringify({ range: ["2027-03-29", "2027-03-31"], schedule: {} }), "utf8");
+    const bomSha = require("crypto").createHash("sha256").update(fs.readFileSync(bomPlan)).digest("hex");
+    const r8 = runTool("preview-generate.js", ["--from-plan", bomPlan, "--plan-sha256", bomSha.toUpperCase(), "--out", path.join(tmp, "bom.md")]);
+    ok(r8.status === 1 && /TEST-STUB: no network/.test(r8.stdout + r8.stderr) && !/sha256 is|is not JSON|has no range/.test(r8.stderr), "a plan with a byte-order mark and its hash in capitals get past the checks to the first read (stubbed): " + r8.stderr.slice(0, 200));
+    // 11/30 review: the private files never into a checkout - refused before anything is read
+    const r4 = runTool("preview-generate.js", ["--from-plan", path.join(__dirname, "fixtures", "publish-synthetic-2026-10.json"), "--plan-sha256", "0".repeat(64)]);
+    ok(r4.status === 1 && /--from-plan .* lies inside the git checkout/.test(r4.stderr) && !/sha256 is/.test(r4.stderr), "a plan inside the repo is refused before it is read: " + r4.stderr.slice(0, 200));
+    const r5 = runTool("preview-generate.js", ["--signed-in", path.join(REPO, "docs", "silvis-seed.json")]);
+    ok(r5.status === 1 && /--signed-in .* lies inside the git checkout/.test(r5.stderr), "a signed-in file inside the repo is refused: " + r5.stderr.slice(0, 200));
+    const siFile = path.join(tmp, "si.json"); fs.writeFileSync(siFile, "{}", "utf8");
+    const inRepoOut = path.join(REPO, "docs", "PREVIEW-p41-test-never-written.md");
+    const r6 = runTool("preview-generate.js", ["--signed-in", siFile, "--out", inRepoOut]);
+    ok(r6.status === 1 && /--out .* lies inside the git checkout/.test(r6.stderr) && !fs.existsSync(inRepoOut), "with --signed-in an --out inside the repo is refused, nothing written: " + r6.stderr.slice(0, 200));
+    const r6p = runTool("preview-generate.js", ["--from-plan", pf, "--plan-sha256", require("crypto").createHash("sha256").update(fs.readFileSync(pf)).digest("hex"), "--out", inRepoOut]);
+    ok(r6p.status === 1 && /--out .* lies inside the git checkout/.test(r6p.stderr) && !fs.existsSync(inRepoOut), "...and with --from-plan");
+    const r7 = runTool("preview-generate.js", ["--out", path.join(tmp, "plain.md")]);
+    ok(r7.status === 1 && /TEST-STUB: no network/.test(r7.stdout + r7.stderr), "control: a plain run gets past its arguments to the first read (stubbed)");
+  }
+
+  step("P41-H: convertPlan - the plan conversion end to end on a small synthetic world");
+  {
+    const dayList = (a, b) => { const out = []; for (let d = a; d <= b; d = new Date(Date.parse(d + "T00:00:00Z") + 86400000).toISOString().slice(0, 10)) out.push(d); return out; };
+    const W = ["a", "b", "c", "d", "e"];
+    const wRoster = W.map((id) => ({ id, name: id.toUpperCase(), code: id.toUpperCase().repeat(3), active: true }));
+    const wRules = (extra) => Object.assign({ a: {}, b: {}, c: {}, d: {}, e: {} }, extra || {});
+    const wInput = (rules, extra) => Object.assign({ roster: wRoster, surgeonRules: rules, groupRules: { defaultMonthlyCap: { preferred: 7 } }, holidays: {}, timeOffRows: [], availabilityRows: [], schedule: {}, eastBusyDays: {}, eastForecast: {}, eastOverrides: {}, eastDerived: [], eastFeedCoverage: null, eastVacationRanges: {}, today: "2026-11-30" }, extra || {});
+    // a rotation: primary and backup cycle through a..e, two apart (nobody in both roles, nobody two days running)
+    const rotation = (a, b, over) => { const s = {}; dayList(a, b).forEach((d, i) => { s[d] = { primary: W[i % 5], backup: W[(i + 2) % 5] }; }); return { range: [a, b], schedule: Object.assign(s, over || {}) }; };
+    const GO = { seed: 3, bestOf: 4 };
+    const conv = (rules, plan, opts, extra) => LC.convertPlan(wInput(rules, extra), plan, {}, plan.range[0], plan.range[1], Object.assign({}, GO, opts || {}));
+    // 1. a clean plan: kept byte for byte by a fill-open-only run (a spy on generate), nothing moved
+    let seenOpts = null;
+    const spy = (ctx, s, e, o) => { seenOpts = o; return G.generate(ctx, s, e, o); };
+    const p1 = rotation("2027-03-01", "2027-03-07");
+    const c1 = conv(wRules(), p1, { generate: spy });
+    ok(c1.ok && c1.stage === "done" && seenOpts && seenOpts.fillOpenOnly === true && seenOpts.respectLocks === true, "a clean plan converts; generate ran { fillOpenOnly: true, respectLocks: true }: " + JSON.stringify([c1.stage, c1.problems, seenOpts]));
+    ok(dayList("2027-03-01", "2027-03-07").every((d) => c1.out[d].primary === p1.schedule[d].primary && c1.out[d].backup === p1.schedule[d].backup && c1.out[d].source === "generated"), "...the output is the plan, every day 'generated'");
+    eq([c1.fromPlan.moved, c1.fromPlan.sourceChanges, c1.fromPlan.rejected, c1.fromPlan.released], [[], [], [], []], "...nothing moved, rejected or released");
+    // 2. the result is judged again: a run that changes a held slot stops at 'output' (nothing is written then)
+    const meddle = (ctx, s, e, o) => { const r = G.generate(ctx, s, e, o); r.schedule["2027-03-03"] = Object.assign({}, r.schedule["2027-03-03"], { backup: "a" }); return r; };
+    const c2 = conv(wRules(), p1, { generate: meddle });
+    ok(!c2.ok && c2.stage === "output" && c2.problems.some((p) => /^2027-03-03 backup: the plan's e came out as a - a held slot must be kept byte for byte/.test(p)), "a run that changes a held slot stops at 'output': " + JSON.stringify(c2.problems));
+    const c9 = LC.convertPlan(wInput(wRules()), p1, { "2027-03-03": { primary: "a", backup: "b" } }, "2027-03-01", "2027-03-07", GO);
+    ok(!c9.ok && c9.stage === "plan" && /already exists/.test(c9.problems.join(" ")), "a live row inside the range stops at 'plan'");
+    // 3. a hard cap: B (cap 2) holds 3 of the plan's primaries. Judged with the others held, all 3 are rejected; ONE is
+    //    released - the latest - and the other two stay (the old release-all opened all three)
+    const p3 = rotation("2027-03-01", "2027-03-15"); // B primary 3/2, 3/7, 3/12
+    const cap = wRules({ b: { monthlyCap: { primary: 2 } } });
+    const c3n = conv(cap, p3);
+    ok(!c3n.ok && c3n.stage === "rejected" && c3n.fromPlan.rejected.length === 3 && c3n.fromPlan.rejected.every((x) => x.id === "b" && x.hard.some((h) => /^monthly-cap/.test(h))), "without --release-rejected: stops at 'rejected', all three listed: " + JSON.stringify(c3n.fromPlan.rejected.map((x) => x.day + " " + x.hard.join(","))));
+    ok(c3n.fromPlan.rejected.every((x) => Array.isArray(x.nearest) && x.nearest.length > 0 && !x.nearest.some((n2) => n2.id === "b")), "...each with its nearest alternatives (never the rejected holder)");
+    const c3 = conv(cap, p3, { releaseRejected: true });
+    ok(c3.ok, "with it: ok - " + JSON.stringify(c3.problems));
+    eq(c3.fromPlan.released.map((x) => [x.step, x.day, x.role, x.from, x.leftRejected]), [[1, "2027-03-12", "primary", "b", 0]], "ONE release - the latest of the three - and none rejected after it");
+    ok(c3.out["2027-03-02"].primary === "b" && c3.out["2027-03-07"].primary === "b" && c3.out["2027-03-12"].primary !== "b", "B keeps 3/2 and 3/7; 3/12 is refilled by someone else (or left open)");
+    ok(c3.fromPlan.moved.length === 1 && c3.fromPlan.moved[0].day === "2027-03-12" && c3.fromPlan.moved[0].from === "b" && c3.fromPlan.moved[0].why === "released", "moved names the released slot, measured against the plan as written: " + JSON.stringify(c3.fromPlan.moved));
+    // 4. a run limit: C (2 primaries running at most) holds 4 in a row - the release that leaves none rejected, the later of the two
+    const p4 = rotation("2027-03-08", "2027-03-14", { "2027-03-09": { primary: "c", backup: "a" }, "2027-03-10": { primary: "c", backup: "b" }, "2027-03-11": { primary: "c", backup: "d" }, "2027-03-12": { primary: "c", backup: "e" } });
+    const c4 = conv(wRules({ c: { maxConsecutiveDays: 2 } }), p4, { releaseRejected: true });
+    eq([c4.ok, c4.fromPlan.rejected.length, c4.fromPlan.released.map((x) => x.day + " " + x.role + " " + x.leftRejected)], [true, 4, ["2027-03-11 primary 0"]], "4 in a row against a limit of 2: all 4 rejected, ONE released (3/10 and 3/11 each leave none; the later)");
+    // 5. the rules' "already held" reading is the LIVE rows: D (never Tue within 56 days' notice) on Tue 1/5 is a NEW
+    //    placement - nothing is on file - so it is rejected; read with the plan itself as held it would pass
+    const notice = wRules({ d: { hardNeverWeekdays: ["Tue"], hardNeverWeekdaysNoticeDays: 56 } });
+    const p5 = rotation("2027-01-04", "2027-01-06", { "2027-01-05": { primary: "d", backup: "a" } });
+    const c5 = conv(notice, p5);
+    ok(!c5.ok && c5.stage === "rejected" && c5.fromPlan.rejected.length === 1 && c5.fromPlan.rejected[0].hard.includes("hard-never-weekday:Tue"), "a new Tue inside the notice is rejected: " + JSON.stringify(c5.fromPlan.rejected));
+    const ctxHeld = R.buildContext(wInput(notice, { schedule: Object.assign({}, LC.planHeld(p5, {}, "2027-01-04", "2027-01-06").held) }));
+    ok(R.eligibility(ctxHeld, "2027-01-05", "primary", "d").ok, "control: with the plan itself read as held the same slot passes (soft) - the reading the conversion must not take");
+    // 6. the plan's LOCKS are judged: the same Tue locked carries a conflict. Undeclared stops (even with the flag); declared
+    //    stops without --keep-plan-locks; declared + the flag converts and lists it
+    const p6 = rotation("2027-01-04", "2027-01-06", { "2027-01-05": { primary: "d", backup: "a", primaryLocked: true } });
+    const c6a = conv(notice, p6, { keepPlanLocks: true });
+    ok(!c6a.ok && c6a.stage === "locks" && /does not declare/.test(c6a.problems.join(" ")) && c6a.fromPlan.lockConflicts[0].undeclared.includes("hard-never-weekday:Tue"), "an undeclared lock conflict stops even with --keep-plan-locks: " + JSON.stringify(c6a.problems));
+    const declare = (reasons) => Object.assign({}, p6, { lockViolationsKept: [{ day: "2027-01-05", role: "primary", id: "d", reasons }] });
+    const c6b = conv(notice, declare(["hard-never-weekday:Tue"]));
+    ok(!c6b.ok && c6b.stage === "locks" && /--keep-plan-locks/.test(c6b.problems.join(" ")), "declared, without the flag: stops and names the flag");
+    const c6c = conv(notice, declare(["hard-never-weekday:Tue"]), { keepPlanLocks: true });
+    ok(c6c.ok && c6c.fromPlan.lockConflicts.length === 1 && c6c.fromPlan.lockConflicts[0].undeclared.length === 0 && c6c.out["2027-01-05"].primary === "d" && c6c.out["2027-01-05"].primaryLocked === true, "declared + --keep-plan-locks: converts, the lock kept and listed: " + JSON.stringify(c6c.problems));
+    eq(c6c.fromPlan.sources, { manual: 1, "east-derived": 0, generated: 2, own: 0 }, "the hand lock's day is 'manual'");
+    const c6d = conv(notice, declare(["hard-never-weekday:Tue", "max-consecutive:9"]), { keepPlanLocks: true });
+    eq([c6d.ok, c6d.fromPlan.declaredUnused], [true, [{ day: "2027-01-05", role: "primary", id: "d", reasons: ["max-consecutive:9"] }]], "a declared reason the rules no longer find is reported, not fatal");
+    const badDecl = (lv, re) => { const c = conv(notice, Object.assign({}, p6, { lockViolationsKept: lv }), { keepPlanLocks: true }); ok(!c.ok && c.stage === "plan" && re.test(c.problems.join(" ")), "lockViolationsKept " + JSON.stringify(lv) + " is a plan problem: " + JSON.stringify(c.problems)); };
+    badDecl({}, /is not a list/);
+    badDecl([{ day: "2027-01-05", role: "primary", id: "d", reasons: [] }], /is not \{ day/);
+    badDecl([{ day: "2027-01-04", role: "primary", id: "a", reasons: ["x"] }], /does not hold locked/);
+    // 7. a derived primary week for E: an open plan slot on it is seeded locked by the run - moved names the holder AND the
+    //    new lock; a day with both slots open changes source; an unlocked E slot in his derived role is listed
+    const derived = { eastDerived: [{ surgeonId: "e", weekMonday: "2027-03-15", silvisRole: "primary", source: "list" }] };
+    const p7 = rotation("2027-03-15", "2027-03-18", { "2027-03-15": { primary: "e", backup: "a", primaryLocked: true }, "2027-03-16": { primary: null, backup: "b" }, "2027-03-17": { primary: "e", backup: "c" }, "2027-03-18": { primary: null, backup: null } });
+    const c7 = conv(wRules({ e: { eastFeed: { enabled: true, deriveFrom: "2026-11-01" } } }), p7, {}, derived);
+    ok(c7.ok, "ok: " + JSON.stringify(c7.problems));
+    eq(c7.fromPlan.moved.filter((m) => m.role === "primary"), [
+      { day: "2027-03-16", role: "primary", from: null, to: "e", lockedFrom: false, lockedTo: true, why: "derived" },
+      { day: "2027-03-18", role: "primary", from: null, to: "e", lockedFrom: false, lockedTo: true, why: "derived" }
+    ], "the open derived slots: OPEN -> E and unlocked -> LOCKED, both named");
+    ok(c7.fromPlan.moved.some((m) => m.day === "2027-03-18" && m.role === "backup" && m.from === null && !!m.to && m.why === "filled"), "the open backup beside it is filled: " + JSON.stringify(c7.fromPlan.moved));
+    eq(c7.fromPlan.sourceChanges, [{ day: "2027-03-18", from: "generated", to: "east-derived" }], "the day the run built whole changes source (the day with a held backup keeps its own)");
+    eq([c7.fromPlan.seededLocks.map((x) => x.day + " " + x.role + " " + x.id), c7.fromPlan.derivedUnlocked, c7.fromPlan.sources], [["2027-03-16 primary e", "2027-03-18 primary e"], [{ day: "2027-03-17", role: "primary", id: "e" }], { manual: 0, "east-derived": 1, generated: 3, own: 0 }], "the seeded locks, the unlocked derived slot and the sources");
+    // 8. the plan's own soft terms and over-7 days are reported: A holds 8 March primaries (the group's soft limit 7)
+    const aDays = ["2027-03-01", "2027-03-05", "2027-03-09", "2027-03-13", "2027-03-17", "2027-03-21", "2027-03-25", "2027-03-29"];
+    const p8 = { range: ["2027-03-01", "2027-03-31"], schedule: {} };
+    const others = ["b", "c", "d", "e"]; let k8 = 0;
+    dayList("2027-03-01", "2027-03-31").forEach((d) => { const prim = aDays.includes(d) ? "a" : others[k8++ % 4]; let bk = others[(k8 + 1) % 4]; if (bk === prim) bk = others[(k8 + 2) % 4]; p8.schedule[d] = { primary: prim, backup: bk }; });
+    const c8 = conv(wRules(), p8);
+    ok(c8.ok, "ok: " + JSON.stringify(c8.problems));
+    eq(c8.fromPlan.overSoftLimit.map((x) => [x.day, x.id, x.count]), [["2027-03-29", "a", 8]], "over the soft limit, read against the LIVE rows: A's 8th primary");
+    eq(c8.fromPlan.overSoftLimitRun, [], "...the run's own list, read against its input (which holds the plan), names none - why the live reading");
+    eq(c8.result.diagnostics.overSoftLimit, c8.fromPlan.overSoftLimit, "...and the live reading is what the preview's diagnostics carry (the publish's audit row reads it)");
+    ok(c8.fromPlan.softTerms.some((t) => t.id === "a" && /^over-preferred-cap/.test(t.reason) && t.plan === true), "the plan's own soft terms are collected: " + JSON.stringify(c8.fromPlan.softTerms.slice(0, 3)));
+    eq(c8.result.diagnostics.softPenalties.filter((t) => t.plan === true).length, c8.fromPlan.softTerms.length, "...and appended to the run's softPenalties, marked plan: true");
+  }
+
+  step("P41-I: private files - the signed-in rows, a plan and what is built from them stay out of every git checkout");
+  {
+    const tree = LC.gitTreeOf(REPO);
+    ok(tree && fs.existsSync(path.join(tree, ".git")), "the repo is a checkout: " + tree);
+    eq(LC.gitTreeOf(path.join(REPO, "docs", "not-written-yet", "x.md")), tree, "a path not written yet, inside it, is inside it");
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-p41i-"));
+    eq(LC.gitTreeOf(path.join(outside, "x.json")), null, "the temp folder is outside every checkout");
+    const si = { file: path.join(outside, "si.json"), sha256: "a".repeat(64), readAt: "2026-11-30T06:00:00Z", counts: {} };
+    const pvSigned = { signedIn: { sha256: "a".repeat(64) } }, pvPlain = {}, pvPlan = { signedIn: null, fromPlan: { sha256: "b".repeat(64) } };
+    const argsOut = { signedIn: si.file, preview: path.join(outside, "p.json"), report: path.join(outside, "r.md"), out: path.join(outside, "s.sql") };
+    eq(PUB.privateFileProblems(argsOut, pvSigned, si), [], "the preview's own signed-in file, every file outside: no problem");
+    ok(/is not the file the preview was built with/.test(PUB.privateFileProblems(argsOut, { signedIn: { sha256: "c".repeat(64) } }, si).join(" ")), "another signed-in file is refused");
+    ok(/give the same file with --signed-in/.test(PUB.privateFileProblems(Object.assign({}, argsOut, { signedIn: null }), pvSigned, null).join(" ")), "a preview built with the signed-in rows needs them");
+    ok(/built without the signed-in rows/.test(PUB.privateFileProblems(argsOut, pvPlain, si).join(" ")), "a preview built without them refuses them");
+    const inRepoReport = Object.assign({}, argsOut, { report: path.join(REPO, "docs", "PUBLISH-2027-01-04.md") });
+    ok(/--report .* lies inside the git checkout .*explicit --report/.test(PUB.privateFileProblems(inRepoReport, pvSigned, si).join(" ")), "with the signed-in rows a --report inside the repo (the --apply default) is refused, and the message says to give one");
+    ok(/--report .* lies inside the git checkout/.test(PUB.privateFileProblems(Object.assign({}, inRepoReport, { signedIn: null }), pvPlan, null).join(" ")), "...and with a plan's preview");
+    eq(PUB.privateFileProblems(Object.assign({}, inRepoReport, { signedIn: null }), pvPlain, null), [], "a plain preview (no signed-in rows, no plan) keeps the docs/ record default");
+    ok(/--signed-in .* lies inside/.test(PUB.privateFileProblems(Object.assign({}, argsOut, { signedIn: path.join(REPO, "x.json") }), pvSigned, si).join(" ")), "a signed-in file inside the repo is refused");
+    ok(/--preview .* lies inside/.test(PUB.privateFileProblems(Object.assign({}, argsOut, { signedIn: null, preview: path.join(REPO, "docs", "PREVIEW-x.json") }), pvPlan, null).join(" ")), "a private preview inside the repo is refused");
+    const pubSrc = fs.readFileSync(path.join(REPO, "scripts", "publish-preview.js"), "utf8");
+    const iPriv = pubSrc.indexOf("privateFileProblems(args, preview, signedIn)"), iRead = pubSrc.indexOf("const live = await fetchLive(cfg);");
+    ok(iPriv > 0 && iRead > iPriv, "main() checks the private files before its first database read");
   }
 }
 

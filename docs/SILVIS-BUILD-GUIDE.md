@@ -2258,8 +2258,9 @@ the `docs/SCHEMA-REVIEW.md` section; `<dir>` = the workdir linked with `supabase
    `buildCtxInputs` (the app's ctxInputs restated; `test/publish.test.js` P41-A pins its keys against the app's), so the
    publish preflight reads the East vacation ranges too (P41-B: a Khan primary on his East vacation day now fails it).
    With `--signed-in <file>` (the signed-in rows `call_offers`, `call_periods`, `east_vacation_reviews` as one JSON file,
-   read once with a sign-in - the SELECT is in `publish-preview.js`'s header; private, never in the repo) both read the
-   reviews, offers and periods exactly as the app does; without it they say "rules only" in their reports.
+   read once with a sign-in - the SELECT is in `publish-preview.js`'s header; private: both tools refuse it inside a git
+   checkout, and refuse to write a preview or report built from it into one) both read the reviews, offers and periods
+   exactly as the app does; without it they say "rules only" in their reports.
 3. **Server-side enforcement** (`claim_open_slot`, `apply_trade`, the `time_off` trigger) — open; see `SILVIS-CALL-RULES.md` §8 item 17. ⟶ 10/14 (Prompt 31 Part A): the
    `time_off` vacation guard counts these ranges since 9/30 and, with revision x, reads them through the database's derived rows
    (§25.1); `claim_open_slot` / `apply_trade` / `OF002` stay out (decision 17).
@@ -2286,15 +2287,30 @@ node scripts/publish-preview.js --preview <json> --apply --workdir <linked dir> 
 
 *11/30 (Prompt 41, the Jan 4 - Apr 4 2027 publish): `--authorised YYYY-MM-DD` is required with `--apply` - the rows'
 `updated_by`, the snapshot's `created_by` and the audit row's `actor_name` carry `publish-preview (Faraz, <date>)` and the
-audit note names that authorisation (the 9/23 constants stay the 9/23 publish's record); `--signed-in` reads the signed-in
-rows as above; `--allow-open` lists the slots the milestone may leave open for pick-ups - the preview's open list must equal
-it exactly. A calendar decided BEFORE the publish is converted with `scripts/preview-generate.js --from-plan <plan.json>
---plan-sha256 <hex> [--release-rejected]`: the plan's days become held rows over the live map (an unpublished range only),
-`generate()` runs with `{ fillOpenOnly: true }` - every held slot kept byte for byte, only open slots filled - so the
-preview is the plan with the generator's own diagnostics; a held slot the real rules reject (read as this preflight reads
-it) stops the run unless `--release-rejected` opens it for that pass to refill, and the report lists every slot that moved.
-Sources a plan does not give: `manual` for a hand lock, `east-derived` for the derived surgeon's own locked slot, else
-`generated` (`scripts/live-ctx.js assignPlanSources`).*
+audit note names that authorisation (the 9/23 constants stay the 9/23 publish's record); a dry run without it writes SQL
+whose DO block raises first (`PUBLISH_DRY_RUN` - pasted into the SQL editor, it publishes nothing). `--signed-in` reads the
+signed-in rows as above; it must be the very file the preview was built with (its sha256 equals `preview.signedIn.sha256`),
+its `read_at` the read's own timestamp, and a file read more than 24 h ago is warned about. `--allow-open` lists the slots
+the milestone may leave open for pick-ups - the preview's open list must equal it exactly (preflight (a)), and so must the
+open slots of what gets WRITTEN (preflight (c): a day the plan refuses is skipped whole and can leave open a slot the
+preview filled). Private files: the signed-in file, a preview built with it or from a plan, and every report or SQL file
+written while one is in play stay outside every git checkout (`scripts/live-ctx.js gitTreeOf`; an `--apply` then needs an
+explicit `--report` - the default `docs/PUBLISH-*.md` is in the repo; the public publish record is written by hand from
+the rows). A calendar decided BEFORE the publish is converted with `scripts/preview-generate.js --from-plan <plan.json>
+--plan-sha256 <hex> [--keep-plan-locks] [--release-rejected]` - one function, `scripts/live-ctx.js convertPlan`
+(`test/publish.test.js` P41-H drives it): the plan's days become held rows over the live map (an unpublished range only),
+judged as this preflight judges them (the LIVE rows are the "already held" reading). A LOCKED plan slot is a claim the
+plan makes, not a fact on record: each conflict the rules list for it must be declared in the plan's `lockViolationsKept`
+and `--keep-plan-locks` given, else the run stops. An UNLOCKED plan slot the rules reject stops the run unless
+`--release-rejected`, which opens such slots ONE at a time - each time the one whose release leaves the fewest rejected,
+the latest day on a tie, so a cap or a run gives back only the slots over it - until none is rejected. `generate()` then
+runs with `{ fillOpenOnly: true }` - every held slot kept byte for byte, only the open slots filled - and its result is
+judged again before anything is written. The report and the JSON's `fromPlan` list every slot that moved against the plan
+as written (holder or lock flag), every source change, the plan's own soft terms (the run carries those slots as fixed, so
+its score never counts them) and the over-soft-limit days read against the live rows - what the audit row names, as the
+app's Accept row would. Sources a plan does not give: `manual` for a hand lock, `east-derived` for the derived surgeon's
+own locked slot, else `generated` (`assignPlanSources`); a slot holding the derived surgeon in his derived role UNLOCKED is
+published unlocked, as the plan says, and listed.*
 
 *9/23 (audit T1 / T4): the 9/23 preview (`PREVIEW-2026-11-02-to-2027-01-03.{md,json}`, since B10 in the private folder - `docs/HISTORY.md`; the JSON's copy is `test/fixtures/publish-preview-2026-09-23.json`) and the committed `docs/PUBLISH-2026-09-23.md` are the record of the 9/23 publish and are never regenerated or overwritten in place — `preview-generate.js` writes to the OS temp dir unless `--out` names a file (a new range gets a new file name), and `publish-preview.js` writes a dry run's, a refused apply's or a nothing-to-apply run's report to the scratch path and a real apply's report to a new dated `docs/PUBLISH-<YYYY-MM-DD>-<hhmm>.md` (UTC) unless `--report` names one; every script under `scripts/` answers `--help` and refuses an unknown flag without running anything (`test/ci.test.js` section 6).*
 
@@ -2339,13 +2355,14 @@ Sources a plan does not give: `manual` for a hand lock, `east-derived` for the d
   the authorisation note, the snapshot id and counts). Any raise rolls everything back. **No `notifications` row, no
   edge-function call, no mail** — the office notice is the app's publish dialog, by Faraz, afterwards.
 - **Preflight** (before any SQL): (a) `diagnostics.hardViolations` empty in both passes and the milestone's
-  `uncovered` empty (backfill opens are listed); (b) `rules.eligibility` over every placed slot of both ranges on the
+  `uncovered` empty - or, since Prompt 41, exactly the `--allow-open` list (backfill opens are listed); (b) `rules.eligibility` over every placed slot of both ranges on the
   FINAL schedule — a lock holder's `conflicts` are the known locked facts (the preview's `lockViolations`), any other
   hard reason aborts (review 2, 10/1: the rules' "already held" reading - a Khan Tue/Thu inside his notice - reads the
   LIVE rows, `plan.live`, never the final map: a preview-new row inside the notice aborts, an unchanged live row passes);
   a ctx the builder could not complete (no East id resolved for an `eastBlocks` surgeon, a failed
   Davenport roster read) **fails the preflight outright** — an incomplete ctx would evaluate Khan's East days `ok`
-  and PASS silently; (c) every range day covered or listed open; (d) distinct roles. `--apply` refuses unless all pass.
+  and PASS silently; (c) every range day covered or listed open, and (Prompt 41) the milestone's open slots as WRITTEN
+  equal `--allow-open` exactly (none without it); (d) distinct roles. `--apply` refuses unless all pass.
 - **Verification on `--apply`**: the batch's final `SELECT` (snapshot id, snapshots before → after, audit id,
   `stamped_at` and the rows stamped **at that timestamp** — the tag is a constant, so the count is scoped to the
   latest run, never all-time), an anon re-read proving every planned row with its incremented version and tag AND
