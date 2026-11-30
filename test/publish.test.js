@@ -575,6 +575,12 @@ async function p41() {
     const si = { file: "x.json", sha256: "1".repeat(64), readAt: null, offers: [], periods: [], eastVacationReviews: [{ person_id: "s1", start: DAY, end: "2027-03-10", decision: "home" }], counts: { offers: 0, periods: 0, eastVacationReviews: 1 } };
     const b2 = await LC.buildCtxInputs(live, { schedule: final, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: stubRoster, signedIn: si, today: "2026-11-30" });
     ok(PUB.preflight(R.buildContext(b2.input), planOf([DAY], final)).ok, "a range reviewed home (the signed-in file) passes again");
+    // the publish script's OWN wrapper - the context its main() hands the preflight (the Davenport GET stubbed)
+    const wrapped = await PUB.buildLiveContext(live, final, { start: DAY, end: DAY }, {}, { fetchEastRoster: stubRoster });
+    ok(wrapped.notes.length === 0 && wrapped.eastVacationRanges && wrapped.eastVacationRanges.s1, "buildLiveContext reads the East vacation ranges: " + JSON.stringify(wrapped.eastVacationRanges));
+    ok(!PUB.preflight(wrapped.ctx, planOf([DAY], final), wrapped.notes).ok, "the publish script's own context blocks Khan on his East vacation day (the copy it replaced passed it)");
+    const wrappedSi = await PUB.buildLiveContext(live, final, { start: DAY, end: DAY }, {}, { fetchEastRoster: stubRoster, signedIn: si });
+    ok(PUB.preflight(wrappedSi.ctx, planOf([DAY], final), wrappedSi.notes).ok, "...and with --signed-in (the range reviewed home) it passes");
     const bx = await LC.buildCtxInputs(live, { schedule: final, rangeStart: DAY, rangeEnd: DAY, fetchEastRoster: async () => { throw new Error("offline"); } });
     ok(bx.notes.some((n) => /East roster resolve failed for FAK/.test(n)) && bx.eastFeedCoverage === null, "an unresolved East id is a note (fatal for the preflight) and claims no coverage: " + JSON.stringify(bx.notes));
     ok(!PUB.preflight(R.buildContext(bx.input), planOf([DAY], final), bx.notes).ok, "...and the preflight fails on it");
