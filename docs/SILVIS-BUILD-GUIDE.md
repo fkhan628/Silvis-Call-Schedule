@@ -1231,11 +1231,10 @@ RF2 (9/23) pins: `test/data-layer.test.js` [RF2] exercises `suHeldUnlockedSlotCh
   rows; source pin on the wiring), `test/ui/smoke.mjs` (the start restated from the live rows, never from the helper).
 - **Review fixes 2 — app safety (RF2, 9/23 overnight)**: Accept & Publish names every **held but unlocked** slot the
   merge replaces (manual / trade / claim / generated / import holder or external cover, not locked in that role) in the
-  same confirm as the locked ones, before the snapshot — Cancel writes nothing; Generate has a **"Fill open slots only
-  (keep every held day)"** checkbox (T's `fillOpenOnly`, default off - **ON since Prompt 41 (11/30)**: a full regenerate
-  is the explicit untick, Accept then names EVERY replaced slot, marks the hand edits and takes REPLACE typed; and a day
-  editor whose day changed while it was open refuses Save - kept on re-roll, named in the toast / meta line /
-  audit detail) and the Seed field says where the seed shows (`random - the toast shows the seed`); the keepalive flush
+  same confirm as the locked ones, before the snapshot — Cancel writes nothing (since Prompt 41 a REPLACE prompt - the
+  next bullet); Generate has a **"Fill open slots only (keep every held day)"** checkbox (T's `fillOpenOnly` - kept on
+  re-roll, named in the toast / meta line / audit detail; default off until Prompt 41, **ON since 11/30**) and the Seed
+  field says where the seed shows (`random - the toast shows the seed`); the keepalive flush
   yields to an in-flight CAS sync (§10); `scripts/import-seed.js` reads the blob's `updated_by` and prints **BLOB WAS
   EDITED IN THE APP at <ts> by <who>** when the live blob's seed-owned keys (pool roster, surgeonRules, groupRules,
   holidays) no longer match the `settings.seedCoreHash` stamp `importPlan` writes (review fix: content-based - the
@@ -1245,6 +1244,25 @@ RF2 (9/23) pins: `test/data-layer.test.js` [RF2] exercises `suHeldUnlockedSlotCh
   paragraphs) is replaced by `seedRevisionCount` +
   `seedLastRevision` — the SQL subtracts the retired key in SET and WHERE, the in-app Apply deletes it, so the next
   re-import removes the paragraphs from the live blob.
+- **Prompt 41 (11/30) - later edits stick**: Generate runs **fill open slots only** by default - every held slot, locked or
+  not (a hand edit, a claim, a trade, a generated day), stays; a full regenerate is the explicit untick. A preview keeps
+  the rows its run read (`helpers.suPreviewBase`: every day of the months the range touches and a week either side) and
+  Accept **refuses a stale preview** (`suPreviewStaleDays`: holders, locks, source, external cover, note) before any
+  dialog or write - and again when a row lands on those days while the snapshot saves (no schedule day written); the
+  toast names each changed day and says to re-roll. A fill-open-only preview keeps every held slot at Accept too
+  (`suMergePreview` keepHeld; the "With preview" view merges the same way). Replacing held or locked slots takes the word
+  **REPLACE typed** (trimmed): the instruction, the counts and the warning first, then every replaced slot - locked ones
+  too - with hand-edited and holiday-plan DAYS marked (a row has one source for both roles); the holiday plan's Accept and
+  swap ask the same when they replace held slots. A day editor whose row changed while it was open says what changed (in
+  its sticky footer, beside the disabled Save) and refuses Save; `saveDayEdit` compares the row it opened on with the
+  rendered row and the latest map. Accept also writes its days against the versions its run READ (`suPreviewPins`): a
+  claim, a trade or another device's write that lands while the CAS loop is still writing fails the compare-and-swap into
+  the conflict reload, where the newer row wins (a pinned day that had no row and gained one is a conflict, never retried
+  over). A locked slot whose holder the merge keeps but whose lock or day source it drops (respect locks and fill-open-only
+  both off) is counted, listed and takes REPLACE (`suLockDropChanges`). Proof: `test/data-layer.test.js` (the Prompt 41
+  pins and the readings run lifted - the sync loop too), `test/ui/smoke.mjs` (the stale editor, the stale preview, the
+  snapshot window, the REPLACE prompts). Not compared yet (a follow-up): the vacations, availability, offers and periods
+  the run read - a vacation entered between Generate and Accept is not a stale preview.
 - **Publishing from the command line (Faraz 9/22 evening: "go ahead and deploy, publish and move forward without my
   go"; Prompt 12 PUB, 9/23 overnight)**: `scripts/publish-preview.js` publishes the regenerated preview
   (the 9/23 milestone + October backfill preview - since B10 in the private folder, `docs/HISTORY.md`; its copy is `test/fixtures/publish-preview-2026-09-23.json`) server-side, mirroring Accept & Publish

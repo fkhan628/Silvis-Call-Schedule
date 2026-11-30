@@ -2651,16 +2651,52 @@ function suMergePreview(current, preview, respectLocks, keepHeld) {
 // a claim, a trade, a hand edit or another device's write after the run is never overwritten by it.
 // suStaleDayChange({ before, now }, nameOf) -> "P Khan -> OPEN, B ..." or "locks, note or source changed" (the holders are
 // the same); suStaleDayText(c, nameOf) -> "12/24 (P Khan -> OPEN)". An external cover reads "<name> (external)".
-function suPreviewBase(map, start, end) {
+function suPreviewBase(map, start, end, versions) {
   if (!suIsIso(start) || !suIsIso(end) || end < start) return null;
-  const m = map || {};
+  const m = map || {}, v = versions || {};
   const from = suAddDays(start.slice(0, 7) + "-01", -7);
   const y = +end.slice(0, 4), mo = +end.slice(5, 7);
   const lastOfMonth = fmt(new Date(y, mo, 0));
   const to = suAddDays(lastOfMonth, 7);
-  const rows = {};
-  for (let d = from; d <= to; d = suAddDays(d, 1)) rows[d] = m[d] ? Object.assign(emptyDayAssignment(), m[d]) : null;
-  return { from, to, rows };
+  const rows = {}, vers = {};
+  for (let d = from; d <= to; d = suAddDays(d, 1)) {
+    rows[d] = m[d] ? Object.assign(emptyDayAssignment(), m[d]) : null;
+    vers[d] = typeof v[d] === "number" ? v[d] : null;
+  }
+  return { from, to, rows, versions: vers };
+}
+// suPreviewPins(base, start, end) -> { day: version | null } (Prompt 41, the 11/30 re-review): Accept writes its days
+// against the versions its run READ - a claim, a trade or another device's write that lands while the CAS loop is still
+// writing (or before a realtime frame's row reached the map) then fails the compare-and-swap into the conflict reload,
+// where the newer row wins; null = the day had no row then (a row found there now is someone else's, never retried
+// over). {} when the preview carries no versions (the sync's own reading then, as before).
+function suPreviewPins(base, start, end) {
+  const out = {};
+  if (!base || !base.versions || typeof base.versions !== "object" || !suIsIso(start) || !suIsIso(end)) return out;
+  Object.keys(base.versions).forEach(d => { if (d >= start && d <= end) out[d] = typeof base.versions[d] === "number" ? base.versions[d] : null; });
+  return out;
+}
+// suLockDropChanges(current, next) -> [{ day, role, from, to, why }] (Prompt 41, the 11/30 re-review): a slot LOCKED on
+// file whose holder the merge keeps but whose lock it drops - or whose day's source it changes (a holiday-plan or a hand
+// day re-sourced 'generated'). With both 'respect locks' and 'Fill open slots only' off the generator regenerates locked
+// slots and puts the same surgeon back UNLOCKED; the holder lists (suLockedSlotChanges / suHeldUnlockedSlotChanges) see
+// no change, so without this list one OK unlocked and re-sourced every lock in the range. why: "unlocked" | "source".
+function suLockDropChanges(current, next) {
+  const cur = current || {}, nx = next || {}, out = [];
+  Object.keys(nx).sort().forEach(day => {
+    const a = cur[day], b = nx[day];
+    if (!a || !b) return;
+    ["primary", "backup"].forEach(role => {
+      const locked = role === "primary" ? !!(a.primaryLocked && (a.primary || a.externalCover)) : !!(a.backupLocked && a.backup);
+      if (!locked) return;
+      const holdA = role === "primary" ? (a.primary || (a.externalCover ? "ext:" + a.externalCover : null)) : a.backup;
+      const holdB = role === "primary" ? (b.primary || (b.externalCover ? "ext:" + b.externalCover : null)) : b.backup;
+      if (holdA !== holdB) return; // a holder change is suLockedSlotChanges' (listed there)
+      const why = !b[role + "Locked"] ? "unlocked" : (String(a.source || "") !== String(b.source || "") ? "source" : null);
+      if (why) out.push({ day, role, from: holdA, to: holdB, why });
+    });
+  });
+  return out;
 }
 function suPreviewStaleDays(base, current) {
   if (!base || !base.rows || typeof base.rows !== "object") return null;
@@ -7653,7 +7689,7 @@ if (typeof module !== "undefined" && module.exports) {
     payRateNum, paySettingsFromRow, paySettingsToRow, payRatesChanged, payHolidaySet, payDayKind, payPrimaryDays, payForDay, payForMonth, payTotalsRows, payCsv, payMoney, payLogValidate, payReadFailureState, payViewState, payStateBeforeRead, payStateAfterRead, payRatesView, payErrorText, payLogAuditText,
     suIsIso, suAddDays, suDaysBetween, suMakeDate, suParseDateList, suCollapseDates, suNextMatchingDates,
     suHolidayCoverage, suHolidayCounts, suOpenPrimaryDays, suCoverageGlance, suAgeDays, suLastAssignedDay, suLastContiguousDay, suFirstOpenSlotDay, suLaterAssignedRanges, suLockedSlotChanges, suDerivesFromEast, suEastListsCached, suSetupIssues,
-    suMergePreview, suPreviewBase, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
+    suMergePreview, suPreviewBase, suPreviewPins, suLockDropChanges, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
     fmt, parse, addD, monOf, getMondays, onVac, fmtMD, todayCentral, todayOrCentral, slotIsOpen,
     SHIFT_HANDOFF_HOUR, shiftClockCentral, shiftDayCentral, onCallNow, onCallNowMsg, myNextCallLine,
     GROUP_CALL_DEFAULTS, groupCallRules, groupCallTimeLabel, groupCallRuleSentence, groupCallNow, GROUP_CALL_SHARE_CSS, GROUP_CALL_PRINT_CSS,

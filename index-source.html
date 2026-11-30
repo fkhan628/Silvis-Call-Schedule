@@ -2518,7 +2518,9 @@ function CallSchedule() {
   // known version N -> PATCH ?day&version=N with version N+1; zero rows back
   // -> conflict -> reload the table, keep local edits that don't collide.
   // Rows are NEVER deleted here; a day dropped from memory is written empty.
-  const syncScheduleDays = (nextSchedule) => {
+  // opts.pins (Prompt 41, the 11/30 re-review): { day: version | null } - those days go out against these versions instead
+  // of the version map's (acceptMerged: the versions its Generate run read)
+  const syncScheduleDays = (nextSchedule, opts) => {
     // RF2 b: counted from enqueue to settle so the keepalive flush (a synchronous event handler) can tell that a
     // CAS loop is still writing - a long Accept & Publish with the phone locked mid-way used to get the same days
     // PATCHed a second time, at the same versions, from the flush.
@@ -2528,7 +2530,8 @@ function CallSchedule() {
     const grant = intentionalScheduleWipeRef.current;
     intentionalScheduleWipeRef.current = false;
     daySyncBusyRef.current += 1;
-    const run = daySyncChainRef.current.then(() => syncScheduleDaysNow(nextSchedule, grant)).catch(e => {
+    const pins = opts && opts.pins && typeof opts.pins === "object" ? opts.pins : null;
+    const run = daySyncChainRef.current.then(() => syncScheduleDaysNow(nextSchedule, grant, pins)).catch(e => {
       console.warn("schedule_days sync error", e);
       showToast("Couldn't save schedule changes - check your connection.", "error");
       return { ok: false, error: String(e) };
@@ -2536,7 +2539,7 @@ function CallSchedule() {
     daySyncChainRef.current = run.then(() => undefined, () => undefined);
     return run;
   };
-  const syncScheduleDaysNow = async (nextSchedule, wipeGranted) => {
+  const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {
     if (!nextSchedule) return { ok: false, error: "no schedule" };
     // Review 9/27 Do first 2: a run that leaves nothing failed ends the failure streak - the day leg's red line
     // clears, the backoff restarts at 5 s, and a retry still armed is moot (the 'online' resync or a new edit got
@@ -2578,7 +2581,10 @@ function CallSchedule() {
     for (const day of changed) {
       const a = next[day] || emptyDayAssignment();
       const row = assignmentToDayRow(day, a);
-      const ver = dayVersionsRef.current[day];
+      // Prompt 41 (the 11/30 re-review): a pinned day (an Accept's) goes out against the version its run read - a write that
+      // landed since, even one whose version was adopted mid-loop, fails the compare-and-swap into the conflict reload below
+      const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);
+      const ver = pinned ? (pins[day] === null ? undefined : pins[day]) : dayVersionsRef.current[day];
       let sentAgainst = ver; // B1: the version this write REALLY goes out against - the own-write note below is keyed on it
       let r;
       // Review 9/27 Do first 2: a REJECTED fetch (offline, DNS, a timeout - authFetch rethrows it) is a failed write
@@ -2588,7 +2594,9 @@ function CallSchedule() {
       try {
         if (ver === undefined) {
           r = await postDayRow(row, by, ts);
-          if (r.duplicate) {
+          if (r.duplicate && pinned) {
+            r = { conflict: true }; // a pinned day had no row when its run read it: a row there now is someone else's - never retried over
+          } else if (r.duplicate) {
             // The row exists (another device created it, or our version map is
             // stale): adopt its version and retry ONCE as a CAS update. The retry
             // goes out against the re-read version (B1: an undo entry recorded at
@@ -4341,7 +4349,8 @@ function CallSchedule() {
       const inputs = { ...ctxInputs, schedule: scheduleRef.current || schedule, rangeStart: start, rangeEnd: end };
       // Prompt 41 review (11/30, S1): the rows this run reads, kept with the preview - Accept refuses the preview once any
       // of them changed (helpers.suPreviewBase / suPreviewStaleDays: the months the range touches and a week either side)
-      const base = suPreviewBase(inputs.schedule, start, end);
+      // and the versions it read them at: Accept writes its days against those (helpers.suPreviewPins - the 11/30 re-review)
+      const base = suPreviewBase(inputs.schedule, start, end, dayVersionsRef.current);
       const runOpts = { seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, timeBudgetMs: 25000 };
       const t0 = Date.now();
       let res = null;
@@ -4383,7 +4392,7 @@ function CallSchedule() {
     // changes only: a cleared slot, a note or a lock edit is in neither list). Re-roll instead: it runs over the rows on
     // file now and keeps every held day.
     const stale = suPreviewStaleDays(pv.base, cur);
-    if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written"), "error"); return; }
+    if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }
     // the fill-open-only promise holds at Accept too: every slot held on file stays (suMergePreview keepHeld)
     const keepHeld = pv.fillOpenOnly === true;
     const next = suMergePreview(cur, pv.schedule, pv.respectLocks, keepHeld);
@@ -4391,28 +4400,34 @@ function CallSchedule() {
     // RF2 a: a HELD but UNLOCKED slot (a manual / trade / claim / generated / import holder, or an external cover,
     // not locked in that role) is regenerated by any run that is not fill-open-only - it is named before it is written.
     const heldChanges = suHeldUnlockedSlotChanges(cur, next);
+    // The 11/30 re-review: a LOCKED slot whose holder the merge keeps but whose lock (or day source) it drops - with
+    // 'respect locks' and 'Fill open slots only' both off the generator puts the same surgeon back unlocked - is a
+    // replacement too: listed, and it takes REPLACE (it used to pass on a plain OK as "replaces no held slot")
+    const lockDrops = suLockDropChanges(cur, next);
     // Prompt 41 (11/30) and its review: EVERY replaced slot is named, locked ones too; a day the day editor wrote (manual /
     // manual-external) and a holiday-plan day are marked as DAYS (a row has one source for both roles); the counts and the
     // warning come right after the instruction and the lists last (a browser may cut a long dialog short); replacing held
     // or locked slots takes the word REPLACE typed - one OK no longer regenerates a published period's hand edits.
     const dayMark = (c) => { const src = String(((cur[c.day] || {}).source) || ""); return /^manual(-external)?$/.test(src) ? " (hand-edited day)" : /^holiday-plan-/.test(src) ? " (holiday-plan day)" : ""; }; // the day editor writes manual / manual-external (one literal of each, in saveDayEdit)
-    const replaced = lockedChanges.concat(heldChanges);
+    const replaced = lockedChanges.concat(heldChanges, lockDrops);
     const markedDays = (mark) => new Set(replaced.filter(c => dayMark(c) === mark).map(c => c.day)).size;
     const handDays = markedDays(" (hand-edited day)"), planDays = markedDays(" (holiday-plan day)");
     const slotText = (c) => `${fmtMD(c.day)} ${c.role === "primary" ? "P" : "B"} ${holderLabel(c.from, nameOf)} -> ${holderLabel(c.to, nameOf)}${dayMark(c)}`;
+    const lockDropText = (c) => `${fmtMD(c.day)} ${c.role === "primary" ? "P" : "B"} ${holderLabel(c.from, nameOf)} ${c.why === "unlocked" ? "unlocked" : "re-sourced"}${dayMark(c)}`;
     const replacing = replaced.length > 0;
     if (!pv.respectLocks || replacing || pv.offersStale) {
       const parts = [];
       if (replacing) {
         parts.push("Type REPLACE to replace these held slots (anything else writes nothing).");
         const marked = [handDays ? handDays + " hand-edited day(s)" : "", planDays ? planDays + " holiday-plan day(s)" : ""].filter(Boolean).join(" and ");
-        parts.push(`This replaces ${lockedChanges.length} locked / published slot(s) and ${heldChanges.length} held but unlocked slot(s)${marked ? " - on " + marked : ""}.${pv.respectLocks ? "" : " This preview was generated with 'respect locks' OFF."}${pv.fillOpenOnly ? "" : " (Tick 'Fill open slots only' and re-run to keep every held day.)"}`);
+        parts.push(`This replaces ${lockedChanges.length} locked / published slot(s) and ${heldChanges.length} held but unlocked slot(s)${lockDrops.length ? ", and drops the lock of " + lockDrops.length + " locked slot(s) whose holder it keeps" : ""}${marked ? " - on " + marked : ""}.${pv.respectLocks ? "" : " This preview was generated with 'respect locks' OFF."}${pv.fillOpenOnly ? "" : " (Tick 'Fill open slots only' and re-run to keep every held day.)"}`);
       } else if (!pv.respectLocks) parts.push("This preview was generated with 'respect locks' OFF; it replaces no held slot.");
       // U3c review: a preview generated while the offers / periods refresh was skipped (session lapsed) says so here too
       if (pv.offersStale) parts.push(`WARNING - this preview was generated while the offers may have been STALE (${pv.offersStale}); offered days may not have been placed first. Sign in again and re-run to be sure.`);
       parts.push("The days are written for every viewer as soon as you continue; the publish dialog that follows only sends the office notice." + (replacing ? "" : " Continue?"));
       if (lockedChanges.length) parts.push(`Locked / published slots replaced (${lockedChanges.length}): ${lockedChanges.map(slotText).join(", ")}`);
       if (heldChanges.length) parts.push(`Held but unlocked slots replaced (${heldChanges.length}): ${heldChanges.map(slotText).join(", ")}`);
+      if (lockDrops.length) parts.push(`Locks dropped, same holder (${lockDrops.length}): ${lockDrops.map(lockDropText).join(", ")}`);
       const msg = parts.join("\n\n");
       if (replacing) {
         const typed = prompt(msg, "");
@@ -4432,15 +4447,19 @@ function CallSchedule() {
     const cur2 = scheduleRef.current || schedule;
     if (cur2 !== cur) {
       const stale2 = suPreviewStaleDays(pv.base, cur2);
-      if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)"), "error"); setSaveStatus(""); return; }
+      if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)", pv.fillOpenOnly === true), "error"); setSaveStatus(""); return; }
       return acceptMerged(pv, cur2, suMergePreview(cur2, pv.schedule, pv.respectLocks, keepHeld), snap);
     }
     return acceptMerged(pv, cur, next, snap);
   };
-  // The refusal of a stale preview, in words: which days changed and how (helpers.suStaleDayText), and what to do.
-  const previewStaleText = (stale, when, written) => stale === null
-    ? written + " - this preview carries no record of the rows it was generated over. Re-roll it (it keeps every held day) or Discard it."
-    : `${written} - this preview is out of date: ${stale.length} day(s) changed ${when}: ${stale.slice(0, 6).map(c => suStaleDayText(c, nameOf)).join("; ")}${stale.length > 6 ? "; and " + (stale.length - 6) + " more" : ""}. Re-roll it (it runs over the rows on file now and keeps every held day) or Discard it.`;
+  // The refusal of a stale preview, in words: which days changed and how (helpers.suStaleDayText), and what to do. A re-roll
+  // keeps the preview's own mode (the 11/30 re-review): only a fill-open-only one keeps every held day.
+  const previewStaleText = (stale, when, written, keepsHeld) => {
+    const reroll = keepsHeld ? "Re-roll it (it runs over the rows on file now and keeps every held day)" : "Re-roll it with 'Fill open slots only' ticked to keep every held day";
+    return stale === null
+      ? written + " - this preview carries no record of the rows it was generated over. " + reroll + ", or Discard it."
+      : `${written} - this preview is out of date: ${stale.length} day(s) changed ${when}: ${stale.slice(0, 6).map(c => suStaleDayText(c, nameOf)).join("; ")}${stale.length > 6 ? "; and " + (stale.length - 6) + " more" : ""}. ${reroll}, or Discard it.`;
+  };
   const acceptMerged = async (pv, cur, next, snap) => {
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     pushUndo(cur, next);
@@ -4449,7 +4468,10 @@ function CallSchedule() {
     setPreviewGen(null);
     noteSnapshotTaken();
     setSaveStatus("Saving generated days");
-    const r = await syncScheduleDays(next);
+    // the 11/30 re-review: the days go out against the versions the run READ (suPreviewPins) - a claim, a trade or another
+    // device's write that lands while the CAS loop is still writing fails the compare-and-swap into the conflict reload
+    // (the newer row wins) instead of being written over
+    const r = await syncScheduleDays(next, { pins: suPreviewPins(pv.base, pv.start, pv.end) });
     // Audited AFTER the CAS sync with its outcome (Prompt 11): a wipe-blocked
     // or failed write must not leave a row saying the schedule was accepted.
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";

@@ -10586,7 +10586,8 @@ try {
         const hpDays = [...new Set(hpUnits.flatMap(u => u.days))].sort();
         const hpUnitOfDay = {}; hpUnits.forEach(u => u.days.forEach(d => { hpUnitOfDay[d] = u.name; }));
         const hpDialogs = []; let hpAnswer = "dismiss";
-        const onHpDlg = (d) => { hpDialogs.push(d.message()); (hpAnswer === "accept" ? d.accept() : d.dismiss()).catch(() => {}); };
+        // Prompt 41 review: when the plan replaces held slots its Accept / swap is a REPLACE prompt - "accept" types the word
+        const onHpDlg = (d) => { hpDialogs.push(d.message()); (hpAnswer === "accept" ? (d.type() === "prompt" ? d.accept("REPLACE") : d.accept()) : d.dismiss()).catch(() => {}); };
         const hpReq = [];
         // every non-GET REST / function request the page sends to the Supabase host (the auth endpoints and the realtime socket are not writes)
         const hpRestPath = (p) => p.startsWith("/rest/v1/") || p.startsWith("/functions/v1/");
@@ -12347,52 +12348,59 @@ try {
       if (!probe) console.log(`     (stale preview: no row-less day in the week after ${genEnd} to land a probe row on - not exercised this run)`);
       else {
         const writeish = (w) => /\/rest\/v1\/(schedule_days|call_schedule_snapshots|audit_log)/.test(w.path);
-        // (1) a row lands after the run: Accept refuses before any dialog or write, keeps the preview and names the day
-        const dlg1 = [];
-        const on1 = (d) => { dlg1.push(d.type() + ": " + d.message().slice(0, 60)); d.dismiss(); };
-        page.on("dialog", on1);
-        rtSendDayRow(dayRow(probe, { primary_id: "s6", backup_id: "s5", version: 1, source: "claim" }));
-        await page.waitForTimeout(900);
-        const b1 = writes.length;
-        await page.click("[data-testid=gen-accept]");
-        await page.waitForTimeout(1200);
-        page.off("dialog", on1);
-        const w1 = writesSince(b1).filter(writeish);
-        const t1 = await bodyText();
-        const kept1 = !!(await page.$("[data-testid=gen-preview]"));
-        if (dlg1.length) fail("Prompt 41 stale preview: Accept asked " + JSON.stringify(dlg1) + " - a stale preview is refused before any dialog");
-        else if (w1.length) fail("Prompt 41 stale preview: something was written: " + JSON.stringify(w1.map(w => w.method + " " + w.path)));
-        else if (!kept1 || !new RegExp("Nothing was written - this preview is out of date: 1 day\\(s\\) changed since it was generated: " + rxEscape(mdOf(probe)) + " \\(P OPEN -> ").test(t1)) fail(`Prompt 41 stale preview: preview kept=${kept1}, toast=${(t1.match(/this preview is out of date[^.]*/) || ["(none)"])[0]}`);
-        else ok(`Prompt 41 stale preview: a row landing on ${probe} (inside the window the run read) after Generate -> Accept refuses before any dialog, writes nothing, keeps the preview and names the day`);
-        rtDropDayRow(probe);
-        await page.waitForTimeout(900);
-        // (2) a row lands WHILE the snapshot saves: the snapshot is written, no schedule day is (the re-check refuses)
-        let release = () => {};
-        holdSnapshotInsert = new Promise(r => { release = r; });
-        const dlg2 = [];
-        const on2 = (d) => { dlg2.push(d.type()); if (d.type() === "prompt") d.accept("REPLACE"); else d.accept(); };
-        page.on("dialog", on2);
-        const b2 = writes.length;
-        let reached = false;
-        try {
+        // the probe row is served on every GET too while it stands (planDayStore) - the 11/30 re-review: a poll landing in
+        // the window used to drop a row only the realtime frame carried (about 1 run in 30)
+        const probeRow = dayRow(probe, { primary_id: "s6", backup_id: "s5", version: 1, source: "claim" });
+        const landProbe = () => { planDayStore[probe] = { ...probeRow }; return rtSendDayRow(probeRow); };
+        const liftProbe = async () => { delete planDayStore[probe]; rtDropDayRow(probe); await page.waitForTimeout(900); };
+        if (!landProbe()) { await liftProbe(); console.log("     (stale preview: realtime is not joined - the probe row cannot land; the two stale checks are not exercised this run)"); }
+        else {
+          // (1) a row lands after the run: Accept refuses before any dialog or write, keeps the preview and names the day
+          const dlg1 = [];
+          const on1 = (d) => { dlg1.push(d.type() + ": " + d.message().slice(0, 60)); d.dismiss(); };
+          page.on("dialog", on1);
+          await page.waitForTimeout(900); // the probe row (landed above) reaches the map
+          const b1 = writes.length;
           await page.click("[data-testid=gen-accept]");
-          reached = await waitFor(() => snapshotHeldNow, 15000);
-          rtSendDayRow(dayRow(probe, { primary_id: "s6", backup_id: "s5", version: 1, source: "claim" }));
-          await page.waitForTimeout(900);
-        } finally { holdSnapshotInsert = null; release(); }
-        await page.waitForTimeout(2000);
-        page.off("dialog", on2);
-        const w2 = writesSince(b2);
-        const snap2 = w2.filter(w => w.method === "POST" && w.path.startsWith("/rest/v1/call_schedule_snapshots")), day2 = w2.filter(w => w.path.startsWith("/rest/v1/schedule_days")), aud2 = w2.filter(w => w.path.startsWith("/rest/v1/audit_log"));
-        const t2 = await bodyText();
-        const kept2 = !!(await page.$("[data-testid=gen-preview]"));
-        if (!reached) fail("Prompt 41 snapshot window: the snapshot POST never arrived (dialogs " + JSON.stringify(dlg2) + ")");
-        else if (day2.length || aud2.length) fail("Prompt 41 snapshot window: a row landed while the snapshot saved, yet Accept wrote " + JSON.stringify(day2.concat(aud2).map(w => w.method + " " + w.path)));
-        else if (snap2.length !== 1) fail("Prompt 41 snapshot window: expected the one snapshot POST, got " + snap2.length);
-        else if (!kept2 || !/No schedule day was written \(the snapshot was saved\) - this preview is out of date: 1 day\(s\) changed while the backup snapshot was saving/.test(t2)) fail(`Prompt 41 snapshot window: preview kept=${kept2}, toast=${(t2.match(/(No schedule day|Nothing) was written[^.]*/) || ["(none)"])[0]}`);
-        else ok(`Prompt 41 snapshot window: a row landing on ${probe} while Accept's snapshot was in flight -> the snapshot is saved, no schedule day or audit row is written, the preview is kept and the toast says why`);
-        rtDropDayRow(probe);
-        await page.waitForTimeout(900);
+          await page.waitForTimeout(1200);
+          page.off("dialog", on1);
+          const w1 = writesSince(b1).filter(writeish);
+          const t1 = await bodyText();
+          const kept1 = !!(await page.$("[data-testid=gen-preview]"));
+          if (dlg1.length) fail("Prompt 41 stale preview: Accept asked " + JSON.stringify(dlg1) + " - a stale preview is refused before any dialog");
+          else if (w1.length) fail("Prompt 41 stale preview: something was written: " + JSON.stringify(w1.map(w => w.method + " " + w.path)));
+          else if (!kept1 || !new RegExp("Nothing was written - this preview is out of date: 1 day\\(s\\) changed since it was generated: " + rxEscape(mdOf(probe)) + " \\(P OPEN -> ").test(t1)) fail(`Prompt 41 stale preview: preview kept=${kept1}, toast=${(t1.match(/this preview is out of date[^.]*/) || ["(none)"])[0]}`);
+          else ok(`Prompt 41 stale preview: a row landing on ${probe} (inside the window the run read) after Generate -> Accept refuses before any dialog, writes nothing, keeps the preview and names the day`);
+          await liftProbe();
+          // (2) a row lands WHILE the snapshot saves: the snapshot is written, no schedule day is (the re-check refuses)
+          let release = () => {};
+          holdSnapshotInsert = new Promise(r => { release = r; });
+          const dlg2 = [];
+          const on2 = (d) => { dlg2.push(d.type()); if (d.type() === "prompt") d.accept("REPLACE"); else d.accept(); };
+          page.on("dialog", on2);
+          const b2 = writes.length;
+          let reached = false;
+          let joined2 = false;
+          try {
+            await page.click("[data-testid=gen-accept]");
+            reached = await waitFor(() => snapshotHeldNow, 15000);
+            joined2 = landProbe();
+            await page.waitForTimeout(900);
+          } finally { holdSnapshotInsert = null; release(); }
+          await page.waitForTimeout(2000);
+          page.off("dialog", on2);
+          const w2 = writesSince(b2);
+          const snap2 = w2.filter(w => w.method === "POST" && w.path.startsWith("/rest/v1/call_schedule_snapshots")), day2 = w2.filter(w => w.path.startsWith("/rest/v1/schedule_days")), aud2 = w2.filter(w => w.path.startsWith("/rest/v1/audit_log"));
+          const t2 = await bodyText();
+          const kept2 = !!(await page.$("[data-testid=gen-preview]"));
+          if (!joined2) fail("Prompt 41 snapshot window: realtime was not joined when the second probe landed - the check could not run");
+          else if (!reached) fail("Prompt 41 snapshot window: the snapshot POST never arrived (dialogs " + JSON.stringify(dlg2) + ")");
+          else if (day2.length || aud2.length) fail("Prompt 41 snapshot window: a row landed while the snapshot saved, yet Accept wrote " + JSON.stringify(day2.concat(aud2).map(w => w.method + " " + w.path)));
+          else if (snap2.length !== 1) fail("Prompt 41 snapshot window: expected the one snapshot POST, got " + snap2.length);
+          else if (!kept2 || !/No schedule day was written \(the snapshot was saved\) - this preview is out of date: 1 day\(s\) changed while the backup snapshot was saving/.test(t2)) fail(`Prompt 41 snapshot window: preview kept=${kept2}, toast=${(t2.match(/(No schedule day|Nothing) was written[^.]*/) || ["(none)"])[0]}`);
+          else ok(`Prompt 41 snapshot window: a row landing on ${probe} while Accept's snapshot was in flight -> the snapshot is saved, no schedule day or audit row is written, the preview is kept and the toast says why`);
+          await liftProbe();
+        }
       }
     }
     page.on("dialog", onAcceptDlg);

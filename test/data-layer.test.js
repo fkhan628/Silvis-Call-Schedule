@@ -864,11 +864,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   // app-safety-2: the grant is consumed synchronously at ENQUEUE (arming and enqueuing are synchronous at both grant
   // sites) and handed to that run; syncScheduleDaysNow gates on the handed-in grant and never touches the ref.
   check("the wipe grant is consumed at enqueue inside syncScheduleDays and handed to that run; syncScheduleDaysNow gates on the grant, not the ref", () => {
-    const enq = src.indexOf("const syncScheduleDays = (nextSchedule) => {");
-    const fn = src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted) => {", enq);
+    // Prompt 41 (the 11/30 re-review): both functions take the Accept's pins too (deliberate pin change)
+    const enq = src.indexOf("const syncScheduleDays = (nextSchedule, opts) => {");
+    const fn = src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {", enq);
     const read = src.indexOf("const grant = intentionalScheduleWipeRef.current;", enq);
     const consume = src.indexOf("intentionalScheduleWipeRef.current = false;", enq);
-    const handoff = src.indexOf("syncScheduleDaysNow(nextSchedule, grant)", enq);
+    const handoff = src.indexOf("syncScheduleDaysNow(nextSchedule, grant, pins)", enq);
     assert.ok(enq > 0 && fn > enq && read > enq && consume > read && handoff > consume && handoff < fn, `enq=${enq} read=${read} consume=${consume} handoff=${handoff} fn=${fn}`);
     const end = src.indexOf("const scheduleDaySyncRetry = () => {", fn);
     const body = src.slice(fn, end);
@@ -881,7 +882,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   // refs. A queued autosave run (A) enqueued BEFORE a clear / restore armed the one-shot must not spend that grant;
   // the run enqueued right after arming (B) is the intended wipe and must go through.
   await (async () => {
-    const start = src.indexOf("  const syncScheduleDays = (nextSchedule) => {");
+    const start = src.indexOf("  const syncScheduleDays = (nextSchedule, opts) => {");
     const end = src.indexOf("  const scheduleDaySyncRetry = () => {", start);
     const body = src.slice(start, end);
     const ref = (v) => ({ current: v });
@@ -892,17 +893,18 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const intentionalScheduleWipeRef = ref(false);
       const scheduleHistoryRef = ref(s.history || [{ days: [{ day: "2026-11-02", before: null, version: 1 }] }]); // Prompt 16 B1: an undo entry at the version the first write goes out against
       const lastSyncRef = ref({ "2026-11-02": { primary: "s1" }, "2026-11-03": { primary: "s2" }, "2026-11-04": { primary: "s3" }, "2026-11-05": { primary: "s4" } });
+      const dayVersionsRef = ref(s.versions || { "2026-11-02": 1, "2026-11-03": 1, "2026-11-04": 1, "2026-11-05": 1 }); // Prompt 41: exposed, so a test can move a version under the loop
       // review 9/27 Do first 2 (deliberate harness change): the span now also reads the failure-streak refs and the
       // day leg's own status setter - passed as stubs here (the Do first 2 section runs them for real)
       const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
       const fns = new Function(...params, body + "\nreturn { syncScheduleDays, syncScheduleDaysNow };")(
-        intentionalScheduleWipeRef, ref(0), ref(Promise.resolve()), lastSyncRef, ref({ "2026-11-02": 1, "2026-11-03": 1, "2026-11-04": 1, "2026-11-05": 1 }), ref(lastSyncRef.current),
+        intentionalScheduleWipeRef, ref(0), ref(Promise.resolve()), lastSyncRef, dayVersionsRef, ref(lastSyncRef.current),
         H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment,
-        s.postDayRow || (async () => ({ version: 1 })), async (row, ver) => { state.patched.push(row.day); state.patchedAgainst.push(ver); return { version: ver + 1 }; }, s.fetchDayRow || (async () => null),
+        s.postDayRow || (async () => ({ version: 1 })), async (row, ver) => { state.patched.push(row.day); state.patchedAgainst.push(ver); return s.patchDayRow ? s.patchDayRow(row, ver) : { version: ver + 1 }; }, s.fetchDayRow || (async () => { state.fetched = (state.fetched || 0) + 1; return null; }),
         () => {}, () => {}, (m) => state.toasts.push(m), () => {}, async () => ({ sched: {}, vers: {} }), () => {}, null, null, () => "write failed", () => 0, { warn: () => {} }, { sessionExpired: false },
         H.undoNoteWrite, scheduleHistoryRef, (h) => { scheduleHistoryRef.current = h; state.historySets++; },
         ref(0), ref(null), () => {}, ref(null));
-      return { ...fns, state, intentionalScheduleWipeRef, lastSyncRef, scheduleHistoryRef };
+      return { ...fns, state, intentionalScheduleWipeRef, lastSyncRef, scheduleHistoryRef, dayVersionsRef };
     };
     const wipe = { "2026-11-02": {}, "2026-11-03": {}, "2026-11-04": {}, "2026-11-05": {} };
     const t = mk();
@@ -935,6 +937,28 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(d.state.patchedAgainst, [3], "against the re-read version");
       assert.deepStrictEqual(d.scheduleHistoryRef.current, [{ days: [{ day: "2026-11-06", before: null, version: null }] }], "the entry at null stays at null - the row at v3 is foreign, this session never saw it");
       assert.strictEqual(d.state.historySets, 0, "nothing noted");
+    });
+    // Prompt 41 (the 11/30 re-review): an Accept's days go out against the versions its run READ. The server's CAS stub
+    // answers only the version it holds (5: a claim landed and its version was adopted into the map mid-loop) - the pinned
+    // write goes out against the run's 1 and fails into the conflict reload; without pins it goes out against the adopted
+    // 5 and replaces the claim (the bug)
+    const casAt = (v) => async (row, ver) => (ver === v ? { version: v + 1 } : { conflict: true });
+    const pp = mk({ patchDayRow: casAt(5) });
+    pp.dayVersionsRef.current["2026-11-02"] = 5;
+    const rPin = await pp.syncScheduleDays({ ...pp.lastSyncRef.current, "2026-11-02": { primary: "s5" } }, { pins: { "2026-11-02": 1 } });
+    const pq = mk({ patchDayRow: casAt(5) });
+    pq.dayVersionsRef.current["2026-11-02"] = 5;
+    const rNoPin = await pq.syncScheduleDays({ ...pq.lastSyncRef.current, "2026-11-02": { primary: "s5" } });
+    check("Prompt 41 review: a pinned day goes out against the version its run read - a claim adopted mid-loop fails the CAS into the conflict reload instead of being written over (lifted verbatim)", () => {
+      assert.deepStrictEqual([pp.state.patchedAgainst, rPin.conflict], [[1], true], "pinned: against the run's 1 -> conflict: " + JSON.stringify(rPin));
+      assert.deepStrictEqual([pq.state.patchedAgainst, rNoPin.ok], [[5], true], "control - no pins: against the adopted 5, the claim replaced: " + JSON.stringify(rNoPin));
+    });
+    // a pinned day that had NO row when its run read it: a POST that finds a row there now is a conflict - never the
+    // re-read-and-retry the unpinned path takes (that would CAS-update over the row someone else created)
+    const pd = mk({ postDayRow: async () => ({ duplicate: true }), fetchDayRow: async () => ({ version: 3 }) });
+    const rPd = await pd.syncScheduleDays({ ...pd.lastSyncRef.current, "2026-11-07": { primary: "s6" } }, { pins: { "2026-11-07": null } });
+    check("Prompt 41 review: a pinned row-less day that gained a row is a conflict - no re-read, no CAS retry over it (lifted verbatim)", () => {
+      assert.deepStrictEqual([rPd.conflict, pd.state.patched], [true, []], "conflict, nothing patched: " + JSON.stringify(rPd));
     });
     const u = mk();
     const rU = await u.syncScheduleDays(wipe);
@@ -4422,14 +4446,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const body = src.slice(fn, end);
     assert.ok(body.includes("const heldChanges = suHeldUnlockedSlotChanges(cur, next);"), "heldChanges from suHeldUnlockedSlotChanges(cur, next)");
     assert.ok(body.includes("const lockedChanges = suLockedSlotChanges(cur, next);"), "the locked list stays");
-    assert.ok(body.includes("const replaced = lockedChanges.concat(heldChanges);") && body.includes("const replacing = replaced.length > 0;") && body.includes("if (!pv.respectLocks || replacing || pv.offersStale) {"), "one gate over both lists (U3c review 9/23: a preview stamped offersStale joins it); replacing = an actual locked or held change");
+    assert.ok(body.includes("const replaced = lockedChanges.concat(heldChanges, lockDrops);") && body.includes("const replacing = replaced.length > 0;") && body.includes("if (!pv.respectLocks || replacing || pv.offersStale) {"), "one gate over the lists (U3c review 9/23: a preview stamped offersStale joins it); replacing = an actual locked or held change, or a dropped lock");
+    assert.ok(body.includes("const lockDrops = suLockDropChanges(cur, next);") && body.includes("if (lockDrops.length) parts.push(`Locks dropped, same holder (${lockDrops.length}): ${lockDrops.map(lockDropText).join(\", \")}`);") && body.includes('${lockDrops.length ? ", and drops the lock of " + lockDrops.length + " locked slot(s) whose holder it keeps" : ""}'), "the 11/30 re-review: a lock the merge drops (same holder) is counted, listed and takes REPLACE");
     assert.ok(body.includes("Held but unlocked slots replaced (${heldChanges.length}): ${heldChanges.map(slotText).join(\", \")}"), "the dialog lists the held but unlocked slots");
     assert.ok(body.includes("Locked / published slots replaced (${lockedChanges.length}): ${lockedChanges.map(slotText).join(\", \")}"), "Prompt 41 review S2: ...and the locked ones, every one (it named the first only)");
     assert.ok(body.includes("${pv.fillOpenOnly ? \"\" : \" (Tick 'Fill open slots only' and re-run to keep every held day.)\"}"), "RF2 review fix: the checkbox pointer only when the preview did NOT run fill-open-only");
     const gate = body.indexOf("} else if (!confirm(msg)) {"), snap = body.indexOf('snapshots.capture("generate_publish")');
     assert.ok(gate > 0 && snap > gate, "the plain confirm (stale offers, or respect locks off with nothing replaced) precedes the snapshot capture");
     const after = body.slice(snap);
-    assert.ok(after.includes("const stale2 = suPreviewStaleDays(pv.base, cur2);") && after.includes('if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)"), "error"); setSaveStatus(""); return; }'), "Prompt 41 review S3: a row landing on the preview's days while the snapshot saves refuses the preview - the full statement, its return included");
+    assert.ok(after.includes("const stale2 = suPreviewStaleDays(pv.base, cur2);") && after.includes('if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)", pv.fillOpenOnly === true), "error"); setSaveStatus(""); return; }'), "Prompt 41 review S3: a row landing on the preview's days while the snapshot saves refuses the preview - the full statement, its return included");
     assert.ok(!after.includes("length > heldChanges.length") && !after.includes("length > lockedChanges.length"), "...and no count comparison is left (a different set of slots could pass under one REPLACE)");
   });
   check("Prompt 41 (11/30) keep-edits guard and its review: Generate keeps every held day by default; Accept refuses a stale preview; replacing held or locked slots takes REPLACE typed, names every slot and marks hand-edited and holiday-plan DAYS, counts first; a day editor whose row changed refuses Save", () => {
@@ -4439,12 +4464,17 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes("respectLocks: true, fillOpenOnly: true });"), "Fill open slots only is on by default");
     assert.strictEqual(src.split("fillOpenOnly: false").length - 1, 0, "no fillOpenOnly: false default left anywhere");
     // review S1: the preview keeps the rows its run read; Accept refuses a stale one before any dialog or write
-    assert.ok(src.includes("const base = suPreviewBase(inputs.schedule, start, end);") && src.includes("setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing,"), "runGenerate keeps the rows it read with the preview");
-    const st = body.indexOf("const stale = suPreviewStaleDays(pv.base, cur);"), stRef = body.indexOf('if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written"), "error"); return; }');
+    assert.ok(src.includes("const base = suPreviewBase(inputs.schedule, start, end, dayVersionsRef.current);") && src.includes("setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing,"), "runGenerate keeps the rows it read, and their versions, with the preview");
+    const st = body.indexOf("const stale = suPreviewStaleDays(pv.base, cur);"), stRef = body.indexOf('if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }');
     const firstDialog = Math.min(...["prompt(msg", "confirm(msg"].map(x => body.indexOf(x)).filter(i => i >= 0));
     assert.ok(st > 0 && stRef > st && stRef < firstDialog && stRef < body.indexOf("snapshots.capture("), "a stale preview, or one without a base, is refused - the full statement, its return included - before any dialog or write");
     assert.ok(body.includes("const keepHeld = pv.fillOpenOnly === true;") && body.includes("const next = suMergePreview(cur, pv.schedule, pv.respectLocks, keepHeld);") && body.includes("suMergePreview(cur2, pv.schedule, pv.respectLocks, keepHeld)"), "a fill-open-only preview keeps every held slot at Accept, in both merges");
     assert.ok(src.includes("suMergePreview(schedule || {}, preview.schedule, preview.respectLocks !== false, preview.fillOpenOnly === true)"), "the 'With preview' view merges as Accept does");
+    const am = src.slice(src.indexOf("const acceptMerged = async (pv, cur, next, snap) => {"), src.indexOf("const acceptHolidayPlan = async"));
+    assert.ok(am.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pv.base, pv.start, pv.end) });") && am.split("syncScheduleDays(").length === 2, "the 11/30 re-review: acceptMerged's one sync goes out against the versions the run read");
+    const sn = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {"), src.indexOf("  const scheduleDaySyncRetry = () => {"));
+    assert.ok(sn.includes("const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);") && sn.includes("const ver = pinned ? (pins[day] === null ? undefined : pins[day]) : dayVersionsRef.current[day];") && sn.includes("if (r.duplicate && pinned) {\n            r = { conflict: true };"), "...the sync reads a pinned day's version from its pin, and a pinned row-less day that gained a row is a conflict");
+    assert.ok(src.includes("const reroll = keepsHeld ? \"Re-roll it (it runs over the rows on file now and keeps every held day)\" : \"Re-roll it with 'Fill open slots only' ticked to keep every held day\";"), "the 11/30 re-review: the refusal's re-roll advice follows the preview's own mode");
     // every replaced slot named - no cap at the call site - and the DAY marks
     const dlg = body.slice(0, body.indexOf("snapshots.capture("));
     assert.ok(dlg.includes("${heldChanges.map(slotText).join") && dlg.includes("${lockedChanges.map(slotText).join") && !/(lockedChanges|heldChanges|replaced)\.slice\(/.test(dlg) && !/ more`/.test(dlg), "every slot named, locked and held (no slice, no 'and N more')");
@@ -4497,6 +4527,19 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.deepStrictEqual([kept["2027-01-07"].primary, kept["2027-01-07"].externalCover, kept["2027-01-07"].backup], [null, "Atwell", "s2"], "keepHeld: an external cover and a held backup stay");
     assert.deepStrictEqual([kept["2027-01-06"].primary, kept["2027-01-06"].backup], ["s3", "s4"], "keepHeld: an open day takes the preview");
     assert.deepStrictEqual([plain[D].primary, plain[D].source], ["s3", "generated"], "without keepHeld an unlocked held slot is replaced (the full regenerate)");
+    // the 11/30 re-review: a locked holiday-plan day regenerated with respect locks off comes back with the same holders,
+    // unlocked and re-sourced - the holder lists see nothing; suLockDropChanges lists both roles
+    const hp = { "2027-05-29": row("s1", "s2", { primaryLocked: true, backupLocked: true, source: "holiday-plan-2027" }) };
+    const regen = H.suMergePreview(hp, { "2027-05-29": row("s1", "s2", { source: "generated" }) }, false);
+    assert.deepStrictEqual([H.suLockedSlotChanges(hp, regen), H.suLockDropChanges(hp, regen).map(c => c.role + " " + c.from + " " + c.why)], [[], ["primary s1 unlocked", "backup s2 unlocked"]], "a dropped lock with the same holder is listed (the holder lists stay empty)");
+    const resourced = { "2027-05-30": row("s3", null, { primaryLocked: true, source: "manual" }) };
+    assert.deepStrictEqual(H.suLockDropChanges(resourced, { "2027-05-30": row("s3", null, { primaryLocked: true, source: "generated" }) }).map(c => c.why), ["source"], "a lock kept but re-sourced is listed too");
+    // respect locks on, the generator keeps a locked day as it is - its own source too (genSeedLocks: a day with a fixed slot keeps e.source)
+    assert.deepStrictEqual(H.suLockDropChanges(hp, H.suMergePreview(hp, { "2027-05-29": row("s1", "s2", { primaryLocked: true, backupLocked: true, source: "holiday-plan-2027" }) }, true)), [], "respect locks on: nothing dropped");
+    assert.deepStrictEqual(H.suLockDropChanges({ "2027-05-31": row("s1", null, { primaryLocked: true }) }, { "2027-05-31": row("s4", null) }), [], "a holder change is not a lock drop (suLockedSlotChanges lists it)");
+    const vb = H.suPreviewBase({ [D]: row("s1", "s2") }, "2027-01-04", "2027-01-31", { [D]: 4, "2027-02-03": 2, "2027-02-20": 9 });
+    assert.deepStrictEqual([vb.versions[D], vb.versions["2027-01-06"], vb.versions["2027-02-03"], "2027-02-20" in vb.versions], [4, null, 2, false], "the base keeps each window day's version (null = no row)");
+    assert.deepStrictEqual([H.suPreviewPins(vb, "2027-01-04", "2027-01-06"), H.suPreviewPins(null, "2027-01-04", "2027-01-06")], [{ "2027-01-04": null, [D]: 4, "2027-01-06": null }, {}], "suPreviewPins: the range days' versions; {} without a base");
     const sd = src.slice(src.indexOf("const saveDayEdit = "), src.indexOf("const proposeTradeForDay"));
     const i0 = sd.indexOf("const staleRow = "), line = sd.slice(i0, sd.indexOf("\n", i0));
     const staleRowOf = new Function("sameAssignment", "day", "meta", "latest", "before", line + "\nreturn staleRow;");
@@ -4508,7 +4551,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   });
   check("RF2 b: daySyncBusyRef counts the unresolved syncScheduleDays runs (+1 on enqueue, -1 when the run settles); the keepalive flush skips ONLY its schedule_days leg while the count is > 0, re-arms the pending payload and still runs the blob leg", () => {
     assert.ok(src.includes("const daySyncBusyRef = useRef(0);"), "daySyncBusyRef declared as a counter");
-    const sync = src.slice(src.indexOf("const syncScheduleDays = (nextSchedule) => {"), src.indexOf("const syncScheduleDaysNow = async"));
+    const sync = src.slice(src.indexOf("const syncScheduleDays = (nextSchedule, opts) => {"), src.indexOf("const syncScheduleDaysNow = async"));
     assert.ok(sync.includes("daySyncBusyRef.current += 1;"), "+1 on enqueue");
     assert.ok(sync.includes(".finally(() => { daySyncBusyRef.current = Math.max(0, daySyncBusyRef.current - 1); })"), "-1 when the run settles (ok, blocked, conflict or thrown alike)");
     const fl = src.slice(src.indexOf("flushRef.current = (source) => {"), src.indexOf("const onVisibilityChange = () => {"));
@@ -7124,7 +7167,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // syncScheduleDaysNow lifted out of the component (the app-safety-2 harness): a 401 / 403 must NOT arm the
     // 5-second retry; the toast is skipped for a 401 while the banner is up; a 500 keeps the retry + toast.
     await (async () => {
-      const start = src.indexOf("  const syncScheduleDays = (nextSchedule) => {");
+      const start = src.indexOf("  const syncScheduleDays = (nextSchedule, opts) => {");
       const end = src.indexOf("  const scheduleDaySyncRetry = () => {", start);
       const body = src.slice(start, end);
       const ref = (v) => ({ current: v });
@@ -7215,7 +7258,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(adoptFn.includes("if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {") && adoptFn.includes("switchedUserRef.current = true;") && adoptFn.includes("pendingSaveRef.current = null;") && adoptFn.includes("if (user) lastAuthUidRef.current = user.id;"), "adoptSignedInUser: " + adoptFn.slice(0, 600));
       const rd = src.slice(src.indexOf("const refreshDays = async () => {"), src.indexOf("const refreshTradeReqs = async () => {"));
       assert.ok(rd.includes("mergeLoadedDays(fresh);"), "refreshDays uses the shared merge");
-      const sync = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted) => {"), src.indexOf("const scheduleDaySyncRetry = () => {"));
+      const sync = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {"), src.indexOf("const scheduleDaySyncRetry = () => {"));
       assert.ok(sync.includes("if (r.status === 401 || r.status === 403) authFail = r.status;"), "the auth failure is tracked per write");
       const iAuthBranch = sync.indexOf("if (failed && authFail) {");
       assert.ok(iAuthBranch > 0 && iAuthBranch < sync.indexOf("scheduleDaySyncRetry();"), "the auth-failure branch (no retry) must come before the retry branch");
@@ -7928,7 +7971,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(i > 0, "the own-write note sits between the version advance and the persisted copy in syncScheduleDaysNow and is keyed on sentAgainst");
       // B1 review: sentAgainst is the version the write REALLY went out against - `ver` for an ordinary PATCH / POST,
       // the re-read version in the duplicate-POST branch (a foreign row an undo entry at null must not follow).
-      const loop = B1SRC.slice(B1SRC.indexOf("      const ver = dayVersionsRef.current[day];"), i);
+      // Prompt 41 (the 11/30 re-review, deliberate pin change): the version is read from the Accept's pin when the day has one
+      const loop = B1SRC.slice(B1SRC.indexOf("      const ver = pinned ? (pins[day] === null ? undefined : pins[day]) : dayVersionsRef.current[day];"), i);
       assert.ok(loop.includes("      let sentAgainst = ver;"), "sentAgainst starts as the version map's entry");
       // review 9/27 Do first 2 (deliberate pin change): two spaces deeper - the writes sit inside the try that maps a rejected fetch to status 0
       assert.ok(loop.includes("              dayVersionsRef.current[day] = cur.version;\n              sentAgainst = cur.version;\n              r = await patchDayRow(row, cur.version, by, ts);"), "the duplicate branch re-keys it on the re-read version before the CAS retry");
@@ -9369,7 +9413,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // The day leg lifted verbatim WITH its retry timer (syncScheduleDays .. scheduleDaySyncRetry) and the real
     // writeFailToast, run against stub writes and a fake clock: every timer is recorded, a test fires them by hand.
     let dayBody = "", liftErr = null;
-    try { dayBody = between("  const writeFailToast = (status, body) => {", "  // Both day writes go out through authFetch") + between("  const syncScheduleDays = (nextSchedule) => {", "  // Adopt the config blob field-by-field"); } catch (e) { liftErr = e; }
+    try { dayBody = between("  const writeFailToast = (status, body) => {", "  // Both day writes go out through authFetch") + between("  const syncScheduleDays = (nextSchedule, opts) => {", "  // Adopt the config blob field-by-field"); } catch (e) { liftErr = e; }
     const mkDays = (o) => {
       if (liftErr) throw liftErr;
       const opt = o || {};
@@ -9689,7 +9733,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
 
     check("DF2 pins: the per-day try maps a rejection to status 0 inside the wipe-gated loop (the gate still precedes the first write; one scheduleDaySyncRetry(); site after the 401/403 branch); the streak counts failed runs and only its first toasts; daySyncSettled ends it on a run that fails nothing (and on a run with nothing to write); the timer's delay is syncRetryDelay(daySyncStreakRef.current)", () => {
-      const fn = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted) => {"), src.indexOf("const scheduleDaySyncRetry = () => {"));
+      const fn = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {"), src.indexOf("const scheduleDaySyncRetry = () => {"));
       const gate = fn.indexOf("if (chk.wipe && !wipeGranted) {"), tryAt = fn.indexOf("      try {\n        if (ver === undefined) {"), catchAt = fn.indexOf('        r = { error: "network error: " + String((e && e.message) || e), status: 0 };');
       assert.ok(gate > 0 && tryAt > gate && catchAt > tryAt, `wipe gate ${gate} < try ${tryAt} < status-0 catch ${catchAt}`);
       assert.ok(fn.indexOf("if (r.error !== undefined) {") > catchAt, "the mapped rejection falls into the existing failed branch");
