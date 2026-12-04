@@ -17102,7 +17102,10 @@ try {
   //     never drops them). The block is on; the pick list is the active roster minus the day's primary and backup; a pick
   //     shows the default hours and what the primary keeps; with the hours set to 8a-4p, Save sends ONE PATCH carrying the
   //     three columns beside the eight; the cell shows "D <name> 8a-4p" between its P and B lines and the week row reads
-  //     "(<name> covers 8a-4p)"; a reload keeps all of it (the read path). ONE change at a time (the review of 12/4): a new
+  //     "(<name> covers 8a-4p)"; a reload keeps all of it (the read path). The calendar files read it too (the second ship,
+  //     12/4): the group file's run of that day names the cover in its title ("P x . D y 8a-4p . B z") and carries the Day
+  //     cover line, the cover's own file holds "Silvis Day cover 8a-4p" on that day, the primary's description names the
+  //     split. ONE change at a time (the review of 12/4): a new
   //     primary clears the cover in the draft and says so, and the Day cover list and both times are off until that change
   //     is saved; a cover forced into the draft all the same is refused at Save - the editor stays open, nothing is written.
   //     The change of primary is ONE PATCH with the three columns null; the day opened again, the cover for the new primary
@@ -17299,6 +17302,41 @@ try {
           if (JSON.stringify(cell2) !== JSON.stringify(wantCell(c1.id, P0))) fail(`${P43} (B): after a reload the cell of ${D} should still show the cover (read back from the row) - ${JSON.stringify(cell2)}`);
           else if (!entry || entry.indexOf(p43Md(D)) < 0) fail(`${P43} (B): the week row of ${monday} should carry an entry for ${p43Md(D)} reading "... ${wantEntry}" - its TRAUMA column reads ${JSON.stringify(wkText)}`);
           else ok(`${P43} (B): a reload reads the cover back (times served as HH:MM:SS) - the cell, and the week row's "${entry}"`);
+          // Prompt 43, the second ship (12/4): the calendar files read the cover (helpers.js buildICSEvents - the calendar-sync
+          // feed writes the same events, test/exports.test.js). The group file's run of the covered day names the cover in its
+          // title and carries the Day cover line; the cover's own file holds his "Silvis Day cover 8a-4p" event on that day.
+          try {
+            const p43Code = (id) => (p43Roster.find(s => s.id === id) || {}).code || "";
+            const icsOf = async (sel) => {
+              const [dl] = await Promise.all([pc.waitForEvent("download", { timeout: 8000 }), pc.click(sel)]);
+              const target = path.join(OUT, "p43-" + dl.suggestedFilename());
+              await dl.saveAs(target);
+              return fs.readFileSync(target, "utf8").replace(/\r\n[ \t]/g, "");
+            };
+            if (!(await pc.$("[data-testid=calendar-tools]"))) { await pc.click("text=Calendar tools (exports)"); await pc.waitForSelector("[data-testid=calendar-tools]", { timeout: 3000 }); }
+            const gIcs = await icsOf("[data-testid=ics-all]"), cIcs = await icsOf(`[data-testid=ics-${p43Code(c1.id)}]`), pIcs = await icsOf(`[data-testid=ics-${p43Code(P0)}]`);
+            const dot = String.fromCharCode(0xb7), ymd = D.replace(/-/g, ""), next = isoPlus(D, 1).replace(/-/g, "");
+            const wantTitle = `SUMMARY:P ${p43Name(P0)} ${dot} D ${p43Name(c1.id)} 8a-4p ${dot} B ${p43Name(B0)}\r\n`;
+            const wantLine = `Day cover: ${p43Name(c1.id)} 8a-4p (${p43Name(P0)} keeps 7a-8a and 4p-7a)`;
+            const wantOwn = `UID:silvis-${D}-cover@silvis-call\r\n`;
+            const ownAt = cIcs.indexOf(wantOwn), ownEv = ownAt < 0 ? "" : cIcs.slice(ownAt, cIcs.indexOf("END:VEVENT", ownAt));
+            if (gIcs.indexOf(`UID:silvis-${D}-group@silvis-call\r\n`) < 0 || gIcs.indexOf(wantTitle) < 0 || gIcs.indexOf(wantLine) < 0) fail(`${P43} (B): the group calendar file should hold a run starting ${D} titled "${wantTitle.trim().slice(8)}" with the line "${wantLine}" - its titles: ${(gIcs.match(/SUMMARY:[^\r]* D [^\r]*/g) || []).slice(0, 3).join(" | ") || "none names a cover"}`);
+            else if (!ownEv || ownEv.indexOf(`DTSTART;VALUE=DATE:${ymd}\r\nDTEND;VALUE=DATE:${next}\r\nSUMMARY:Silvis Day cover 8a-4p\r\n`) < 0 || ownEv.indexOf(wantLine) < 0) fail(`${P43} (B): ${p43Name(c1.id)}'s own calendar file should hold an all-day "Silvis Day cover 8a-4p" event on ${D} (UID silvis-${D}-cover) with the line "${wantLine}" - ${ownEv ? ownEv.replace(/\r\n/g, " | ").slice(0, 300) : "no such UID; its titles: " + (cIcs.match(/SUMMARY:[^\r]*/g) || []).slice(0, 4).join(" | ")}`);
+            else {
+              // the primary's own file: his event over the day keeps its title and its run (a run is not cut where a cover
+              // starts), so its Day cover line names the day when the run is longer than that day - "12/15 Khan 8a-4p (...),
+              // 12/16 none" - and reads like the two files above when the run is that one day
+              const pEv = pIcs.split("BEGIN:VEVENT").slice(1).map(e => e.split("END:VEVENT")[0]).find(e => { const m = /\r\nDTSTART;VALUE=DATE:(\d{8})\r\nDTEND;VALUE=DATE:(\d{8})\r\nSUMMARY:Silvis Primary\r\n/.exec(e); return !!m && m[1] <= ymd && ymd < m[2]; }) || "";
+              const pLine = ((/\r\nDESCRIPTION:([^\r]*)/.exec(pEv) || [])[1] || "").split("\\n").find(l => l.indexOf("Day cover: ") === 0) || "";
+              const core = wantLine.slice("Day cover: ".length);
+              const oneDay = pEv.indexOf(`DTSTART;VALUE=DATE:${ymd}\r\nDTEND;VALUE=DATE:${next}\r\n`) >= 0;
+              if (!pEv) fail(`${P43} (B): ${p43Name(P0)}'s own calendar file should hold a "Silvis Primary" event over ${D} - its events: ${(pIcs.match(/DTSTART;VALUE=DATE:\d{8}\r\nDTEND;VALUE=DATE:\d{8}\r\nSUMMARY:[^\r]*/g) || []).map(x => x.replace(/\r\n/g, " ")).slice(0, 6).join(" | ") || "none"}`);
+              else if (oneDay ? pLine !== wantLine : pLine.indexOf(`${p43Md(D)} ${core}`) < 0) fail(`${P43} (B): ${p43Name(P0)}'s own "Silvis Primary" event over ${D} should name the split in its description - ${oneDay ? `"${wantLine}"` : `a Day cover line holding "${p43Md(D)} ${core}"`} - its Day cover line reads ${JSON.stringify(pLine)}`);
+              else if (/SUMMARY:Silvis Day cover/.test(pIcs)) fail(`${P43} (B): ${p43Name(P0)}'s own calendar file should hold no Day cover event - he is the primary of ${D}, not its cover`);
+              else ok(`${P43} (B): the calendar files read the cover - the group file's run of ${D} is "${wantTitle.trim().slice(8)}", ${p43Name(c1.id)}'s own file holds "Silvis Day cover 8a-4p" on that day, and ${p43Name(P0)}'s "Silvis Primary" event over it says "${pLine.replace(/\\,/g, ",")}"`);
+            }
+            await openOn(pc);
+          } catch (e) { fail(`${P43} (B): the calendar files - ` + errLine(e)); }
 
           // ---------- (C) read-only: a viewer's page on the same covered day ----------
           try {

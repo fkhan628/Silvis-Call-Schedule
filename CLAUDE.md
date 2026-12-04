@@ -292,3 +292,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   stays Faraz's to run through its apply script. The scheduler sets covers in the day editor; the first cover saved is the proof of
   the write path (no read proves it). A second ship follows (the calendar file and the subscribed calendars, the morning reminder, the
   weekly office digest - until then they read a covered day as the primary's whole day). Readings to confirm: §8 item 33.
+  Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch
+  `p43-ship2` - nothing of it pushed or deployed. The app's calendar file (`helpers.js` `buildICSEvents`) reads the cover through
+  `helpers.dayCoverOf`, and three functions through one shared plain-JS block, `@dayCover`, pinned to it: `calendar-sync` v9 (the cover's own
+  "Silvis Day cover 7a-5p" events, the group title's D part, a "Day cover: ..." line in each description), `daily-reminder` v13 (the
+  cover is reminded like a holder - his own hour, his own switches, his followers - and every reminder of a covered day says who has
+  which hours) and `office-notifications` v9 (the digest's Day cover lines; the baseline keeps the cover and stays version 2). A
+  schedule without a cover is read, written and worded as before. The three name the cover columns in their reads, so they go out only after
+  the database part (done) and come back out before it ever would. Faraz's own steps: the go for main (the calendar file - a new
+  app version) and `deploy-day-cover-functions.sh` for the three functions, then its proof (`edge-functions/README.md` §3,
+  "2026-12-04 - the day cover in the calendars, the reminder and the digest"; build guide §28.7). Readings to confirm: §8 item 34.

@@ -61,10 +61,29 @@
 //          would silently delete them from the office calendar, while a 5xx
 //          leaves the last good copy in place until the next refresh.
 //
-// TOKEN RACE RETRY (2026-10-26; v8 on base v7 - prepared, NOT deployed; edge-functions/README.md
+// TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz; edge-functions/README.md
 // section 3 "2026-10-26 - the PGRST303 retry"): rest() sends the same call again after 1 s, then 3 s, when
 // PostgREST answers 401 PGRST303 ("JWT issued at future" - the platform's token race) - the @restRetry block
 // above rest(); every other answer as before.
+//
+// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions/README.md
+// section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"): a day whose row names a day cover
+// (schedule_days.day_cover_id / day_cover_start / day_cover_end, revision ad - one of the roster's surgeons takes the DAY part
+// of the primary's shift, the primary keeps the rest) shows it. The cover's own feed gets an all-day event of its own per run of
+// days he covers with the same hours - "Silvis Day cover 7a-5p", UID silvis-<start>-cover@silvis-call, its first line the day
+// part ("07:00 -> 17:00 Mon (Central)"; over several days "07:00 -> 17:00 each day, Mon -> Wed (Central)"). The group feed's
+// run is the same primary, backup AND cover (who and when) and names him: "P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip". Every
+// description of a run with a covered day carries, between Primary and Backup, "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)" -
+// the primary's and the backup's included, with the days when they differ and "none" for a day without one. ?timed=1: the
+// cover gets a timed event for his hours ("Silvis Day cover Call", UID silvis-<day>-cover@silvis-call) and the day's other
+// events the same Day cover line. A schedule without a cover - the schedule as it stood before revision ad - is written byte
+// for byte as in v8; a run that holds a covered day is drawn anew (the group's run splits at it, its descriptions gain the
+// Day cover line).
+// The reading of a row is the plain-JS '@dayCover' block (inside '@icsCore'; byte-identical in daily-reminder and
+// office-notifications; pinned to helpers.js dayCoverOf by test/edge-functions.test.js), and the app's own .ics download
+// (helpers.js buildICSEvents) writes the same VEVENTs (test/exports.test.js). The read names the three columns, so this
+// version needs revision ad in the database (applied 2026-12-04): without them the read is a 400 and the feed a 502 - a
+// subscription keeps its last good copy - never a feed that silently drops the covers.
 //
 // Deploy (see edge-functions/README.md):
 //   supabase functions deploy calendar-sync --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt
@@ -319,13 +338,68 @@ function fold(line) {
   return out.join("\r\n");
 }
 
+// ---------------------------------------------------------------------------
+// The day cover (Prompt 43, the second ship - 12/4): how a schedule_days row's three cover columns are read. Plain
+// JavaScript between the markers, byte-identical in calendar-sync (here, inside '@icsCore'), daily-reminder and
+// office-notifications: test/edge-functions.test.js extracts the three copies, checks they match, evaluates the block
+// and pins it to the app's own reading - dcOfRow(row) answers what helpers.js dayCoverOf(dayRowToAssignment(row))
+// answers, dcHours what dayCoverHoursLabel does, dcKeeps what dayCoverPrimaryHours does. A cover stands only beside a
+// ROSTER primary and is never the day's primary or its backup - anything else reads as no cover; a time that cannot be
+// read is the default's, and two times that are not a day part (07:00 or later, ending after it starts) read as the
+// default 07:00 - 17:00. The database's own checks (revision ad) refuse every such row, so this is a backstop.
+// ---------------------------------------------------------------------------
+// @dayCover-mirror-start
+const DC_DEFAULT_START = "07:00";
+const DC_DEFAULT_END = "17:00";
+const DC_SHIFT_START_MIN = 420;
+// "07:00" and the database's "07:00:00" -> "07:00"; anything else -> null
+function dcClock(v) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(typeof v === "string" ? v.trim() : "");
+  return m ? m[1] + ":" + m[2] : null;
+}
+function dcMinutes(v) {
+  const c = dcClock(v);
+  return c ? Number(c.slice(0, 2)) * 60 + Number(c.slice(3)) : null;
+}
+// 420 -> "7a", 1020 -> "5p", 810 -> "1:30p", 0 -> "12a"
+function dcHourLabel(min) {
+  const m = ((Math.floor(Number(min) || 0) % 1440) + 1440) % 1440, h = Math.floor(m / 60), mm = m % 60;
+  return (h % 12 === 0 ? 12 : h % 12) + (mm ? ":" + String(mm).padStart(2, "0") : "") + (h < 12 ? "a" : "p");
+}
+// row: { primary_id, backup_id, day_cover_id, day_cover_start, day_cover_end } -> { id, start, end } ("HH:MM") or null
+function dcOfRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const id = typeof row.day_cover_id === "string" && row.day_cover_id ? row.day_cover_id : null;
+  if (!id || typeof row.primary_id !== "string" || !row.primary_id || id === row.primary_id || id === row.backup_id) return null;
+  const s = dcClock(row.day_cover_start) || DC_DEFAULT_START, e = dcClock(row.day_cover_end) || DC_DEFAULT_END;
+  const ok = dcMinutes(s) >= DC_SHIFT_START_MIN && dcMinutes(e) > dcMinutes(s);
+  return { id: id, start: ok ? s : DC_DEFAULT_START, end: ok ? e : DC_DEFAULT_END };
+}
+// "7a-5p" (a plain hyphen); "" when either time cannot be read
+function dcHours(start, end) {
+  const s = dcMinutes(start), e = dcMinutes(end);
+  return s === null || e === null ? "" : dcHourLabel(s) + "-" + dcHourLabel(e);
+}
+// what the primary keeps of the 07:00 -> 07:00 shift: "5p-7a"; "7a-9a and 5p-7a" when the cover starts after the handoff
+function dcKeeps(start, end) {
+  const s = dcMinutes(start), e = dcMinutes(end);
+  if (s === null || e === null || s < DC_SHIFT_START_MIN || e <= s) return "";
+  const night = dcHourLabel(e) + "-" + dcHourLabel(DC_SHIFT_START_MIN);
+  return s > DC_SHIFT_START_MIN ? dcHourLabel(DC_SHIFT_START_MIN) + "-" + dcHourLabel(s) + " and " + night : night;
+}
+// @dayCover-mirror-end
+
 // ?timed=1 - the format served until 2026-09-25, kept byte-for-byte (pinned by
 // test/edge-functions.test.js against the captured v4 output):
 // One event per filled role per day. Null slots are skipped (an OPEN day is
 // not a calendar entry). A day covered outside the roster (external_cover) has
 // primary_id null: no primary event, but the backup event's description names
 // the cover so the backup surgeon knows who is in house.
-// rows: schedule_days rows { day, primary_id, backup_id, external_cover } (the day's internal note is never read - Faraz 9/25: it never reaches a subscriber's calendar);
+// A day with a DAY COVER (v9): between the primary's and the backup's events the cover gets one of his own for his
+// hours - "Silvis Day cover Call[ - <Name>]", UID silvis-<day>-cover@silvis-call, "Shift: 07:00 to 17:00 (Central)" -
+// and all three descriptions carry "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)" after the Primary line. The primary's
+// event keeps its 07:00 -> 07:00 times: the shift is his, the description says who has the day part.
+// rows: schedule_days rows { day, primary_id, backup_id, external_cover, day_cover_id, day_cover_start, day_cover_end } (the day's internal note is never read - Faraz 9/25: it never reaches a subscriber's calendar);
 // roster: { byId }; onlyId: a roster id or null (the group feed).
 function buildTimedEvents(rows, roster, onlyId) {
   const events = [];
@@ -345,25 +419,29 @@ function buildTimedEvents(rows, roster, onlyId) {
       ? nameOf(row.primary_id)
       : (row.external_cover ? `${row.external_cover} (external cover)` : "OPEN");
     const backupLabel = nameOf(row.backup_id);
+    const cover = dcOfRow(row);
+    const coverName = cover ? nameOf(cover.id) : "";   // looked up once a day (a cover off the roster logs once)
+    const coverLine = cover ? `Day cover: ${coverName} ${dcHours(cover.start, cover.end)} (${primaryLabel} keeps ${dcKeeps(cover.start, cover.end)})` : null;
 
-    for (const role of ["primary", "backup"]) {
-      const id = role === "primary" ? row.primary_id : row.backup_id;
+    for (const role of (cover ? ["primary", "cover", "backup"] : ["primary", "backup"])) {
+      const id = role === "primary" ? row.primary_id : role === "cover" ? cover.id : row.backup_id;
       if (!id) continue;
       if (onlyId && id !== onlyId) continue;
-      const name = nameOf(id);
+      const name = role === "cover" ? coverName : nameOf(id);
+      const label = role === "cover" ? "Day cover" : ROLE_LABEL[role];
       const summary = onlyId
-        ? `Silvis ${ROLE_LABEL[role]} Call`
-        : `Silvis ${ROLE_LABEL[role]} Call - ${name}`;
-      const descLines = [
-        `Primary: ${primaryLabel}`,
-        `Backup: ${backupLabel}`,
-        "Shift: 07:00 to 07:00 next day (Central)",
-      ];
+        ? `Silvis ${label} Call`
+        : `Silvis ${label} Call - ${name}`;
+      const descLines = [`Primary: ${primaryLabel}`];
+      if (coverLine) descLines.push(coverLine);
+      descLines.push(`Backup: ${backupLabel}`);
+      descLines.push(role === "cover" ? `Shift: ${cover.start} to ${cover.end} (Central)` : "Shift: 07:00 to 07:00 next day (Central)");
+      const sm = role === "cover" ? dcMinutes(cover.start) : 0, em = role === "cover" ? dcMinutes(cover.end) : 0;
       events.push({
         uid: `silvis-${day}-${role}@${UID_DOMAIN}`,   // stable per day + role
         allDay: false,
-        start: icsDate(y, m, d, SHIFT_START_HOUR, 0),
-        end: icsDate(ny, nm, nd, SHIFT_START_HOUR, 0),
+        start: role === "cover" ? icsDate(y, m, d, Math.floor(sm / 60), sm % 60) : icsDate(y, m, d, SHIFT_START_HOUR, 0),
+        end: role === "cover" ? icsDate(y, m, d, Math.floor(em / 60), em % 60) : icsDate(ny, nm, nd, SHIFT_START_HOUR, 0),
         summary,
         desc: descLines.join("\n"),
       });
@@ -430,8 +508,23 @@ function runHolderLine(label, days) {
   if (groups.length === 1) return `${label}: ${groups[0].name}`;
   return `${label}: ` + groups.map((g) => (g.first === g.last ? mdOf(g.first) : `${mdOf(g.first)}-${mdOf(g.last)}`) + " " + g.name).join(", ");
 }
-// rows: schedule_days rows { day, primary_id, backup_id, external_cover } (any order; the note is never read);
-// roster: { byId }; onlyId: a roster id or null (the group feed). -> [{ uid, allDay: true, start, end, summary, desc }]
+// The day cover's own first line (v9): the day part itself - "07:00 \u2192 17:00 Mon (Central)" for one day, over several
+// "07:00 \u2192 17:00 each day, Mon \u2192 Wed (Central)" (first day to LAST day; the dates as well from 7 days on, like
+// runTimesLine). start / end: "HH:MM".
+function coverTimesLine(first, last, start, end) {
+  if (first === last) return `${start} \u2192 ${end} ${weekdayOf(first)} (Central)`;
+  const dated = addDays(first, 7) <= addDays(last, 1);
+  const at = (s) => (dated ? `${weekdayOf(s)} ${mdOf(s)}` : weekdayOf(s));
+  return `${start} \u2192 ${end} each day, ${at(first)} \u2192 ${at(last)} (Central)`;
+}
+// rows: schedule_days rows { day, primary_id, backup_id, external_cover, day_cover_id, day_cover_start, day_cover_end }
+// (any order; the note is never read); roster: { byId }; onlyId: a roster id or null (the group feed).
+// -> [{ uid, allDay: true, start, end, summary, desc }]
+// THE DAY COVER (v9; dcOfRow is the one reading): per surgeon the days he COVERS with the same hours are a run of their
+// own ("Silvis Day cover 7a-5p", UID silvis-<start>-cover@silvis-call, coverTimesLine first); the group's run is the same
+// primary, backup AND cover (who and when), titled "P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip"; every description of a run
+// with a covered day carries "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)" between Primary and Backup (the days when
+// they differ, "none" for a day without one). A run without a covered day is written exactly as in v8.
 function buildEvents(rows, roster, onlyId) {
   const nameOf = (id) => {
     if (!id) return "OPEN";
@@ -440,47 +533,70 @@ function buildEvents(rows, roster, onlyId) {
     console.warn(`[calendar-sync] id "${id}" not in roster - rendered as-is`);
     return id;
   };
-  const days = rows.map((row) => ({
-    day: typeof row.day === "string" ? row.day.slice(0, 10) : String(row.day),
-    primaryId: row.primary_id || null,
-    backupId: row.backup_id || null,
-    // the group run key of the primary: the id, else the external cover's text, else nothing
-    primaryKey: row.primary_id ? "id:" + row.primary_id : (row.external_cover ? "ext:" + row.external_cover : ""),
-    primaryName: row.primary_id ? nameOf(row.primary_id) : (row.external_cover ? `${row.external_cover} (external cover)` : "OPEN"),
-    backupName: nameOf(row.backup_id),
-  })).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-  const pairKey = (d) => d.primaryKey + "|" + (d.backupId || "");
+  const days = rows.map((row) => {
+    const cover = dcOfRow(row);
+    const primaryName = row.primary_id ? nameOf(row.primary_id) : (row.external_cover ? `${row.external_cover} (external cover)` : "OPEN");
+    const coverHours = cover ? dcHours(cover.start, cover.end) : "";
+    const coverName = cover ? nameOf(cover.id) : "";   // looked up once a day (a cover off the roster logs once)
+    return {
+      day: typeof row.day === "string" ? row.day.slice(0, 10) : String(row.day),
+      primaryId: row.primary_id || null,
+      backupId: row.backup_id || null,
+      // the group run key of the primary: the id, else the external cover's text, else nothing
+      primaryKey: row.primary_id ? "id:" + row.primary_id : (row.external_cover ? "ext:" + row.external_cover : ""),
+      primaryName,
+      backupName: nameOf(row.backup_id),
+      coverId: cover ? cover.id : null,
+      coverKey: cover ? cover.id + "|" + cover.start + "|" + cover.end : "",
+      coverTimes: cover ? cover.start + "|" + cover.end : "",
+      coverStart: cover ? cover.start : "",
+      coverEnd: cover ? cover.end : "",
+      coverName,
+      coverHours,
+      coverText: cover ? `${coverName} ${coverHours} (${primaryName} keeps ${dcKeeps(cover.start, cover.end)})` : "none",
+    };
+  }).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  const pairKey = (d) => d.primaryKey + "|" + (d.backupId || "") + "|" + d.coverKey;
+  const holderOf = (d, role) => (role === "primary" ? d.primaryId : role === "cover" ? d.coverId : d.backupId);
   const runs = [];
-  const current = {}; // "primary" / "backup" (per surgeon) or "group" -> the run being extended
+  const current = {}; // "primary" / "cover" / "backup" (per surgeon) or "group" -> the run being extended
   for (const d of days) {
     const keys = onlyId
-      ? ["primary", "backup"].filter((role) => (role === "primary" ? d.primaryId : d.backupId) === onlyId)
+      ? ["primary", "cover", "backup"].filter((role) => holderOf(d, role) === onlyId)
       : ((d.primaryId || d.backupId) ? ["group"] : []);
     for (const key of keys) {
       const cur = current[key];
-      if (cur && cur.last === addDays(d.day, -1) && (key !== "group" || cur.pair === pairKey(d))) {
+      const same = key === "group" ? cur && cur.pair === pairKey(d) : key === "cover" ? cur && cur.times === d.coverTimes : true;
+      if (cur && cur.last === addDays(d.day, -1) && same) {
         cur.last = d.day;
         cur.days.push(d);
       } else {
-        const run = { key, first: d.day, last: d.day, pair: pairKey(d), days: [d] };
+        const run = { key, first: d.day, last: d.day, pair: pairKey(d), times: d.coverTimes, days: [d] };
         runs.push(run);
         current[key] = run;
       }
     }
   }
   // runs are created in date order of their first day (primary before backup on a shared first day)
-  return runs.map((r) => ({
-    uid: `silvis-${r.first}-${r.key}@${UID_DOMAIN}`,   // stable per start day + role ("group" for the pair)
-    allDay: true,
-    start: compactYmd(r.first),
-    end: compactYmd(addDays(r.last, 1)),
-    summary: onlyId ? `Silvis ${ROLE_LABEL[r.key]}` : `P ${r.days[0].primaryName} \u00b7 B ${r.days[0].backupName}`,
-    desc: [
-      runTimesLine(r.first, r.last),
+  return runs.map((r) => {
+    const first = r.days[0];
+    const lines = [
+      r.key === "cover" ? coverTimesLine(r.first, r.last, first.coverStart, first.coverEnd) : runTimesLine(r.first, r.last),
       runHolderLine("Primary", r.days.map((x) => ({ day: x.day, name: x.primaryName }))),
-      runHolderLine("Backup", r.days.map((x) => ({ day: x.day, name: x.backupName }))),
-    ].join("\n"),
-  }));
+    ];
+    if (r.days.some((x) => x.coverId)) lines.push(runHolderLine("Day cover", r.days.map((x) => ({ day: x.day, name: x.coverText }))));
+    lines.push(runHolderLine("Backup", r.days.map((x) => ({ day: x.day, name: x.backupName }))));
+    return {
+      uid: `silvis-${r.first}-${r.key}@${UID_DOMAIN}`,   // stable per start day + role ("group" for the pair)
+      allDay: true,
+      start: compactYmd(r.first),
+      end: compactYmd(addDays(r.last, 1)),
+      summary: onlyId
+        ? (r.key === "cover" ? `Silvis Day cover ${first.coverHours}` : `Silvis ${ROLE_LABEL[r.key]}`)
+        : `P ${first.primaryName}${first.coverId ? ` \u00b7 D ${first.coverName} ${first.coverHours}` : ""} \u00b7 B ${first.backupName}`,
+      desc: lines.join("\n"),
+    };
+  });
 }
 
 // The all-day events that reach the feed window: a run whose last day is on or
@@ -811,6 +927,10 @@ interface DayRow {
   primary_id: string | null;
   backup_id: string | null;
   external_cover: string | null;
+  // revision ad (the day cover): all three null on a day without one
+  day_cover_id: string | null;
+  day_cover_start: string | null;
+  day_cover_end: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -842,8 +962,10 @@ Deno.serve(async (req) => {
     const readFrom = addDays(from, -RUN_LOOKBACK_DAYS);
 
     const roster = await loadRoster();
+    // v9: the three day-cover columns ride in the same read (revision ad). A database without them answers 400, which
+    // rest() throws - a 502 below, never a feed without the covers.
     const rows: DayRow[] = (await rest(
-      `schedule_days?select=day,primary_id,backup_id,external_cover&day=gte.${readFrom}&day=lte.${to}&order=day.asc`,
+      `schedule_days?select=day,primary_id,backup_id,external_cover,day_cover_id,day_cover_start,day_cover_end&day=gte.${readFrom}&day=lte.${to}&order=day.asc`,
     )) || [];
 
     let onlyId: string | null = null;
