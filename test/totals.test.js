@@ -1,5 +1,7 @@
 // Silvis Call Schedule - Totals helpers (Prompt 6 Slice F) + notification
 // message composers (Slice G) in helpers.js. Pure Node assertions.
+// [P43] Prompt 43 (Faraz 12/3): a day with a day cover counts half a primary day for its primary and half for its
+// cover (primary, total, weekend days, the weighted load); runs and holiday units take the day whole for both.
 //   node test/totals.test.js
 const assert = require("node:assert");
 const path = require("node:path");
@@ -554,6 +556,67 @@ console.log("\n[W] Prompt 32 step 1 (Faraz 10/11) - weighted accounting: the ONE
       const body = src.slice(a, src.indexOf("\n}\n", a));
       assert.ok(!/weight|shiftWeightsOf|ttWeighted/i.test(body), fn + " reads a weight");
     });
+  });
+}
+
+console.log("[P43] Prompt 43 (Faraz 12/3): a day with a day cover counts half for its primary and half for its cover");
+{
+  const COV = (id, s, e) => ({ dayCover: id, dayCoverStart: s || "07:00", dayCoverEnd: e || "17:00" });
+  // The week of Mon 12/7 - Sun 12/13/2026: s5 primary all seven days, s4 backup (s1 on Thu 12/10). s3 covers Mon-Wed and
+  // Sat, s6 covers Fri 8a-4p; Thu and Sun have no cover. Mon 12/14: s3 primary, s5 backup.
+  const wk = {
+    "2026-12-07": day("s5", "s4", COV("s3")), "2026-12-08": day("s5", "s4", COV("s3")), "2026-12-09": day("s5", "s4", COV("s3")),
+    "2026-12-10": day("s5", "s1"), "2026-12-11": day("s5", "s4", COV("s6", "08:00", "16:00")), "2026-12-12": day("s5", "s4", COV("s3")), "2026-12-13": day("s5", "s4"),
+    "2026-12-14": day("s3", "s5"),
+  };
+  const T = (id, o) => H.ttTotalsFor(wk, id, "2026-12-01", "2026-12-31", o);
+  check("P43: the primary of a covered day and its cover count HALF a primary day each - in primary, total and weekend days; a backup day stays whole; halfDays / coverDays say how many", () => {
+    const f = T("s5");   // 5 covered days (2.5) + Thu and Sun whole (2) = 4.5 primary; backup on 12/14
+    assert.deepStrictEqual([f.primary, f.backup, f.total, f.halfDays, f.coverDays], [4.5, 1, 5.5, 5, 0]);
+    assert.strictEqual(f.weekendDays, 2, "Fri half + Sat half + Sun whole");
+    const a = T("s3");   // covers 12/7, 12/8, 12/9, 12/12 (2.0) + primary 12/14 (1)
+    assert.deepStrictEqual([a.primary, a.backup, a.total, a.halfDays, a.coverDays, a.weekendDays], [3, 0, 3, 4, 4, 0.5]);
+    const s = T("s6");
+    assert.deepStrictEqual([s.primary, s.backup, s.total, s.halfDays, s.coverDays, s.weekendDays], [0.5, 0, 0.5, 1, 1, 0.5]);
+    const p = T("s4");
+    assert.deepStrictEqual([p.primary, p.backup, p.total, p.halfDays, p.coverDays, p.weekendDays], [0, 6, 6, 0, 0, 3], "the backup of a covered day: a whole backup day, no half");
+  });
+  check("P43: the two halves of every covered day add up to the day - the group's primary total over the eight days is 8", () => {
+    assert.strictEqual(["s1", "s2", "s3", "s4", "s5", "s6"].reduce((n, id) => n + T(id).primary, 0), 8);
+    assert.strictEqual(["s1", "s2", "s3", "s4", "s5", "s6"].reduce((n, id) => n + T(id).halfDays, 0), 10, "five covered days, two people each");
+  });
+  check("P43: runs are counted in real days - a covered day is a primary day of BOTH for the consecutive-day counts", () => {
+    assert.deepStrictEqual([T("s5").maxConsecutive, T("s5").maxConsecutiveAnyRole], [7, 8], "the primary's week is seven days, covered or not (+ the backup day after it in either role)");
+    assert.deepStrictEqual([T("s3").maxConsecutive, T("s3").maxConsecutiveAnyRole], [3, 3], "three covered days in a row are a run of three for the cover");
+    assert.strictEqual(H.ttRunThrough(wk, "s3", "2026-12-08", {}), 3);
+    assert.strictEqual(H.ttRunThrough(wk, "s6", "2026-12-11", {}), 1);
+  });
+  check("P43: a holiday unit day he covers counts the unit for him, once - like any day of his", () => {
+    const u = { name: "Test Day", tier: "minor", days: ["2026-12-12", "2026-12-13"] };
+    const a = T("s3", { holidayByDay: { "2026-12-12": u, "2026-12-13": u } });
+    assert.deepStrictEqual([a.minorHolidays, a.majorHolidays, a.holidayUnits], [1, 0, ["Test Day"]]);
+  });
+  check("P43: ttHalfDaysTitle says what is behind a figure like 4.5 - and nothing for a tally without half days", () => {
+    assert.strictEqual(H.ttHalfDaysTitle(T("s5")), "4.5 = 2 whole days + 5 half days (a day with a day cover counts half for the primary and half for the cover)");
+    assert.strictEqual(H.ttHalfDaysTitle(T("s3")), "3 = 1 whole day + 4 half days (a day with a day cover counts half for the primary and half for the cover; 4 as the day cover)");
+    assert.strictEqual(H.ttHalfDaysTitle(T("s6")), "0.5 = 0 whole days + 1 half day (a day with a day cover counts half for the primary and half for the cover; 1 as the day cover)");
+    assert.deepStrictEqual([H.ttHalfDaysTitle(T("s4")), H.ttHalfDaysTitle(null), H.ttHalfDaysTitle({})], ["", "", ""]);
+  });
+  check("P43: the weighted load takes the halves as they are (primary 4.5 x 1 + backup 1 x 0.5 = 5)", () => {
+    const f = T("s5"), s = T("s6"), W = { primary: 1, backup: 0.5 };
+    assert.deepStrictEqual([H.ttWeightedLoad(f.primary, f.backup, W), H.ttWeightedLoad(s.primary, s.backup, W)], [5, 0.5]);
+    assert.strictEqual(H.ttDeviation(f.primary, 4), "+0.5");
+  });
+  check("P43: a schedule without a cover tallies exactly as before - whole numbers, halfDays and coverDays 0; a cover that cannot stand (the day's backup, or beside an outside cover) splits nothing", () => {
+    const strip = {};
+    Object.keys(wk).forEach(d => { const x = Object.assign({}, wk[d]); delete x.dayCover; delete x.dayCoverStart; delete x.dayCoverEnd; strip[d] = x; });
+    const f = H.ttTotalsFor(strip, "s5", "2026-12-01", "2026-12-31");
+    assert.deepStrictEqual([f.primary, f.backup, f.total, f.weekendDays, f.halfDays, f.coverDays, f.maxConsecutive], [7, 1, 8, 3, 0, 0, 7]);
+    assert.deepStrictEqual([H.ttTotalsFor(strip, "s3", "2026-12-01", "2026-12-31").primary, H.ttTotalsFor(strip, "s6", "2026-12-01", "2026-12-31").total], [1, 0]);
+    const odd = { "2026-12-07": day("s5", "s4", COV("s4")), "2026-12-08": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3"))) };
+    const o = (id) => H.ttTotalsFor(odd, id, "2026-12-07", "2026-12-08");
+    assert.deepStrictEqual([o("s5").primary, o("s5").halfDays, o("s4").primary, o("s4").backup, o("s3").primary, o("s3").total], [1, 0, 0, 2, 0, 0]);
+    assert.deepStrictEqual(Object.keys(H.ttTotalsFor({}, "s1", "2026-12-01", "2026-12-31")), ["primary", "backup", "total", "weekendDays", "majorHolidays", "minorHolidays", "maxConsecutive", "maxConsecutiveAnyRole", "holidayUnits", "halfDays", "coverDays"], "the tally's keys - the two new ones last");
   });
 }
 

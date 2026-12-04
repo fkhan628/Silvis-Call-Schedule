@@ -591,6 +591,9 @@ function rdNormalizeSchedule(schedule) {
 
 // rdHeldSnapshot(schedule) -> { 'YYYY-MM-DD': { primary, backup } } - a copy of the holders of every row that has one
 // (review 2, 10/1: ctx.heldSchedule, the standing schedule the notice's held test reads). Never mutates its input.
+// Prompt 43 (12/3): a row with a day cover carries dayCover too - only then, so every other row reads { primary, backup }
+// exactly as before - and a standing COVER asked again as the cover (opts.dayCover) is "held" for the notice like any
+// standing holder of his own slot.
 function rdHeldSnapshot(schedule) {
   var out = Object.create(null);
   if (!schedule || typeof schedule !== "object") return out;
@@ -598,7 +601,7 @@ function rdHeldSnapshot(schedule) {
     var e = schedule[d];
     if (!e || typeof e !== "object") return;
     var p = e.primary || null, b = e.backup || null;
-    if (p || b) out[d] = { primary: p, backup: b };
+    if (p || b) { out[d] = { primary: p, backup: b }; if (p && e.dayCover) out[d].dayCover = e.dayCover; }
   });
   return out;
 }
@@ -1619,7 +1622,7 @@ function weekendCapCounts(ctx, surgeonId, month, schedule) {
     for (var k = 0; k < 3; k++) {
       var x = rdAddDays(f, k), e = sched[x];
       if (wc.days.indexOf(rdInfo(x).wd) < 0 || !e) continue;
-      for (var r = 0; r < wc.roles.length; r++) if (e[wc.roles[r]] === surgeonId) silvis = true;
+      for (var r = 0; r < wc.roles.length; r++) if (e[wc.roles[r]] === surgeonId || (wc.roles[r] === "primary" && e.dayCover === surgeonId)) silvis = true; // Prompt 43: a day he covers is a primary day of his
     }
     var east = rdWeekendEastCounted(ctx, P, f);
     if (silvis || east) out.push({ saturday: d, silvis: silvis, east: east });
@@ -1643,11 +1646,15 @@ function weekendCapCounts(ctx, surgeonId, month, schedule) {
 //   (c) the 11/11 review - a day a HOLIDAY UNIT added to his derived week (rdDerivedUnitsAndVacations) stands only while
 //       the unit is his: when every unit day of his week is someone else's in that role, the unit belongs to that
 //       holder and the added day is no derived day of his (derivedUnitLost).
+//   (d) Prompt 43 (12/3) - he is the day's DAY COVER: his derived BACKUP lock is moot that day (the cover is never also
+//       the backup - the row refuses it), exactly as (b) reads a lock in the other role. A cover has no lock flag of its
+//       own; it is a hand-written fact beside the day's primary. genSeedLocks applies the same test.
 function rdDerivedOverridden(ctx, date, role, id) {
   if (derivedUnitLost(ctx, ctx.schedule, date, role, id)) return true;
   var e = ctx.schedule[date];
   if (!e) return false;
   if (e[role + "Locked"] && e[role] && e[role] !== id) return true;
+  if (role === "backup" && e.primary && e.dayCover && e.dayCover === id) return true;
   var other = role === "primary" ? "backup" : "primary";
   return !!(e[other + "Locked"] && e[other] === id);
 }
@@ -1695,6 +1702,7 @@ function derivedPending(ctx, schedule, date) {
     if (!id || !ctx.per || !ctx.per[id]) return;
     if (e && (e[role] || (role === "primary" && e.externalCover))) return;
     if (e && e[other] === id) return;
+    if (e && role === "backup" && e.primary && e.dayCover && e.dayCover === id) return; // Prompt 43: the day's cover is never its backup - nothing is held for him there
     if (derivedUnitLost(ctx, schedule || {}, date, role, id)) return;
     out[role] = id;
   });
@@ -1760,9 +1768,18 @@ function rdMonthIndex(s) { var i = rdInfo(s); return i.y * 12 + i.m; }
 // weekend-block-only, weekday-pattern:, day-before-aledo, whitelist-month,
 // not-recurring-available, outside-available-weeks, outside-window,
 // external-cover, external-surgeon, slot-locked:, derived-lock:,
-// derived-lock-held:, holds-other-role, monthly-cap:, max-consecutive:,
-// backup-cap:, backup-weekend-cap:, max-major-holidays:, not-offered,
-// lone-weekend-day:.
+// derived-lock-held:, holds-other-role, holds-day-cover, monthly-cap:,
+// max-consecutive:, backup-cap:, backup-weekend-cap:, max-major-holidays:,
+// not-offered, lone-weekend-day:.
+// holds-day-cover (Prompt 43, Faraz 12/3): the day has a DAY COVER - one of the
+// roster takes the day part of the primary's 07:00 -> 07:00 shift, the primary
+// keeps the night (the row carries dayCover / dayCoverStart / dayCoverEnd only
+// when one is set) - and this surgeon is that cover: he cannot also be the day's
+// BACKUP (the database refuses the row, whatever backupPolicy says). It sits
+// beside holds-other-role and is never conditional on backupDistinct. The cover
+// taking the PRIMARY of his covered day is no reason at all: he then has the
+// whole day, and the write that moves the primary drops the cover. The mirror -
+// "may he BE the cover" - is eligibility()'s opts.dayCover (below).
 // lone-weekend-day:<Sat|Sun> (Prompt 23 B2, 9/30): a noLoneWeekendDay surgeon as
 // PRIMARY on a Saturday or Sunday whose partner day he does not hold (schedule,
 // assume-slots or the evaluated slot) - his weekend days come as a pair. Dynamic
@@ -1821,7 +1838,7 @@ var HARD_REASONS = [
   "weekend-block-only", "weekday-pattern:", "day-before-aledo", "whitelist-month",
   "not-recurring-available", "outside-available-weeks", "outside-window",
   "external-cover", "external-surgeon", "slot-locked:", "derived-lock:", "derived-lock-held:",
-  "holds-other-role", "monthly-cap:", "max-consecutive:", "backup-cap:",
+  "holds-other-role", "holds-day-cover", "monthly-cap:", "max-consecutive:", "backup-cap:",
   "backup-weekend-cap:", "max-major-holidays:", "not-offered", "lone-weekend-day:"
 ];
 function rdStatic(ctx, date, role, id, asBlock, assumeOffer) {
@@ -2049,10 +2066,25 @@ function rdAssumeMap(assume) {
   return m;
 }
 
+// Day cover (Prompt 43, Faraz 12/3). A schedule row may carry dayCover (a roster id) with dayCoverStart / dayCoverEnd:
+// that surgeon takes the day part of the primary's shift and the primary keeps the night. "Half each": the day is half
+// a primary day for its primary and half for its cover wherever primary days are COUNTED against a number (the monthly
+// cap and the primary target in eligibility(), talliesFor, the over-soft-limit walk); wherever days are only asked
+// "is he on primary call" (the runs, the weekend shapes, the weekend cap, the major-holiday limit, the window count,
+// preferAlternate, the lone-weekend-day partner test, the day-neighbour softs) it is a primary day of both.
+// rdPrimaryShare(entry, id) -> 0.5 for the primary or the cover of a row that has a cover, else 1 (also for a row that
+// does not hold him at all - the caller counts such a day for another reason, an assume-slot, and it is a whole day).
+function rdPrimaryShare(e, id) { return e && e.dayCover && (e.primary === id || e.dayCover === id) ? 0.5 : 1; }
+// rdOnPrimary(entry, id): is he on primary call on that row - its primary, or its day cover? (false without an id: a
+// row with no cover has no dayCover key at all, and undefined === undefined must never read as "he covers it")
+function rdOnPrimary(e, id) { return !!e && !!id && (e.primary === id || e.dayCover === id); }
+// The two hard reasons a day cover is not asked (eligibility's opts.dayCover): the day part ends by midnight.
+function rdNotTrailingEdge(h) { return h !== "day-before-vacation" && h !== "day-before-aledo"; }
+
 // eligibility(ctx, dateStr, role, surgeonId, opts?) -> { ok, hard:[string], soft:[{reason, weight}] }
 //   plus lockHolder:true (and conflicts:[string]) when the surgeon holds the slot's lock.
 // The returned arrays and soft entries are fresh copies: callers may mutate them.
-// opts: { asBlockMember: bool, assume: [{date, role}], ignoreLocks: bool, skipPatternSoft: bool, claim: bool, assumeOffer: bool, allHard: bool }
+// opts: { asBlockMember: bool, assume: [{date, role}], ignoreLocks: bool, skipPatternSoft: bool, claim: bool, assumeOffer: bool, allHard: bool, dayCover: bool }
 //   asBlockMember  - the caller is evaluating a full Fri+Sat+Sun block; relaxes only the
 //                    'weekend-block-only' weekday-pattern rule and (Prompt 12 L) enables
 //                    the 'weekend-primary' bonus of a primaryContribution "weekends" surgeon.
@@ -2088,28 +2120,48 @@ function rdAssumeMap(assume) {
 //                    and the publish preflight never pass it - their flow is byte for byte the old one. Asked by the day
 //                    editor (its Not eligible line, the Override panel, the two audit rows) and scripts/day-edit.js, the
 //                    trade check (tradeEligibility), the board gate (boardElig) and the painter's as-if-offered ask.
+//   dayCover       - (Prompt 43, Faraz 12/3: "one of the six - a roster id, checked like any primary day") may this surgeon
+//                    be the day's DAY COVER - take the day part of the primary's shift while the primary keeps the night?
+//                    Asked with role "primary" only (anything else is bad-role:), by the day editor's Day cover line - the
+//                    one place a cover is set (scripts/day-edit.js sets none and never asks it). It is a primary check
+//                    with four differences, all of them the day part's own:
+//                    (1) the slot stays the primary's, so nothing here reads who holds or locks it - no slot-locked:, no
+//                        derived-lock-held:, and he is never the slot's lock holder (no lockHolder, no conflicts list);
+//                    (2) he may hold NEITHER role that day - the day's primary or its backup asked as its cover is
+//                        holds-other-role whatever backupDistinct says (the database's checks are unconditional);
+//                    (3) the day part ends by midnight, so the two trailing-edge reasons - day-before-vacation and
+//                        day-before-aledo, which exist because a primary shift runs on to 07:00 the next morning - do
+//                        not apply to it (a vacation day itself, time-off:, does);
+//                    (4) the evaluated day counts as HALF a primary day in the monthly cap and the primary target
+//                        (rdPrimaryShare, below) - the other half is the primary's.
+//                    Everything else is the primary reading: the static layer, his own derived weeks, the runs, the
+//                    weekend shapes and every soft term count the evaluated day as a primary day of his. An outside
+//                    surgeon is never a cover (external-surgeon, with or without opts.manual): the row takes roster ids
+//                    of the group only. The generator never asks it - a cover is written by hand.
 function eligibility(ctx, dateStr, role, surgeonId, opts) {
   opts = opts || {};
   if (role !== "primary" && role !== "backup") return { ok: false, hard: ["bad-role:" + role], soft: [] };
+  var isCover = opts.dayCover === true;
+  if (isCover && role !== "primary") return { ok: false, hard: ["bad-role:" + role + "+dayCover"], soft: [] };
   var sched = ctx.schedule;
   var entry = sched[dateStr] || null;
   var hard = [], soft = [];
 
   // Day-level gates first (they describe the slot, not the surgeon):
   // external cover - the primary slot is covered by someone outside the roster;
-  // slot locked to someone else (import / manual lock).
+  // slot locked to someone else (import / manual lock) - never asked of a day cover, who takes no slot.
   if (role === "primary" && entry && entry.externalCover) hard.push("external-cover");
-  if (!opts.ignoreLocks && entry && entry[role + "Locked"] && entry[role] && entry[role] !== surgeonId) hard.push("slot-locked:" + entry[role]);
+  if (!isCover && !opts.ignoreLocks && entry && entry[role + "Locked"] && entry[role] && entry[role] !== surgeonId) hard.push("slot-locked:" + entry[role]);
 
   // Outside surgeon (Prompt 12 M): slot facts only - see the vocabulary comment above rdStatic.
   var PX = ctx.per[surgeonId];
   if (PX && PX.external) {
     var otherX = role === "primary" ? "backup" : "primary";
-    if (entry && entry[role + "Locked"] && entry[role] === surgeonId) return { ok: true, hard: [], soft: [], lockHolder: true, conflicts: [], external: true };
+    if (!isCover && entry && entry[role + "Locked"] && entry[role] === surgeonId) return { ok: true, hard: [], soft: [], lockHolder: true, conflicts: [], external: true };
     if (!PX.active || (PX.activeFrom && dateStr < PX.activeFrom) || (PX.activeTo && dateStr > PX.activeTo)) hard.push("inactive");
     if (PX.vacation.has(dateStr)) hard.push("time-off:" + dateStr);   // his own stated absence (the day itself; no trailing edge for him)
-    if (ctx.backupDistinct && entry && entry[otherX] === surgeonId) hard.push("holds-other-role");
-    if (!opts.manual) hard.push("external-surgeon");
+    if (isCover ? !!(entry && (entry.primary === surgeonId || entry.backup === surgeonId)) : (ctx.backupDistinct && entry && entry[otherX] === surgeonId)) hard.push("holds-other-role");
+    if (!opts.manual || isCover) hard.push("external-surgeon");   // Prompt 43: never a day cover, by hand either
     return hard.length ? { ok: false, hard: hard, soft: [], external: true } : { ok: true, hard: [], soft: [], external: true };
   }
   var st = rdStatic(ctx, dateStr, role, surgeonId, !!opts.asBlockMember, !!opts.assumeOffer);
@@ -2120,6 +2172,9 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
   // where his month list stood); an exhaustive surgeon's st.hard has its lists aside already. Generate (no claim flag)
   // still never places a preferred surgeon off his list, and a surgeon who never painted keeps his lists on claims too.
   hard = hard.concat(opts.claim && st.claimHard ? st.claimHard : st.hard);
+  // Prompt 43: the day part ends by midnight - the two trailing-edge reasons are the primary's (the dayCover note above).
+  // rdPatternRules can add day-before-aledo again below (a derived lock an import overrode), so the same filter runs there.
+  if (isCover) hard = hard.filter(rdNotTrailingEdge);
   soft = soft.concat(st.soft.map(function (s) { return { reason: s.reason, weight: s.weight }; })); // copies: the memo's entries stay pristine
   // Prompt 23 review (10/1): hardNeverWeekdaysNoticeDays measures a NEW placement from ctx.today. A slot he already
   // holds on the STANDING schedule was placed when the notice allowed it - the held slot is a fact as far as the notice
@@ -2132,7 +2187,7 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
   // row and every slot generate() places (it narrows the snapshot to the rows the run starts from) stay hard; only the
   // standing holder of the evaluated slot and role qualifies; assume-slots never count here.
   var heldE = ctx.heldSchedule ? ctx.heldSchedule[dateStr] : null;
-  if (st.noticeHard && heldE && heldE[role] === surgeonId) {
+  if (st.noticeHard && heldE && (isCover ? heldE.dayCover === surgeonId : heldE[role] === surgeonId)) { // Prompt 43: a cover's own slot is the row's dayCover
     var nhAt = hard.indexOf("hard-never-weekday:" + st.noticeHard);
     if (nhAt >= 0) {
       hard.splice(nhAt, 1);
@@ -2144,7 +2199,8 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
 
   // Import/manual lock holder: the row is a fact. Every violated rule is still
   // collected (as `conflicts`) so the caller can warn, but the result is ok.
-  var importHolder = !!(entry && entry[role + "Locked"] && entry[role] === surgeonId);
+  // (Prompt 43: never for a day-cover ask - the locked primary asked as his own cover is refused below, holds-other-role.)
+  var importHolder = !isCover && !!(entry && entry[role + "Locked"] && entry[role] === surgeonId);
   // The static layer's glosses ride on every pool result: the standing East entry's name
   // (V), the derived East vacation state (Prompt 15: 'away' | 'unreviewed' - the reason
   // itself stays time-off: / day-before-vacation) and the 'home' flag (eastClear).
@@ -2170,14 +2226,16 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
   var dRole = P.derived[dateStr];
   if (dRole) {
     if (!rdDerivedOverridden(ctx, dateStr, dRole, surgeonId)) {
-      if (dRole !== role) hard.push("derived-lock:" + dRole); else lockHolder = true;
+      // Prompt 43: a day cover holds no slot, so his own derived primary day never makes him its lock holder - he is
+      // judged on like anyone (and refused below when the day's primary is he himself).
+      if (dRole !== role) hard.push("derived-lock:" + dRole); else if (!isCover) lockHolder = true;
     } else {
       // An import/manual lock overrode his derived slot. He is still on East call
       // that week: the ordinary weekday pattern applies to the role being asked
       // about, and an East PRIMARY week (derived Silvis backup) blocks Silvis
       // primary because the primary must be on site at Silvis. (11/11 review: only on a day of
       // the East week itself - a day a holiday unit added lies outside it, and he is not on East call there.)
-      if (st.patternDeferred) rdPatternRules(ctx, P, info, role, !!opts.asBlockMember, st.rowAvail, hard, soft);
+      if (st.patternDeferred) { rdPatternRules(ctx, P, info, role, !!opts.asBlockMember, st.rowAvail, hard, soft); if (isCover) hard = hard.filter(rdNotTrailingEdge); }
       if (dRole === "backup" && role === "primary" && P.eastDays.has(dateStr) && ctx.groupRules.noOperatingElsewhereWhilePrimary !== false) hard.push("east-busy");
     }
   } else if (P.derivedYield[dateStr] === "backup" && role === "primary" && ctx.groupRules.noOperatingElsewhereWhilePrimary !== false) {
@@ -2188,19 +2246,30 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
     hard.push("east-busy");
   }
   var dslot = ctx.derivedByDay[dateStr];
-  if (dslot && dslot[role] && dslot[role] !== surgeonId && !rdDerivedOverridden(ctx, dateStr, role, dslot[role])) hard.push("derived-lock-held:" + dslot[role]);
+  if (!isCover && dslot && dslot[role] && dslot[role] !== surgeonId && !rdDerivedOverridden(ctx, dateStr, role, dslot[role])) hard.push("derived-lock-held:" + dslot[role]);
 
   // Already holds the other role that day.
-  if (ctx.backupDistinct && entry && entry[other] === surgeonId) hard.push("holds-other-role");
+  // Prompt 43 (Faraz 12/3): a day cover holds NEITHER role of his day (asked with opts.dayCover - the day's primary or
+  // its backup is holds-other-role), and the day's cover is never also its backup (holds-day-cover). Both are the
+  // database's own checks on the row, so neither waits on backupDistinct.
+  if (isCover) { if (entry && (entry.primary === surgeonId || entry.backup === surgeonId)) hard.push("holds-other-role"); }
+  else {
+    if (ctx.backupDistinct && entry && entry[other] === surgeonId) hard.push("holds-other-role");
+    if (role === "backup" && entry && entry.dayCover === surgeonId) hard.push("holds-day-cover");
+  }
 
   if (hard.length && !opts.allHard) return blockedResult();   // allHard (11/2): on to caps, runs and the shape rules
   if (lockHolder) return hard.length ? blockedResult() : glossed({ ok: true, hard: hard, soft: soft, lockHolder: true }); // derived lock: caps/consecutive/patterns do not apply (allHard: blocked by his static layer, he stops here too)
 
   // --- counting helpers (the evaluated slot counts as held; assume-slots too) ---
+  // Prompt 43 (Faraz 12/3): a day he COVERS is a primary day of his for every count below - the runs, the weekend
+  // shapes and the weekend cap, the major-holiday limit (max-major-holidays), the window count, preferAlternate, the
+  // lone-weekend-day partner test, the day-neighbour softs (the day part is primary call; only the monthly cap's and
+  // the primary target's count take it as half - rdPrimaryShare).
   function holdsRole(d, r) {
     if (d === dateStr && r === role) return true;
     var e = sched[d];
-    if (e && e[r] === surgeonId) return true;
+    if (e && (e[r] === surgeonId || (r === "primary" && e.dayCover === surgeonId))) return true;
     if (assumeMap) { var a = assumeMap[d]; if (a && (a & RD_MASK[r])) return true; }
     return false;
   }
@@ -2233,11 +2302,17 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
   var monthDays = rdMonthDays(info.month);
   var capApplies = role === "primary" && (P.capPrimary !== null || P.capPreferred !== null);
   var hasTarget = role === "primary" && typeof rules.monthlyTarget === "number";
+  // Prompt 43 (Faraz 12/3, "half each"): a day with a day cover counts HALF for its primary and half for its cover
+  // (rdPrimaryShare; an East primary-week day of a countsEastDays cap stays one whole day - he is on East call all of
+  // it). The evaluated day: half when he is asked as its cover, or is the standing primary of a day that has one; one
+  // whole day otherwise - a new primary takes the day whole, because the write that moves the primary drops the cover.
+  // With no cover anywhere every share is 1 and the count is the old one, day for day.
   var monthPrimary = 0;
   if (capApplies || hasTarget) {
     for (var i = 0; i < monthDays.length; i++) {
       var md = monthDays[i];
-      if (holdsRole(md, "primary") || (P.countsEastDays && P.eastPrimaryDays.has(md))) monthPrimary++;
+      if (P.countsEastDays && P.eastPrimaryDays.has(md)) monthPrimary++;
+      else if (holdsRole(md, "primary")) monthPrimary += md === dateStr ? (isCover || (entry && entry.dayCover && entry.primary === surgeonId) ? 0.5 : 1) : rdPrimaryShare(sched[md], surgeonId);
     }
   }
   if (capApplies) {
@@ -2485,14 +2560,14 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
     var holdsCounted = function (d) { for (var r = 0; r < wcap.roles.length; r++) if (holdsRole(d, wcap.roles[r])) return true; return false; };
     var countedDaysOf = function (friStr) { return [friStr, rdAddDays(friStr, 1), rdAddDays(friStr, 2)].filter(function (d) { return wcap.days.indexOf(rdInfo(d).wd) >= 0; }); };
     // held on ctx.schedule itself (not the evaluated slot, not assume-slots); lockedOn: such a held day carries his lock
-    var schedHolds = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (e[wcap.roles[r]] === surgeonId) return true; return false; };
+    var schedHolds = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (e[wcap.roles[r]] === surgeonId || (wcap.roles[r] === "primary" && e.dayCover === surgeonId)) return true; return false; }; // Prompt 43: a day he covers is a primary day of his
     var lockedOn = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (e[wcap.roles[r]] === surgeonId && e[wcap.roles[r] + "Locked"]) return true; return false; };
     var thisDays = countedDaysOf(wkFri), carrier = null;
     for (var cd = 0; cd < thisDays.length && !carrier; cd++) if (holdsCounted(thisDays[cd])) carrier = thisDays[cd];
     // Review 2 (10/1): a CANDIDATE (the evaluated slot is not his on ctx.schedule) whose weekend already counts through a
     // day he holds there - a Saturday beside his locked lone Sunday - adds no weekend: its marginal cost is 0 (it used to
     // take the held reading and pay weight while the month's count did not move).
-    var wkCandidate = !(sched[dateStr] && sched[dateStr][role] === surgeonId);
+    var wkCandidate = !(sched[dateStr] && (isCover ? sched[dateStr].dayCover === surgeonId : sched[dateStr][role] === surgeonId)); // Prompt 43: a day cover's own slot is the row's dayCover
     var wkAlready = wkCandidate && thisDays.some(schedHolds);
     if (carrier === dateStr && !wkAlready && !rdWeekendEastCounted(ctx, P, wkFri)) {
       var wkMonth = wkSat.slice(0, 7), wkCount = 0, wkAhead = 0;
@@ -2773,10 +2848,12 @@ function holidayUnitCandidates(ctx, unit, role) {
 // either role when anyRole. REAL days; the days of one holiday unit collapse to
 // one only for a surgeon who opted in (holidayUnitCountsAsOneDay). The same
 // walk helpers.js ttRunThrough does for the Totals view (review 9/22, item A).
+// Prompt 43 (12/3): a day he COVERS (the row's dayCover) is a primary day of the run - a whole day of it, like the
+// primary's own (he is on primary call that day; only the COUNTS take a split day as half).
 function rdRunThrough(ctx, surgeonId, day, anyRole) {
   var sched = ctx.schedule, P = ctx.per[surgeonId];
   var collapse = !!(P && P.unitCollapse), countBackup = !!ctx.countBackupInConsecutive;
-  function counts(d) { var e = sched[d]; if (!e) return false; if (e.primary === surgeonId) return true; return e.backup === surgeonId && (anyRole || countBackup); }
+  function counts(d) { var e = sched[d]; if (!e) return false; if (rdOnPrimary(e, surgeonId)) return true; return e.backup === surgeonId && (anyRole || countBackup); }
   if (!counts(day)) return 0;
   function keyOf(d) { var u = collapse ? ctx.holidayByDay[d] : null; return u ? "H:" + u.name + ":" + u.days[0] : d; }
   var keys = {}, n = 1, d, g, k;
@@ -2796,6 +2873,10 @@ function rdRunThrough(ctx, surgeonId, day, anyRole) {
 // SOFT limit's measure). Both are REAL day counts; the days of a holiday unit
 // collapse to one only for a surgeon who opted in (holidayUnitCountsAsOneDay -
 // 9/22, Prompt 12 A).
+// Prompt 43 (Faraz 12/3, "half each"): a day with a day cover is HALF a primary day for its primary and half for its
+// cover - primary, total and weekendDays add 0.5 for each of the two (a day he also holds as backup stays one whole
+// day of total); the cover holds the day's holiday unit like any holder, and both runs count the day whole for both
+// (rdRunThrough). With no cover in the month every figure is the whole-day count it always was.
 function talliesFor(ctx, surgeonId, month) {
   var days = rdMonthDays(month), sched = ctx.schedule;
   var t = { primary: 0, backup: 0, total: 0, weekendDays: 0, majorHolidays: 0, minorHolidays: 0, maxConsecutive: 0, maxConsecutiveAnyRole: 0 };
@@ -2803,12 +2884,13 @@ function talliesFor(ctx, surgeonId, month) {
   var countBackup = !!ctx.countBackupInConsecutive;
   for (var i = 0; i < days.length; i++) {
     var d = days[i], e = sched[d], info = rdInfo(d);
-    var isP = !!(e && e.primary === surgeonId), isB = !!(e && e.backup === surgeonId);
-    if (isP) t.primary++;
+    var isP = rdOnPrimary(e, surgeonId), isB = !!(e && e.backup === surgeonId);
+    var share = isP ? rdPrimaryShare(e, surgeonId) : 0, dayShare = isB ? 1 : share;
+    if (isP) t.primary += share;
     if (isB) t.backup++;
     if (isP || isB) {
-      t.total++;
-      if (rdIsWeekendDay(ctx, info)) t.weekendDays++;
+      t.total += dayShare;
+      if (rdIsWeekendDay(ctx, info)) t.weekendDays += dayShare;
       var u = ctx.holidayByDay[d];
       if (u) { var uk = u.name + ":" + u.days[0]; if (!units[uk]) { units[uk] = true; if (u.tier === "major") t.majorHolidays++; else t.minorHolidays++; } }
     }
@@ -2850,12 +2932,23 @@ function monthlyCapFor(ctx, surgeonId) {
 //   rule -> never listed. A day over his HARD cap (P.capPrimary) is a hard-cap breach and keeps its own wording
 //   (monthly-cap:N, the Totals cap cell) - it is not a soft-limit day; the month entry still carries the whole count.
 // Plain data in date order (structured-clone safe: the Generate worker posts it); junk input reads as nothing.
+// - Prompt 43 (Faraz 12/3, "half each"): a day with a day cover counts HALF for its primary and half for its cover, as
+//   eligibility's monthPrimary counts it (rdPrimaryShare; on an East primary-week day of a countsEastDays cap either of
+//   them counts the day whole - he is on East call all of it). So `count` is the running sum of his shares and may end
+//   in .5; an entry whose month had a half in that sum up to its day carries split: true (helpers.js then words it as a
+//   count - "7.5 primary days in December" - where a whole-day month reads "8th primary day of December"). The DAYS
+//   list stays one entry per day, the day's PRIMARY: a cover's half counts toward his month (the months list, and
+//   every later primary day of his) but the covered day itself is never listed for him - the day editor's Day cover
+//   line carries eligibility's own over-preferred-cap for that. With no cover anywhere both lists are the old ones.
 function rdOverSoftEastBase(P, id, month, sched) {
   if (!P.countsEastDays || !P.eastPrimaryDays || typeof P.eastPrimaryDays.forEach !== "function") return 0;
   var b = 0;
-  P.eastPrimaryDays.forEach(function (d) { if (String(d).slice(0, 7) === month) { var e = sched[d]; if (!(e && e.primary === id)) b++; } });
+  P.eastPrimaryDays.forEach(function (d) { if (String(d).slice(0, 7) === month && !rdOnPrimary(sched[d], id)) b++; });
   return b;
 }
+// The share a split day adds for one of its two (the primary or the cover): half - one whole day on an East
+// primary-week day of a cap that counts East days (eligibility's monthPrimary reads the same).
+function rdOverSoftHalf(P, d) { return P.countsEastDays && P.eastPrimaryDays && typeof P.eastPrimaryDays.has === "function" && P.eastPrimaryDays.has(d) ? 1 : 0.5; }
 function rdOverSoftWalk(ctx, schedule, from, to) {
   var out = { days: [], months: [] };
   if (!ctx || !ctx.per) return out;
@@ -2876,18 +2969,24 @@ function rdOverSoftWalk(ctx, schedule, from, to) {
   }
   var softIds = (ctx.allIds || Object.keys(ctx.per)).filter(function (id) { var P = ctx.per[id]; return !!P && !P.external && typeof P.capPreferred === "number"; });
   months.forEach(function (month) {
-    var n = Object.create(null);
+    var n = Object.create(null), split = Object.create(null);
     softIds.forEach(function (id) { n[id] = rdOverSoftEastBase(ctx.per[id], id, month, sched); });
     var mdays = rdMonthDays(month);
     for (var i = 0; i < mdays.length; i++) {
       var d = mdays[i], e = sched[d], id = e && typeof e === "object" ? e.primary : null;
+      // Prompt 43: the day's cover takes his half first (it counts toward HIS month; the day's entry is its primary's)
+      var cov = id && typeof e.dayCover === "string" && e.dayCover ? e.dayCover : null;
+      if (cov && n[cov] !== undefined) { var hc = rdOverSoftHalf(ctx.per[cov], d); n[cov] += hc; if (hc !== 1) split[cov] = true; }
       if (!id || n[id] === undefined) continue;
-      var P = ctx.per[id];
-      n[id]++;
+      var P = ctx.per[id], sh = cov ? rdOverSoftHalf(P, d) : 1;
+      n[id] += sh;
+      if (sh !== 1) split[id] = true;
       if (n[id] <= P.capPreferred) continue;
       if (typeof P.capPrimary === "number" && n[id] > P.capPrimary) continue; // a hard-cap breach keeps its own wording
       if ((lo && d < lo) || (hi && d > hi)) continue;
-      out.days.push({ day: d, id: id, month: month, count: n[id], limit: P.capPreferred });
+      var over = { day: d, id: id, month: month, count: n[id], limit: P.capPreferred };
+      if (split[id]) over.split = true;
+      out.days.push(over);
     }
     softIds.forEach(function (id) { if (n[id] > ctx.per[id].capPreferred) out.months.push({ id: id, month: month, count: n[id], limit: ctx.per[id].capPreferred }); });
   });
@@ -3001,7 +3100,8 @@ function eastConflicts(ctx, days) {
       if (dslot) {
         // 11/11 review: a day a holiday unit added to a derived week is no derived slot once the unit is someone else's
         // (derivedUnitLost) - the collision is reported on the days of the East week itself, not on the added day
-        if (dslot[role] && dslot[role] !== id && e[other] !== dslot[role] && !derivedUnitLost(ctx, ctx.schedule, day, role, dslot[role])) reasons.push("derived-lock-held:" + dslot[role]);
+        // Prompt 43: the derived backup surgeon who is the day's COVER has no backup slot to lose there (rdDerivedOverridden (d))
+        if (dslot[role] && dslot[role] !== id && e[other] !== dslot[role] && !(role === "backup" && e.dayCover && e.dayCover === dslot[role]) && !derivedUnitLost(ctx, ctx.schedule, day, role, dslot[role])) reasons.push("derived-lock-held:" + dslot[role]);
         if (dslot[other] === id && !derivedUnitLost(ctx, ctx.schedule, day, other, id)) reasons.push("derived-lock:" + other);
       }
       var seen = Object.create(null);
@@ -3024,13 +3124,18 @@ function eastConflicts(ctx, days) {
 // already guards them). Read-only, never a block: a published lock stays; the East
 // feed panel lists the rows so the person can decide 'home' or trade. Sorted by day,
 // primary before backup.
+// Prompt 43 (12/3): the day's DAY COVER is listed too, as role "dayCover", after the two
+// holders - the trigger refuses a vacation over a day he covers, and this is its mirror
+// for a derived one. Never with trailingEdge: the day part ends by midnight, so the day
+// before a vacation is the primary's block only (as in the trigger).
 function eastVacationConflicts(ctx, schedule) {
   var sched = schedule || ctx.schedule || {};
   var out = [];
   Object.keys(sched).sort().forEach(function (day) {
     var e = sched[day];
     if (!e || !rdIsDateStr(day)) return;
-    ["primary", "backup"].forEach(function (role) {
+    ["primary", "backup", "dayCover"].forEach(function (role) {
+      if (role === "dayCover" && !e.primary) return; // a cover stands only beside a roster primary
       var id = e[role];
       var P = id ? ctx.per[id] : null;
       if (!P) return;

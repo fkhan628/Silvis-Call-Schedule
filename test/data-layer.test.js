@@ -896,10 +896,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const dayVersionsRef = ref(s.versions || { "2026-11-02": 1, "2026-11-03": 1, "2026-11-04": 1, "2026-11-05": 1 }); // Prompt 41: exposed, so a test can move a version under the loop
       // review 9/27 Do first 2 (deliberate harness change): the span now also reads the failure-streak refs and the
       // day leg's own status setter - passed as stubs here (the Do first 2 section runs them for real)
-      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
       const fns = new Function(...params, body + "\nreturn { syncScheduleDays, syncScheduleDaysNow };")(
         intentionalScheduleWipeRef, ref(0), ref(Promise.resolve()), lastSyncRef, dayVersionsRef, ref(lastSyncRef.current),
-        H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment,
+        H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
         s.postDayRow || (async () => ({ version: 1 })), async (row, ver) => { state.patched.push(row.day); state.patchedAgainst.push(ver); return s.patchDayRow ? s.patchDayRow(row, ver) : { version: ver + 1 }; }, s.fetchDayRow || (async () => { state.fetched = (state.fetched || 0) + 1; return null; }),
         () => {}, () => {}, (m) => state.toasts.push(m), () => {}, async () => ({ sched: {}, vers: {} }), () => {}, null, null, () => "write failed", () => 0, { warn: () => {} }, { sessionExpired: false },
         H.undoNoteWrite, scheduleHistoryRef, (h) => { scheduleHistoryRef.current = h; state.historySets++; },
@@ -2008,7 +2008,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const PARAMS = ["fetch", "SUPABASE_URL", "dbAuthHeaders", "describeDbError", "console", "authFetch", "setTradeApplyErr", "showToast", "refreshTradesRef", "setTradeRequests", "refreshDaysRef",
       "tradeAppliedMsg", "addNotification", "sendEmailNotif", "slotLabel", "tradeBusy", "isScheduler", "mySurgeon", "tradeRequests", "tradeEligibilityOver", "tradeEligibility", "tradeReasonText",
       "rulesUnknownGate", "nameOf", "confirm", "fmtMD", "setTradeBusy", "tradeAcceptMsg", "tradeDeclineMsg", "tradeCancelMsg", "tradeLegsText", "logAudit", "schedulerIdsLoud",
-      "tradeIsGive", "tradeGroupIsGive", "tradeGiveLine", "giveAcceptedNotes", "giveAppliedNotes", "tradeGiveDeclineMsg", "tradeGiveCancelMsg", "tradeProposalIsGive"];
+      "tradeIsGive", "tradeGroupIsGive", "tradeGiveLine", "giveAcceptedNotes", "giveAppliedNotes", "tradeGiveDeclineMsg", "tradeGiveCancelMsg", "tradeProposalIsGive",
+      // Prompt 43 (12/3): runApplyTrade reads the day covers an apply removes from the schedule on file - the harness hands
+      // it the two helpers and a schedule (o.schedule; {} = no cover anywhere, so every Prompt 19 run is what it was)
+      "tradeCoversLost", "dayCoverRemovedNote", "schedule"];
     const mk = (o) => {
       const st = { order: [], patches: [], rpcs: [], notifs: [], mails: [], audits: [], toasts: [], elig: [], lookups: 0 };
       const rows = o.rows;
@@ -2023,6 +2026,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const authFetch = async (url, init) => {
         const b = JSON.parse(init.body);
         st.rpcs.push({ url: String(url), method: init.method, body: b }); st.order.push("RPC " + b.p_trade_id);
+        if (o.failApply) return { ok: false, status: 400, text: async () => "apply refused" }; // Prompt 43: a refused apply posts no cover note
         const row = rows.find(r => r.id === b.p_trade_id); if (row) row.status = "applied";
         return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, trade_id: b.p_trade_id }) };
       };
@@ -2035,7 +2039,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         H.slotLabel, "", !!o.isScheduler, o.me === undefined ? "s2" : o.me, rows, (days, r, c) => elig(days, r, c), (d, r, c) => elig([d], r, c), () => "on vacation",
         () => false, nameOf, () => true, H.fmtMD, () => {}, H.tradeAcceptMsg, H.tradeDeclineMsg, H.tradeCancelMsg, H.tradeLegsText, (action, message, detail) => st.audits.push({ action, message, detail }),
         async () => { st.lookups++; st.order.push("LOOKUP"); return o.schedIds === undefined ? ["s1"] : o.schedIds; },
-        H.tradeIsGive, H.tradeGroupIsGive, H.tradeGiveLine, H.giveAcceptedNotes, H.giveAppliedNotes, H.tradeGiveDeclineMsg, H.tradeGiveCancelMsg, H.tradeProposalIsGive];
+        H.tradeIsGive, H.tradeGroupIsGive, H.tradeGiveLine, H.giveAcceptedNotes, H.giveAppliedNotes, H.tradeGiveDeclineMsg, H.tradeGiveCancelMsg, H.tradeProposalIsGive,
+        H.tradeCoversLost, H.dayCoverRemovedNote, o.schedule || {}];
       const fns = new Function(...PARAMS, body + "\nreturn { acceptTrade, declineTrade, cancelTrade, retryApplyTrade, notifGiveTrade };")(...args);
       return { ...fns, st, rows };
     };
@@ -2060,6 +2065,65 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       } catch (e) { runErr = e; }
     }
     const ready = () => { if (liftErr) throw liftErr; if (runErr) throw runErr; };
+    // Prompt 43 (Faraz 12/3): a day cover goes with the primary it was arranged for - the database removes it when an
+    // applied trade or give moves the day's primary, and the app says so in Alerts: ONE row per removed cover, posted
+    // after the apply went through (never before, never on a refused apply), read by the cover, the two parties and the
+    // scheduler. No e-mail names the cover (send-notification mails a trade's two parties).
+    {
+      const COV = () => ({ "2026-10-10": { primary: "s3", backup: "s4", dayCover: "s5", dayCoverStart: "07:00", dayCoverEnd: "17:00" }, "2026-10-20": { primary: "s1", backup: "s2" } });
+      let J1 = null, J2 = null, J3 = null, J4 = null, J5 = null, jErr = null;
+      if (!liftErr) {
+        try {
+          J1 = await run({ rows: [base({ kind: undefined, return_day: "2026-10-20", return_role: "backup" })], schedule: COV(), recordRefresh: true }, "acceptTrade"); // a trade of a covered primary day
+          J2 = await run({ rows: [base()], schedule: COV(), failApply: true }, "acceptTrade");                          // the apply is refused: the cover stands, nothing is said
+          J3 = await run({ rows: [base({ to_surgeon_id: "s5" })], me: "s5", schedule: COV() }, "acceptTrade");         // the taker is the cover himself: he takes the whole day
+          J4 = await run({ rows: [base({ role: "backup", from_surgeon_id: "s4" })], schedule: COV() }, "acceptTrade"); // the BACKUP changes hands: the cover stands
+          J5 = await run({ rows: [base()], schedule: COV(), recordRefresh: true }, "acceptTrade");                     // a give of the covered day
+        } catch (e) { jErr = e; }
+      }
+      check("Prompt 43 (behaviour): an applied trade or give that moves a covered day's primary posts ONE 'Day cover removed' Alerts row after the rpc and the refetch - the cover in data.surgeon_id beside the two parties and the trade id; nothing on a refused apply, a backup trade, or when the taker is the cover himself; no e-mail names the cover", () => {
+        if (liftErr) throw liftErr; if (jErr) throw jErr;
+        const lost = (t) => t.st.notifs.filter(n => n.type === "day_cover_removed");
+        [J1, J5].forEach((t, i) => {
+          assert.strictEqual(lost(t).length, 1, "one row (" + i + ")");
+          const n = lost(t)[0];
+          assert.strictEqual(n.title, "Day cover removed");
+          assert.deepStrictEqual(n.data, { surgeon_id: "s5", from_surgeon_id: "s3", to_surgeon_id: "s2", trade_id: "g1", day: "2026-10-10" }, "the cover reads it (surgeon_id), the parties too");
+          assert.ok(n.message.indexOf("10/10: " + nameOf("s5") + "'s day cover 7a-5p was removed") === 0, n.message);
+          assert.ok(n.message.includes("changed from " + nameOf("s3") + " to " + nameOf("s2")) && /Ask the scheduler to set one again/.test(n.message), n.message);
+          const at = t.st.order.indexOf("NOTIF day_cover_removed");
+          assert.ok(at > t.st.order.indexOf("RPC g1") && at > t.st.order.indexOf("REFRESH"), "after the apply and the refetch: " + t.st.order.join(" | "));
+          assert.ok(t.st.mails.length >= 1 && t.st.mails.every(m => !(m.targetIds || []).includes("s5")), "no e-mail to the cover");
+        });
+        assert.ok(J1.st.order.indexOf("NOTIF day_cover_removed") < J1.st.order.indexOf("NOTIF trade_applied"), "before the trade's own applied row");
+        assert.strictEqual(J2.st.rpcs.length, 1, "the refused apply was tried");
+        assert.strictEqual(lost(J2).length, 0, "a refused apply says nothing about the cover");
+        assert.ok(J2.st.toasts.some(m => /accepted but NOT applied/.test(m)), "and the refusal is said");
+        assert.strictEqual(lost(J3).length, 0, "the taker is the cover: no row");
+        assert.strictEqual(J3.st.rpcs.length, 1);
+        assert.strictEqual(lost(J4).length, 0, "a backup trade leaves the cover");
+        assert.strictEqual(J4.st.rpcs.length, 1);
+        [A, C, G, I1].forEach(t => assert.strictEqual(lost(t).length, 0, "no cover on file -> no row"));
+        const run = src.slice(src.indexOf("const runApplyTrade = async (trade, opts) => {"), src.indexOf("const acceptTrade = async"));
+        assert.ok(run.indexOf("const coversLost = tradeCoversLost(t, schedule);") > 0 && run.indexOf("const coversLost = tradeCoversLost(t, schedule);") < run.indexOf("const a = await applyTradeRpc(t);"), "read BEFORE the apply");
+        assert.ok(run.indexOf("for (const lost of coversLost)") > run.indexOf("if (!a.ok) {") && run.indexOf("for (const lost of coversLost)") < run.indexOf("if (opts && opts.silent) return true;"), "posted after a good apply, a unit's silent rows too");
+      });
+      check("Prompt 43: tradeCoversLost reads both legs of a trade from the schedule on file - a primary day its giver still holds with a cover; a backup leg, a day already moved, a missing row, a bad trade and the cover as the taker give nothing; the row's warning text names the day, the cover and the hours", () => {
+        const S = COV(); S["2026-10-20"] = { primary: "s2", backup: "s1", dayCover: "s4", dayCoverStart: "07:00", dayCoverEnd: "12:30" };
+        const T = base({ kind: undefined, return_day: "2026-10-20", return_role: "primary" });
+        assert.deepStrictEqual(H.tradeCoversLost(T, S), [{ day: "2026-10-10", id: "s5", hours: "7a-5p", primary: "s3", to: "s2" }, { day: "2026-10-20", id: "s4", hours: "7a-12:30p", primary: "s2", to: "s3" }], "both legs");
+        assert.deepStrictEqual(H.tradeCoversLost(base({ role: "backup" }), S), [], "a backup leg");
+        assert.deepStrictEqual(H.tradeCoversLost(base({ from_surgeon_id: "s1" }), S), [], "the giver no longer holds the day");
+        assert.deepStrictEqual(H.tradeCoversLost(base({ day: "2026-11-01" }), S), [], "no row");
+        assert.deepStrictEqual(H.tradeCoversLost(base({ to_surgeon_id: "s5" }), S), [], "the cover takes the day himself");
+        [null, undefined, 7, "x", {}].forEach(v => { assert.deepStrictEqual(H.tradeCoversLost(v, S), []); assert.deepStrictEqual(H.tradeCoversLost(T, v).length >= 0, true); });
+        assert.strictEqual(H.tradeCoverLostText(H.tradeCoversLost(T, S)[1], nameOf), "10/20 (" + nameOf("s4") + " 7a-12:30p)");
+        assert.strictEqual(H.tradeCoverLostText(null, nameOf), "");
+        const row = src.slice(src.indexOf("const tradeRow = (r, where) => {"), src.indexOf("data-testid={waiting ? \"trade-waiting-accept\" : \"trade-accept\"}"));
+        assert.ok(row.includes('const coversLost = r.status === "pending" ? (groupN > 1 ? tradeGroupOf(r).map(tradeNamed) : [named]).flatMap(g => tradeCoversLost(g, schedule)) : [];'), "the row reads the covers its acceptance removes, a unit's rows together");
+        assert.ok(row.includes('{coversLost.length > 0 && <div data-testid="trade-row-cover-drop"') && row.includes("accepting removes it. Ask the scheduler to set one again if it should stand."), "and says so before the answer");
+      });
+    }
     const UNIT_LINE = "Give applied: Acton \u2192 Burchett, 10/10\u201310/11 primary";
     check("Prompt 19 S3 (behaviour): the receiver accepts a 2-day weekend give - eligibility re-checked over both days for him; PATCH accepted on both rows, THEN rpc/apply_trade once per row with exactly { p_trade_id } (one-way: no return leg is sent); 'Give accepted' and 'Give applied' rows naming both parties; ONE trade_applied e-mail to [from, to, scheduler] with trade_id and the applied line", () => {
       ready();
@@ -2665,7 +2729,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(al.includes("const at = auditEntryText(en, auditGiveIds, nameOf);") && al.includes("{displayText(at.summary, at.action)}") && al.includes("{fmtAuditTime(en.created_at)} - {displayText(at.action)}"), "each Activity log line reads through auditEntryText");
     assert.ok(!al.includes("(en.detail && en.detail.summary) || en.action"), "the raw summary is no longer rendered directly");
     const op = src.slice(src.indexOf("const openPublishDialog = () => {"), src.indexOf("publishRef.current = openPublishDialog;"));
-    assert.ok(op.includes('const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup"), schedule, tradeRequests, tradeIsGiveProposal);'), "the publish diff labels the changes a give made");
+    // pin moved deliberately 12/3 (Prompt 43): the publish list carries a day cover's "D" change beside the primary and backup ones
+    assert.ok(op.includes('const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup" || c.role === "dayCover"), schedule, tradeRequests, tradeIsGiveProposal);'), "the publish diff labels the changes a give made");
     const sub = src.slice(src.indexOf("const submitTradeRequest = async () => {"), src.indexOf("// --- Status writes ---"));
     assert.ok(sub.includes("giveMail ? { message: giveMail.message, subject: giveMail.subject, trade_id: first.id, kind: \"give\" }"), "the proposed give's mail carries kind give");
     const dec = src.slice(src.indexOf("const declineTrade = async"), src.indexOf("const cancelTrade = async"));
@@ -3007,7 +3072,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(!noComments(fn).includes('"[override: "'), "saveDayEdit builds no '[override: ...]' tag any more");
     assert.ok(fn.includes('const note = (after.note || "").replace(/^\\[override:[^\\]]*\\]\\s*/, "").trim();') && fn.includes("after.note = note || null;"), "an old tag is still stripped on the next save");
     assert.ok(fn.includes('logAudit("schedule.day_edit", ') && fn.includes("before: assignmentToDayRow(day, before), after: assignmentToDayRow(day, after), overrides,"), "the schedule.day_edit row still carries the overrides");
-    assert.ok(fn.includes('const overrideText = overrides.map(o => nameOf(o.id) + " " + o.role + " despite " + o.reasons.join(", ")).join("; ");') && fn.includes('logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, { day, overrides })'), "the schedule.override row still names who despite which reasons");
+    // pin moved deliberately 12/3 (Prompt 43): an override may be a DAY COVER set over a rule (role "dayCover") - worded "day cover"
+    assert.ok(fn.includes('const overrideText = overrides.map(o => nameOf(o.id) + " " + (o.role === "dayCover" ? "day cover" : o.role) + " despite " + o.reasons.join(", ")).join("; ");') && fn.includes('logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, { day, overrides })'), "the schedule.override row still names who despite which reasons");
     // review 9/25: the audit rows are the only copy of the reasons now - a refused schedule.override row is told to the scheduler
     assert.ok(fn.includes('const dayEditLogged = logAudit("schedule.day_edit", ') && fn.includes("const overrideLogged = logAudit(\"schedule.override\", ") && fn.includes("Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {"), "saveDayEdit waits on both audit rows of an override");
     assert.ok(fn.includes('if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");'), "both rows refused -> the scheduler is told, with the reasons");
@@ -3912,7 +3978,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // 9/29 (deliberate pin change, Prompt 22): the key also carries the group-call mode, so the banner re-renders at
     // ownPatientsUntil (5 PM) too; the tick reads the rules through a ref (the effect still runs once)
     const kn = src.slice(src.indexOf("  const shiftClockKeyNow = () => {"), src.indexOf("\n", src.indexOf("  const shiftClockKeyNow = () => {")));
-    assert.ok(kn.includes('return c.calendarDay + "|" + c.shiftDay + "|" + (g ? g.mode : "off");') && kn.includes("groupCallNow(null, Date.now(), groupCallOptsRef.current)"), "the key = calendar day | shift day | group-call mode");
+    // pin moved deliberately 12/3 (Prompt 43): a day cover changes who is on primary call INSIDE the shift, so the key also
+    // carries the cover's phase (now and from 07:00), read over the latest rows (scheduleRef) at the same instant as the rest
+    assert.ok(kn.includes('return c.calendarDay + "|" + c.shiftDay + "|" + (g ? g.mode : "off") + "|" + (oc.cover ? oc.cover.phase : "") + "|" + (oc.nextCover ? oc.nextCover.phase : "");') && kn.includes("const now = Date.now(); const c = shiftClockCentral(now); const g = groupCallNow(null, now, groupCallOptsRef.current); const oc = onCallNow(scheduleRef.current, now);"), "the key = calendar day | shift day | group-call mode | the day cover's phase now | from 07:00 - one instant for all of it");
     assert.ok(src.includes("  const groupCallOptsRef = useRef({ groupRules, holidays });\n  groupCallOptsRef.current = { groupRules, holidays };"), "the tick's rules ref follows every render");
     assert.ok(tk.includes("const [, setShiftClockKey] = useState(shiftClockKeyNow);") && tk.includes("const tick = () => setShiftClockKey(shiftClockKeyNow());"), "the tick changes state only when the calendar day, the shift day or the group-call mode moves");
   });
@@ -3923,10 +3991,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(g0 > banner.indexOf('data-testid="today-banner-next"'), "the group-call line sits inside the banner, after the On call now lines");
     const gc = banner.slice(g0);
     for (const w of ['data-testid="group-call" data-group-mode={groupCall.mode} data-group-day={groupCall.day}', '{groupCall.mode === "own"',
-      "<strong>Group call:</strong> <span>own patients until {groupCall.untilLabel} &middot; from {groupCall.untilLabel}:</span> <HolderTag a={groupCall.entry} role=\"primary\" small/>",
-      "<strong>Group call now:</strong> <HolderTag a={groupCall.entry} role=\"primary\" small/> <span>(Trauma primary)</span>",
+      // pin moved deliberately 12/3 (Prompt 43): the name goes through GroupCallTag - HolderTag as before, or the day cover's
+      // badge while the cover is the one on primary call at that time (helpers.groupCallNow's holder)
+      "<strong>Group call:</strong> <span>own patients until {groupCall.untilLabel} &middot; from {groupCall.untilLabel}:</span> <GroupCallTag g={groupCall}/>",
+      "<strong>Group call now:</strong> <GroupCallTag g={groupCall}/> <span>(Trauma primary{groupCallIsCover(groupCall) ? \" - day cover\" : \"\"})</span>",
       '{groupCall && <div data-testid="group-call-rule"', "{groupCallRuleSentence(groupRules)}</div>}"]) assert.ok(gc.includes(w), "group call: " + w);
-    assert.ok(!gc.includes("nameOf(") && !gc.includes("Badge") && !gc.includes("slotIsOpen") && !gc.includes("todayStr"), "the name only through HolderTag (loading / not loaded / OPEN / external as the On call now banner); never the calendar day");
+    assert.ok(!gc.includes("nameOf(") && !gc.includes("Badge") && !gc.includes("HolderTag") && !gc.includes("slotIsOpen") && !gc.includes("todayStr"), "the name only through GroupCallTag; never the calendar day");
+    assert.ok(src.includes('  const groupCallIsCover = (g) => !!g && !!g.holder && !!g.entry && g.holder !== dayHolder(g.entry, "primary");\n  const GroupCallTag = ({g}) => groupCallIsCover(g) ? <Badge id={g.holder} small/> : <HolderTag a={g.entry} role="primary" small/>;'), "GroupCallTag: HolderTag (loading / not loaded / OPEN / external as the On call now banner) unless the holder at that time is the day cover");
     assert.ok(/flexBasis:"100%"[^>]*flexWrap:"wrap"/.test(gc.slice(0, gc.indexOf(">"))), "the line wraps at a phone width");
     assert.ok(src.includes("  const buildTonightMsg = () => onCallNowMsg(onCall, nameOf, loaded, daysReadOk);") && !/groupCall/.test(H.onCallNowMsg.toString()), "Share today's text is unchanged (onCallNowMsg, no group call)");
     for (const f of ["buildErCallPanelsHTML", "buildErCallPanelsText", "buildErCallPanelsDocument", "buildICSEvents", "generateICS"]) { assert.strictEqual(typeof H[f], "function", f + " is a helpers export (the pin must not skip a renamed builder)"); assert.ok(!/groupCall/.test(H[f].toString()), f + " does not read group call"); }
@@ -4243,7 +4314,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(sl.includes("const c = colorOf(holder), mine = isMine(holder);") && sl.includes('data-mine={mine ? "1" : undefined}') && sl.includes("...(mine ? mineRing : {})"), "the roster pill reads isMine and wears the ring");
     assert.ok(sl.includes("...(mine && locked && isScheduler ? { marginRight: 2 } : {})"), "the scheduler's padlock after his own locked pill keeps 2 px off the ring");
     assert.strictEqual((sl.match(/mineRing/g) || []).length, 1, "only the roster pill wears it - never OPEN, the external cover, the blank past slot or a placeholder");
-    assert.strictEqual(count('const legendMine = gridDays.some(gd => { const g = gridRow(gd); return isMine(dayHolder(g, "primary")) || isMine(dayHolder(g, "backup")); });'), 1, "the legend's gate: the rows the cells read (gridRow - a preview overlaid), through the ring's own predicate");
+    // pin moved deliberately 12/3 (Prompt 43): his own DAY COVER wears the ring too (the D line's pill), so the gate reads it
+    assert.strictEqual(count('const legendMine = gridDays.some(gd => { const g = gridRow(gd), gc = dayCoverOf(g); return isMine(dayHolder(g, "primary")) || isMine(dayHolder(g, "backup")) || (!!gc && isMine(gc.id)); });'), 1, "the legend's gate: the rows the cells read (gridRow - a preview overlaid), through the ring's own predicate");
     const legend = src.slice(src.indexOf('<div className="cal-legend"'), src.indexOf('<Collapsible css={css} ck="cal_weekrows"'));
     assert.ok(legend.includes('{legendMine && (() => { const c = colorOf(mySurgeon); return <span data-testid="legend-mine"') && legend.includes("...mineRing}}>") && legend.includes(" = you on call</span>; })()}"), "the legend line: his own pill, ringed, '= you on call'");
     assert.ok(legend.indexOf('data-testid="legend-mine"') > legend.indexOf("= nobody assigned (today onward)"), "after the always-shown OPEN line, with the drawn-mark lines (10/30)");
@@ -5556,7 +5628,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.deepStrictEqual(H.offerDayWhy(null), { block: null, confirm: null, codes: { block: [], confirm: [] } });
     // every hard code rules.js can raise is classified on purpose: block, confirm, or (listed here) weighed by the generator
     const R = require(path.join(ROOT, "rules.js"));
-    const neither = ["unknown-surgeon", "bad-role:", "external-cover", "external-surgeon", "slot-locked:", "holds-other-role", "monthly-cap:", "max-consecutive:", "backup-cap:", "backup-weekend-cap:", "max-major-holidays:", "not-offered"];
+    const neither = ["unknown-surgeon", "bad-role:", "external-cover", "external-surgeon", "slot-locked:", "holds-other-role", "holds-day-cover", "monthly-cap:", "max-consecutive:", "backup-cap:", "backup-weekend-cap:", "max-major-holidays:", "not-offered"];
     R.HARD_REASONS.forEach(code => {
       const w2 = H.offerDayWhy([code + (code.endsWith(":") ? "x" : "")]);
       if (neither.indexOf(code) >= 0) assert.strictEqual(w2.block || w2.confirm, null, code + " must be neither block nor confirm");
@@ -5742,7 +5814,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const ed = src.slice(src.indexOf("\nfunction DayEditor("), src.indexOf("// ===================== SETUP VIEW COMPONENTS"));
     assert.ok(ed.includes("const eopts = { allHard: true, ...(external ? { manual: true } : holdsOtherBlockDays(role, s.id) ? { asBlockMember: true } : {}) };"), "the day editor asks for every reason");
     assert.ok(ed.includes('{ineligible.map(o => o.name + " - " + o.hard.map(c => reasonLabel(c, nameOf) + (o.eastStanding && c === "east-busy" ?') && ed.includes('/^(time-off:|day-before-vacation)/.test(c) ?') && ed.includes(').join(", ")).join("; ")}'), "the Not eligible line names every reason, each gloss on its own code");
-    assert.ok(ed.includes('if (!o.ok) return o.name + " - " + (o.hard[0] || "ineligible");') && ed.includes("if (opt && !opt.ok) { setPending({ id: value, role, reasons: opt.hard.slice() }); return; }"), "the option text keeps the first code; the override carries the whole list");
+    // pin moved deliberately 12/3 (Prompt 43): the override still carries every failed rule - less holds-day-cover when the
+    // pick itself answers it (the day's cover picked as its backup clears the cover: that is no override)
+    assert.ok(ed.includes('if (!o.ok) return o.name + " - " + (o.hard[0] || "ineligible");') && ed.includes('const reasons = opt && !opt.ok ? opt.hard.filter(c => !(drops && role === "backup" && c === "holds-day-cover")) : [];\n    if (reasons.length) { setPending({ id: value, role, reasons }); return; }') && ed.includes('if (opt && !opt.ok) { setPending({ id: value, role: "dayCover", reasons: opt.hard.slice() }); return; }'), "the option text keeps the first code; the override carries the whole list");
     const cli = fs.readFileSync(path.join(ROOT, "scripts", "day-edit.js"), "utf8");
     assert.ok(cli.includes("R.eligibility(ctx, d.day, role, id, { allHard: true, ...(external ? { manual: true } : asBlockMember ? { asBlockMember: true } : {}) })"), "the CLI's audit rows name every reason too");
     const app = src.slice(src.indexOf("function CallSchedule() {"), src.indexOf("function MonthPainterSheet("));
@@ -7177,10 +7251,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const lastSyncRef = ref({ "2026-11-02": { primary: "s1" } });
         // review 9/27 Do first 2 (deliberate harness change): the day leg's failure text now goes to its own line
         // (setDaySyncFail) - captured into the same statuses list the checks below read
-        const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
+        const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
         const fns = new Function(...params, body + "\nreturn { syncScheduleDays, syncScheduleDaysNow };")(
           ref(false), ref(0), ref(Promise.resolve()), lastSyncRef, ref({ "2026-11-02": 1 }), ref(lastSyncRef.current),
-          H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment,
+          H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
           async () => ({ version: 1 }), async () => ({ error: status === 401 ? "JWT expired" : status === 403 ? "row-level security" : "boom", status }), async () => null,
           () => {}, (s) => state.statuses.push(s), (m) => state.toasts.push(m), () => { state.retries++; }, async () => ({ sched: {}, vers: {} }), () => {}, null, null, (st) => "write failed " + st, () => 0, { warn: () => {} }, { sessionExpired },
           H.undoNoteWrite, ref([]), () => {},
@@ -7977,7 +8051,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // review 9/27 Do first 2 (deliberate pin change): two spaces deeper - the writes sit inside the try that maps a rejected fetch to status 0
       assert.ok(loop.includes("              dayVersionsRef.current[day] = cur.version;\n              sentAgainst = cur.version;\n              r = await patchDayRow(row, cur.version, by, ts);"), "the duplicate branch re-keys it on the re-read version before the CAS retry");
       assert.strictEqual(B1count(loop, "sentAgainst = "), 2, "set in exactly those two places");
-      assert.strictEqual(B1count(B1SRC, "undoNoteWrite("), 1, "the sync loop is the only place a write is noted");
+      // pin moved deliberately 12/3 (Prompt 43): the loop notes a SECOND own write on the one two-step day (a new primary on
+      // a day whose persisted row had a day cover, with a cover named again): the cover's write, from the version the
+      // first write returned to the one the second did - both notes inside syncScheduleDaysNow, nowhere else
+      const syncFn = B1SRC.slice(B1SRC.indexOf("  const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {"), B1SRC.indexOf("  const scheduleDaySyncRetry = () => {"));
+      assert.strictEqual(B1count(B1SRC, "undoNoteWrite("), 2, "the sync loop is the only place a write is noted");
+      assert.strictEqual(B1count(syncFn, "undoNoteWrite("), 2, "both notes are the sync loop's");
+      assert.ok(syncFn.includes("        const nh2 = undoNoteWrite(scheduleHistoryRef.current, day, r.version, r2.version);\n        if (nh2 !== scheduleHistoryRef.current) setHistory(nh2);"), "the second step's note runs from the first write's version to the second's");
       const rt = B1SRC.slice(B1SRC.indexOf("    const onDayChange = (payload) => {"), B1SRC.indexOf("    let rtChannel = null;"));
       assert.ok(!rt.includes("undoNoteWrite") && !rt.includes("setHistory"), "the realtime handler leaves the history alone");
     });
@@ -9423,9 +9503,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const setTimeoutF = (fn, ms) => { const t = { id: ++tid, fn, ms }; st.timers.push(t); return t.id; };
       const clearTimeoutF = (id) => { st.cleared.push(id); };
       st.net = { patch: opt.patch || (async (row, ver) => ({ version: ver + 1 })), post: opt.post || (async () => ({ version: 1 })), get: opt.get || (async () => null) };
-      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "loadFailedRef", "isPublicMode", "syncRetryDelay", "daySyncFailKindRef"];
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "loadFailedRef", "isPublicMode", "syncRetryDelay", "daySyncFailKindRef"];
       const fns = new Function(...params, dayBody + "\nreturn { syncScheduleDays, syncScheduleDaysNow, scheduleDaySyncRetry, writeFailToast };")(
-        refs.intentionalScheduleWipeRef, refs.daySyncBusyRef, refs.daySyncChainRef, refs.lastSyncRef, refs.dayVersionsRef, refs.scheduleRef, H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment,
+        refs.intentionalScheduleWipeRef, refs.daySyncBusyRef, refs.daySyncChainRef, refs.lastSyncRef, refs.dayVersionsRef, refs.scheduleRef, H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
         async (row, by, ts) => { st.writes.push({ method: "POST", day: row.day, row }); return st.net.post(row); },
         async (row, ver, by, ts) => { st.writes.push({ method: "PATCH", day: row.day, ver, row }); return st.net.patch(row, ver); },
         async (day) => { st.writes.push({ method: "GET", day }); return st.net.get(day); },
@@ -10565,7 +10645,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         css: { subT: {}, mini: (a) => ({ border: "1px solid x", padding: "3px 9px", fontSize: 11, active: !!a }) },
         MO: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
         parse: (d) => new Date(d + "T12:00:00"), dowShort: () => "Thu", fmtMD: (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10)),
-        countdown: () => "in 3 days", roleWord: (r) => r === "primary" ? "Primary" : "Backup",
+        countdown: () => "in 3 days", roleWord: (r) => r === "primary" ? "Primary" : r === "dayCover" ? "Day cover" : "Backup",
+        // pin moved deliberately 12/3 (Prompt 43): the lifted daysBlock reads a row's day cover (coverNoteOf) through the real helpers
+        dayCoverOf: H.dayCoverOf, dayCoverHoursLabel: H.dayCoverHoursLabel,
         nameOf: (id) => nameOf(id), holderLabel: (v, nm) => v ? nm(v) : "OPEN",
         badgesFor: () => [], offerTagOf: () => null, Padlock,
         // pin moved deliberately 10/14: Prompt 31 Part A (A3, decision 11) - the lifted daysBlock reads the flag for its badge
@@ -11822,8 +11904,11 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // pin moved deliberately 10/1 (Prompt 28): both regexes end with NO_PRIMARY_[A-Z_]+ (save_no_primary's NP001-NP009) AFTER
       // VACATION_[A-Z_]+; kept intent: our own tokens (VACATION_* included) are shown verbatim - the substring pin above
       // (OFFERS?_[A-Z_]+|MODE_[A-Z_]+) still holds.
-      assert.ok(src.includes("const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+/;"), "the OWN token list");
-      assert.ok(src.includes("const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+)[^\"}\\\\]*/.exec(s);"), "the extracting regex");
+      // pin moved deliberately 12/3 (Prompt 43, revision ad): both regexes end with DAY_COVER_[A-Z_]+ AFTER NO_PRIMARY_[A-Z_]+ - the
+      // day-cover guard's DAY_COVER_BACKUP reaches the page out of apply_trade / claim_open_slot (a trade or a claim that would make a
+      // day's cover its backup) and is shown verbatim like the rest; kept intent: our own tokens, nothing else.
+      assert.ok(src.includes("const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+/;"), "the OWN token list");
+      assert.ok(src.includes("const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+)[^\"}\\\\]*/.exec(s);"), "the extracting regex");
       assert.ok(src.includes('eastVacPeople.forEach(p => { const rs = (p.ranges || []).filter(r => r.state !== "home").map(r => ({ start: r.start, end: r.end, state: r.state })); if (rs.length) m[p.id] = rs; });'), "vacEastAway: unreviewed / away ranges, home left out");
       // pin moved deliberately 10/1 (review item 1): vacGuardFor also passes eastReviewsLoaded (the East review rows loaded -
       // eastVacReviewState 'ok'), and the preview memo depends on that state too; kept intent: one call into the pure helper over
@@ -11899,9 +11984,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(fn.includes("const override = gate.overridden ? gate.override : null;") && fn.includes('+ (override ? " - scheduler override, " + vacationGuardOverrideText(override) : "")') && fn.includes("...(override ? { vacation_guard_override: override } : {}) });") && fn.includes("return { ok: true, row: data, override };"), "toAdd: the scheduler's override reaches the timeoff.add audit row (summary + detail.vacation_guard_override) and the caller");
       assert.ok(fn.lastIndexOf("vacation_guard_override") > fn.indexOf('logAudit("timeoff.add"'), "the override rides in the timeoff.add row");
       const te = src.slice(src.indexOf("  const toEdit = async (personId, rowId, newStart, newEnd) => {"), src.indexOf("  // SCHEDULE STORAGE: schedule_days is the sole source."));
-      assert.ok(te.includes("const gate = vacGuardGate(personId, newStart, newEnd, rowId);\n    if (!gate.ok) { if (!gate.cancelled) setVacEditGuardRefusal({ rowId, personId, start: newStart, end: newEnd, message: gate.message, db: false }); return { ok: false }; }") && te.indexOf("vacGuardGate(") < te.indexOf('method: "PATCH"') && te.indexOf("vacGuardGate(") > te.indexOf("vacationConflicts("), "toEdit: after the on-call check, before the PATCH, the edited row excluded; a refusal is kept for the Edit row");
+      assert.ok(te.includes("const gate = vacGuardGate(personId, newStart, newEnd, rowId);\n    if (!gate.ok) { if (!gate.cancelled) setVacEditGuardRefusal({ rowId, personId, start: newStart, end: newEnd, message: gate.message, db: false }); return { ok: false }; }") && te.indexOf("vacGuardGate(") < te.indexOf('method: "PATCH"') && te.indexOf("vacGuardGate(") > te.indexOf("vacationConflictItems("), "toEdit: after the on-call check, before the PATCH, the edited row excluded; a refusal is kept for the Edit row");
       assert.ok(te.includes("if (/VACATION_TOO_FEW_AROUND/.test(why)) setVacEditGuardRefusal({ rowId, personId, start: newStart, end: newEnd, message: why, db: true });"), "toEdit: the database's refusal is kept for the Edit row too, verbatim");
-      assert.ok(te.indexOf("const tooLong = vacationGuard({ start: newStart, end: newEnd });") > 0 && te.indexOf("const tooLong = vacationGuard(") < te.indexOf("vacationConflicts("), "toEdit: a range of over ten years is refused before the on-call scan");
+      assert.ok(te.indexOf("const tooLong = vacationGuard({ start: newStart, end: newEnd });") > 0 && te.indexOf("const tooLong = vacationGuard(") < te.indexOf("vacationConflictItems("), "toEdit: a range of over ten years is refused before the on-call scan");
       assert.ok(te.includes("...(override ? { vacation_guard_override: override } : {}) });") && te.includes("return { ok: true, override };") && te.lastIndexOf("vacation_guard_override") > te.indexOf('logAudit("timeoff.edit"'), "toEdit: the override reaches the timeoff.edit audit row and the caller");
       const cp = src.slice(src.indexOf("  const commitTimeOffPaint = async (entries) => {"), src.indexOf("  // --- Offer painter (Prompt 14 part 3a)"));
       assert.ok(cp.includes("const g = vacGuardFor(en.personId, en.start, en.end, null, draftRows);") && cp.includes('draftRows.push({ id: "paint-draft-" + i, person_id: en.personId, start_date: en.start, end_date: en.end });'), "each entry is counted with the entries before it");
@@ -15921,6 +16006,26 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual([1, 2, 3, 4, 8, 11, 12, 13, 21, 22, 23, 31].map(n => H.overSoftLimitLine(Object.assign({}, O1, { count: n }), nameOf).split(" - ")[1].split(" ")[0]), ["1st", "2nd", "3rd", "4th", "8th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"], "ordinals");
       assert.ok(!/\$/.test(H.overSoftLimitLine(O1, nameOf) + H.overSoftLimitTitle(O1, nameOf)), "no $");
     });
+    check("P43 helpers: a month counted in half days (a day cover in it - rules.js marks the entry split) reads as a COUNT, never an ordinal; a month of whole days keeps its words", () => {
+      const S1 = { day: "2027-03-17", id: "s3", month: "2027-03", count: 7.5, limit: 7, split: true };
+      assert.strictEqual(H.overSoftLimitLine(S1, nameOf), "Wed 3/17 P Acton - 7.5 primary days in March (over 7)");
+      assert.strictEqual(H.overSoftLimitTitle(S1, nameOf), "Acton: 7.5 primary days in March 2027 - over the soft limit of 7 primary days a month");
+      // two halves made a whole: still a count - "8th" would name a position the month does not have
+      const S2 = Object.assign({}, S1, { count: 8 });
+      assert.strictEqual(H.overSoftLimitLine(S2, nameOf), "Wed 3/17 P Acton - 8 primary days in March (over 7)");
+      assert.strictEqual(H.overSoftLimitTitle(S2, nameOf), "Acton: 8 primary days in March 2027 - over the soft limit of 7 primary days a month");
+      // a half-day count without the mark (an older caller's entry) still never reads as an ordinal; a float artefact is rounded
+      assert.strictEqual(H.overSoftLimitLine({ day: "2027-03-17", id: "s3", month: "2027-03", count: 8.5, limit: 7 }, nameOf), "Wed 3/17 P Acton - 8.5 primary days in March (over 7)");
+      assert.strictEqual(H.overSoftLimitLine(Object.assign({}, S1, { count: 7.500000000000001 }), nameOf), "Wed 3/17 P Acton - 7.5 primary days in March (over 7)");
+      // split false / absent on a whole count: the ordinal, word for word as before
+      assert.strictEqual(H.overSoftLimitLine(Object.assign({}, S1, { count: 8, split: false }), nameOf), "Wed 3/17 P Acton - 8th primary day of March (over 7)");
+      assert.strictEqual(H.overSoftLimitLine(O1, nameOf), "Wed 11/18 P Acton - 8th primary day of November (over 7)");
+      // the other helpers carry the entry as it is (the index, the audit row's ids and days, the legend, the month flag's count)
+      assert.deepStrictEqual(H.overSoftLimitIndex([S1]), { "2027-03-17": S1 });
+      assert.deepStrictEqual(H.overSoftLimitAudit([S1]), [{ day: "2027-03-17", id: "s3" }]);
+      assert.strictEqual(H.overSoftLimitLegend([S1]), "over 7");
+      assert.deepStrictEqual(H.overSoftLimitMonthsText([{ id: "s3", month: "2027-03", count: 7.5, limit: 7 }], 1), { text: "over 7", title: "Primary days over the soft limit of 7 a month: Mar 2027 (7.5)" });
+    });
     check("P32-4 helpers: overSoftLimitIndex (day -> entry), overSoftLimitAudit ([{ day, id }] only), overSoftLimitMonthsText; junk never throws", () => {
       assert.deepStrictEqual(H.overSoftLimitIndex([O1, O2]), { "2026-11-18": O1, "2026-11-30": O2 });
       assert.deepStrictEqual([H.overSoftLimitIndex(null), H.overSoftLimitIndex("x"), H.overSoftLimitIndex([null, { id: "s1" }])], [{}, {}, {}], "junk -> {}");
@@ -15945,6 +16050,19 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [ch("2026-11-10", "backup", null, "s3"), ch("2026-12-01", "primary", "s3", "s2"), ch("2026-11-30", "lock", "", "P")]), [], "a backup change, a primary taken FROM him and a lock change give him no primary");
       assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [ch("2026-12-20", "primary", null, "s3"), ch("2026-11-30", "primary", "s2", "s1")]), [O2, O3], "date order kept; two holders");
       assert.deepStrictEqual([H.overSoftLimitForChanges(null, []), H.overSoftLimitForChanges([O1], null)], [[], []], "junk -> []");
+    });
+    check("P43 helpers: overSoftLimitForChanges reads a DAY COVER change - half a day to the surgeon it puts on, the half back to the day's primary when a cover is taken off (read from the schedule passed third); the hours alone, a swap for the primary and a missing schedule give nothing", () => {
+      const dc = (day, from, to, fromHours, toHours) => ({ day, role: "dayCover", from, to, fromHours: fromHours || null, toHours: toHours || null });
+      const after = { "2026-11-20": { primary: "s3", backup: "s1" }, "2026-11-25": { primary: "s1", backup: null }, "2026-12-02": { primary: "s3", backup: null } };
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-12", null, "s3", null, "07:00-17:00")], after), [O1], "Acton put on as the cover of 11/12: his half counts toward November - his over day is listed");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-12", "s2", "s1")], after), [O2], "a cover replaced: the NEW cover gains (Khan), the day's primary keeps his half");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-20", "s2", null)], after), [O1], "a cover taken OFF 11/20 gives the half back to that day's primary (Acton, from the schedule)");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-25", "s2", null), dc("2026-12-02", "s2", "")], after), [O2, O3], "...per day and month: Khan's November, Acton's December");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-20", "s2", null)]), [], "without the schedule a cover taken off names nobody - nothing listed (the two-argument call reads as before)");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-20", "s2", null)], { "2026-11-20": null, "2026-11-21": { primary: "s3" } }), [], "...nor with a schedule that does not hold the day");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-12", "s3", "s3", "07:00-17:00", "07:00-15:00")], after), [], "a change of the hours alone gives nobody a day");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-12", "s3", null)], { "2026-11-12": { primary: "s2" } }), [], "a cover taken off Acton gives HIM nothing (the primary there is Burchett, not on the list)");
+      assert.deepStrictEqual(H.overSoftLimitForChanges([O1, O2, O3], [dc("2026-11-20", null, "s2")], after), [], "a NEW cover on Acton's 11/20 takes half a day off him - it gives the day's primary nothing (Burchett, the cover, is not on the list)");
     });
     check("P32-4 GenDiagnostics (lifted and run): the over-soft-limit days are listed FIRST - their own box above the score, one line each in date order; 'None' when the run lists none; absent from an older preview -> no box", () => {
       const babel = require("@babel/core");
@@ -16110,7 +16228,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
     check("P32-4 source pins: the Publish dialog lists the over-soft-limit days FIRST (a short section above the month groups) from the ONE helper trimmed to this publish's changes; the Accept audit row names them as [{ day, id }]", () => {
       const op = src.slice(src.indexOf("const openPublishDialog = () => {"), src.indexOf("publishRef.current = openPublishDialog;"));
-      assert.ok(op.includes("setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === \"function\" ? overSoftLimitDays(rulesCtx, schedule) : [], changes));"), "openPublishDialog derives the list from the helper and this publish's changes");
+      assert.ok(op.includes("setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === \"function\" ? overSoftLimitDays(rulesCtx, schedule) : [], changes, schedule));"), "openPublishDialog derives the list from the helper, this publish's changes and the schedule (Prompt 43: a day cover taken off names its day's primary there)");
       const dlgAt = src.indexOf('{showPublishDialog && !isPublicMode && (');
       const dlg = src.slice(dlgAt, src.indexOf('data-testid="publish-skip"', dlgAt));
       const osAt = dlg.indexOf('data-testid="publish-over-soft"'), grpAt = dlg.indexOf("describePublishDiff(publishChanges, nameOf).map");
@@ -16249,6 +16367,20 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(plainA(H.eastVacationWarnDays(null)), {});
       assert.strictEqual(H.eastVacationWarnText(null, nameOf), "");
       assert.strictEqual(H.eastVacationWarnLine(null, nameOf), "");
+    });
+    check("P43 helpers: a DAY COVER inside the person's own East vacation (rules.eastVacationConflicts role 'dayCover') is a held day in words - 'day cover', never the key; a cover has no trailing edge", () => {
+      assert.strictEqual(typeof H.eastVacRoleWord, "function", "helpers.eastVacRoleWord is not exported (Prompt 43)");
+      assert.deepStrictEqual(["primary", "backup", "dayCover", null, undefined].map(H.eastVacRoleWord), ["primary", "backup", "day cover", "", ""]);
+      const w = W({ conflicts: [{ day: "2027-04-06", role: "primary", surgeonId: "s1", state: "unreviewed" }, { day: "2027-04-07", role: "dayCover", surgeonId: "s1", state: "unreviewed" }, { day: "2027-04-08", role: "dayCover", surgeonId: "s2", state: "unreviewed" }] });
+      assert.deepStrictEqual(w[0].held, [{ day: "2027-04-06", role: "primary", trailingEdge: false }, { day: "2027-04-07", role: "dayCover", trailingEdge: false }], "his own rows only, by day - the cover day beside the primary day");
+      assert.strictEqual(H.eastVacationWarnText(w[0], nameOf), "Khan 4/6-4/9 (unreviewed): under the vacation minimum on 4/7, 4/8 (1 of 6 around, minimum 2); published day(s) held: 4/6 primary, 4/7 day cover");
+      const days = plainA(H.eastVacationWarnDays(w));
+      const cov = days["2027-04-07"].filter(x => x.kind === "held");
+      assert.deepStrictEqual(cov, [{ kind: "held", id: "s1", start: "2027-04-06", end: "2027-04-09", state: "unreviewed", role: "dayCover", trailingEdge: false }]);
+      assert.strictEqual(H.eastVacationWarnLine(cov[0], nameOf), "Khan's East vacation 4/6-4/9 (unreviewed): Khan is the day cover this day - inside it; decide home or change the day cover");
+      assert.ok(!/dayCover/.test(H.eastVacationWarnText(w[0], nameOf) + H.eastVacationWarnLine(cov[0], nameOf)), "the key never reaches the words");
+      // the Setup > East feed list prints the same word (the page's own line, lifted as text)
+      assert.ok(src.includes('{" "}{eastVacRoleWord(c.role)} {nameOf(c.surgeonId)}: East vacation ({c.state}){c.trailingEdge ? " starts the next morning" : ""}'), "EastVacationList's conflict line words the role through eastVacRoleWord");
     });
     check("P31A3 eastRefreshStatus: the newest east.refresh audit row and the newest server (cron) row as { at, server, ok, text } - ok / FAILED with the error and 'the cached weeks were kept'; an older in-app row (no ok key, written on success only) reads ok", () => {
       const ts = (iso) => "T(" + iso + ")";
@@ -17131,7 +17263,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // pin moved deliberately 11/11: Prompt 34 added section 26 (Fierce's weeks from the DSG lists) after it - section 25 is the
       // second to last now, still right after section 24
       // pin moved deliberately 11/17: Prompt 35 added section 27 (APP shifts and APP vacations) after section 26
-      assert.deepStrictEqual(nums.slice(-4), [24, 25, 26, 27], "section 25 follows section 24 (Part B); section 26 (Prompt 34), then section 27 (Prompt 35) - the last numbered section");
+      // pin moved deliberately 12/3: Prompt 43 added section 28 (the day cover) after section 27
+      assert.deepStrictEqual(nums.slice(-5), [24, 25, 26, 27, 28], "section 25 follows section 24 (Part B); section 26 (Prompt 34), section 27 (Prompt 35), then section 28 (Prompt 43) - the last numbered section");
       let last = -1;
       SUBS.forEach(h => { const i = s25.indexOf("\n" + h); assert.ok(i > last, "sub-heading '" + h + "' missing or out of order"); last = i; });
       assert.strictEqual((guide.match(/\n### 25\.\d/g) || []).length, SUBS.length, "exactly six 25.x sub-headings");
@@ -17516,6 +17649,512 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(smoke.includes("const MINE_CAL_PROBE = () => {") && smoke.split("await page.evaluate(MINE_CAL_PROBE)").length - 1 === 2, "the calendar buttons' place at 1180 and 390 px");
     });
   }
+
+  console.log("\n[P43] Prompt 43 (Faraz 12/3): the day cover - the model in helpers.js, who is on call now, Mine's list, the readiness flag, the sync's two-step write and the page-close flush's two-write branch");
+  await (async () => {
+    const A = (p, b, extra) => Object.assign(H.emptyDayAssignment(), { primary: p || null, backup: b || null }, extra || {});
+    const COV = (id, s, e) => ({ dayCover: id, dayCoverStart: s || "07:00", dayCoverEnd: e || "17:00" });
+    const EIGHT = "day,primary_id,backup_id,primary_locked,backup_locked,source,external_cover,note";
+    const ELEVEN = EIGHT + ",day_cover_id,day_cover_start,day_cover_end";
+    const keys = (o) => Object.keys(o).join();
+    const ref = (v) => ({ current: v });
+    const acheck43 = async (name, fn) => { try { await fn(); pass++; console.log("ok   " + name); } catch (e) { fail++; console.log("FAIL " + name + "\n     -> " + (e && e.message ? e.message : e)); } };
+    const D = "2026-12-09";
+
+    check("P43 model: dayRowToAssignment adds dayCover / dayCoverStart / dayCoverEnd ONLY for a row with a cover (the database's 07:00:00 read as 07:00; unreadable hours as the default's); a row with day_cover_id null, and a row of a database without the columns, map to the seven keys and nothing else", () => {
+      const base = { day: D, primary_id: "s5", backup_id: "s4", primary_locked: true, backup_locked: false, source: "manual", external_cover: null, note: null, version: 7 };
+      const seven = { primary: "s5", backup: "s4", primaryLocked: true, backupLocked: false, source: "manual", externalCover: null, note: null };
+      assert.deepStrictEqual(H.dayRowToAssignment(Object.assign({}, base, { day_cover_id: "s3", day_cover_start: "07:00:00", day_cover_end: "17:00:00" })), Object.assign({}, seven, { dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" }));
+      assert.deepStrictEqual(H.dayRowToAssignment(Object.assign({}, base, { day_cover_id: "s3", day_cover_start: "08:30", day_cover_end: "12:00:00.000" })), Object.assign({}, seven, { dayCover: "s3", dayCoverStart: "08:30", dayCoverEnd: "12:00" }));
+      assert.deepStrictEqual(H.dayRowToAssignment(Object.assign({}, base, { day_cover_id: "s3", day_cover_start: null, day_cover_end: "x" })), Object.assign({}, seven, { dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" }), "unreadable hours read as the default's");
+      [Object.assign({}, base, { day_cover_id: null, day_cover_start: null, day_cover_end: null }), base, Object.assign({}, base, { day_cover_id: "" }), Object.assign({}, base, { day_cover_id: 3 })].forEach((r, i) => {
+        const a = H.dayRowToAssignment(r);
+        assert.deepStrictEqual(a, seven, "row #" + i);
+        assert.strictEqual(keys(a), "primary,backup,primaryLocked,backupLocked,source,externalCover,note", "row #" + i + ": the seven keys, no cover key");
+      });
+    });
+    check("P43 model: assignmentToDayRow names the three day-cover columns ONLY when the day has a cover (dayCoverOf), or as nulls when `prev` had one and this one has none; every other body is the eight keys it always was - a write never names a column the database may not have yet", () => {
+      const withC = A("s5", "s4", COV("s3")), bare = A("s5", "s4");
+      const r = H.assignmentToDayRow(D, withC);
+      assert.strictEqual(keys(r), ELEVEN);
+      assert.deepStrictEqual([r.day_cover_id, r.day_cover_start, r.day_cover_end], ["s3", "07:00", "17:00"]);
+      assert.strictEqual(keys(H.assignmentToDayRow(D, bare)), EIGHT, "no cover, no prev: the eight keys");
+      assert.strictEqual(keys(H.assignmentToDayRow(D, bare, bare)), EIGHT, "no cover, prev without one: the eight keys");
+      assert.strictEqual(keys(H.assignmentToDayRow(D, bare, null)), EIGHT);
+      const cleared = H.assignmentToDayRow(D, bare, withC);
+      assert.strictEqual(keys(cleared), ELEVEN, "prev had a cover: the write that clears it names the three");
+      assert.deepStrictEqual([cleared.day_cover_id, cleared.day_cover_start, cleared.day_cover_end], [null, null, null]);
+      // a cover that cannot stand is no cover: not written - and cleared when the persisted row had one
+      const bad = [A("s5", "s4", COV("s5")), A("s5", "s4", COV("s4")), A(null, "s4", COV("s3")), A(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3")))];
+      bad.forEach((a, i) => {
+        assert.strictEqual(keys(H.assignmentToDayRow(D, a)), EIGHT, "bad cover #" + i + " is not written");
+        assert.strictEqual(H.assignmentToDayRow(D, a, withC).day_cover_id, null, "bad cover #" + i + " over a persisted one: cleared");
+      });
+      // round trip; the cover-less row is byte for byte the row of before
+      assert.deepStrictEqual(H.dayRowToAssignment(r), withC);
+      assert.strictEqual(JSON.stringify(H.assignmentToDayRow(D, bare)), JSON.stringify({ day: D, primary_id: "s5", backup_id: "s4", primary_locked: false, backup_locked: false, source: null, external_cover: null, note: null }));
+      // hours that do not make a day part go out as the default's (dayCoverOf), never as typed
+      const odd = H.assignmentToDayRow(D, A("s5", "s4", COV("s3", "18:00", "09:00")));
+      assert.deepStrictEqual([odd.day_cover_start, odd.day_cover_end], ["07:00", "17:00"]);
+    });
+    check("P43 model: dayCoverOf is the ONE reading - { id, start, end } only beside a roster primary, never the day's primary or backup; the key, the share (1 / 0.5 / 0), the hours label, what the primary keeps and the label follow it", () => {
+      const a = A("s5", "s4", COV("s3"));
+      assert.deepStrictEqual(H.dayCoverOf(a), { id: "s3", start: "07:00", end: "17:00" });
+      [null, undefined, "x", A("s5", "s4"), A("s5", "s4", COV("s5")), A("s5", "s4", COV("s4")), A(null, "s4", COV("s3")), A(null, null, Object.assign({ externalCover: "Atwell" }, COV("s3"))), A("s5", "s4", { dayCover: 3 }), A("s5", "s4", { dayCover: "" })].forEach((x, i) => assert.strictEqual(H.dayCoverOf(x), null, "no cover #" + i));
+      assert.deepStrictEqual(H.dayCoverOf(A("s5", null, COV("s3", "09:00", "15:30"))), { id: "s3", start: "09:00", end: "15:30" });
+      assert.deepStrictEqual(H.dayCoverOf(A("s5", null, COV("s3", "18:00", "09:00"))), { id: "s3", start: "07:00", end: "17:00" }, "a backwards pair reads as the default day part");
+      assert.deepStrictEqual(H.dayCoverOf(A("s5", null, { dayCover: "s3", dayCoverStart: "06:00", dayCoverEnd: "12:00" })), { id: "s3", start: "07:00", end: "17:00" }, "a start before the 07:00 handoff: the default");
+      assert.deepStrictEqual(H.dayCoverOf(A("s5", null, { dayCover: "s3" })), { id: "s3", start: "07:00", end: "17:00" }, "no hours: the default");
+      assert.deepStrictEqual([H.dayCoverKey(a), H.dayCoverKey(A("s5", "s4")), H.dayCoverKey(null)], ["s3|07:00|17:00", "", ""]);
+      assert.deepStrictEqual(["s5", "s3", "s4", "s1", null].map(id => H.dayCoverShare(a, id)), [0.5, 0.5, 0, 0, 0], "a split day: half to the primary, half to the cover, nothing to the backup");
+      assert.deepStrictEqual(["s5", "s3", "s4"].map(id => H.dayCoverShare(A("s5", "s4"), id)), [1, 0, 0], "a whole day");
+      assert.deepStrictEqual([H.dayCoverShare(null, "s5"), H.dayCoverShare(A("s5", "s4", COV("s4")), "s4"), H.dayCoverShare(A("s5", "s4", COV("s4")), "s5")], [0, 0, 1], "a cover that cannot stand splits nothing");
+      assert.deepStrictEqual([H.dayCoverHoursLabel("07:00", "17:00"), H.dayCoverHoursLabel("08:30", "12:00"), H.dayCoverHoursLabel("12:15", "23:59"), H.dayCoverHoursLabel("x", "17:00"), H.dayCoverHoursLabel(null, null)], ["7a-5p", "8:30a-12p", "12:15p-11:59p", "", ""]);
+      assert.deepStrictEqual([H.dayCoverPrimaryHours("07:00", "17:00"), H.dayCoverPrimaryHours("09:00", "17:00"), H.dayCoverPrimaryHours("07:00", "23:30"), H.dayCoverPrimaryHours("17:00", "09:00"), H.dayCoverPrimaryHours("06:00", "12:00")], ["5p-7a", "7a-9a and 5p-7a", "11:30p-7a", "", ""]);
+      assert.deepStrictEqual([H.dayCoverLabel(a, nameOf), H.dayCoverLabel(A("s5", "s4"), nameOf), H.dayCoverLabel(A("s5", null, COV("s3", "09:00", "15:30")), nameOf)], ["Acton 7a-5p", "", "Acton 9a-3:30p"]);
+      assert.deepStrictEqual(H.DAY_COVER_DEFAULTS, { start: "07:00", end: "17:00" });
+    });
+    check("P43 model: the hours are a day part of the calendar day - HH:MM, starting no earlier than 07:00 and ending after the start by midnight; the group default (groupRules.dayCover) is read whole or not at all; Setup and the day editor refuse with a sentence", () => {
+      assert.deepStrictEqual(["07:00", "07:00:00", "17:30:59.123", " 09:15 ", "7:00", "24:00", "07:60", "", null, 700].map(v => H.dayCoverClock(v)), ["07:00", "07:00", "17:30", "09:15", null, null, null, null, null, null]);
+      assert.deepStrictEqual([H.dayCoverMinutes("07:00"), H.dayCoverMinutes("17:30:00"), H.dayCoverMinutes("x")], [420, 1050, null]);
+      const NEED = "The day cover needs a start and an end time", EARLY = "The day cover cannot start before 7a - the shift starts at 7a", ORDER = "The day cover must end after it starts, on the same day";
+      assert.deepStrictEqual([H.dayCoverHoursProblem("07:00", "17:00"), H.dayCoverHoursProblem("07:00", "23:59"), H.dayCoverHoursProblem("12:00", "12:01")], [null, null, null]);
+      assert.deepStrictEqual([H.dayCoverHoursProblem(null, "17:00"), H.dayCoverHoursProblem("07:00", ""), H.dayCoverHoursProblem("7", "17:00")], [NEED, NEED, NEED]);
+      assert.deepStrictEqual([H.dayCoverHoursProblem("06:59", "17:00"), H.dayCoverHoursProblem("00:00", "07:00")], [EARLY, EARLY]);
+      assert.deepStrictEqual([H.dayCoverHoursProblem("17:00", "17:00"), H.dayCoverHoursProblem("17:00", "09:00")], [ORDER, ORDER]);
+      const DEF = { start: "07:00", end: "17:00" };
+      assert.deepStrictEqual(H.dayCoverDefaults({ dayCover: { start: "08:00", end: "16:00" } }), { start: "08:00", end: "16:00" });
+      [undefined, null, {}, { dayCover: null }, { dayCover: "08:00-16:00" }, { dayCover: { start: "08:00" } }, { dayCover: { start: "18:00", end: "09:00" } }, { dayCover: { start: "06:00", end: "16:00" } }].forEach((g, i) => assert.deepStrictEqual(H.dayCoverDefaults(g), DEF, "default #" + i + " (never half of each)"));
+      const d = H.dayCoverDefaults(null); d.start = "10:00";
+      assert.deepStrictEqual(H.dayCoverDefaults(null), DEF, "a fresh object each time - the constant is never handed out");
+      [undefined, null, {}, { dayCover: null }, { dayCover: {} }, { dayCover: { start: "", end: "" } }, { dayCover: { start: null, end: undefined } }, { dayCover: { start: "08:00", end: "16:00" } }].forEach((g, i) => assert.strictEqual(H.dayCoverSetupProblem(g), null, "Setup fine #" + i));
+      assert.deepStrictEqual([H.dayCoverSetupProblem({ dayCover: "x" }), H.dayCoverSetupProblem({ dayCover: ["07:00", "17:00"] })], ["The day cover's default hours must be { start, end }", "The day cover's default hours must be { start, end }"]);
+      assert.deepStrictEqual([H.dayCoverSetupProblem({ dayCover: { start: "08:00" } }), H.dayCoverSetupProblem({ dayCover: { start: "06:00", end: "16:00" } }), H.dayCoverSetupProblem({ dayCover: { start: "16:00", end: "08:00" } })], [NEED, EARLY, ORDER]);
+      assert.deepStrictEqual([H.dayCoverProblem(null), H.dayCoverProblem(A("s5", "s4")), H.dayCoverProblem(A("s5", "s4", COV("s3"))), H.dayCoverProblem(A(null, null, { dayCover: "" }))], [null, null, null, null], "no cover named, or a good one: no problem");
+      assert.strictEqual(H.dayCoverProblem(A(null, "s4", COV("s3"))), "A day cover needs a primary surgeon on the day - set the primary first");
+      assert.strictEqual(H.dayCoverProblem(A(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3")))), "A day cover needs a primary surgeon on the day - set the primary first", "an outside cover is no roster primary");
+      assert.strictEqual(H.dayCoverProblem(A("s5", "s4", COV("s5"))), "The day cover and the primary must be different people");
+      assert.strictEqual(H.dayCoverProblem(A("s5", "s4", COV("s4"))), "The day cover cannot also be the day's backup");
+      assert.deepStrictEqual([H.dayCoverProblem(A("s5", "s4", { dayCover: "s3" })), H.dayCoverProblem(A("s5", "s4", COV("s3", "06:00", "12:00"))), H.dayCoverProblem(A("s5", "s4", COV("s3", "12:00", "12:00")))], [NEED, EARLY, ORDER]);
+    });
+    check("P43 model: dayCoverWriteSteps - ONE write for every change but one: a new primary on a day whose persisted row had a cover, with a cover named again, goes out as TWO (the primary with the cover cleared, then the cover), because the database's guard clears a cover that a primary-moving write leaves as it found it", () => {
+      const fierce = A("s5", "s4", COV("s3")), bare = A("s5", "s4");
+      const one = (prev, a) => { const s = H.dayCoverWriteSteps(D, prev, a); assert.strictEqual(s.length, 1); if (a) assert.strictEqual(s[0].state, a); return s[0].row; };
+      assert.strictEqual(keys(one(bare, A("s1", "s4"))), EIGHT, "no cover on either side: the eight keys");
+      assert.strictEqual(keys(one(null, A("s1", "s4"))), EIGHT, "a new row");
+      assert.strictEqual(one(bare, fierce).day_cover_id, "s3", "a cover set");
+      assert.strictEqual(one(null, fierce).day_cover_id, "s3", "a new row with a cover");
+      const off = one(fierce, bare);
+      assert.deepStrictEqual([off.primary_id, off.day_cover_id, off.day_cover_start, off.day_cover_end], ["s5", null, null, null], "a cover cleared: the three nulls");
+      const hours = one(fierce, A("s5", "s4", COV("s3", "08:00", "16:00")));
+      assert.deepStrictEqual([hours.day_cover_id, hours.day_cover_start, hours.day_cover_end], ["s3", "08:00", "16:00"], "the hours alone: one write");
+      assert.strictEqual(one(fierce, A("s5", "s4", COV("s6"))).day_cover_id, "s6", "another cover, the same primary: one write");
+      assert.deepStrictEqual([one(fierce, A("s5", "s2", COV("s3"))).backup_id, one(fierce, A("s5", "s2", COV("s3"))).day_cover_id], ["s2", "s3"], "a backup change beside the cover: one write");
+      const moved = one(fierce, A("s1", "s4"));
+      assert.deepStrictEqual([moved.primary_id, moved.day_cover_id], ["s1", null], "the primary moved and no cover named: one write, the cover cleared");
+      assert.strictEqual(one(fierce, null).day_cover_id, null, "the day emptied");
+      assert.strictEqual(one(fierce, A("s3", "s4", COV("s3"))).day_cover_id, null, "the cover takes the whole day himself: he is the primary, no cover is named - one write, cleared");
+      // the one two-step change - the cover named again unchanged, or another one
+      [A("s1", "s4", COV("s3")), A("s1", "s4", COV("s6", "08:00", "12:00"))].forEach((a) => {
+        const s = H.dayCoverWriteSteps(D, fierce, a);
+        assert.strictEqual(s.length, 2);
+        assert.deepStrictEqual(s[0].row, { day: D, primary_id: "s1", backup_id: "s4", primary_locked: false, backup_locked: false, source: null, external_cover: null, note: null, day_cover_id: null, day_cover_start: null, day_cover_end: null }, "first: the new primary, the cover cleared");
+        assert.deepStrictEqual(s[0].state, A("s1", "s4"), "what the table holds after the first: no cover key at all");
+        assert.strictEqual(keys(s[1].row), ELEVEN);
+        assert.deepStrictEqual([s[1].row.primary_id, s[1].row.day_cover_id, s[1].row.day_cover_start, s[1].row.day_cover_end], ["s1", a.dayCover, a.dayCoverStart, a.dayCoverEnd], "second: the cover");
+        assert.strictEqual(s[1].state, a);
+        assert.ok(a.dayCover && a.dayCoverStart && a.dayCoverEnd, "the caller's assignment keeps its cover (the first step works on a copy)");
+      });
+    });
+    check("P43 model: sameDayAssignment tells two covers apart (who, hours) and reads a cover that cannot stand as none; dayPrimaryAt names the cover inside [start, end) and the primary outside it; dayCoverCarry keeps the cover ON FILE while the day keeps its primary and never a merged day's own", () => {
+      const a = A("s5", "s4", COV("s3"));
+      assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4", COV("s3"))), true);
+      assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4")), false, "a cover set is a change");
+      assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4", COV("s6"))), false, "another cover");
+      assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4", COV("s3", "07:00", "16:00"))), false, "other hours");
+      assert.strictEqual(H.sameDayAssignment(D, A("s5", "s4", COV("s4")), A("s5", "s4")), true, "the backup named as the cover is no cover");
+      assert.deepStrictEqual([419, 420, 600, 1019, 1020, 1380, null, undefined, "600"].map(m => H.dayPrimaryAt(a, m)), ["s5", "s3", "s3", "s3", "s5", "s5", "s5", "s5", "s5"]);
+      assert.deepStrictEqual([H.dayPrimaryAt(A("s5", "s4"), 600), H.dayPrimaryAt(A(null, null, { externalCover: "Atwell" }), 600), H.dayPrimaryAt(null, 600), H.dayPrimaryAt(A(null, "s4"), 600)], ["s5", "ext:Atwell", null, null]);
+      const cur = A("s5", "s4", Object.assign({ backupLocked: true }, COV("s3", "08:00", "16:00")));
+      const kept = A("s5", "s2");
+      assert.strictEqual(H.dayCoverCarry(cur, kept), kept, "changed in place");
+      assert.deepStrictEqual(kept, A("s5", "s2", COV("s3", "08:00", "16:00")), "the same primary: the cover on file stands");
+      assert.deepStrictEqual(H.dayCoverCarry(cur, A("s1", "s4")), A("s1", "s4"), "the primary changed: no cover");
+      assert.deepStrictEqual(H.dayCoverCarry(cur, A("s5", "s4", COV("s6"))), A("s5", "s4", COV("s3", "08:00", "16:00")), "a merged day's own cover is never taken - the one on file is");
+      assert.deepStrictEqual(H.dayCoverCarry(A("s5", "s4"), A("s5", "s4", COV("s6"))), A("s5", "s4"), "nothing on file: a merged day's own cover keys are removed");
+      assert.deepStrictEqual(H.dayCoverCarry(null, A("s5", "s4", COV("s6"))), A("s5", "s4"), "no row on file");
+      assert.deepStrictEqual(H.dayCoverCarry(cur, A("s5", "s3", { backupLocked: false })), A("s5", "s4", Object.assign({ backupLocked: true }, COV("s3", "08:00", "16:00"))), "a merge that names the cover as the backup keeps the backup (and its lock) on file");
+      assert.deepStrictEqual(H.dayCoverCarry(A("s5", null, COV("s3")), A("s5", "s3", { backupLocked: true })), A("s5", null, Object.assign({ backupLocked: false }, COV("s3"))), "...an open backup on file stays open and unlocked");
+      assert.deepStrictEqual([H.dayCoverCarry(cur, null), H.dayCoverCarry(cur, undefined)], [null, undefined]);
+    });
+    check("P43 model: the D line in words - diffScheduleDays lists a cover set / cleared / handed on / re-timed as ONE change of role 'dayCover' between the primary and the backup; formatDayChange, describePublishDiff and the stale-preview text print it; a schedule without covers diffs exactly as before", () => {
+      const before = { "2026-12-07": A("s5", "s4"), "2026-12-08": A("s5", "s4", COV("s3")), "2026-12-09": A("s5", "s4", COV("s3")), "2026-12-10": A("s5", "s1", COV("s3")), "2026-12-11": A("s5", "s4", COV("s3")) };
+      const after = { "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4"), "2026-12-09": A("s5", "s4", COV("s3", "08:00", "16:00")), "2026-12-10": A("s2", "s6", Object.assign({ primaryLocked: true, note: "swap" }, COV("s6"))), "2026-12-11": A("s5", "s4", COV("s3")) };
+      const d = H.diffScheduleDays(before, after);
+      assert.deepStrictEqual(d, [
+        { day: "2026-12-07", role: "dayCover", from: null, to: "s3", fromHours: null, toHours: "7a-5p" },
+        { day: "2026-12-08", role: "dayCover", from: "s3", to: null, fromHours: "7a-5p", toHours: null },
+        { day: "2026-12-09", role: "dayCover", from: "s3", to: "s3", fromHours: "7a-5p", toHours: "8a-4p" },
+        { day: "2026-12-10", role: "primary", from: "s5", to: "s2" },
+        { day: "2026-12-10", role: "dayCover", from: "s3", to: null, fromHours: "7a-5p", toHours: null },
+        { day: "2026-12-10", role: "backup", from: "s1", to: "s6" },
+        { day: "2026-12-10", role: "lock", from: "", to: "P" },
+        { day: "2026-12-10", role: "note", from: null, to: "swap" },
+      ]);
+      assert.deepStrictEqual(d.map(c => H.formatDayChange(c, nameOf)), ["12/7 D none -> Acton 7a-5p", "12/8 D Acton 7a-5p -> none", "12/9 D Acton 7a-5p -> Acton 8a-4p", "12/10 P Fierce -> Burchett", "12/10 D Acton 7a-5p -> none", "12/10 B Khan -> Sarkar", "12/10 lock unlocked -> primary locked", '12/10 note (none) -> "swap"']);
+      assert.deepStrictEqual(H.describePublishDiff(d.slice(0, 2), nameOf), [{ key: "2026-12", label: "December 2026", lines: ["12/7 D none -> Acton 7a-5p", "12/8 D Acton 7a-5p -> none"] }]);
+      assert.strictEqual(H.formatDayChange({ day: "2026-12-07", role: "dayCover", from: null, to: "s3", toHours: null }, nameOf), "12/7 D none -> Acton", "hours missing: the name alone");
+      const strip = (s) => { const o = {}; Object.keys(s).forEach(k => { const x = Object.assign({}, s[k]); delete x.dayCover; delete x.dayCoverStart; delete x.dayCoverEnd; o[k] = x; }); return o; };
+      assert.deepStrictEqual(H.diffScheduleDays(strip(before), strip(after)), d.filter(c => c.role !== "dayCover"), "without covers: the same changes less the D ones, each in the four-key shape it always had");
+      assert.strictEqual(H.suStaleDayChange({ before: before["2026-12-10"], now: after["2026-12-10"] }, nameOf), "P Fierce -> Burchett, D Acton 7a-5p -> none, B Khan -> Sarkar");
+      assert.strictEqual(H.suStaleDayChange({ before: before["2026-12-07"], now: after["2026-12-07"] }, nameOf), "D none -> Acton 7a-5p");
+    });
+    check("P43 model: suDayCoverFate says what a merge does with every cover on file (kept while the merged day still carries it; dropped with the merged day's primary named); officePublishChange sends a cover change as a 'primary' item of display strings (the deployed function drops any other role); vacConflictText words a covered day", () => {
+      const cur = { "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4", COV("s3", "08:00", "16:00")), "2026-12-09": A("s5", "s4"), "2026-12-10": A("s5", "s4", COV("s3")), "2026-12-11": A("s5", "s4", COV("s3")) };
+      const next = { "2026-12-07": A("s5", "s2", COV("s3")), "2026-12-08": A("s1", "s4"), "2026-12-09": A("s5", "s4"), "2026-12-10": A(null, "s4"), "2026-12-11": A("s5", "s4", COV("s6")) };
+      const fate = H.suDayCoverFate(cur, next);
+      assert.deepStrictEqual(fate, { kept: [{ day: "2026-12-07", id: "s3", hours: "7a-5p", primary: "s5" }], dropped: [{ day: "2026-12-08", id: "s3", hours: "8a-4p", primary: "s5", to: "s1" }, { day: "2026-12-10", id: "s3", hours: "7a-5p", primary: "s5", to: null }, { day: "2026-12-11", id: "s3", hours: "7a-5p", primary: "s5", to: "s5" }] });
+      assert.deepStrictEqual(H.suDayCoverFate(cur, next, ["2026-12-08", "2026-12-07"]), { kept: [fate.kept[0]], dropped: [fate.dropped[0]] }, "the days a merge touches, in date order");
+      assert.deepStrictEqual([H.suDayCoverFate(null, next), H.suDayCoverFate(cur, null), H.suDayCoverFate(cur, {})], [{ kept: [], dropped: [] }, { kept: [], dropped: [] }, { kept: [], dropped: [] }]);
+      assert.deepStrictEqual([H.suDayCoverFateText(fate.dropped[0], nameOf), H.suDayCoverFateText(null, nameOf)], ["12/8 Acton 8a-4p (for Fierce)", ""]);
+      const P = { day: "2026-12-10", role: "primary", from: "s5", to: "s2" };
+      assert.deepStrictEqual(H.officePublishChange(P, nameOf, null, null), { day: "2026-12-10", role: "primary", from: "s5", to: "s2", from_name: "Fierce", to_name: "Burchett", text: "12/10 P Fierce -> Burchett" });
+      const setC = { day: "2026-12-07", role: "dayCover", from: null, to: "s3", fromHours: null, toHours: "7a-5p" };
+      assert.deepStrictEqual(H.officePublishChange(setC, nameOf, A("s5", "s4"), A("s5", "s4", COV("s3"))), { day: "2026-12-07", role: "primary", from: "no day cover", to: "Acton 7a-5p (day cover), then Fierce", from_name: "no day cover", to_name: "Acton 7a-5p (day cover), then Fierce", text: "12/7 D none -> Acton 7a-5p" });
+      const offC = { day: "2026-12-10", role: "dayCover", from: "s3", to: null, fromHours: "7a-5p", toHours: null };
+      const off = H.officePublishChange(offC, nameOf, A("s5", "s1", COV("s3")), A("s2", "s6"));
+      assert.deepStrictEqual([off.role, off.from, off.to, off.text], ["primary", "Acton 7a-5p (day cover), then Fierce", "no day cover", "12/10 D Acton 7a-5p -> none"], "each side names the primary who keeps the rest of the shift ON THAT SIDE");
+      assert.strictEqual(H.officePublishChange({ day: "2026-12-09", role: "dayCover", from: "s3", to: "s3", fromHours: "7a-5p", toHours: "8a-4p" }, nameOf, null, undefined).to, "Acton 8a-4p (day cover)", "no row handed in: the cover and its hours, no 'then'");
+      assert.deepStrictEqual([H.officePublishChange(null, nameOf), H.officePublishChange("x", nameOf)], [null, null]);
+      [setC, offC, P].forEach(c => assert.ok(["primary", "backup"].includes(H.officePublishChange(c, nameOf, null, null).role), "never a role the deployed function drops"));
+      assert.ok(!/^s\d$/.test(H.officePublishChange(setC, nameOf, null, null).to), "a display string, not a roster id");
+      assert.strictEqual(H.vacConflictText("Khan", [{ day: "2026-12-08", role: "primary" }, { day: "2026-12-09", role: "backup" }]), "Khan is on call 12/8 (primary), 12/9 (backup) - trade those shifts before entering this vacation.", "no cover listed: the sentence it always was");
+      assert.strictEqual(H.vacConflictText("Khan", [{ day: "2026-12-09", role: "dayCover" }]), "Khan is on call 12/9 (day cover) - ask the scheduler to change the day cover before entering this vacation.");
+      assert.strictEqual(H.vacConflictText("Khan", [{ day: "2026-12-08", role: "primary" }, { day: "2026-12-09", role: "dayCover" }, null, {}]), "Khan is on call 12/8 (primary), 12/9 (day cover) - trade those shifts (a day cover is changed by the scheduler) before entering this vacation.");
+    });
+    check("P43 model: who is on call NOW follows the day part - onCallNow adds cover / nextCover (each with a phase) only for a row that has a day cover; onCallPrimaryNow, the call line, Share today, group call and the surgeon's own line read it", () => {
+      const at = (local) => Date.parse(local + ":00-06:00"); // Central in December (CST)
+      const S = { "2026-12-06": A("s2", "s1"), "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4", COV("s3", "09:00", "15:00")), "2026-12-09": A("s5", "s4", COV("s3", "07:00", "19:00")), "2026-12-12": A("s5", "s4", COV("s3")) };
+      const v = (local) => H.onCallNow(S, at(local));
+      const early = v("2026-12-07T06:30");
+      assert.deepStrictEqual([early.shiftDay, early.calendarDay, early.beforeHandoff, "cover" in early], ["2026-12-06", "2026-12-07", true, false], "before 07:00 the shift on is Sunday's - it has no cover, so no cover key");
+      assert.deepStrictEqual(early.nextCover, { id: "s3", start: "07:00", end: "17:00", hours: "7a-5p", phase: "during" }, "from 07:00: the day part starts with the shift");
+      assert.strictEqual(H.onCallPrimaryNow(early), "s2");
+      const phases = [["2026-12-07T07:00", "during", "s3"], ["2026-12-07T16:59", "during", "s3"], ["2026-12-07T17:00", "after", "s5"], ["2026-12-07T23:30", "after", "s5"], ["2026-12-08T01:00", "after", "s5"], ["2026-12-08T07:00", "before", "s5"], ["2026-12-08T09:00", "during", "s3"], ["2026-12-08T15:00", "after", "s5"]];
+      phases.forEach(([t, phase, who]) => { const x = v(t); assert.deepStrictEqual([x.cover && x.cover.phase, H.onCallPrimaryNow(x)], [phase, who], t); });
+      const night = v("2026-12-08T01:00");
+      assert.deepStrictEqual([night.shiftDay, night.cover.hours, night.nextCover], ["2026-12-07", "7a-5p", { id: "s3", start: "09:00", end: "15:00", hours: "9a-3p", phase: "before" }], "after midnight: Monday's day part is over; Tuesday's starts after the handoff");
+      const plain = H.onCallNow({ "2026-12-07": A("s5", "s4") }, at("2026-12-07T08:00"));
+      assert.deepStrictEqual(["cover" in plain, "nextCover" in plain, H.onCallPrimaryNow(plain)], [false, false, "s5"], "a day without a cover: the view it always was");
+      assert.deepStrictEqual([H.onCallPrimaryNow(null), H.onCallPrimaryNow({ current: A(null, null, { externalCover: "Atwell" }) })], [null, "ext:Atwell"]);
+      // the call line and Share today
+      const mon = v("2026-12-07T08:00"), tueEarly = v("2026-12-08T08:00"), monEve = v("2026-12-07T18:00");
+      assert.strictEqual(H.onCallPrimaryText(mon.current, mon.cover, nameOf), "Acton (day cover until 5p, then Fierce)");
+      assert.strictEqual(H.onCallPrimaryText(tueEarly.current, tueEarly.cover, nameOf), "Fierce (Acton covers 9a-3p)");
+      assert.strictEqual(H.onCallPrimaryText(monEve.current, monEve.cover, nameOf), "Fierce");
+      assert.strictEqual(H.onCallPrimaryText(mon.current, undefined, nameOf), "Fierce");
+      assert.strictEqual(H.onCallNowMsg(mon, nameOf, true, true), "Silvis call now (until 07:00 Tue): P Acton (day cover until 5p, then Fierce) / B Philip");
+      assert.strictEqual(H.onCallNowMsg(early, nameOf, true, true), "Silvis call now (until 07:00 Mon): P Burchett / B Khan; from 07:00: P Acton (day cover until 5p, then Fierce) / B Philip");
+      assert.strictEqual(H.onCallNowMsg(monEve, nameOf, true, true), "Silvis call now (until 07:00 Tue): P Fierce / B Philip");
+      // group call: whoever is on primary call at that time
+      const g = (local) => H.groupCallNow(S, at(local), {});
+      const own = g("2026-12-07T08:00");
+      assert.deepStrictEqual([own.mode, own.day, own.until, own.holder], ["own", "2026-12-07", "17:00", "s5"], "a weekday morning: own patients until 5 PM; from then the primary - the day part ends at 5p");
+      assert.deepStrictEqual([g("2026-12-09T08:00").mode, g("2026-12-09T08:00").holder], ["own", "s3"], "a cover still on at 5 PM takes group call from then");
+      assert.deepStrictEqual([g("2026-12-09T18:00").mode, g("2026-12-09T18:00").holder, g("2026-12-09T19:00").holder], ["group", "s3", "s5"]);
+      assert.deepStrictEqual([g("2026-12-12T10:00").mode, g("2026-12-12T10:00").holder, g("2026-12-12T17:00").holder, g("2026-12-13T03:00").holder], ["group", "s3", "s5", "s5"], "a Saturday: the cover inside its hours, the primary after - and through the night");
+      // the surgeon's own line
+      const up3 = [{ day: "2026-12-07", role: "dayCover", hours: "7a-5p" }, { day: "2026-12-08", role: "dayCover", hours: "9a-3p" }];
+      const up5 = [{ day: "2026-12-07", role: "primary" }, { day: "2026-12-08", role: "primary" }];
+      const line = (view, me, up) => { const l = H.myNextCallLine(view, me, up, "2027-01-03"); return [l.kind, l.role, l.text]; };
+      assert.deepStrictEqual(line(mon, "s3", up3), ["now", "dayCover", "You're on call now (day cover until 5p) - next: Day cover Tue 12/8 9a-3p (tomorrow)"]);
+      assert.deepStrictEqual(line(mon, "s5", up5), ["now", "primary", "You're on call from 5p (the day cover is on until then) - next: Primary Tue 12/8 (tomorrow)"]);
+      assert.deepStrictEqual(line(monEve, "s3", up3), ["next", "dayCover", "Your next call: Day cover Tue 12/8 9a-3p (tomorrow)"], "after the day part the cover is off call");
+      assert.deepStrictEqual(line(monEve, "s5", up5), ["now", "primary", "You're on call now - next: Primary Tue 12/8 (tomorrow)"]);
+      assert.deepStrictEqual(line(tueEarly, "s3", up3), ["next", "dayCover", "Your next call: Day cover Tue 12/8 9a-3p (today)"], "before the day part starts: his next call is today's cover");
+      assert.deepStrictEqual(line(tueEarly, "s5", up5), ["now", "primary", "You're on call now (a day cover is on 9a-3p) - no later call published through 1/3"]);
+      assert.deepStrictEqual(line(early, "s3", up3), ["next", "dayCover", "Your next call: Day cover Mon 12/7 7a-5p (today)"], "before 07:00 a day he covers today reads 'today' - a cover has its own hours, never 'from 07:00'");
+    });
+    check("P43 Mine (lifted and run): upcomingDaysOf lists a day he COVERS as role 'dayCover' with its hours and the primary who keeps the night - beside his primary and backup days, from today on; it is no slot (never locked)", () => {
+      const u0 = src.indexOf("  const upcomingDaysOf = (pid, horizonDays) => {"), u1 = src.indexOf("  // Prompt 16 B6 review: the stored from/to names", u0);
+      assert.ok(u0 > 0 && u1 > u0, "upcomingDaysOf is where the test expects it");
+      const S = { "2026-12-05": A("s5", "s4", COV("s3")), "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s3", "s4", { primaryLocked: true }), "2026-12-09": A("s5", "s3"), "2026-12-10": A("s5", "s4", COV("s6", "09:00", "15:00")), "2026-12-20": A("s2", "s1", COV("s3", "08:00", "12:00")) };
+      const up = new Function("schedule", "todayStr", "fmt", "addD", "parse", "dayCoverOf", "dayCoverHoursLabel", "dayHolder", src.slice(u0, u1) + "\nreturn upcomingDaysOf;")(S, "2026-12-06", H.fmt, H.addD, H.parse, H.dayCoverOf, H.dayCoverHoursLabel, H.dayHolder);
+      const brief = (l) => l.map(x => [x.day, x.role, x.hours || null, x.other, x.locked]);
+      assert.deepStrictEqual(brief(up("s3", null)), [["2026-12-07", "dayCover", "7a-5p", "s5", false], ["2026-12-08", "primary", null, "s4", true], ["2026-12-09", "backup", null, "s5", false], ["2026-12-20", "dayCover", "8a-12p", "s2", false]]);
+      assert.strictEqual(up("s3", null)[0].a, S["2026-12-07"], "the row itself rides along");
+      assert.deepStrictEqual(brief(up("s3", 3)), brief(up("s3", null)).slice(0, 3), "the horizon applies to a covered day like any other");
+      assert.deepStrictEqual(brief(up("s5", null)).map(x => x[1]), ["primary", "primary", "primary"], "the primary of a covered day still holds it");
+      assert.deepStrictEqual(brief(up("s6", null)), [["2026-12-10", "dayCover", "9a-3p", "s5", false]]);
+      assert.deepStrictEqual([up(null, null), up("s9", null)], [[], []]);
+    });
+    await acheck43("P43 readiness (lifted and run): loadScheduleDays reports the day-cover columns from the rows it read - true when a row carries day_cover_id (null included), false when none does, and nothing at all from a read of zero rows; a row's cover reaches the map", async () => {
+      const l0 = src.indexOf("  const loadScheduleDays = async () => {"), l1 = src.indexOf("  const adoptLoadedDays = (loadedDays) => {", l0);
+      assert.ok(l0 > 0 && l1 > l0, "loadScheduleDays is where the test expects it");
+      const run = async (rows) => {
+        const said = [];
+        const load = new Function("fetch", "SUPABASE_URL", "DAY_PAGE", "dbReadHeaders", "dayRowToAssignment", "setDayCoverReady", "everHadRealDataRef", src.slice(l0, l1) + "\nreturn loadScheduleDays;")(async () => resp(200, rows), "https://x.supabase.co", 1000, () => ({}), H.dayRowToAssignment, (v) => said.push(v), { current: false });
+        return { out: await load(), said };
+      };
+      const row = (day, extra) => Object.assign({ day, primary_id: "s5", backup_id: "s4", primary_locked: false, backup_locked: false, source: "manual", external_cover: null, note: null, version: 2 }, extra || {});
+      const old = await run([row("2026-12-07"), row("2026-12-08")]);
+      assert.deepStrictEqual(old.said, [false], "rows without the columns: not ready (revision ad is not applied)");
+      const fresh = await run([row("2026-12-07", { day_cover_id: null, day_cover_start: null, day_cover_end: null }), row("2026-12-08", { day_cover_id: "s3", day_cover_start: "07:00:00", day_cover_end: "17:00:00" })]);
+      assert.deepStrictEqual(fresh.said, [true], "the columns are there");
+      assert.deepStrictEqual((await run([row("2026-12-07", { day_cover_id: null, day_cover_start: null, day_cover_end: null })])).said, [true], "...and a table where no day has a cover yet is ready too: the column's presence counts, not its value");
+      assert.deepStrictEqual([H.dayCoverOf(fresh.out.sched["2026-12-07"]), H.dayCoverOf(fresh.out.sched["2026-12-08"]), fresh.out.vers["2026-12-08"], fresh.out.count], [null, { id: "s3", start: "07:00", end: "17:00" }, 2, 2]);
+      assert.deepStrictEqual((await run([])).said, [], "a read of zero rows says nothing - the flag stays as it was");
+    });
+
+    // The sync, lifted verbatim (the app-safety-2 harness's pattern) with stubs that record every write.
+    const syncSrc = src.slice(src.indexOf("  const syncScheduleDays = (nextSchedule, opts) => {"), src.indexOf("  const scheduleDaySyncRetry = () => {"));
+    const mkSync = (last, vers, patchImpl, fresh) => {
+      const st = { patches: [], posts: [], toasts: [], reloads: 0, retries: 0 };
+      const lastSyncRef = ref(JSON.parse(JSON.stringify(last))), dayVersionsRef = ref(Object.assign({}, vers)), scheduleRef = ref(JSON.parse(JSON.stringify(last)));
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef", "daysReadTripped", "lastDaysCountRef"];
+      const fns = new Function(...params, syncSrc + "\nreturn { syncScheduleDays };")(
+        ref(false), ref(0), ref(Promise.resolve()), lastSyncRef, dayVersionsRef, scheduleRef, H.scheduleWipeCheck, H.sameDayAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
+        async (row) => { st.posts.push(JSON.parse(JSON.stringify(row))); return { version: 1 }; },
+        async (row, ver) => { st.patches.push({ row: JSON.parse(JSON.stringify(row)), ver }); return patchImpl ? patchImpl(row, ver, st.patches.length) : { version: ver + 1 }; },
+        async () => null, () => {}, () => {}, (m) => st.toasts.push(m), () => { st.retries++; },
+        async () => { st.reloads++; return fresh || { sched: {}, vers: {}, count: 0 }; }, (s) => { st.adopted = s; }, { person_id: "s1" }, null, (status) => "write failed " + status, () => 0, () => {}, { warn: () => {} }, { sessionExpired: false },
+        H.undoNoteWrite, ref([]), () => {}, ref(0), ref(null), () => {}, ref(null), () => false, ref(0));
+      return { syncScheduleDays: fns.syncScheduleDays, st, lastSyncRef, dayVersionsRef };
+    };
+    await acheck43("P43 sync (lifted and run): a new primary on a covered day with the cover named again goes out as TWO compare-and-swap writes - the primary with the three cover columns null against the version on file, then the cover against the version the first set; the map and the version follow both", async () => {
+      const prevA = A("s5", "s4", COV("s3")), nextA = A("s1", "s4", COV("s3"));
+      const t = mkSync({ [D]: prevA }, { [D]: 4 });
+      const r = await t.syncScheduleDays({ [D]: nextA });
+      assert.deepStrictEqual(r, { ok: true, changed: 1 }, JSON.stringify(r));
+      assert.deepStrictEqual(t.st.patches.map(p => [p.ver, p.row.primary_id, p.row.day_cover_id, p.row.day_cover_start, p.row.day_cover_end]), [[4, "s1", null, null, null], [5, "s1", "s3", "07:00", "17:00"]]);
+      assert.deepStrictEqual(t.st.patches.map(p => keys(p.row)), [ELEVEN, ELEVEN]);
+      assert.deepStrictEqual([t.dayVersionsRef.current[D], t.st.posts.length], [6, 0]);
+      assert.deepStrictEqual(t.lastSyncRef.current[D], nextA, "persisted: the whole assignment");
+    });
+    await acheck43("P43 sync (lifted and run): when the SECOND write fails, only the first is marked persisted - the new primary with no cover - and the next run sends the cover alone from there (one write, against the version the first left); a conflict on the second reloads the table", async () => {
+      const prevA = A("s5", "s4", COV("s3")), nextA = A("s1", "s4", COV("s3"));
+      const t = mkSync({ [D]: prevA }, { [D]: 4 }, (row, ver, n) => n === 2 ? { error: "boom", status: 500 } : { version: ver + 1 });
+      const r = await t.syncScheduleDays({ [D]: nextA });
+      assert.deepStrictEqual([r.ok, r.failed], [false, 1], JSON.stringify(r));
+      assert.deepStrictEqual(t.lastSyncRef.current[D], A("s1", "s4"), "on file after the first write: the new primary, no cover - never a cover the table does not hold");
+      assert.strictEqual(t.dayVersionsRef.current[D], 5);
+      assert.strictEqual(t.st.retries, 1, "the backoff retry is armed");
+      const r2 = await t.syncScheduleDays({ [D]: nextA });
+      assert.deepStrictEqual(r2, { ok: true, changed: 1 }, JSON.stringify(r2));
+      assert.deepStrictEqual(t.st.patches.slice(2).map(p => [p.ver, p.row.primary_id, p.row.day_cover_id]), [[5, "s1", "s3"]], "the retry: the cover alone - the primary no longer moves, so one write");
+      assert.deepStrictEqual([t.dayVersionsRef.current[D], t.lastSyncRef.current[D]], [6, nextA]);
+      const freshTable = { sched: { [D]: A("s1", "s2") }, vers: { [D]: 9 }, count: 1 };
+      const c = mkSync({ [D]: prevA }, { [D]: 4 }, (row, ver, n) => n === 2 ? { conflict: true } : { version: ver + 1 }, freshTable);
+      const rc = await c.syncScheduleDays({ [D]: nextA });
+      assert.deepStrictEqual([rc.ok, rc.conflict, c.st.patches.length, c.st.reloads], [false, true, 2, 1], JSON.stringify(rc));
+      assert.deepStrictEqual([c.lastSyncRef.current[D], c.dayVersionsRef.current[D]], [A("s1", "s2"), 9], "the table's row and version are adopted");
+    });
+    await acheck43("P43 sync (lifted and run): every other change is ONE write - a cover set or re-timed names the three columns, a cover cleared (or lost with its primary) sends them null, and a day without a cover on either side sends the eight keys it always did, PATCH and POST alike - nothing names a column a database without revision ad lacks", async () => {
+      const t = mkSync({ "2026-12-07": A("s5", "s4"), "2026-12-08": A("s5", "s4", COV("s3")), "2026-12-09": A("s5", "s4", COV("s3")), "2026-12-10": A("s5", "s4"), "2026-12-11": A("s5", "s4", COV("s3")) }, { "2026-12-07": 1, "2026-12-08": 2, "2026-12-09": 3, "2026-12-10": 4, "2026-12-11": 5 });
+      const r = await t.syncScheduleDays({ "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4"), "2026-12-09": A("s5", "s4", COV("s3", "08:00", "16:00")), "2026-12-10": A("s5", "s2"), "2026-12-11": A("s2", "s4"), "2026-12-12": A("s6", "s4"), "2026-12-13": A("s6", "s4", COV("s1")) });
+      assert.deepStrictEqual(r, { ok: true, changed: 7 }, JSON.stringify(r));
+      assert.deepStrictEqual(t.st.patches.map(p => [p.row.day, p.ver, keys(p.row) === ELEVEN ? [p.row.day_cover_id, p.row.day_cover_start, p.row.day_cover_end] : keys(p.row)]), [
+        ["2026-12-07", 1, ["s3", "07:00", "17:00"]], ["2026-12-08", 2, [null, null, null]], ["2026-12-09", 3, ["s3", "08:00", "16:00"]], ["2026-12-10", 4, EIGHT], ["2026-12-11", 5, [null, null, null]]]);
+      assert.deepStrictEqual(t.st.posts.map(p => [p.day, keys(p) === ELEVEN ? p.day_cover_id : keys(p)]), [["2026-12-12", EIGHT], ["2026-12-13", "s1"]]);
+    });
+
+    // The page-close flush's days loop, lifted verbatim and run against a fetch that records every request.
+    const fl = src.slice(src.indexOf("flushRef.current = (source) => {"), src.indexOf("const onVisibilityChange = () => {"));
+    const f0 = fl.indexOf("          let sent = 0;"), f1 = fl.indexOf("          if (sent) console.warn(", f0);
+    const runFlush = async (base, cur, vers, fetchImpl) => {
+      if (!(f0 > 0 && f1 > f0)) throw new Error("the keepalive flush's days loop ('let sent = 0;' .. 'if (sent) console.warn(') is not where the test expects it");
+      const st = { calls: [], warns: [], pendingSaveRef: ref(null), payload: { schedule: cur } };
+      const hdrs = { "Content-Type": "application/json", apikey: "anon", Authorization: "Bearer t" };
+      const fetchRec = (url, init) => { st.calls.push({ url: String(url), method: init.method, keepalive: init.keepalive, prefer: init.headers.Prefer, body: JSON.parse(init.body) }); return fetchImpl(st.calls.length); };
+      st.sent = new Function("base", "cur", "payload", "source", "sameAssignment", "dayVersionsRef", "dayCoverWriteSteps", "emptyDayAssignment", "pendingSaveRef", "fetch", "SUPABASE_URL", "hdrs", "dayHdrs", "by", "ts", "console", fl.slice(f0, f1) + "\nreturn sent;")(
+        base, cur, st.payload, "pagehide", H.sameDayAssignment, ref(vers), H.dayCoverWriteSteps, H.emptyDayAssignment, st.pendingSaveRef, fetchRec, "https://x.supabase.co", hdrs, Object.assign({}, hdrs, { Prefer: "return=minimal" }), "s1", "2026-12-04T03:00:00.000Z", { warn: (...a) => st.warns.push(a.join(" ")) });
+      for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+      return st;
+    };
+    await acheck43("P43 page-close flush (lifted and run): the two-step day goes out as two keepalive compare-and-swap PATCHes - the first (the new primary, the cover columns null) is READ back (Prefer return=representation) and only when it answers exactly one row does the second (the cover) follow, against the version the first left; the payload stays armed", async () => {
+      const base = { [D]: A("s5", "s4", COV("s3")) }, cur = { [D]: A("s1", "s4", COV("s3")) };
+      const URL0 = "https://x.supabase.co/rest/v1/schedule_days?day=eq." + D + "&version=eq.";
+      const TS = "2026-12-04T03:00:00.000Z";
+      const ok = await runFlush(base, cur, { [D]: 4 }, async (n) => n === 1 ? resp(200, [{ day: D, version: 5 }]) : resp(204, ""));
+      assert.strictEqual(ok.sent, 1, "one day");
+      assert.deepStrictEqual(ok.calls.map(c => [c.url, c.method, c.keepalive, c.prefer]), [[URL0 + "4", "PATCH", true, "return=representation"], [URL0 + "5", "PATCH", true, "return=minimal"]]);
+      assert.deepStrictEqual(ok.calls[0].body, { day: D, primary_id: "s1", backup_id: "s4", primary_locked: false, backup_locked: false, source: null, external_cover: null, note: null, day_cover_id: null, day_cover_start: null, day_cover_end: null, version: 5, updated_by: "s1", updated_at: TS });
+      assert.deepStrictEqual(ok.calls[1].body, { day: D, primary_id: "s1", backup_id: "s4", primary_locked: false, backup_locked: false, source: null, external_cover: null, note: null, day_cover_id: "s3", day_cover_start: "07:00", day_cover_end: "17:00", version: 6, updated_by: "s1", updated_at: TS });
+      assert.strictEqual(ok.pendingSaveRef.current, ok.payload, "armed either way: a page that lives re-syncs the day");
+      assert.deepStrictEqual(ok.warns, []);
+      // the first write matched no row (the day moved under this session): nothing more is sent
+      const miss = await runFlush(base, cur, { [D]: 4 }, async () => resp(200, []));
+      assert.deepStrictEqual([miss.calls.length, miss.pendingSaveRef.current === miss.payload], [1, true], "a compare-and-swap miss sends no second write");
+      // ... refused, or never sent
+      const refused = await runFlush(base, cur, { [D]: 4 }, async () => resp(409, { message: "conflict" }));
+      assert.deepStrictEqual([refused.calls.length, refused.pendingSaveRef.current === refused.payload, refused.warns.some(w => w.includes("rejected with HTTP 409"))], [1, true, true]);
+      const offline = await runFlush(base, cur, { [D]: 4 }, () => Promise.reject(new Error("offline")));
+      assert.deepStrictEqual([offline.calls.length, offline.pendingSaveRef.current === offline.payload, offline.warns.some(w => w.includes("not sent"))], [1, true, true]);
+      // the second write refused: said, and still armed
+      const half = await runFlush(base, cur, { [D]: 4 }, async (n) => n === 1 ? resp(200, [{ day: D, version: 5 }]) : resp(500, "boom"));
+      assert.deepStrictEqual([half.calls.length, half.pendingSaveRef.current === half.payload, half.warns.some(w => w.includes("rejected with HTTP 500"))], [2, true, true]);
+    });
+    await acheck43("P43 page-close flush (lifted and run): every other day is the ONE write it always was - a known version PATCHes with return=minimal (the cover columns only when the day has a cover, or null when the persisted row had one), an unseen day POSTs at version 1, an unchanged day sends nothing; a landed write leaves the payload released", async () => {
+      const base = { "2026-12-07": A("s5", "s4"), "2026-12-08": A("s5", "s4", COV("s3")), "2026-12-09": A("s5", "s4"), "2026-12-10": A("s5", "s4", COV("s3")) };
+      const cur = { "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4"), "2026-12-09": A("s5", "s2"), "2026-12-10": A("s5", "s4", COV("s3")), "2026-12-11": A("s6", "s4") };
+      const st = await runFlush(base, cur, { "2026-12-07": 1, "2026-12-08": 2, "2026-12-09": 3, "2026-12-10": 4 }, async () => resp(204, ""));
+      assert.strictEqual(st.sent, 4, "12/10 is unchanged");
+      const by = {}; st.calls.forEach(c => { by[c.body.day] = c; });
+      assert.deepStrictEqual(st.calls.map(c => c.prefer), ["return=minimal", "return=minimal", "return=minimal", "return=minimal"]);
+      assert.deepStrictEqual([by["2026-12-07"].method, by["2026-12-07"].url.split("?")[1], by["2026-12-07"].body.day_cover_id, by["2026-12-07"].body.version], ["PATCH", "day=eq.2026-12-07&version=eq.1", "s3", 2]);
+      assert.deepStrictEqual([by["2026-12-08"].body.day_cover_id, by["2026-12-08"].body.day_cover_start, by["2026-12-08"].body.day_cover_end, by["2026-12-08"].body.version], [null, null, null, 3]);
+      assert.strictEqual(keys(by["2026-12-09"].body), EIGHT + ",version,updated_by,updated_at", "no cover on either side: no cover column named");
+      assert.deepStrictEqual([by["2026-12-11"].method, by["2026-12-11"].url, keys(by["2026-12-11"].body), by["2026-12-11"].body.version], ["POST", "https://x.supabase.co/rest/v1/schedule_days", EIGHT + ",version,updated_by,updated_at", 1]);
+      assert.strictEqual(st.pendingSaveRef.current, null, "nothing re-armed");
+    });
+
+    // The review of 12/4 (lifted and run): a day edit is ONE write - saveDayEdit refuses the two-write shape; Clear schedule's
+    // covers; Setup's default hours; the day editor's pins (its JSX is exercised by the smoke's "P43 day cover" step).
+    const sde0 = src.indexOf("  const saveDayEdit = (day, next, meta) => {"), sde1 = src.indexOf("  // Land on the Propose card after a shortcut switched to Time off & Trades", sde0);
+    const NAMES43 = { s1: "Khan", s2: "Burchett", s3: "Acton", s4: "Philip", s5: "Fierce", s6: "Sarkar" };
+    const mkSave = (onScreen, onFile, ready) => {
+      if (!(sde0 > 0 && sde1 > sde0)) throw new Error("saveDayEdit is not where the test expects it");
+      const st = { toasts: [], set: [], audits: [], notes: [], mails: [], undo: 0 };
+      const schedule = { [D]: onScreen };
+      const params = ["isScheduler", "isPublicMode", "showToast", "refuseUnreadDay", "schedule", "emptyDayAssignment", "scheduleRef", "sameAssignment", "suStaleDayText", "nameOf", "dayCoverReady", "dayCoverProblem", "dayCoverClock", "lastSyncRef", "dayCoverWriteSteps", "fmtMD", "sMap", "pushUndo", "setSchedule", "diffScheduleDays", "formatDayChange", "logAudit", "assignmentToDayRow", "dayCoverOf", "dayCoverKey", "manualEditMsg", "userProfile", "mySurgeon", "addNotification", "sendEmailNotif", "console"];
+      const save = new Function(...params, src.slice(sde0, sde1) + "\nreturn saveDayEdit;")(
+        true, false, (m, k) => st.toasts.push([m, k]), () => false, schedule, H.emptyDayAssignment, ref(schedule), H.sameDayAssignment, H.suStaleDayText, (id) => NAMES43[id] || id, ready !== false, H.dayCoverProblem, H.dayCoverClock,
+        ref(onFile === undefined ? {} : { [D]: onFile }), H.dayCoverWriteSteps, H.fmtMD, {}, () => { st.undo++; }, (f) => st.set.push(typeof f === "function" ? f(schedule) : f), H.diffScheduleDays, H.formatDayChange,
+        (action, summary, detail) => { st.audits.push([action, summary, detail]); return Promise.resolve(true); }, H.assignmentToDayRow, H.dayCoverOf, H.dayCoverKey, H.manualEditMsg, { display_name: "Khan" }, "s1",
+        (kind, title, msg, data) => st.notes.push([kind, msg, data]), (kind, body, to) => st.mails.push([kind, body, to]), { warn: () => {} });
+      return { save, st };
+    };
+    const wrote43 = (st) => [st.set.length, st.undo, st.audits.length, st.notes.length, st.mails.length];
+    check("P43 review (lifted and run): saveDayEdit refuses a cover beside a NEW primary on a day whose row - as shown - carries a cover (it would go out as two writes): false, a toast, and nothing recorded, queued, audited or sent; the same change as two saves is two single writes, each telling its people", () => {
+      const hadCover = A("s5", "s4", COV("s3"));
+      const two = mkSave(hadCover, hadCover);
+      assert.strictEqual(two.save(D, A("s1", "s4", COV("s6", "08:00", "16:00"))), false);
+      assert.deepStrictEqual(two.st.toasts, [["Save the change of primary first, then set the day cover - nothing was saved.", "error"]]);
+      assert.deepStrictEqual(wrote43(two.st), [0, 0, 0, 0, 0], "nothing recorded or sent");
+      const same = mkSave(hadCover, hadCover);
+      assert.strictEqual(same.save(D, A("s1", "s4", COV("s3"))), false, "the cover re-stated beside the new primary is the same shape");
+      assert.deepStrictEqual(wrote43(same.st), [0, 0, 0, 0, 0]);
+      // save 1: the new primary alone - one write, the cover gone, the cover that left told like a holder
+      const one = mkSave(hadCover, hadCover);
+      assert.strictEqual(one.save(D, A("s1", "s4")), true);
+      const after1 = one.st.set[0][D];
+      assert.deepStrictEqual([after1.primary, H.dayCoverOf(after1), Object.prototype.hasOwnProperty.call(after1, "dayCover")], ["s1", null, false]);
+      assert.strictEqual(H.dayCoverWriteSteps(D, hadCover, after1).length, 1, "one write");
+      assert.deepStrictEqual([one.st.undo, one.st.audits[0][0], one.st.notes.length, one.st.mails.length], [1, "schedule.day_edit", 1, 1]);
+      assert.deepStrictEqual(one.st.notes[0][2].affected.slice().sort(), ["s1", "s3", "s4", "s5"]);
+      // save 2, once the first is on file: the cover for the new primary - one write
+      const second = mkSave(after1, after1);
+      assert.strictEqual(second.save(D, Object.assign({}, after1, COV("s6", "08:00", "16:00"))), true);
+      const after2 = second.st.set[0][D];
+      assert.deepStrictEqual([H.dayCoverOf(after2), H.dayCoverWriteSteps(D, after1, after2).length], [{ id: "s6", start: "08:00", end: "16:00" }, 1]);
+      assert.deepStrictEqual(second.st.notes[0][2].affected.slice().sort(), ["s1", "s4", "s6"]);
+      assert.ok(/ D /.test(second.st.notes[0][1]), "the notice carries the D line: " + second.st.notes[0][1]);
+    });
+    check("P43 review (lifted and run): while the change of primary is still being saved - the row as last WRITTEN still holds the old primary and his cover - saveDayEdit refuses the cover as well ('still being saved'); a day with no row on file, and another cover or other hours beside the SAME primary, save as one write; before the database update the cover is refused first, in its own words", () => {
+      const hadCover = A("s5", "s4", COV("s3")), moved = A("s1", "s4");
+      const wait = mkSave(moved, hadCover);
+      assert.strictEqual(wait.save(D, A("s1", "s4", COV("s6"))), false);
+      assert.deepStrictEqual(wait.st.toasts, [["The change of primary on 12/9 is still being saved - wait a moment, then save the day cover again. Nothing was saved.", "error"]]);
+      assert.deepStrictEqual(wrote43(wait.st), [0, 0, 0, 0, 0]);
+      const fresh = mkSave(moved, undefined);
+      assert.strictEqual(fresh.save(D, A("s1", "s4", COV("s6"))), true, "no row on file yet: nothing to compare with");
+      const swap = mkSave(hadCover, hadCover);
+      assert.strictEqual(swap.save(D, A("s5", "s4", COV("s6"))), true);
+      assert.deepStrictEqual([H.dayCoverWriteSteps(D, hadCover, swap.st.set[0][D]).length, swap.st.notes[0][2].affected.slice().sort()], [1, ["s3", "s4", "s5", "s6"]]);
+      const hours = mkSave(hadCover, hadCover);
+      assert.strictEqual(hours.save(D, A("s5", "s4", COV("s3", "08:00", "15:30"))), true);
+      assert.strictEqual(H.dayCoverWriteSteps(D, hadCover, hours.st.set[0][D]).length, 1);
+      const notReady = mkSave(moved, moved, false);
+      assert.strictEqual(notReady.save(D, A("s1", "s4", COV("s6"))), false);
+      assert.deepStrictEqual([notReady.st.toasts, wrote43(notReady.st)], [[["The day cover is available after the next database update - nothing was saved.", "error"]], [0, 0, 0, 0, 0]]);
+    });
+    check("P43 review (lifted and run): the first use - a cover set on a LOCKED, East-derived primary's day (the week of 12/7 as it is on file) is ONE write that keeps the primary and both locks, names the three columns and turns the row's source to manual like any hand edit; one day_edit audit row and no lock row; the cover is told beside the two holders; removing it is one write with three nulls, the locks kept", () => {
+      const derived = A("s5", "s4", { primaryLocked: true, backupLocked: true, source: "east-derived" });
+      const set = mkSave(derived, derived);
+      assert.strictEqual(set.save(D, Object.assign({}, derived, COV("s3"))), true);
+      assert.deepStrictEqual(set.st.toasts, [], "no refusal and no warning");
+      const withCover = set.st.set[0][D];
+      const steps = H.dayCoverWriteSteps(D, derived, withCover);
+      assert.strictEqual(steps.length, 1, "one write");
+      assert.deepStrictEqual(steps[0].row, { day: D, primary_id: "s5", backup_id: "s4", primary_locked: true, backup_locked: true, source: "manual", external_cover: null, note: null, day_cover_id: "s3", day_cover_start: "07:00", day_cover_end: "17:00" });
+      assert.deepStrictEqual(set.st.audits.map(a => a[0]), ["schedule.day_edit"], "one audit row - no schedule.lock (no lock changed), no override");
+      assert.strictEqual(set.st.audits[0][1], "12/9: 12/9 D none -> Acton 7a-5p");
+      assert.deepStrictEqual([set.st.notes.length, set.st.mails.length, set.st.notes[0][2].affected.slice().sort(), set.st.mails[0][2].slice().sort()], [1, 1, ["s3", "s4", "s5"], ["s3", "s4", "s5"]]);
+      // removing it: one write, the three columns null, the primary and the locks as they were
+      const clear = mkSave(withCover, withCover);
+      const bare = Object.assign({}, withCover); delete bare.dayCover; delete bare.dayCoverStart; delete bare.dayCoverEnd;
+      assert.strictEqual(clear.save(D, bare), true);
+      const cleared = H.dayCoverWriteSteps(D, withCover, clear.st.set[0][D]);
+      assert.strictEqual(cleared.length, 1);
+      assert.deepStrictEqual([cleared[0].row.primary_id, cleared[0].row.primary_locked, cleared[0].row.backup_locked, cleared[0].row.day_cover_id, cleared[0].row.day_cover_start, cleared[0].row.day_cover_end], ["s5", true, true, null, null, null]);
+      assert.deepStrictEqual([clear.st.audits.map(a => a[0]), clear.st.notes[0][2].affected.slice().sort()], [["schedule.day_edit"], ["s3", "s4", "s5"]], "the cover that left is told too");
+    });
+    await acheck43("P43 review (lifted and run): Clear schedule says how many day covers go with their primary, and a cleared day drops the three keys in memory too (no cover left on an open day); a locked primary keeps his cover; the day's write names the three columns null", async () => {
+      const c0 = src.indexOf("  const clearSchedule = async () => {"), c1 = src.indexOf("  // SETUP VIEW WRITE PATHS (Prompt 6 Slice E).", c0);
+      assert.ok(c0 > 0 && c1 > c0, "clearSchedule is where the test expects it");
+      const body = src.slice(c0, src.lastIndexOf("  // ====", c1));
+      const run = async (schedule, answer) => {
+        const st = { asked: [], set: [], synced: [], audits: [], toasts: [] };
+        const clear = new Function("isScheduler", "clearStart", "clearEnd", "schedule", "showToast", "dayCoverOf", "confirm", "fmtMD", "setSaveStatus", "snapshots", "pushUndo", "setSchedule", "scheduleRef", "noteSnapshotTaken", "intentionalScheduleWipeRef", "syncScheduleDays", "logAudit", "setTimeout", body + "\nreturn clearSchedule;")(
+          true, "2026-12-07", "2026-12-10", schedule, (m, k) => st.toasts.push([m, k]), H.dayCoverOf, (q) => { st.asked.push(q); return answer; }, H.fmtMD, () => {}, { capture: async () => ({ ok: true }) }, () => {}, (s) => st.set.push(s), ref(schedule), () => {}, ref(false),
+          async (s) => { st.synced.push(s); return { ok: true }; }, (...a) => st.audits.push(a), () => 0);
+        await clear();
+        return st;
+      };
+      const S = { "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4", Object.assign({ primaryLocked: true }, COV("s3"))), "2026-12-09": A("s2", "s1"), "2026-12-10": A("s5", "s4", COV("s6", "08:00", "16:00")), "2026-12-11": A("s5", "s4", COV("s3")) };
+      const no = await run(S, false);
+      assert.strictEqual(no.asked.length, 1);
+      assert.ok(no.asked[0].startsWith("Clear primary and backup on 4 day(s) from 12/7 to 12/10? Locked slots are kept. 2 day covers on those days go with the primary. Vacations and setup are untouched."), no.asked[0]);
+      assert.deepStrictEqual([no.set.length, no.synced.length], [0, 0], "declined: nothing changes");
+      const yes = await run(S, true);
+      const next = yes.set[0];
+      ["2026-12-07", "2026-12-10"].forEach(d => assert.deepStrictEqual([next[d].primary, next[d].backup, ["dayCover", "dayCoverStart", "dayCoverEnd"].filter(k => Object.prototype.hasOwnProperty.call(next[d], k))], [null, null, []], d + ": opened, and no cover key left behind"));
+      assert.deepStrictEqual([next["2026-12-08"].primary, next["2026-12-08"].backup, H.dayCoverOf(next["2026-12-08"])], ["s5", null, { id: "s3", start: "07:00", end: "17:00" }], "a locked primary keeps his cover");
+      assert.deepStrictEqual(H.dayCoverOf(next["2026-12-11"]), { id: "s3", start: "07:00", end: "17:00" }, "outside the range: untouched");
+      assert.deepStrictEqual(H.dayCoverWriteSteps("2026-12-07", S["2026-12-07"], next["2026-12-07"]).map(s => [s.row.primary_id, s.row.day_cover_id, s.row.day_cover_start, s.row.day_cover_end]), [[null, null, null, null]], "one write, the three columns null");
+      assert.deepStrictEqual([yes.synced.length, yes.audits.length, yes.audits[0][0]], [1, 1, "schedule.clear"]);
+      const one = await run({ "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-09": A("s2", "s1") }, false);
+      assert.ok(one.asked[0].includes(" Locked slots are kept. 1 day cover on those days goes with the primary. Vacations and setup are untouched."), one.asked[0]);
+      const none = await run({ "2026-12-07": A("s5", "s4"), "2026-12-09": A("s2", "s1") }, false);
+      assert.ok(none.asked[0].startsWith("Clear primary and backup on 2 day(s) from 12/7 to 12/10? Locked slots are kept. Vacations and setup are untouched."), none.asked[0]);
+    });
+    check("P43 review (lifted and run): Setup's default hours - with no groupRules.dayCover on file the first edit of ONE field writes BOTH (the other from the built-in default the field was showing), so the save is not refused for a missing half; with the pair on file each field is edited alone", () => {
+      const g0 = src.indexOf("  const setDayCoverDefault = (key, v) => {"), g1 = src.indexOf("  // Weight keys: the engine defaults plus any numeric extra", g0);
+      assert.ok(g0 > 0 && g1 > g0, "setDayCoverDefault is where the test expects it");
+      const run = (group, key, v) => {
+        const sets = [];
+        const gget = (p, dflt) => { let o = group; for (const k of p.split(".")) { if (!o || typeof o !== "object") return dflt; o = o[k]; } return o === undefined ? dflt : o; };
+        new Function("gget", "gset", "DAY_COVER_DEFAULTS", src.slice(g0, g1) + "\nreturn setDayCoverDefault;")(gget, (p, val) => sets.push([p, val]), H.DAY_COVER_DEFAULTS)(key, v);
+        return sets;
+      };
+      assert.deepStrictEqual(run({}, "end", "18:00"), [["dayCover", { start: "07:00", end: "18:00" }]]);
+      assert.deepStrictEqual(run({}, "start", "08:00"), [["dayCover", { start: "08:00", end: "17:00" }]]);
+      assert.deepStrictEqual(run({ dayCover: null }, "end", "18:00"), [["dayCover", { start: "07:00", end: "18:00" }]]);
+      assert.deepStrictEqual(run({}, "end", ""), [], "nothing on file and nothing typed: nothing written");
+      assert.deepStrictEqual(run({ dayCover: { start: "07:00", end: "17:00" } }, "end", "18:00"), [["dayCover.end", "18:00"]]);
+      assert.deepStrictEqual(run({ dayCover: { start: "07:00", end: "17:00" } }, "start", ""), [["dayCover.start", undefined]], "the pair on file: an emptied field is removed, and the save says what is missing");
+      assert.deepStrictEqual([H.dayCoverSetupProblem({ dayCover: { start: "07:00", end: "18:00" } }), typeof H.dayCoverSetupProblem({ dayCover: { end: "18:00" } })], [null, "string"], "the pair passes Setup's check; the lone half the old code wrote does not");
+      assert.strictEqual(src.split('onChange={e => setDayCoverDefault("start", e.target.value)}').length - 1, 1);
+      assert.strictEqual(src.split('onChange={e => setDayCoverDefault("end", e.target.value)}').length - 1, 1);
+      assert.strictEqual(src.split('gset("dayCover').length - 1, 2, "nothing else on the page writes groupRules.dayCover");
+    });
+    check("P43 review pins (the day editor - one change at a time): the Day cover line is off while the draft's primary differs from the primary of a day opened WITH a cover, and says why; the cleared-cover line names the second save; saveDayEdit's two refusals come before anything is recorded; the three vacation refusals word a day cover through vacConflictText", () => {
+      assert.ok(src.includes("  const coverAfterSave = !!dayCoverOf(opened) && (draft.primary || null) !== (opened.primary || null);"), "coverAfterSave reads the row the editor opened on");
+      assert.ok(src.includes("    const off = !coverReady || !hasPrimary || coverAfterSave;") && src.includes("    const hoursOff = off || !draftCover;"), "the list and the hours are off with it");
+      assert.strictEqual(src.split('<select data-testid="editor-daycover" aria-label="day cover" value={draftCover || ""} disabled={off}').length - 1, 1, "the list is disabled by `off`");
+      assert.ok(src.includes('{coverReady && hasPrimary && coverAfterSave && <div data-testid="editor-daycover-savefirst"') && src.includes(">Save the change of primary first - then open the day again to set a day cover for {nameOf(draft.primary)}.</div>"), "the line that says why");
+      assert.ok(src.includes('"the primary changed. " + (after ? "Save this change first, then open the day again to set a day cover." : "Set a day cover again if one still applies.")'), "the info line's two endings");
+      assert.ok(src.includes('  const coverGoesWith = (role, value) => role === "primary" && !!dayCoverOf(opened) && (value || null) !== (opened.primary || null);'));
+      assert.strictEqual(src.split("coverDroppedLine(role, coverGoesWith(role, value))").length - 1, 1, "pick()");
+      assert.strictEqual(src.split("coverDroppedLine(p.role, coverGoesWith(p.role, p.id))").length - 1, 1, "confirmOverride()");
+      const body = src.slice(sde0, sde1);
+      const r1 = body.indexOf("if (dayCoverWriteSteps(day, before, after).length > 1) {"), r2 = body.indexOf("if (dayOnFile && dayCoverWriteSteps(day, dayOnFile, after).length > 1) {");
+      assert.ok(r1 > 0 && r2 > r1 && [body.indexOf("pushUndo("), body.indexOf("setSchedule("), body.indexOf("logAudit("), body.indexOf("addNotification("), body.indexOf("sendEmailNotif(")].every(i => i > r2), "both refusals come before the undo point, the state change, the audit row and the notices");
+      assert.strictEqual(src.split("vacConflictText(nameOf(").length - 1, 3, "the form's add path, its edit path and the month painter");
+      assert.ok(src.includes('n === vacConflict.items.length ? "ask the scheduler to change the day cover first" : "trade those shifts first (a day cover is changed by the scheduler)"'), "the refusal box's advice");
+      assert.ok(!src.includes("const vacationConflicts = "), "the words-only reader the edit path used is gone");
+    });
+  })();
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

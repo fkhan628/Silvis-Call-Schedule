@@ -21,6 +21,9 @@
 //   F  preflight on a synthetic ctx: a hard violation is caught; a clean final passes
 //   G  idempotence: planning against the post-apply state yields zero rows
 //   H  the real preview file: shape, no overlap, preview checks pass
+//   P43 (12/3) the day cover: on a live day that has one the tool never moves the primary and never writes the cover
+//      as the backup (refused and listed, forced or not), a backup change beside the standing primary keeps the cover
+//      (plan.final carries it), and no statement names the three day_cover columns
 //   P41 (11/30) one rules context for both tools (scripts/live-ctx.js, keys = the app's ctxInputs), the East
 //      vacation ranges in the preflight, the signed-in file (fails closed), --authorised, --allow-open, the plan conversion;
 //      the 11/30 review round: the app's East id resolve and derived weeks, the open slots as written, the dry run that
@@ -527,6 +530,92 @@ step("T4 (audit 9/23): the report never lands on a tracked publish record by def
   ok(/REFUSING TO APPLY[^\n]*writeReport\(null, "refused"\)/.test(src) && /nothing to apply[^\n]*writeReport\(null, "nothing"\)/.test(src), "the refused and nothing-to-apply paths carry their outcome");
   ok(src.indexOf("--apply needs --workdir") < src.indexOf("REFUSING TO APPLY"), "the --workdir check precedes the gates check");
   ok(!/DEFAULT_REPORT/.test(src), "no DEFAULT_REPORT constant pointing at a historical record remains");
+}
+
+/* ------------------------------------------------------------------ P43 */
+// Prompt 43 (Faraz 12/3): the day cover (day_cover_id / _start / _end, revision ad). The tool never sets, moves or removes
+// one - the three columns are in no statement it writes. On a live day that has one, a preview that moves the day's PRIMARY
+// (the database would answer by removing the cover, without a word here) or names the cover as the BACKUP is refused and
+// listed, the day skipped; a backup change beside the standing primary is written and the cover stands.
+step("P43: a live day with a day cover - the primary is never moved, the cover is never written as the backup, a backup change keeps it");
+{
+  const H = require(path.join(REPO, "helpers.js"));
+  const lrow = (day, p, pl, b, bl, source, cover, cs, ce) => Object.assign({ day, primary_id: p, backup_id: b, primary_locked: pl, backup_locked: bl, source, external_cover: null, note: null, version: 3, updated_by: "s1" },
+    cover === undefined ? {} : { day_cover_id: cover, day_cover_start: cover ? cs || "07:00:00" : null, day_cover_end: cover ? ce || "17:00:00" : null });
+  const live = [
+    lrow("2026-12-07", "s5", false, "s4", false, "generated", "s3"),                           // the preview moves its primary -> refused
+    lrow("2026-12-08", "s5", false, null, false, "generated", "s3"),                           // the preview fills its open backup -> written, the cover stands
+    lrow("2026-12-09", "s5", false, "s4", false, "generated", "s6", "08:00:00", "16:00:00"),   // the preview names the cover as its backup -> refused
+    lrow("2026-12-10", "s5", false, "s1", false, "generated", "s3"),                           // the preview agrees -> unchanged
+    lrow("2026-12-11", "s5", false, "s4", false, "generated", null),                           // a migrated row without a cover: a plain change
+    lrow("2026-12-12", "s5", false, "s4", false, "generated")                                  // a row of a database without the columns: a plain change
+  ];
+  const A = (p, b) => ({ primary: p, backup: b, primaryLocked: false, backupLocked: false, source: "generated", externalCover: null, note: null });
+  const preview = { start: "2026-12-07", end: "2026-12-12", seed: 1, bestOf: 1, generatedAt: "x", diagnostics: { hardViolations: [], uncovered: [], lockViolations: [] },
+    schedule: { "2026-12-07": A("s2", "s4"), "2026-12-08": A("s5", "s2"), "2026-12-09": A("s5", "s6"), "2026-12-10": A("s5", "s1"), "2026-12-11": A("s2", "s4"), "2026-12-12": A("s2", "s4") } };
+  const p = PUB.planPublish(preview, live);
+  ok(p.ok, "the plan is not aborted: " + JSON.stringify(p.aborts));
+  eq(p.rows.map((r) => r.day + " " + r.action), ["2026-12-08 update", "2026-12-11 update", "2026-12-12 update"], "written: the backup fill on the covered day and the two days without a cover");
+  eq(p.refused.map((r) => [r.day, r.role, r.from, r.to, r.reason]), [
+    ["2026-12-07", "primary", "s5", "s2", "the day has a day cover (s3 7a-5p) arranged with its primary - the tool never moves the primary of a covered day (change it in the app's day editor)"],
+    ["2026-12-09", "backup", "s4", "s6", "the preview names the day's cover (s6 8a-4p) as its backup - a day cover is never also the backup"]
+  ], "refused and listed, each with its reason in words");
+  eq(p.skipped, ["2026-12-10"], "the day the preview agrees with is unchanged");
+  eq(p.byMonth["2026-12"], { insert: 0, update: 3, skip: 1, refused: 2, noInsert: 0, changes: 3 }, "December's counts");
+  // the written covered day: the eight keys a row always had - no cover column - and the cover stands in the final map
+  const r8 = p.rows.find((r) => r.day === "2026-12-08");
+  eq(Object.keys(r8.row), ["day", "primary_id", "backup_id", "primary_locked", "backup_locked", "source", "external_cover", "note"], "the row of a covered day names no day_cover column");
+  eq([r8.row.primary_id, r8.row.backup_id, r8.changes], ["s5", "s2", [{ day: "2026-12-08", role: "backup", from: null, to: "s2" }]], "12/8: the primary stands, the backup is filled");
+  eq([p.final["2026-12-08"].dayCover, p.final["2026-12-08"].dayCoverStart, p.final["2026-12-08"].dayCoverEnd, p.final["2026-12-08"].backup], ["s3", "07:00", "17:00", "s2"], "plan.final carries the standing cover beside the new backup - what the row on file will read");
+  eq([H.dayCoverOf(p.final["2026-12-07"]), H.dayCoverOf(p.final["2026-12-09"]), p.final["2026-12-07"].primary, p.final["2026-12-09"].backup], [{ id: "s3", start: "07:00", end: "17:00" }, { id: "s6", start: "08:00", end: "16:00" }, "s5", "s4"], "a refused day keeps its live row in the final map - primary, backup and cover");
+  eq([H.dayCoverOf(p.final["2026-12-11"]), H.dayCoverOf(p.final["2026-12-12"]), p.final["2026-12-11"].primary, p.final["2026-12-12"].primary], [null, null, "s2", "s2"], "the days without a cover change hands as before");
+  // the SQL: no statement names the cover's columns - the snapshot aside, which copies whole rows
+  const sql43 = PUB.publishSql(p, preview, { previewFile: "p43-fixture", authDate: "2026-12-04" });
+  ok(typeof sql43 === "string" && !/day_cover|dayCover/.test(sql43), "publishSql names no day_cover column anywhere");
+  eq((sql43.match(/update public\.schedule_days set/g) || []).length, 3, "three UPDATEs");
+  ok(/where day = '2026-12-08' and version = 3;/.test(sql43) && !/where day = '2026-12-07'/.test(sql43) && !/where day = '2026-12-09'/.test(sql43), "the refused days are in no statement");
+  // --force-app-edited does not lift it; neither does the source of the live row
+  const forced = PUB.planPublish(preview, live, { forceAppEdited: true });
+  eq(forced.refused.map((r) => r.day + " " + r.role), ["2026-12-07 primary", "2026-12-09 backup"], "forced: the two covered days stay refused");
+  ["import", "generated", "east-derived", "manual", "trade"].forEach((src) => {
+    const lv = clone(live); lv[0].source = src;
+    eq(PUB.planPublish(preview, lv, { forceAppEdited: true }).refused.filter((r) => r.day === "2026-12-07").map((r) => /day cover \(s3 7a-5p\)/.test(r.reason)), [true], "source '" + src + "': the covered day's primary is not moved, and the reason is the cover");
+  });
+  // the primary left OPEN by the preview on a covered day is a move too
+  const pvOpen = clone(preview); pvOpen.schedule["2026-12-07"] = A(null, "s4");
+  eq(PUB.planPublish(pvOpen, live).refused.filter((r) => r.day === "2026-12-07").map((r) => [r.role, r.to, /never moves the primary of a covered day/.test(r.reason)]), [["primary", null, true]], "primary -> OPEN on a covered day: refused");
+  // a day refused for its cover writes NOTHING of the day - not its other role either
+  const pvBoth = clone(preview); pvBoth.schedule["2026-12-07"] = A("s2", "s1");
+  const pBoth = PUB.planPublish(pvBoth, live);
+  ok(!pBoth.rows.some((r) => r.day === "2026-12-07") && pBoth.final["2026-12-07"].backup === "s4", "the whole day is skipped: the backup change beside the refused primary is not written");
+  // a LOCKED primary that differs still aborts as always - the cover does not turn an abort into a refusal
+  const lvLock = clone(live); lvLock[0].primary_locked = true;
+  const pLock = PUB.planPublish(preview, lvLock);
+  ok(!pLock.ok && pLock.aborts.some((a) => /2026-12-07 primary: locked role differs/.test(a)), "a locked primary that differs aborts: " + JSON.stringify(pLock.aborts));
+  // a cover that cannot stand on the live row (it names the day's backup - the database's CHECK would not hold such a row) is no cover
+  const lvBad = clone(live); lvBad[0].day_cover_id = "s4";
+  ok(PUB.planPublish(preview, lvBad).rows.some((r) => r.day === "2026-12-07"), "a live cover that is the day's own backup reads as no cover (helpers.dayCoverOf): the day is planned like any other");
+  // after the apply: the covered day's row still carries its cover, the plan verifies, and a cover lost outside the plan is reported
+  const after = PUB.applyToLive(live, p);
+  const a8 = after.find((r) => r.day === "2026-12-08");
+  eq([a8.backup_id, a8.day_cover_id, a8.day_cover_start, a8.day_cover_end, a8.version], ["s2", "s3", "07:00:00", "17:00:00", 4], "applied: the backup moved, the three cover columns are as they were");
+  ok(PUB.verifyApplied(p, after).ok && PUB.verifyUntouched(live, after, p).ok, "the simulated apply verifies: " + JSON.stringify(PUB.verifyApplied(p, after).problems.concat(PUB.verifyUntouched(live, after, p).problems)));
+  const lost = clone(after); Object.assign(lost.find((r) => r.day === "2026-12-07"), { day_cover_id: null, day_cover_start: null, day_cover_end: null });
+  ok(PUB.verifyUntouched(live, lost, p).problems.some((x) => /2026-12-07: changed outside the plan/.test(x)), "a cover that vanished from a day outside the plan is reported: " + JSON.stringify(PUB.verifyUntouched(live, lost, p).problems));
+  eq(PUB.planPublish(preview, after).rows, [], "re-planning against the post-apply rows writes nothing");
+  // review 12/4: a cover that left a PLANNED covered day in the write is reported too (the planned body is eight keys - the cover is read from plan.final)
+  const lost8 = clone(after); Object.assign(lost8.find((r) => r.day === "2026-12-08"), { day_cover_id: null, day_cover_start: null, day_cover_end: null });
+  eq(PUB.verifyApplied(p, lost8).problems, ["2026-12-08: day cover is none, planned s3 07:00-17:00"], "a planned covered day that lost its cover in the write is reported by verifyApplied;");
+  const grown = clone(after); Object.assign(grown.find((r) => r.day === "2026-12-11"), { day_cover_id: "s3", day_cover_start: "07:00:00", day_cover_end: "17:00:00" });
+  eq(PUB.verifyApplied(p, grown).problems, ["2026-12-11: day cover is s3 07:00-17:00, planned none"], "...and so is a cover that appeared on a planned day that had none;");
+  // review 12/4: the tallies count a covered day half for its primary and half for its cover, as the app's Totals does
+  const tl43 = PUB.tallies(p.final, FX.roster, [{ start: "2026-12-07", end: "2026-12-12" }])["2026-12"];
+  eq([tl43.s5, tl43.s3, tl43.s6, tl43.s2, tl43.s4, tl43.s1], [{ primary: 2, backup: 0 }, { primary: 1.5, backup: 0 }, { primary: 0.5, backup: 0 }, { primary: 2, backup: 1 }, { primary: 0, backup: 4 }, { primary: 0, backup: 1 }], "tallies: Fierce's four covered days are 2.0, Acton's three covers 1.5, Sarkar's one 0.5; whole days and backups as before;");
+  eq(["s1", "s2", "s3", "s4", "s5", "s6"].reduce((n, id) => n + tl43[id].primary, 0), 6, "...and the six days still add up to six primary days");
+  // the October fixture (no cover anywhere) plans and prints exactly as before: no cover key in any row, no cover word in the SQL
+  ok(plan.rows.every((r) => Object.keys(r.row).length === 8) && Object.keys(plan.final).every((d) => !("dayCover" in plan.final[d])) && !/day_cover|dayCover|day cover/.test(sql), "the cover-less fixture: eight-key rows, no cover in the final map, no cover in the SQL");
+  const src = fs.readFileSync(path.join(REPO, "scripts", "publish-preview.js"), "utf8");
+  ok(!/day_cover_(id|start|end)\s*=/.test(src) && !/insert into public\.schedule_days \([^)]*day_cover/.test(src), "the tool's source writes no day_cover column in any statement");
 }
 
 /* ------------------------------------------------------------------ P41 */

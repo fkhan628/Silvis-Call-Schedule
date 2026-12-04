@@ -597,7 +597,8 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     // and the count is pinned so a new literal (of any spelling) has to be added to HARD_REASONS and here
     const pushed = [...new Set((rulesSrc.match(/hard\.push\("([^"]+)"/g) || []).map(m => /"([^"]+)"/.exec(m)[1]).filter(c => c !== "..."))];
     // Prompt 23 B2 (9/30): 31 -> 32 - lone-weekend-day: (noLoneWeekendDay) joined HARD_REASONS, the vocabulary comment and helpers.js (category + painter words)
-    assert.strictEqual(pushed.length, 32, "hard.push literal count changed - update HARD_REASONS, the vocabulary comment and this pin: " + pushed.join(", "));
+    // Prompt 43 (12/3): 32 -> 33 - holds-day-cover (the day's day cover asked as its backup) joined the same three places and the category table below
+    assert.strictEqual(pushed.length, 33, "hard.push literal count changed - update HARD_REASONS, the vocabulary comment and this pin: " + pushed.join(", "));
     pushed.forEach(c => assert.ok(R.HARD_REASONS.includes(c), "pushed code not in HARD_REASONS: " + c));
     ["whitelist-month", "outside-available-weeks", "bad-role:"].forEach(c => assert.ok(R.HARD_REASONS.includes(c), "code assigned outside hard.push missing: " + c));
   });
@@ -637,7 +638,7 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
       "weekday patterns and stated availability": ["hard-never-weekday:Mon", "weekday-not-allowed:Tue", "recurring-unavailable:Thu", "not-recurring-available", "whitelist-month", "outside-available-weeks", "outside-window", "weekday-pattern:Wed", "weekend-block-only", "day-before-aledo", "unavailable-row", "no-backup-row", "backup-only-row"],
       "not available": ["east-busy", "east-forecast-busy:2026-12-01", "derived-lock:2026-11-09", "derived-lock-held:2026-11-10"], // Item E3 (9/25): the four East codes, one neutral category
       "caps reached": ["monthly-cap:8", "backup-cap:7", "backup-weekend-cap:1", "max-consecutive:2", "max-major-holidays:1"],
-      "already on call that day": ["holds-other-role"],
+      "already on call that day": ["holds-other-role", "holds-day-cover"],
       "holiday opt-outs": ["holiday-opt-out:Thanksgiving"],
       "backup opt-outs": ["backup-opt-out"],
       "locks": ["slot-locked:import", "external-cover", "inactive", "unknown-surgeon"],

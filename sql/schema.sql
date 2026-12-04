@@ -200,6 +200,19 @@
 -- APP for the office coordinator). Both save functions take the one advisory lock app_call_days:save. No other table, policy, trigger,
 -- function, row or anon surface changes. Letter u stays taken by the weekend pair claim; ab was the last applied before it
 -- (2026-10-26 03:50:31Z; independent - either apply order).
+-- Revision 2026-12-03 ad (the day cover, sql/migrations/2026-12-03-day-cover.sql, report-first, NOT yet applied): Faraz 12/3 (Prompt 43) - one of the six takes
+-- the DAY part of another surgeon's primary day and the primary keeps the rest of the 07:00 -> 07:00 shift; the day counts half to each
+-- (Totals, the monthly limits, call pay). schedule_days gains day_cover_id text, day_cover_start time, day_cover_end time (all null = no
+-- cover) and three checks: schedule_days_day_cover_shape (all three or none; 07:00 <= start < end, before midnight, whole minutes),
+-- schedule_days_day_cover_primary (a roster primary, no outside cover, the cover is not the primary), schedule_days_day_cover_backup (the
+-- cover is not the backup). ONE NEW trigger function schedule_days_day_cover_guard() (plpgsql, security invoker; it reads NEW and OLD only)
+-- BEFORE INSERT OR UPDATE on schedule_days: an update that moves primary_id and leaves the cover as it found it clears the three columns (a
+-- cover goes with the primary it was arranged for; a write that changes the cover in the same statement stands), then a cover that is the
+-- row's backup is refused DAY_COVER_BACKUP (P0001). time_off_no_call_conflict() RE-CREATED: a vacation is also refused over a day the
+-- person covers ("(day cover)"; the day before the range stays a primary-only block; the words are unchanged when no cover day is
+-- involved). call_pay_logs_guard() RE-CREATED: PY002 also lets the day's cover log a call-in (every other line is the 2026-09-27 body).
+-- No policy, grant, index, row or other function changes: apply_trade and claim_open_slot are untouched (the guard answers for them).
+-- Letter u stays taken by the weekend pair claim; ac was the last applied before it (2026-11-18 03:04:10Z; independent - either order).
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -320,6 +333,63 @@ alter table public.schedule_days add constraint schedule_days_distinct_roles
 create index if not exists schedule_days_primary_idx on public.schedule_days(primary_id, day);
 create index if not exists schedule_days_backup_idx  on public.schedule_days(backup_id, day);
 
+-- ---------- the day cover (Prompt 43, revision ad; sql/migrations/2026-12-03-day-cover.sql - report-first, NOT yet applied)
+-- Faraz 12/3: one of the roster's surgeons takes the DAY part of another surgeon's primary day; the primary keeps the rest of the
+-- 07:00 -> 07:00 shift and the day counts half to each of the two. The cover is a fact of the day's row: day_cover_id (a roster id),
+-- day_cover_start and day_cover_end (the day's own clock: 07:00 <= start < end, before midnight) - all three null without one. Only the
+-- scheduler's row writes set one (the app's day editor); Generate, the importer, a trade, a claim and the command-line tools never do.
+-- It stands only beside a roster primary, is never the day's primary or backup, and goes with the primary it was arranged for:
+-- schedule_days_day_cover_guard clears it when a write moves primary_id (unless the same write changes the cover itself), so apply_trade
+-- and claim_open_slot carry no word about it; a write that would make the cover the day's backup is refused DAY_COVER_BACKUP (P0001).
+-- (1) the three columns: all null = no cover (every row today)
+alter table public.schedule_days add column if not exists day_cover_id    text;
+alter table public.schedule_days add column if not exists day_cover_start time;
+alter table public.schedule_days add column if not exists day_cover_end   time;
+
+-- (2) the checks
+alter table public.schedule_days drop constraint if exists schedule_days_day_cover_shape;
+alter table public.schedule_days add constraint schedule_days_day_cover_shape
+  check ((day_cover_id is null and day_cover_start is null and day_cover_end is null)
+      or (day_cover_id is not null and day_cover_id <> '' and day_cover_start is not null and day_cover_end is not null
+          and day_cover_start >= time '07:00' and day_cover_start < day_cover_end and day_cover_end < time '24:00'
+          and extract(second from day_cover_start) = 0 and extract(second from day_cover_end) = 0));
+alter table public.schedule_days drop constraint if exists schedule_days_day_cover_primary;
+alter table public.schedule_days add constraint schedule_days_day_cover_primary
+  check (day_cover_id is null or (primary_id is not null and external_cover is null and day_cover_id <> primary_id));
+alter table public.schedule_days drop constraint if exists schedule_days_day_cover_backup;
+alter table public.schedule_days add constraint schedule_days_day_cover_backup
+  check (day_cover_id is null or backup_id is null or day_cover_id <> backup_id);
+
+-- (3) the guard: a cover goes with the primary it was arranged for, and is never the day's backup
+create or replace function public.schedule_days_day_cover_guard() returns trigger
+language plpgsql security invoker set search_path = public as $$
+begin
+  -- A write that moves the primary and leaves the cover as it found it: the cover is cleared. A write that changes the cover
+  -- in the same statement (another id, other hours, or nulls) is the caller's own word and stands - the checks read it next.
+  if tg_op = 'UPDATE'
+     and old.day_cover_id is not null
+     and new.primary_id is distinct from old.primary_id
+     and new.day_cover_id is not distinct from old.day_cover_id
+     and new.day_cover_start is not distinct from old.day_cover_start
+     and new.day_cover_end is not distinct from old.day_cover_end then
+    new.day_cover_id := null;
+    new.day_cover_start := null;
+    new.day_cover_end := null;
+  end if;
+  if new.day_cover_id is not null and new.backup_id is not null and new.day_cover_id = new.backup_id then
+    raise exception 'DAY_COVER_BACKUP: % is the day cover on % - a day cover is never also the backup (clear the cover or pick another backup)', new.day_cover_id, new.day
+      using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists schedule_days_day_cover_guard_trg on public.schedule_days;
+create trigger schedule_days_day_cover_guard_trg
+  before insert or update on public.schedule_days
+  for each row execute function public.schedule_days_day_cover_guard();
+comment on column public.schedule_days.day_cover_id is 'Revision ad (Prompt 43, Faraz 12/3): the roster id of the surgeon who takes the DAY part of this day''s primary shift (null = no cover). Never the day''s primary or backup, and cleared when the primary changes (schedule_days_day_cover_guard). The day counts half to each of the two.';
+comment on column public.schedule_days.day_cover_start is 'Revision ad: when the day cover starts, on the day''s own clock (07:00 or later - null without a cover).';
+comment on column public.schedule_days.day_cover_end is 'Revision ad: when the day cover ends, the same day, after it starts and before midnight (null without a cover). The primary keeps the rest of the 07:00 to 07:00 shift.';
+
 -- ---------- time off = VACATIONS ONLY (there are no "no-call days" at Silvis — Faraz 9/21)
 -- Self-service: surgeons enter their own vacations, nothing is approved; the app logs them and the
 -- generator blocks those days (and the day before — the 07:00 shift end falls on the vacation day).
@@ -338,20 +408,31 @@ create index if not exists time_off_person_idx on public.time_off(person_id, sta
 -- Rule (Faraz 9/21): a vacation cannot be taken over a day you are already published as primary or backup —
 -- find a switch (trade) first. Enforced HERE, not only in the client, so no code path can bypass it.
 -- The scheduler's override is to edit the schedule first (which is the honest fix), not to skip the check.
+-- Revision ad (the day cover, sql/migrations/2026-12-03-day-cover.sql - report-first, NOT yet applied): a day the person COVERS blocks the vacation too
+-- (listed as "(day cover)"; the scheduler changes a cover - it is not traded); the day before the range stays a primary-only block.
 create or replace function public.time_off_no_call_conflict() returns trigger
 language plpgsql as $$
-declare conflicts text;
+declare
+  conflicts text;
+  covers    integer;
+  total     integer;
 begin
-  -- The range itself blocks both roles. The day BEFORE the range blocks PRIMARY only: that
-  -- shift ends 07:00 on the first vacation day (trailing edge, groupRules.dayBeforeRules).
-  select string_agg(to_char(day, 'MM/DD') || ' (' || case when primary_id = new.person_id then 'primary' else 'backup' end || ')', ', ' order by day)
-    into conflicts
+  -- The range itself blocks both roles and (revision ad) a day the person covers. The day BEFORE the range blocks
+  -- PRIMARY only: that shift ends 07:00 on the first vacation day (trailing edge, groupRules.dayBeforeRules) - a day
+  -- cover ends the same day, by midnight.
+  select string_agg(to_char(day, 'MM/DD') || ' (' || case when primary_id = new.person_id then 'primary' when backup_id = new.person_id then 'backup' else 'day cover' end || ')', ', ' order by day),
+         count(*) filter (where primary_id is distinct from new.person_id and backup_id is distinct from new.person_id),
+         count(*)
+    into conflicts, covers, total
     from public.schedule_days
    where (day between new.start_date and new.end_date
-          and (primary_id = new.person_id or backup_id = new.person_id))
+          and (primary_id = new.person_id or backup_id = new.person_id or day_cover_id = new.person_id))
       or (day = new.start_date - 1 and primary_id = new.person_id);
   if conflicts is not null then
-    raise exception 'ON_CALL_CONFLICT: % is on call %; trade those shifts before entering this vacation', new.person_id, conflicts
+    raise exception 'ON_CALL_CONFLICT: % is on call %; % before entering this vacation', new.person_id, conflicts,
+      case when covers = 0 then 'trade those shifts'
+           when covers = total then 'ask the scheduler to change the day cover'
+           else 'trade those shifts (a day cover is changed by the scheduler)' end
       using errcode = 'P0001';
   end if;
   return new;
@@ -2004,6 +2085,8 @@ revoke execute on function public.silvis_pay_enabled(text) from anon;
 grant execute on function public.silvis_pay_enabled(text) to authenticated;
 grant execute on function public.silvis_pay_enabled(text) to service_role;
 
+-- revision ad (the day cover, sql/migrations/2026-12-03-day-cover.sql - report-first, NOT yet applied): PY002 also lets the day's COVER log a call-in -
+-- he holds half the primary day and is paid half of it; every other line is the 2026-09-27 body.
 create or replace function public.call_pay_logs_guard() returns trigger
 language plpgsql security invoker set search_path = public as $$
 declare
@@ -2019,7 +2102,8 @@ begin
   if new.day > today_c then
     raise exception 'PAY_FUTURE: % is after today (%) in Central time - a call-in is logged once it happened', new.day, today_c using errcode = 'PY001';
   end if;
-  if not exists (select 1 from public.schedule_days d where d.day = new.day and d.primary_id = new.person_id) then
+  -- revision ad: the day's cover holds half the primary day - his call-ins are logged like the primary's
+  if not exists (select 1 from public.schedule_days d where d.day = new.day and (d.primary_id = new.person_id or d.day_cover_id = new.person_id)) then
     raise exception 'PAY_NOT_PRIMARY: % is not the primary on % - call pay is logged for the primary only', new.person_id, new.day using errcode = 'PY002';
   end if;
   -- one writer per person and day at a time: two concurrent call-ins cannot both pass the 24 h sum (read-then-write)

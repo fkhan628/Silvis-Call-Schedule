@@ -422,7 +422,8 @@ const REASON_PREFIXES = [
   "east-busy", "east-forecast-busy:", "derived-lock:", "derived-lock-held:", "slot-locked:", "external-cover", "holds-other-role",
   "monthly-cap:", "max-consecutive:", "backup-cap:", "backup-weekend-cap:", "max-major-holidays:",
   "not-offered", // Prompt 14 P2 (9/23): a submitted surgeon in exhaustive mode off his offered days / roles (both roles - never a primary-only reason)
-  "lone-weekend-day:" // Prompt 23 B2 (9/30): a noLoneWeekendDay surgeon's lone Saturday / Sunday as PRIMARY (primary-only)
+  "lone-weekend-day:", // Prompt 23 B2 (9/30): a noLoneWeekendDay surgeon's lone Saturday / Sunday as PRIMARY (primary-only)
+  "holds-day-cover" // Prompt 43 (12/3): the day's day cover asked as its BACKUP (backup-only; the row would be refused)
 ]; // window-week-max: left the vocabulary 9/22 evening (Prompt 12 N: the window-week count is soft)
 // These two mean the GENERATOR (not a rule) left the slot open - always a failure.
 const PLACEHOLDER_REASONS = ["eligible-but-not-placed", "holiday-unit:eligible-but-unit-not-filled"];
@@ -3418,6 +3419,79 @@ const OSL_WHOLE = { n: 0 };
   });
   CUR.range = "-"; CUR.seed = "-"; CUR.day = "-";
 }
+// Prompt 43 (Faraz 12/3) - the DAY COVER: one of the roster takes the day part of a primary day and the primary keeps the
+// night (the row's dayCover / dayCoverStart / dayCoverEnd; the generator never sets, moves or removes one). Restated here,
+// independently of rules.js:
+//  (1) a day with a cover keeps its PRIMARY in a plain Generate although the row is an unlocked hand edit (like a claimed
+//      day), and the cover and its hours ride out on the row with the row's own lock flag and source;
+//  (2) the cover is NEVER that day's backup (the row would be refused - DAY_COVER_BACKUP). Wed 3/3/2027: Burchett primary,
+//      Acton covering; the other four take the day off, so Acton is the only surgeon left for the backup - the slot stays
+//      OPEN and his one reason is holds-day-cover. Control: the same day with the primary locked and NO cover - the backup
+//      goes to Acton (nothing but the cover keeps him out of it);
+//  (3) the cover of a day of his own derived Silvis-BACKUP week is not locked in as its backup (Fierce, Tue 11/10/2026):
+//      the day is a derived yield to his own cover (holderRole "dayCover"), no one cites the voided derived lock, and the
+//      other six days of the week keep his backup.
+// Three short runs at bestOf 1 (two over 14 days, one over 7).
+const DC_RUNS = { n: 0 };
+{
+  const WED = "2027-03-03", FROM = "2027-03-01", TO = "2027-03-14", HOURS = ["07:00", "17:00"];
+  const away = [KHAN, PHILIP, FIERCE, SARKAR];
+  eq([weekday(WED), isHoliday(WED), IDS.length, away.concat([BURCHETT, ACTON]).sort()], ["Wed", false, 6, IDS.slice().sort()], "day-cover fixture: 3/3/2027 is an ordinary Wednesday and the six are the whole roster");
+  const coverRow = (cover, locked) => Object.assign({ primary: BURCHETT, backup: null, primaryLocked: !!locked, backupLocked: false, source: "manual", externalCover: null, note: null }, cover ? { dayCover: cover, dayCoverStart: HOURS[0], dayCoverEnd: HOURS[1] } : {});
+  const runCover = (row) => {
+    const inputC = SA.seedToContextInput(seed, { eastDerived: DERIVED, eastBusyDays: { [KHAN]: KHAN_BUSY }, eastFeedCoverage: EAST_COVER, eastForecast: { [KHAN]: FORECAST } });
+    inputC.schedule[WED] = row;
+    inputC.timeOffRows = (inputC.timeOffRows || []).concat(away.map((id) => ({ person_id: id, start_date: WED, end_date: WED, kind: "vacation" })));
+    const ctxC = R.buildContext(inputC);
+    if (ctxC.warnings.length) fail("buildContext warnings (day-cover fixture): " + JSON.stringify(ctxC.warnings));
+    CUR.range = "Prompt 43 day-cover fixture"; CUR.seed = 1; CUR.day = WED;
+    DC_RUNS.n++;
+    return GEN.generate(ctxC, FROM, TO, { seed: 1, bestOf: 1 });
+  };
+  const oc = runCover(coverRow(ACTON, false)), ec = oc.schedule[WED];
+  eq([ec.primary, ec.primaryLocked, ec.source, ec.dayCover, ec.dayCoverStart, ec.dayCoverEnd], [BURCHETT, false, "manual", ACTON, HOURS[0], HOURS[1]], "day cover (1): the unlocked hand-set primary of a covered day is kept, and the cover and its hours ride out with the row's own flag and source");
+  daysList(FROM, TO).forEach((d) => {
+    const e = oc.schedule[d];
+    ok(!(e.dayCover && e.backup === e.dayCover), "day cover (2): " + d + " has its cover as its backup: " + JSON.stringify(e));
+    ok(d === WED || !("dayCover" in e || "dayCoverStart" in e || "dayCoverEnd" in e), "day cover: " + d + " carries a cover key the input did not have: " + JSON.stringify(e));
+  });
+  eq(ec.backup, null, "day cover (2): the only surgeon left for the backup is the cover - the slot stays open");
+  const uc = oc.diagnostics.uncovered.filter((u) => u.day === WED && u.role === B);
+  eq(uc.length, 1, "day cover (2): the open backup is listed uncovered once");
+  eq(uc[0] && uc[0].reasons[ACTON], ["holds-day-cover"], "day cover (2): the cover's one reason is holds-day-cover");
+  IDS.forEach((id) => ((uc[0] && uc[0].reasons[id]) || []).forEach((r) => ok(reasonOk(r) && !PLACEHOLDER_REASONS.includes(r), "day cover (2): bad reason " + r + " for " + CODE[id])));
+  ok(!oc.diagnostics.warnings.some((w) => /generator bug/.test(w)), "day-cover fixture: generator reports its own bug");
+  eq(oc.diagnostics.hardViolations, [], "day-cover fixture: hard violations");
+  const ctl = runCover(coverRow(null, true)), el = ctl.schedule[WED];
+  eq([el.primary, el.backup, "dayCover" in el], [BURCHETT, ACTON, false], "day cover (2) control: with the same primary and no cover the backup goes to Acton");
+  // (3) the cover of a day of his own derived backup week
+  const TUE = "2026-11-10", MON = "2026-11-09";
+  const inputD = SA.seedToContextInput(seed, { eastDerived: DERIVED, eastBusyDays: { [KHAN]: KHAN_BUSY }, eastFeedCoverage: EAST_COVER, eastForecast: { [KHAN]: FORECAST } });
+  const seedRow = JSON.parse(JSON.stringify(inputD.schedule[TUE] || null));
+  ok(!!(seedRow && seedRow.backup === FIERCE && seedRow.backupLocked && DERIVED_ROLE[TUE] === B), "day-cover fixture (3): the seed holds Fierce's locked backup on 11/10, inside his derived backup week: " + JSON.stringify(seedRow));
+  // the hand edit the fixture makes: Philip primary (locked), Fierce off the backup and on as the day cover
+  inputD.schedule[TUE] = Object.assign({}, seedRow, { primary: PHILIP, primaryLocked: true, source: "manual", backup: null, backupLocked: false, dayCover: FIERCE, dayCoverStart: HOURS[0], dayCoverEnd: HOURS[1] });
+  const ctxD = R.buildContext(inputD);
+  if (ctxD.warnings.length) fail("buildContext warnings (day-cover fixture 3): " + JSON.stringify(ctxD.warnings));
+  CUR.range = "Prompt 43 day-cover fixture (derived week)"; CUR.seed = 1; CUR.day = TUE;
+  DC_RUNS.n++;
+  const od = GEN.generate(ctxD, MON, addDays(MON, 6), { seed: 1, bestOf: 1 }), ed = od.schedule[TUE];
+  eq([ed.primary, ed.primaryLocked, ed.dayCover, ed.dayCoverStart, ed.dayCoverEnd], [PHILIP, true, FIERCE, HOURS[0], HOURS[1]], "day cover (3): the locked primary and its cover stand");
+  ok(ed.backup !== FIERCE && ed.backupLocked === false, "day cover (3): the cover is not locked in as the backup of his derived day: " + JSON.stringify(ed));
+  eq(od.diagnostics.derivedYields, [{ day: TUE, role: B, derivedId: FIERCE, holderId: FIERCE, holderRole: "dayCover", holderSource: "manual" }], "day cover (3): the day is a derived yield to his own cover");
+  ok(od.diagnostics.warnings.some((w) => w === "derived lock skipped: " + TUE + " backup derived " + FIERCE + " but he is the day cover that day"), "day cover (3): missing the 'derived lock skipped' warning: " + JSON.stringify(od.diagnostics.warnings));
+  for (let k = 0; k < 7; k++) { const d = addDays(MON, k); if (d === TUE) continue; eq([od.schedule[d].backup, od.schedule[d].backupLocked], [FIERCE, true], "day cover (3): derived backup " + d + " must stay"); }
+  const ud = od.diagnostics.uncovered.find((u) => u.day === TUE && u.role === B);
+  if (ed.backup) ok(!ud, "day cover (3): backup filled AND listed uncovered");
+  else {
+    ok(!!ud, "day cover (3): backup open but not listed uncovered");
+    eq(ud && ud.reasons[FIERCE], ["holds-day-cover"], "day cover (3): Fierce's one reason for the backup of the day he covers");
+    IDS.forEach((id) => ((ud && ud.reasons[id]) || []).forEach((r) => ok(reasonOk(r) && !PLACEHOLDER_REASONS.includes(r) && r.indexOf("derived-lock-held:" + FIERCE) !== 0, "day cover (3): bad reason " + r + " for " + CODE[id] + " (the cover voided the derived lock)")));
+  }
+  ok(!od.diagnostics.warnings.some((w) => /generator bug/.test(w)), "day-cover fixture (3): generator reports its own bug");
+  eq(od.diagnostics.hardViolations, [], "day-cover fixture (3): hard violations");
+  CUR.range = "-"; CUR.seed = "-"; CUR.day = "-";
+}
 // Across every run of the file: the pair rule was actually exercised (some generated Sat / Sun primary of Khan was checked
 // against its partner), and the beyond-notice Tue/Thu placements, the shapes and the months over the soft cap are printed.
 {
@@ -3476,7 +3550,7 @@ const CPU_LINE = "os.cpus(): " + CPUS.length + " x " + ((CPUS[0] && String(CPUS[
 console.log("\ntimings: " + RANGES.map((r, i) => { const t = timing[r.name]; return r.name + " bestOf " + BEST_OF[i] + ": " + t.ms + " ms / " + t.runs + " runs (" + (t.ms / t.candidates).toFixed(1) + " ms per candidate)"; }).join("; ") + "; " + BF.name + " bestOf 2: " + timing[BF.name].ms + " ms / " + timing[BF.name].runs + " runs (" + (timing[BF.name].ms / timing[BF.name].candidates).toFixed(1) + " ms per candidate); Nov-Dec bestOf 200: " + bigMs + " ms (" + (bigMs / big.diagnostics.candidatesTried).toFixed(1) + " ms per candidate)");
 ok(OVER_SEEN.n > 0, "Prompt 32 step 2: no checked run listed an over-soft-limit day - the overSoftLimit restatement is vacuous");
 console.log("Prompt 32 overSoftLimit (every checked run): " + OVER_SEEN.n + " day(s) listed, " + OVER_SEEN.outside + " of them outside the range; " + OVER_SEEN.trimmed + " over day(s) of the touched months left out (the run gave the holder no primary that month)");
-console.log("ok " + N + " assertions, " + SEEDS + " seeds x " + RANGES.length + " ranges at bestOf " + BEST_OF.join("/") + " (R4 on the even seeds: " + timing[RANGES[3].name].runs + " runs) + " + SEEDS + " fill-open-only backfill runs at bestOf 2 + 1 x bestOf 200 + 32 fixture runs + 80 NB synthetic tally runs + " + TB_RUNS.n + " over-soft-limit tie-break runs (Prompt 32 step 4) + " + OSL_WHOLE.n + " over-soft-limit whole-month runs + 3 shift-weight runs (Prompt 32 review fix) + " + BT_RUNS.n + " backup-target runs (Prompt 37) + 3 knob-guard runs (" + total + " ms total; budget " + BUDGET_MS + " ms" + (process.env.SILVIS_GEN_BUDGET_MS ? " via SILVIS_GEN_BUDGET_MS" : "") + ") - " + CPU_LINE);
+console.log("ok " + N + " assertions, " + SEEDS + " seeds x " + RANGES.length + " ranges at bestOf " + BEST_OF.join("/") + " (R4 on the even seeds: " + timing[RANGES[3].name].runs + " runs) + " + SEEDS + " fill-open-only backfill runs at bestOf 2 + 1 x bestOf 200 + 32 fixture runs + 80 NB synthetic tally runs + " + TB_RUNS.n + " over-soft-limit tie-break runs (Prompt 32 step 4) + " + OSL_WHOLE.n + " over-soft-limit whole-month runs + 3 shift-weight runs (Prompt 32 review fix) + " + BT_RUNS.n + " backup-target runs (Prompt 37) + 3 knob-guard runs + " + DC_RUNS.n + " day-cover runs (Prompt 43) (" + total + " ms total; budget " + BUDGET_MS + " ms" + (process.env.SILVIS_GEN_BUDGET_MS ? " via SILVIS_GEN_BUDGET_MS" : "") + ") - " + CPU_LINE);
 if (KNOWN_GAPS.length) console.log("known gaps still open (" + KNOWN_GAPS.length + "; owned outside this harness; SILVIS_STRICT=1 fails on them):\n  " + KNOWN_GAPS.join("\n  "));
 CUR.range = "-"; CUR.seed = "-"; CUR.day = "-";
 if (BEST_OF_OVERRIDE) console.log("coverage overridden via SILVIS_GEN_BEST_OF=" + BEST_OF_OVERRIDE + ": the " + BUDGET_MS + " ms budget is not enforced for this run");

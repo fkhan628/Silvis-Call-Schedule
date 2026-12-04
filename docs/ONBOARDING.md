@@ -211,6 +211,32 @@ A viewer (the office viewer, and every invited account until you link *and* prom
 A coordinator account is created like any other (invite from the dashboard), then given the role in Setup → Users with
 **no roster link**; the database refuses a linked coordinator (`user_profiles_coordinator_unlinked`).
 
+## The day cover (Prompt 43, 12/3 - from the build that ships it, once the database part is applied)
+
+**What it is.** One of the six takes the **day part** of someone else's primary day - 7a-5p unless you change the hours - and
+the primary keeps the night. The day then counts half for each of them in Totals, in the monthly limits and in call pay.
+
+**How you set it (the day editor - the scheduler only).** Open the day, and on the **Day cover** line between Primary and
+Backup pick the surgeon; change the two times if the day part is not 7a-5p; Save. The list is the group without that day's
+primary and backup, and each name is checked the way a primary pick is - one who fails a rule that day (a vacation, an OR day,
+more days in a row than his own limit - a day he covers counts as a primary day of his run) is greyed in the list, named with
+the reason under it, and asks for the Override panel. To remove a
+cover pick "none" or press Clear. For a week, set each day. Until the database update (revision ad) the line is there but off,
+and says so.
+
+**What changes it without you.** A cover belongs to the primary it was arranged with: when that day's primary changes - you
+pick another primary, or a trade or a give moves the day - the cover is removed and the app says so (the editor's line, the
+trade card before it is accepted, an Alerts row for the cover, the two parties and you). Set it again if it still applies -
+when you changed the primary yourself, Save that first: the Day cover line is off until then, and the cover for the new primary
+is a second save. The cover is never that day's backup: picking him as the backup clears the cover.
+
+**What people see.** The calendar shows "D <name> 7a-5p" between the P and B lines, for everyone - the public page, share and
+print too. On call now names the cover during the day part and the primary before and after it. The cover sees the day in
+**Mine** as "Day cover 7a-5p"; he cannot trade, give or claim it - he asks you. He gets the changed-schedule notice when you
+set, change or remove it, and the office sees it in the next Publish. A vacation over a day he covers is refused until you
+change the cover. **Not yet:** the calendar file and the subscribed calendars, the morning reminder and the weekly office
+digest still show such a day as the primary's alone.
+
 ## APPs: shifts and vacations (Prompt 29, 10/1; Prompt 35, 11/17)
 
 *The database part ran on 2026-10-02 (`apply-app-call-days.sh`); APP accounts work from the build that ships Prompt 29's

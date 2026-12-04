@@ -48,6 +48,14 @@
 //       (--force-app-edited lifts this; not used tonight).
 //     external_cover -> kept as is, never cleared or set (a preview primary over
 //       a cover ABORTS).
+//     DAY COVER (Prompt 43, Faraz 12/3; day_cover_id / _start / _end, revision ad)
+//       -> never set, moved or removed by the tool: the three columns are in no
+//       statement it writes. On a live day that has one, a preview that moves
+//       the day's PRIMARY (a write the database would answer by removing the
+//       cover) or names the cover as the BACKUP (DAY_COVER_BACKUP) is REFUSED
+//       and listed, the day skipped, the run continues - --force-app-edited does
+//       not lift it; a backup change beside the standing primary is written and
+//       the cover stands (plan.final carries it, as the row on file will).
 //     otherwise a differing preview holder is a change: OPEN -> holder,
 //       holder -> holder; holder -> OPEN only when the preview left the slot
 //       open AND the live holder was generated (an import holder is never
@@ -296,6 +304,7 @@ function planPublish(preview, liveRows, opts) {
 
     const dayChanges = [], dayRefused = [];
     const finalHolder = { primary: LA.primary, backup: LA.backup };
+    const cover = H.dayCoverOf(LA);   // Prompt 43: the live day's cover - it goes with its primary and is never the backup
     ROLES.forEach((role) => {
       const liveHolder = LA[role], want = A[role];
       if (liveLockHolds(LA, role)) {
@@ -303,6 +312,15 @@ function planPublish(preview, liveRows, opts) {
         return;                                                          // a locked role is never changed
       }
       if (want === liveHolder) return;
+      // Prompt 43: the tool never moves the primary of a covered day (the database would remove the cover with the
+      // move, without a word here) and never writes the cover as the backup - refused whatever the source, forced or not
+      if (cover && (role === "primary" || want === cover.id)) {
+        dayRefused.push({ day: d, role, from: liveHolder, to: want, liveSource: LA.source || null, updatedBy: (L && L.updated_by) || null,
+          reason: role === "primary"
+            ? "the day has a day cover (" + cover.id + " " + H.dayCoverHoursLabel(cover.start, cover.end) + ") arranged with its primary - the tool never moves the primary of a covered day (change it in the app's day editor)"
+            : "the preview names the day's cover (" + cover.id + " " + H.dayCoverHoursLabel(cover.start, cover.end) + ") as its backup - a day cover is never also the backup" });
+        return;
+      }
       if (liveHolder) {
         const src = LA.source || null;
         if (STANDARD_SOURCES.indexOf(src) < 0 && !force) {
@@ -351,7 +369,7 @@ function planPublish(preview, liveRows, opts) {
     M[action]++;
     M.changes += dayChanges.length;
     dayChanges.forEach((c) => out.changes.push(c));
-    out.final[d] = H.dayRowToAssignment(row);
+    out.final[d] = H.dayCoverCarry(LA, H.dayRowToAssignment(row));   // Prompt 43: the standing cover stays on the row (no statement names its columns)
     if (!row.primary_id && !row.external_cover) out.openSlots.push({ day: d, role: "primary" });
     if (!row.backup_id) out.openSlots.push({ day: d, role: "backup" });
   });
@@ -393,6 +411,12 @@ function verifyApplied(plan, afterRows, tag) {
     if (!a) { problems.push(p.day + ": no row after apply"); return; }
     const want = p.row, got = H.assignmentToDayRow(p.day, H.dayRowToAssignment(a));
     Object.keys(want).forEach((k) => { if (JSON.stringify(want[k]) !== JSON.stringify(got[k])) problems.push(p.day + ": " + k + " is " + JSON.stringify(got[k]) + ", planned " + JSON.stringify(want[k])); });
+    // Prompt 43 review (12/4): the planned body is the eight keys a statement names - the day's COVER is not among them, so a
+    // cover that left a planned day in the write (or one that appeared) was not seen here. plan.final carries the cover the
+    // day keeps (helpers.dayCoverCarry); the row on file must still read it.
+    const coverWords = (c) => (c ? c.id + " " + c.start + "-" + c.end : "none");
+    const wantCover = coverWords(H.dayCoverOf(plan.final && plan.final[p.day])), gotCover = coverWords(H.dayCoverOf(H.dayRowToAssignment(a)));
+    if (wantCover !== gotCover) problems.push(p.day + ": day cover is " + gotCover + ", planned " + wantCover);
     const expVersion = p.action === "update" ? p.seenVersion + 1 : 1;
     if (a.version !== expVersion) problems.push(p.day + ": version is " + a.version + ", expected " + expVersion);
     if (a.updated_by !== T) problems.push(p.day + ": updated_by is '" + a.updated_by + "', expected the tool tag");
@@ -423,6 +447,8 @@ function verifyUntouched(beforeRows, afterRows, plan) {
 }
 
 // tallies(final, roster, ranges) -> { "YYYY-MM": { <id>: { primary, backup } } } over the calendar days of the ranges.
+// Prompt 43 review (12/4): a day with a day cover counts half a primary day for its primary and half for its cover, as
+// the app's Totals does (helpers.dayCoverOf is the reading) - the table used to print such a day whole for the primary.
 function tallies(final, roster, ranges) {
   const out = {};
   const ids = (roster || []).map((r) => r.id);
@@ -433,7 +459,9 @@ function tallies(final, roster, ranges) {
     if (!out[m]) { out[m] = {}; ids.forEach((id) => { out[m][id] = { primary: 0, backup: 0 }; }); }
     const e = final[d];
     if (!e) return;
-    ROLES.forEach((role) => { const id = e[role]; if (!id) return; if (!out[m][id]) out[m][id] = { primary: 0, backup: 0 }; out[m][id][role]++; });
+    const cover = H.dayCoverOf(e);
+    ROLES.forEach((role) => { const id = e[role]; if (!id) return; if (!out[m][id]) out[m][id] = { primary: 0, backup: 0 }; out[m][id][role] += role === "primary" && cover ? 0.5 : 1; });
+    if (cover) { if (!out[m][cover.id]) out[m][cover.id] = { primary: 0, backup: 0 }; out[m][cover.id].primary += 0.5; }
   }));
   return out;
 }

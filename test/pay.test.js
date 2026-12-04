@@ -10,6 +10,9 @@
 // [K] Faraz 9/27 item 5: (5a) the office coordinator reads pay read-only (Totals > Pay + its CSV; no My pay, no log form, no
 // Pay rates, no write); (5b) the per-surgeon "Paid by the call stipend" switch (stipend_off_ids): a switched-off surgeon has
 // no My pay and is left out of Totals > Pay and its CSV (fake rates, fake roster).
+// [P43] Prompt 43 (Faraz 12/3): a day with a day cover is paid half to its primary and half to its cover - the stipend and
+// the call-in rate halved (payHalf: the primary's half takes the odd cent), each paid only for his own call-in, the hours
+// worked in full to whoever logged them; the month's primary days add the shares (fake rates).
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -739,6 +742,92 @@ check("9/27 review fix source pins: Totals > Pay (table + CSV) and PayCard (figu
   const cg = card.indexOf("if (!payStipendKnown(state)) {");
   assert.ok(cg > card.indexOf("if (unavailable) return ") && cg < card.indexOf("if (pm.stipendOff) return ") && cg < card.indexOf("pay-total-month") && cg < card.indexOf("pay-log-form"), "PayCard: after 'unavailable', before the stipend-off line, any figure or the form");
 });
+
+console.log("\n[P43] Prompt 43 (Faraz 12/3): a day with a day cover is paid half to its primary and half to its cover (fake rates)");
+{
+  const COV = (id, s, e) => ({ dayCover: id, dayCoverStart: s || "07:00", dayCoverEnd: e || "17:00" });
+  // Dec 2026: Mon 12/7, Tue 12/8, Wed 12/9, Sat 12/12, Mon 12/14 - none of them a holiday-unit day. s5 primary with s3 as
+  // the day cover on 12/7, 12/8 (8a-4p) and Sat 12/12; 12/9 has no cover; 12/14 is s3's own primary day.
+  const S43 = { "2026-12-07": day("s5", "s4", COV("s3")), "2026-12-08": day("s5", "s4", COV("s3", "08:00", "16:00")), "2026-12-09": day("s5", "s4"), "2026-12-12": day("s5", "s4", COV("s3")), "2026-12-14": day("s3", "s5") };
+  const b43 = (patch) => Object.assign({ schedule: S43, holidays: HOLIDAYS, logs: [], settings: settings(), today: "2026-12-20" }, patch || {});
+  const nameOf = (id) => ({ s3: "Acton", s4: "Philip", s5: "Fierce" }[id] || id);
+  check("P43 payHalf: half of an amount in whole cents - the primary's half takes the odd cent, the cover's drops it, the two always add up; null stays null (a rate that is not set is never 0)", () => {
+    assert.deepStrictEqual([H.payHalf(10000, true), H.payHalf(10000, false), H.payHalf(10001, true), H.payHalf(10001, false), H.payHalf(1, true), H.payHalf(1, false), H.payHalf(0, true)], [5000, 5000, 5001, 5000, 1, 0, 0]);
+    assert.deepStrictEqual([H.payHalf(null, true), H.payHalf(undefined, false)], [null, null]);
+    [1, 3, 99, 10001, 12345].forEach(c => assert.strictEqual(H.payHalf(c, true) + H.payHalf(c, false), c));
+  });
+  check("P43 payForDay: the primary and the cover of a split day each get half the stipend - role, share and split say whose half; the backup gets nothing; a day without a cover is the whole day it was", () => {
+    const p = H.payForDay("2026-12-07", "s5", b43()), c = H.payForDay("2026-12-07", "s3", b43());
+    assert.deepStrictEqual([p.role, p.share, p.primary, p.components, p.totalCents], ["primary", 0.5, true, { stipend: 5000, callIn: 0, activation: 0 }, 5000]);
+    assert.deepStrictEqual([c.role, c.share, c.primary, c.components, c.totalCents], ["dayCover", 0.5, true, { stipend: 5000, callIn: 0, activation: 0 }, 5000]);
+    assert.deepStrictEqual(p.split, { primaryId: "s5", coverId: "s3", start: "07:00", end: "17:00", hours: "7a-5p" });
+    assert.deepStrictEqual(c.split, p.split);
+    assert.strictEqual(H.payForDay("2026-12-08", "s3", b43()).split.hours, "8a-4p");
+    assert.strictEqual(H.payForDay("2026-12-07", "s4", b43()), null, "the backup is never paid");
+    const w = H.payForDay("2026-12-09", "s5", b43());
+    assert.deepStrictEqual([w.role, w.share, w.split, w.components.stipend, w.totalCents], ["primary", 1, null, 10000, 10000]);
+    assert.strictEqual(H.payForDay("2026-12-09", "s3", b43()), null);
+    const odd = b43({ settings: settings({ stipend_per_shift: 100.01 }) });
+    assert.deepStrictEqual([H.payForDay("2026-12-07", "s5", odd).components.stipend, H.payForDay("2026-12-07", "s3", odd).components.stipend], [5001, 5000], "the odd cent goes to the primary's half");
+    assert.strictEqual(H.payForDay("2026-12-07", "s5", odd).totalCents + H.payForDay("2026-12-07", "s3", odd).totalCents, 10001, "the two halves add up to the day's stipend, cent for cent");
+    const noRate = b43({ settings: settings({ stipend_per_shift: null }) });
+    assert.deepStrictEqual([H.payForDay("2026-12-07", "s3", noRate).components.stipend, H.payForDay("2026-12-07", "s3", noRate).totalCents, H.payForDay("2026-12-07", "s3", noRate).missing], [null, null, ["stipendPerShift"]], "a rate that is not set stays unknown - never half of nothing");
+  });
+  check("P43 payForDay: the call-in rate is halved too, and paid only to the one with his OWN call-in logged (where a call-in is required); hours worked are paid in full to whoever logged them", () => {
+    const logs = [log("2026-12-07", "s3", 2)];   // the cover was called in for 2 hours; the primary logged nothing
+    const c = H.payForDay("2026-12-07", "s3", b43({ logs })), p = H.payForDay("2026-12-07", "s5", b43({ logs }));
+    assert.deepStrictEqual([c.calledIn, c.hours, c.components, c.totalCents], [true, 2, { stipend: 5000, callIn: 500, activation: 1000 }, 6500]);
+    assert.deepStrictEqual([p.calledIn, p.hours, p.components, p.totalCents], [false, 0, { stipend: 5000, callIn: 0, activation: 0 }, 5000]);
+    const both = [log("2026-12-07", "s3", 2), log("2026-12-07", "s5", 1.5)];
+    const p2 = H.payForDay("2026-12-07", "s5", b43({ logs: both }));
+    assert.deepStrictEqual([p2.calledIn, p2.components], [true, { stipend: 5000, callIn: 500, activation: 750 }]);
+    const oddRate = settings({ weekday_callin_rate: 10.01 });
+    assert.deepStrictEqual([H.payForDay("2026-12-07", "s5", b43({ logs: both, settings: oddRate })).components.callIn, H.payForDay("2026-12-07", "s3", b43({ logs: both, settings: oddRate })).components.callIn], [501, 500], "an odd call-in rate: the primary's half takes the cent");
+    const sat = [log("2026-12-12", "s3", 1)];
+    assert.deepStrictEqual([H.payForDay("2026-12-12", "s3", b43({ logs: sat })).kind, H.payForDay("2026-12-12", "s3", b43({ logs: sat })).components], ["weekend", { stipend: 5000, callIn: 1000, activation: 500 }], "a weekend day: half the weekend / holiday rate");
+    const notReq = settings({ callin_required_weekday: false });
+    assert.deepStrictEqual([H.payForDay("2026-12-07", "s5", b43({ settings: notReq })).components.callIn, H.payForDay("2026-12-07", "s3", b43({ settings: notReq })).components.callIn], [500, 500], "where no call-in is required the rate is part of the day: half each, logged or not");
+    assert.strictEqual(H.payForDay("2026-12-07", "s3", b43({ logs, settings: settings({ activation_unit: "activation" }) })).components.activation, 500, "paid per activation: still in full to whoever logged it");
+  });
+  check("P43 payForMonth: a month's primary days add the shares (2.5), halfDays counts the split days and the amounts are the halves; a call-in on a day he COVERS belongs to a paid day of his, never an orphan - the backup's is one", () => {
+    const logs = [log("2026-12-07", "s3", 2), log("2026-12-07", "s4", 1), log("2026-12-09", "s3", 1)];
+    const f = H.payForMonth("s5", 2026, 11, b43({ logs })), a = H.payForMonth("s3", 2026, 11, b43({ logs })), bk = H.payForMonth("s4", 2026, 11, b43({ logs }));
+    assert.deepStrictEqual([f.month.primaryDays, f.month.halfDays, f.month.earnedDays, f.month.earnedCents], [2.5, 3, 4, 25000]);
+    assert.deepStrictEqual(f.days.map(d => [d.day, d.role, d.share]), [["2026-12-07", "primary", 0.5], ["2026-12-08", "primary", 0.5], ["2026-12-09", "primary", 1], ["2026-12-12", "primary", 0.5]]);
+    assert.deepStrictEqual([a.month.primaryDays, a.month.halfDays, a.month.earnedDays, a.month.calledInDays, a.month.hours], [2.5, 3, 4, 1, 2]);
+    assert.strictEqual(a.month.earnedCents, 5000 + 500 + 1000 + 5000 + 5000 + 10000, "three halves (one with a call-in and 2 hours) + his own whole day");
+    assert.deepStrictEqual(a.days.map(d => [d.day, d.role, d.share]), [["2026-12-07", "dayCover", 0.5], ["2026-12-08", "dayCover", 0.5], ["2026-12-12", "dayCover", 0.5], ["2026-12-14", "primary", 1]]);
+    assert.deepStrictEqual(a.orphanLogs.map(l => l.day), ["2026-12-09"], "his call-in on the day he covers is counted; the one on a day that is not his is an orphan");
+    assert.deepStrictEqual([bk.days.length, bk.orphanLogs.map(l => l.day)], [0, ["2026-12-07"]], "the backup of a covered day is not paid - his call-in there is an orphan");
+    assert.deepStrictEqual([H.payPrimaryDays(S43, "s3", "2026-12-01", "2026-12-31"), H.payPrimaryDays(S43, "s4", "2026-12-01", "2026-12-31")], [["2026-12-07", "2026-12-08", "2026-12-12", "2026-12-14"], []]);
+    assert.deepStrictEqual([a.ytd.primaryDays, a.ytd.halfDays], [2.5, 3], "the year to date carries the same shares");
+  });
+  check("P43 pay words, the payroll CSV, the call-in form and a projected day: a split day's line says whose half it is; the CSV's Primary days column carries 2.5; the cover may log a call-in on the day he covers, the backup may not; a projected split day is half the stipend", () => {
+    const p = H.payForDay("2026-12-07", "s5", b43()), c = H.payForDay("2026-12-08", "s3", b43());
+    assert.deepStrictEqual([H.paySplitWords(p, nameOf), H.paySplitWords(c, nameOf), H.paySplitWords(H.payForDay("2026-12-09", "s5", b43()), nameOf), H.paySplitWords(null, nameOf)], ["half - Acton covers 7a-5p", "half - day cover for Fierce 8a-4p", "", ""]);
+    assert.strictEqual(H.paySplitWords(p), "half - s3 covers 7a-5p", "no name lookup: the id");
+    const roster = [{ id: "s3", name: "Acton", code: "BDA" }, { id: "s5", name: "Fierce", code: "NF" }];
+    const rows = H.payTotalsRows(roster, 2026, 11, b43());
+    assert.deepStrictEqual(rows.map(r => [r.id, r.month.primaryDays, r.month.halfDays, r.month.earnedCents]), [["s3", 2.5, 3, 25000], ["s5", 2.5, 3, 25000]]);
+    const csv = H.payCsv(rows, 2026, 11).text.split("\r\n");
+    assert.ok(csv[1].startsWith("2026-12,Acton,BDA,2.5,0,0,250.00,") && csv[2].startsWith("2026-12,Fierce,NF,2.5,0,0,250.00,"), csv.slice(1, 3).join(" | "));
+    assert.strictEqual(H.payLogValidate({ day: "2026-12-07", hours: 2, note: "" }, { schedule: S43, personId: "s3", today: "2026-12-20", logs: [] }), null, "the cover logs his own call-in");
+    assert.strictEqual(H.payLogValidate({ day: "2026-12-07", hours: 2, note: "" }, { schedule: S43, personId: "s4", today: "2026-12-20", logs: [] }), "Call pay is logged for the primary only - 12/7 is not a primary call day of this surgeon.");
+    const early = b43({ today: "2026-12-01" });
+    const pj = H.payForDay("2026-12-07", "s3", early);
+    assert.deepStrictEqual([pj.projected, pj.components, pj.totalCents], [true, { stipend: 5000, callIn: 0, activation: 0 }, 5000]);
+    const m = H.payForMonth("s3", 2026, 11, early);
+    assert.deepStrictEqual([m.month.projectedDays, m.month.projectedCents, m.month.primaryDays, m.month.earnedDays], [4, 25000, 2.5, 0]);
+  });
+  check("P43: a schedule without a cover pays exactly as before - share 1, split null, no half day anywhere; a cover that cannot stand (the day's backup) splits nothing", () => {
+    const pm = H.payForMonth("s1", 2026, 9, base());
+    assert.ok(pm.days.length > 0 && pm.days.every(d => d.role === "primary" && d.share === 1 && d.split === null));
+    assert.deepStrictEqual([pm.month.halfDays, pm.ytd.halfDays, pm.month.primaryDays === pm.days.length], [0, 0, true]);
+    const odd = { "2026-12-07": day("s5", "s4", COV("s4")) };
+    const p = H.payForDay("2026-12-07", "s5", b43({ schedule: odd }));
+    assert.deepStrictEqual([p.share, p.split, p.components.stipend, H.payForDay("2026-12-07", "s4", b43({ schedule: odd }))], [1, null, 10000, null]);
+  });
+}
 
 (async () => {
   if (queue.length) console.log("\n[I, async] config.js payDb checks");

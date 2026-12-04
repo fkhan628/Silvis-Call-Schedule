@@ -48,6 +48,10 @@
 //      modules = the ?v= loader list), the rules doc's section 6 bullet (display only; the card's 0.5 apart from the
 //      Silvis shift accounting; one day = one shift), HISTORY's Part B row and ONBOARDING's paragraph for the East-code
 //      surgeon
+//   T13 Prompt 43 (12/3), the day cover: the verbatim block does not read it; the adapter's callTotalsDayCoverHalves /
+//      callTotalsApplyHalves move half a Silvis primary day from the primary to the cover in every period and month
+//      that holds the day (worked on or before today, scheduled after), the card's note says so, and an unknown Silvis
+//      side reads no cover
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -1079,6 +1083,88 @@ console.log("\n[T12] docs: the build guide, the rules doc, HISTORY and ONBOARDIN
     const p = flat(paras[0]);
     ["East code", "Khan today", "**Mine**", "worked", "scheduled", "published", "?", "never zero", "0.5", "office", "public", "Refresh from Davenport"].forEach(w => assert.ok(p.includes(w), "the paragraph must say " + JSON.stringify(w)));
     assert.ok(!/\*\*East vacations/.test(paras[0]), "not inside the East vacations paragraph (data-layer P15 reads the first paragraph with that lead-in)");
+  });
+}
+
+// ======================================================================================================================
+// T13 - Prompt 43 (Faraz 12/3, "half each"): a Silvis day shared with a day cover counts 0.5 for its primary and 0.5 for
+// its cover. The Davenport counter (the verbatim block) knows no cover - it counts such a day 1 for the primary and 0 for
+// the cover - so the adapter corrects the Silvis primary count AFTER the count (callTotalsDayCoverHalves /
+// callTotalsApplyHalves) and the card says so in a note. A card without a covered day is byte for byte what T11 pins.
+console.log("\n[T13] Prompt 43: a Silvis day shared with a day cover counts 0.5 on the card");
+{
+  const SA43 = (() => {
+    try { return vm.runInContext('({ halves: typeof callTotalsDayCoverHalves === "function" ? callTotalsDayCoverHalves : null, apply: typeof callTotalsApplyHalves === "function" ? callTotalsApplyHalves : null, count: typeof callTotalsFor === "function" ? callTotalsFor : null })', SBOX); }
+    catch (e) { return {}; }
+  })();
+  // the shapes fixture's schedule (FAK = s1; today 10/14) with three covers written in
+  const withCovers = () => {
+    const S = copy(SH.schedule);
+    Object.assign(S["2026-10-11"], { dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" });   // FAK's own primary day (worked): Acton covers
+    S["2026-11-10"] = { primary: "s5", backup: "s4", primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: "s1", dayCoverStart: "08:00", dayCoverEnd: "16:00" };   // FAK covers Fierce's day (scheduled)
+    Object.assign(S["2026-09-15"], { dayCover: "s1" });   // FAK is that day's BACKUP - no cover stands there
+    return S;
+  };
+  check("T13 the two helpers are the adapter's own: each defined once after the verbatim block, visible in the page's scope and exported for require(); the verbatim block names no day cover", () => {
+    const a = MOD.indexOf(ADAPTER_MARK);
+    ["callTotalsDayCoverHalves", "callTotalsApplyHalves"].forEach(n => {
+      assert.strictEqual((MOD.match(new RegExp("^function " + n + "\\b", "gm")) || []).length, 1, n + " is defined once");
+      assert.ok(a > 0 && MOD.indexOf("function " + n) > a, n + " sits in the adapter section");
+      assert.strictEqual(typeof require(path.join(ROOT, MODULE))[n], "function", n + " is exported");
+    });
+    assert.ok(typeof SA43.halves === "function" && typeof SA43.apply === "function", "the two helpers are not in the page's global scope");
+    const v0 = MOD.indexOf(VERBATIM_OPEN), v1 = MOD.indexOf(VERBATIM_CLOSE);
+    // (\b: the counter's own holidayCoverage must not read as a day cover)
+    assert.ok(v0 > 0 && v1 > v0 && !/\bdayCover|\bday[ _]cover/i.test(MOD.slice(v0, v1)), "the verbatim block is Davenport's counter, untouched by the day cover");
+  });
+  check("T13 callTotalsDayCoverHalves: the days that carry a day cover (helpers.dayCoverOf, in the page's scope) and involve this code - -0.5 where he is the day's primary, +0.5 where he is its cover; a cover that cannot stand, another code's day and junk give nothing; required alone (no helpers.js) there is no cover to read", () => {
+    const S = withCovers();
+    assert.deepStrictEqual(copy(SA43.halves(S, SH.roster, "FAK")), [{ day: "2026-10-11", delta: -0.5 }, { day: "2026-11-10", delta: 0.5 }]);
+    assert.deepStrictEqual(copy(SA43.halves(S, SH.roster, "bda")), [{ day: "2026-10-11", delta: 0.5 }], "codes are compared upper-cased");
+    assert.deepStrictEqual(copy(SA43.halves(S, SH.roster, "NF")), [{ day: "2026-11-10", delta: -0.5 }]);
+    assert.deepStrictEqual(copy(SA43.halves(S, SH.roster, "MAB")), []);
+    assert.deepStrictEqual([SA43.halves(SH.schedule, SH.roster, "FAK"), SA43.halves(null, SH.roster, "FAK"), SA43.halves(S, null, "FAK"), SA43.halves(S, SH.roster, ""), SA43.halves("x", "y", 5), SA43.halves({ "2026-10-11": null, notes: 5 }, SH.roster, "FAK")].map(copy), [[], [], [], [], [], []]);
+    assert.deepStrictEqual(require(path.join(ROOT, MODULE)).callTotalsDayCoverHalves(S, SH.roster, "FAK"), [], "required alone in Node: no cover is read");
+  });
+  check("T13 the card: each half moves the Silvis primary count, the total and the weighted total of every period and month that holds its day - worked on or before today, scheduled after it; the Silvis backup row and every Davenport row are untouched; one note says so", () => {
+    const base = cardFor(), split = cardFor({ schedule: withCovers() });
+    assert.ok(base.ok && split.ok, "both cards count");
+    const num = (m, key, id) => periodOf(m, key).rows.find(r => r.id === id).num;
+    assert.deepStrictEqual([num(base, "month", "silvis-primary"), num(split, "month", "silvis-primary")], [{ worked: 1, scheduled: 1, all: 2 }, { worked: 0.5, scheduled: 1, all: 1.5 }], "October: the worked 10/11 counts half");
+    assert.deepStrictEqual([num(base, "year", "silvis-primary"), num(split, "year", "silvis-primary")], [{ worked: 2, scheduled: 1, all: 3 }, { worked: 1.5, scheduled: 1.5, all: 3 }], "the year: 10/11 worked -0.5, the scheduled 11/10 he covers +0.5");
+    assert.deepStrictEqual([num(split, "month", "total"), num(split, "month", "weighted"), num(split, "year", "total"), num(split, "year", "weighted")], [{ worked: 9.5, scheduled: 5, all: 14.5 }, { worked: 7, scheduled: 5, all: 12 }, { worked: 27.5, scheduled: 17.5, all: 45 }, { worked: 24, scheduled: 13, all: 37 }]);
+    assert.deepStrictEqual(rowsOf(split, "month")[0], ["silvis-primary", "0.5", "1", "1.5"], "the cells print the half");
+    base.periods.forEach(p => {
+      const other = (m) => periodOf(m, p.key).rows.filter(r => ["silvis-primary", "total", "weighted"].indexOf(r.id) < 0);
+      assert.deepStrictEqual(other(split), other(base), p.key + ": every other row is untouched");
+    });
+    const cells = (m, month) => m.months.find(x => x.month === month).cells;
+    assert.deepStrictEqual([cells(base, "2026-10").silvisP, cells(split, "2026-10").silvisP, cells(base, "2026-11").silvisP, cells(split, "2026-11").silvisP, cells(split, "2026-11").total, cells(split, "2026-11").weighted], ["2", "1.5", "-", "0.5", "4.5", "4"]);
+    ["silvisB", "dav", "davB"].forEach(k => assert.deepStrictEqual(split.months.map(x => x.cells[k]), base.months.map(x => x.cells[k]), "month column " + k + " is untouched"));
+    assert.deepStrictEqual(base.notes, [], "no cover: no note - the card reads exactly as before");
+    assert.deepStrictEqual(split.notes, ["Silvis: 2 days shared with a day cover count 0.5 - half for the primary, half for the cover. The Davenport app's card still counts such a day whole for the primary."]);
+    const one = copy(SH.schedule);
+    Object.assign(one["2026-10-11"], { dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" });
+    assert.deepStrictEqual(cardFor({ schedule: one }).notes, ["Silvis: 1 day shared with a day cover counts 0.5 - half for the primary, half for the cover. The Davenport app's card still counts such a day whole for the primary."]);
+    assert.ok(split.notes.every(s => /^[ -~]*$/.test(s) && !/\bEast\b|\bDSG\b/.test(s)), "the note is ASCII and never says East / DSG");
+  });
+  check("T13 an unknown Silvis side reads no cover (its cells show ?, no cover note); callTotalsApplyHalves leaves a refused count and an empty list untouched and ignores junk entries", () => {
+    const m = cardFor({ schedule: withCovers(), scheduleKnown: false });
+    assert.ok(m.ok && m.notes.length === 1 && /^Silvis numbers unavailable/.test(m.notes[0]), JSON.stringify(m.notes));
+    assert.deepStrictEqual(callA("callTotalsInputs", shapeArgs({ schedule: withCovers(), scheduleKnown: false })).dayCoverHalves, []);
+    assert.deepStrictEqual(callA("callTotalsInputs", shapeArgs({ schedule: withCovers() })).dayCoverHalves, [{ day: "2026-10-11", delta: -0.5 }, { day: "2026-11-10", delta: 0.5 }]);
+    assert.deepStrictEqual(callA("callTotalsInputs", shapeArgs()).dayCoverHalves, [], "the fixture's own schedule has no cover");
+    const refused = { ok: false, error: "x" };
+    assert.strictEqual(SA43.apply(refused, [{ day: "2026-10-11", delta: -0.5 }]), refused);
+    assert.deepStrictEqual(copy(refused), { ok: false, error: "x" });
+    const counter = SA.callTotalsInputs(shapeArgs()).counter;
+    const fresh = () => SA43.count(counter);
+    const plain = copy(fresh());
+    assert.deepStrictEqual(copy(SA43.apply(fresh(), [])), plain, "an empty list: untouched, no dayCoverHalves key");
+    assert.deepStrictEqual(copy(SA43.apply(fresh(), [null, { day: "x", delta: 0.5 }, { day: "2026-10-11", delta: 1 }, { day: "2026-10-11" }])), plain, "junk entries: untouched");
+    const t = copy(SA43.apply(fresh(), [{ day: "2026-10-11", delta: -0.5 }, { day: "2026-10-24", delta: -0.5 }]));
+    assert.deepStrictEqual([t.dayCoverHalves, t.periods.month.worked.silvisP, t.periods.month.scheduled.silvisP, plain.periods.month.worked.silvisP, plain.periods.month.scheduled.silvisP], [2, 0.5, 0.5, 1, 1], "10/11 is worked (on or before today), 10/24 scheduled");
+    assert.deepStrictEqual([t.periods.month.worked.total, t.periods.month.worked.weighted, t.periods.month.worked.silvisB, t.periods.month.worked.dsg], [plain.periods.month.worked.total - 0.5, plain.periods.month.worked.weighted - 0.5, plain.periods.month.worked.silvisB, plain.periods.month.worked.dsg]);
   });
 }
 

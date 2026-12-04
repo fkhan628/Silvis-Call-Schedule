@@ -47,7 +47,13 @@ primary, and the reverse - never pushed over a primary limit. Monthly caps: the 
 surgeon's own number is hard - Burchett 7, Fierce 14 with East days); days over 7 are flagged ("over 7"), never refused.
 Fill primary first, then backup.
 One 24-h day = **one shift** — no partial shifts; totals are a running yearly tally (raw per role, plus the weighted load
-beside them since Prompt 32). Time off is
+beside them since Prompt 32). The one split of a day is a **day cover** (Prompt 43, Faraz 12/3): one of the six takes the day
+part of a primary day (7a-5p by default - `groupRules.dayCover`; editable on each day) and the primary keeps the night; the day
+then counts **half** for each of the two in Totals, the monthly primary limits and call pay. The row carries `dayCover` /
+`dayCoverStart` / `dayCoverEnd` only on such a day (read a cover only through `helpers.dayCoverOf`); the scheduler sets it in
+the day editor, checked like a primary pick (`eligibility` with `opts.dayCover`); it goes with the primary it was arranged for
+(the database clears it when the primary changes) and is never the day's backup; Generate never sets one - build guide §28,
+rules doc §1 "Day cover". Time off is
 **vacations only** (no no-call days), self-entered with **no approval**, refused over a day the surgeon is already on call
 (DB trigger + client check — trade first), and refused when fewer than `groupRules.vacations.minSurgeonsAround` (default 2)
 active surgeons would stay around on one of its days — the vacation guard (Prompt 27, 9/30): the scheduler may override after a
@@ -277,3 +283,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   the period cut, v3, the forecast and Khan's Setup entries first; the publish dialog's baseline set at 20:00:21Z, so its list is
   this publish's 177 changes). Faraz's own step: the dialog's Send (Settings > Office notifications > Publish and notify office -
   the office notice, the group's e-mail and the open-shifts note for the five open primaries).
+  Prompt 43 (the day cover, Faraz 12/3): the model, the rules, the page, the scripts and the tests are built; revision ad
+  (`sql/migrations/2026-12-03-day-cover.sql` - three nullable columns on `schedule_days`, three checks, one trigger, two functions
+  re-created) was prepared 12/3, report-first, NOT applied (`docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)").
+  Faraz's own steps: the apply (`apply-day-cover.sh`, kept outside the repo, `--dry-run` first) and the client push on his go - in
+  either order: the editor's Day cover line stays off and no write names a cover column until the rows it reads carry the three.
+  A second ship follows the apply (the calendar file and the subscribed calendars, the morning reminder, the weekly office digest -
+  until then they read a covered day as the primary's whole day). Readings to confirm: §8 item 33.

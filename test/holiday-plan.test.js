@@ -121,10 +121,17 @@ eq(rev1029.length, 1, "one _meta.revisions entry dated 2026-10-29 (Sarkar's rule
 // and is the last, so the six entries move one place up and seedLastRevision reads 2026-11-30. Kept intent as before.
 const rev1130 = seed._meta.revisions.filter((t) => /^2026-11-30 \(Claude Code, branch claude\/infallible-elbakyan-b69b77, Faraz 11\/30 - Prompt 41 decision 4/.test(t));
 eq(rev1130.length, 1, "one _meta.revisions entry dated 2026-11-30 (Khan's two Setup entries, Prompt 41)");
-eq([seed._meta.revisions.indexOf(rev[0]), seed._meta.revisions.indexOf(rev1010[0]), seed._meta.revisions.indexOf(rev1011[0]), seed._meta.revisions.indexOf(rev1011w[0]), seed._meta.revisions.indexOf(rev1018[0]), seed._meta.revisions.indexOf(rev1029[0]), seed._meta.revisions.indexOf(rev1130[0])], [seed._meta.revisions.length - 7, seed._meta.revisions.length - 6, seed._meta.revisions.length - 5, seed._meta.revisions.length - 4, seed._meta.revisions.length - 3, seed._meta.revisions.length - 2, seed._meta.revisions.length - 1], "it sits right before the 10/11 caps entry, which sits right before the 10/11 weights entry, then the 10/18 rest entry, the 10/29 Sarkar entry and the 11/30 Khan entry (the last)");
+// pin moved deliberately 12/3 (Prompt 43, the day cover): the 12/3 entry (groupRules.dayCover, the default hours) follows the Khan
+// entry and is the last, so the seven entries move one place up and seedLastRevision reads 2026-12-03. Kept intent as before.
+const rev1203 = seed._meta.revisions.filter((t) => /^2026-12-03 \(Claude Code, branch p43, Faraz 12\/3 - Prompt 43, the day cover/.test(t));
+eq(rev1203.length, 1, "one _meta.revisions entry dated 2026-12-03 (the day cover's default hours, Prompt 43)");
+eq([seed._meta.revisions.indexOf(rev[0]), seed._meta.revisions.indexOf(rev1010[0]), seed._meta.revisions.indexOf(rev1011[0]), seed._meta.revisions.indexOf(rev1011w[0]), seed._meta.revisions.indexOf(rev1018[0]), seed._meta.revisions.indexOf(rev1029[0]), seed._meta.revisions.indexOf(rev1130[0]), seed._meta.revisions.indexOf(rev1203[0])], [seed._meta.revisions.length - 8, seed._meta.revisions.length - 7, seed._meta.revisions.length - 6, seed._meta.revisions.length - 5, seed._meta.revisions.length - 4, seed._meta.revisions.length - 3, seed._meta.revisions.length - 2, seed._meta.revisions.length - 1], "it sits right before the 10/11 caps entry, which sits right before the 10/11 weights entry, then the 10/18 rest entry, the 10/29 Sarkar entry, the 11/30 Khan entry and the 12/3 day cover entry (the last)");
 ok(/groupRules\.holidayPlan/.test(rev[0]) && /HOLIDAY_PLAN_DEFAULTS/.test(rev[0]) && /holidaysOff \['Christmas'\]/.test(rev[0]) && /seedCoreHash moves/.test(rev[0]), "it names the block, the code defaults, Khan's opt-out and the core-hash move");
 ok(IMP.impFindContactValues(rev[0]).length === 0 && !/\$\s*\d/.test(rev[0]), "no contact-like value, no amount");
-eq(imp.blob.settings.seedLastRevision, "2026-11-30", "blob settings.seedLastRevision (the 11/30 entry is the last - pin moved deliberately 10/11, 10/18, 10/29, 11/30)");
+eq(imp.blob.settings.seedLastRevision, "2026-12-03", "blob settings.seedLastRevision (the 12/3 entry is the last - pin moved deliberately 10/11, 10/18, 10/29, 11/30, 12/3)");
+ok(/groupRules\.dayCover \{ start: '07:00', end: '17:00' \}/.test(rev1203[0]) && /dayCoverDefaults/.test(rev1203[0]) && /seedCoreHash moves/.test(rev1203[0]) && /no seed apply/.test(rev1203[0]), "the 12/3 entry names the key, its one reader, the core-hash move and that nothing was applied");
+ok(IMP.impFindContactValues(rev1203[0]).length === 0 && !/\$\s*\d/.test(rev1203[0]), "the 12/3 entry: no contact-like value, no amount");
+eq([seed.groupRules.dayCover, imp.blob.groupRules.dayCover, "dayCoverNote" in imp.blob.groupRules], [{ start: "07:00", end: "17:00" }, { start: "07:00", end: "17:00" }, false], "Prompt 43: the seed's default hours reach the blob; the note stays in the seed");
 
 /* =================================================================== B */
 step("B1: holidayPlanHistory reads the schedule's units (split holders listed, external cover kept, empty units skipped)");
@@ -924,6 +931,56 @@ step("M2e: second review N2 - a started unit with an external cover on file is n
   const nip = wc.added.filter((b) => b.rule === "not-in-pool");
   eq(nip.map((b) => [b.unit, b.role, b.id, b.text]), [["Memorial Day", "primary", "ext:Locum", "Locum (external - the Memorial Day primary on file) is not an active roster surgeon"]], "the break keeps its id (the audit's key) but its text reads the label");
   ok(wc.added.every((b) => b.text.indexOf("ext:") < 0), "no raw 'ext:' id in any text the confirm shows: " + JSON.stringify(wc.added.map((b) => b.text)));
+}
+
+step("M2f: Prompt 43 (Faraz 12/3) - a day cover on file on a unit day stands while the plan keeps that day's primary; the plan removes it (coversDropped, named in the confirm) when it moves the primary or names the cover as the unit's backup; the plan never sets one");
+{
+  // the 2027 plan's Thanksgiving: Sarkar primary, Khan backup, Thu 11/25 - Sun 11/28
+  const TG = byName(P27, "Thanksgiving");
+  eq([TG.primary, TG.backup, TG.unit.days], [SARKAR, KHAN, ["2027-11-25", "2027-11-26", "2027-11-27", "2027-11-28"]], "the plan this step leans on");
+  const cov = (id, s, e) => ({ dayCover: id, dayCoverStart: s || "07:00", dayCoverEnd: e || "17:00" });
+  const row = (p, b, extra) => Object.assign({ primary: p, backup: b, primaryLocked: false, backupLocked: false, source: "generated", externalCover: null, note: null }, extra || {});
+  const file = {
+    "2027-11-25": row(SARKAR, BURCHETT, cov(ACTON, "08:00:00", "16:00:00")),   // the plan keeps Sarkar; the backup becomes Khan, not the cover -> the cover stands
+    "2027-11-26": row(SARKAR, BURCHETT, cov(KHAN)),                            // the plan names the cover (Khan) as the unit's backup -> removed
+    "2027-11-27": row(BURCHETT, null, cov(ACTON)),                             // the plan moves the primary (Burchett -> Sarkar) -> removed
+    "2027-11-28": row(SARKAR, ACTON, cov(ACTON))                               // a cover that cannot stand (the day's backup): no cover to keep or remove
+  };
+  const before = JSON.stringify(file);
+  const r = H.holidayPlanAcceptRows(2027, P27.assignments, file, { units: seed.holidays.units["2027"], only: ["Thanksgiving"] });
+  eq(r.coversDropped, [
+    { day: "2027-11-26", unit: "Thanksgiving", id: KHAN, hours: "7a-5p", primary: SARKAR, to: SARKAR },
+    { day: "2027-11-27", unit: "Thanksgiving", id: ACTON, hours: "7a-5p", primary: BURCHETT, to: SARKAR }
+  ], "the two covers the plan removes: who, the hours, whose day it was, who holds it now");
+  eq(r.rows["2027-11-25"], { primary: SARKAR, backup: KHAN, primaryLocked: true, backupLocked: true, source: "holiday-plan-2027", externalCover: null, note: "Thanksgiving unit - holiday plan 2027", dayCover: ACTON, dayCoverStart: "08:00", dayCoverEnd: "16:00" }, "11/25: the cover rides on the row the plan writes, its hours as HH:MM");
+  ["2027-11-26", "2027-11-27", "2027-11-28"].forEach((d) => {
+    eq(Object.keys(r.rows[d]), ["primary", "backup", "primaryLocked", "backupLocked", "source", "externalCover", "note"], d + ": no cover key on the row - the day's write clears the three columns (assignmentToDayRow, prev had one)");
+    eq([r.rows[d].primary, r.rows[d].backup], [SARKAR, KHAN], d + ": the plan's holders");
+  });
+  eq(JSON.stringify(file), before, "the schedule on file is not changed in place");
+  // what the write sends for each: the kept cover's three columns, three nulls for a removed one, none for a day that never had one
+  const sent = (d) => { const b = H.assignmentToDayRow(d, r.rows[d], file[d]); return [b.day_cover_id, b.day_cover_start, b.day_cover_end, "day_cover_id" in b]; };
+  eq([sent("2027-11-25"), sent("2027-11-26"), sent("2027-11-27")], [[ACTON, "08:00", "16:00", true], [null, null, null, true], [null, null, null, true]], "the rows as written: kept, cleared, cleared");
+  // the confirm's words (index-source.html acceptHolidayPlan prints suDayCoverFateText for each)
+  const nameOf = (id) => (seed.roster.find((x) => x.id === id) || { name: id }).name;
+  eq(r.coversDropped.map((x) => H.suDayCoverFateText(x, nameOf)), ["11/26 Khan 7a-5p (for Sarkar)", "11/27 Acton 7a-5p (for Burchett)"], "the confirm's words");
+  // conflicts are counted as before - a removed cover is its own list, never a 'conflict' row
+  eq(r.conflicts.map((c) => [c.day, c.role, c.from, c.to]), [["2027-11-25", "backup", BURCHETT, KHAN], ["2027-11-26", "backup", BURCHETT, KHAN], ["2027-11-27", "primary", BURCHETT, SARKAR], ["2027-11-28", "backup", ACTON, KHAN]], "the held slots the plan replaces");
+  // a plan that leaves the primary open keeps the primary on file - and with him the cover, unless the plan's backup is the cover
+  const openP = H.holidayPlanAcceptRows(2027, withSlot(P27.assignments, "Thanksgiving", "primary", null), file, { units: seed.holidays.units["2027"], only: ["Thanksgiving"] });
+  eq([openP.rows["2027-11-27"].primary, openP.rows["2027-11-27"].dayCover, openP.rows["2027-11-25"].dayCover], [BURCHETT, ACTON, ACTON], "an open plan primary: Burchett keeps 11/27 and his cover; 11/25 keeps its cover");
+  eq(openP.coversDropped, [{ day: "2027-11-26", unit: "Thanksgiving", id: KHAN, hours: "7a-5p", primary: SARKAR, to: SARKAR }], "...and 11/26's cover still goes: the plan's backup is the cover (a day cover is never also the backup - the plan wins)");
+  // a unit that has started is left as on file - its covers too, unnamed
+  const started = H.holidayPlanAcceptRows(2027, P27.assignments, file, { units: seed.holidays.units["2027"], only: ["Thanksgiving"], today: "2027-11-25" });
+  eq([started.days, started.coversDropped, started.skipped.map((s) => s.unit)], [[], [], ["Thanksgiving"]], "a started unit: nothing written, no cover removed");
+  // only: a cover on another unit's day is not this Accept's business
+  const other = H.holidayPlanAcceptRows(2027, P27.assignments, Object.assign({ "2027-12-24": row(KHAN, null, cov(ACTON)) }, file), { units: seed.holidays.units["2027"], only: ["Thanksgiving"] });
+  eq(other.coversDropped.map((x) => x.day), ["2027-11-26", "2027-11-27"], "only Thanksgiving: Christmas Eve's cover is not touched or named");
+  // the plan sets no cover: on a file without one no row carries a cover key and the list is empty (M1's exact row says the same)
+  eq([ACC.coversDropped, ACC.days.some((d) => "dayCover" in ACC.rows[d] || "dayCoverStart" in ACC.rows[d] || "dayCoverEnd" in ACC.rows[d])], [[], false], "a full Accept on an empty map: no cover anywhere");
+  const src = fs.readFileSync(path.join(__dirname, "..", "index-source.html"), "utf8");
+  ok(src.includes("if (acc.coversDropped.length) parts.push(`Day covers REMOVED (${acc.coversDropped.length})") && src.includes("acc.coversDropped.map(x => suDayCoverFateText(x, nameOf)).join(\", \")"), "the app's confirm names every removed cover before anything is written");
+  ok(src.includes("const freshCovers = rows.coversDropped.filter(x => !seenCovers.has(x.day + \"|\" + x.id));") && src.includes("if (fresh.length || freshCovers.length) {"), "...and a cover set while the snapshot was saving asks again in the same REPLACE prompt");
 }
 
 step("M3: holidayPlanInputs - the planHolidays opts from the app's state (time_off + East away / unreviewed ranges; history from the schedule; seed = year)");

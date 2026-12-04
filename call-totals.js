@@ -25,7 +25,13 @@
 // The Davenport doc comments above each function are not copied (they are not ASCII); the bodies are.
 // Below the verbatim block: the Silvis adapter (step B2) - Silvis's own code, which shapes the app's published data
 // (the east_feed cache, the resolved Davenport id of the roster code, the schedule map) into the counter's input and
-// its output into the card's text (callTotalsCardFor, the card's one call; crash-safe). It counts nothing itself.
+// its output into the card's text (callTotalsCardFor, the card's one call; crash-safe). It counts nothing itself - with
+// ONE exception, a Silvis rule the Davenport counter does not know (Prompt 43, Faraz 12/3, "half each"): a Silvis day with
+// a DAY COVER is half a primary day for its primary and half for its cover. The counter gives the day's primary 1 and its
+// cover nothing, so the adapter corrects the Silvis primary count afterwards (callTotalsDayCoverHalves /
+// callTotalsApplyHalves below) and the card says so in a note. The verbatim block is not edited. Until the Davenport app's
+// own counter learns the day cover (changed there first, then re-ported here), ITS card counts such a day whole for the
+// primary and not at all for the cover - the two cards differ by half a day per split day, and the note says which is which.
 
 // ---- verbatim (eff3b81) ----
 const NIGHT_KEYS = ["mon","tue","wed","thu"];
@@ -214,6 +220,47 @@ function callTotalsSilvisRows(schedule, roster) {
   return rows;
 }
 
+// callTotalsDayCoverHalves(schedule, roster, code) -> [{ day, delta }] in date order (Prompt 43): the days of the schedule
+// map that carry a day cover (helpers.dayCoverOf - the ONE reading of a cover; without helpers.js loaded there is none)
+// and involve this roster code: delta -0.5 where he is the day's primary (the counter counted 1), +0.5 where he is its
+// cover (the counter counted nothing). [] for anything unreadable.
+function callTotalsDayCoverHalves(schedule, roster, code) {
+  const want = String(code || "").trim().toUpperCase();
+  if (!want || typeof dayCoverOf !== "function") return [];
+  const codeOfId = {};
+  (Array.isArray(roster) ? roster : []).forEach(s => { if (s && typeof s === "object" && typeof s.id === "string" && s.id) codeOfId[s.id] = s.code == null ? "" : String(s.code).trim().toUpperCase(); });
+  const is = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(codeOfId, id) && codeOfId[id] === want;
+  const src = schedule && typeof schedule === "object" && !Array.isArray(schedule) ? schedule : {};
+  const out = [];
+  Object.keys(src).filter(ctIsDay).sort().forEach(day => {
+    const a = src[day];
+    const cov = a && typeof a === "object" ? dayCoverOf(a) : null;
+    if (!cov) return;
+    if (is(a.primary)) out.push({ day, delta: -0.5 });
+    else if (is(cov.id)) out.push({ day, delta: 0.5 });
+  });
+  return out;
+}
+// callTotalsApplyHalves(totals, halves) -> totals, corrected in place: each half moves the Silvis primary count, the total
+// and the weighted total of every period and month that holds its day - worked on or before today, scheduled after it,
+// exactly as the counter files a day. A refused count (ok false) and an empty list are returned untouched.
+function callTotalsApplyHalves(totals, halves) {
+  const list = (Array.isArray(halves) ? halves : []).filter(h => h && ctIsDay(h.day) && (h.delta === 0.5 || h.delta === -0.5));
+  if (!totals || totals.ok !== true || !list.length) return totals;
+  const fix = (t) => {
+    if (!t || !t.worked || !t.scheduled) return;
+    list.forEach(h => {
+      if (h.day < t.from || h.day > t.to) return;
+      const b = h.day <= totals.today ? t.worked : t.scheduled;
+      b.silvisP += h.delta; b.total += h.delta; b.weighted += h.delta;
+    });
+  };
+  Object.keys(totals.periods || {}).forEach(k => fix(totals.periods[k]));
+  (totals.months || []).forEach(fix);
+  totals.dayCoverHalves = list.length;
+  return totals;
+}
+
 // callTotalsInputs({ feedRows, feedState, idByCode, schedule, scheduleKnown, roster, personId, today })
 //   feedRows / feedState: the east_feed cache rows and their load state (pending | ok | failed);
 //   idByCode: the resolved { CODE: Davenport id, _source } map (null while loading, _source "failed" on a failed read);
@@ -221,7 +268,7 @@ function callTotalsSilvisRows(schedule, roster) {
 //   today: 'YYYY-MM-DD' (the card passes callTotalsDeviceToday()).
 //   -> { ok:false, error } (no roster entry / no roster code for personId)
 //    | { ok:true, code, today, counter:{ weeks, roster, silvisRows, code, today }, davenport:{ known, why, fetchedAt },
-//        silvis:{ known, why } }
+//        silvis:{ known, why }, dayCoverHalves:[{ day, delta }] (Prompt 43 - [] when the Silvis side is unknown) }
 //   An unknown Davenport side hands the counter no weeks and a placeholder roster id (it then counts Silvis only); an
 //   unknown Silvis side hands it no rows. The card shows "?" for the unknown side - never the zeros the counter returns.
 function callTotalsInputs(args) {
@@ -252,6 +299,7 @@ function callTotalsInputs(args) {
     counter: { weeks, roster: [{ id: davKnown ? davId : CT_UNKNOWN_DAVENPORT_ID, name: code }], silvisRows: silKnown ? callTotalsSilvisRows(a.schedule, roster) : [], code, today: a.today },
     davenport: { known: davKnown, why, fetchedAt: davKnown ? newest : null },
     silvis: { known: silKnown, why: silKnown ? null : "the Silvis schedule is not loaded" },
+    dayCoverHalves: silKnown ? callTotalsDayCoverHalves(a.schedule, roster, code) : [],
   };
 }
 
@@ -310,6 +358,8 @@ function callTotalsCardModel(totals, inputs) {
   const notes = [];
   if (!dav) notes.push("Davenport numbers unavailable - " + davWhy + "; its cells and the totals show ?.");
   if (!sil) notes.push("Silvis numbers unavailable - " + silWhy + "; its cells and the totals show ?.");
+  // Prompt 43: said only when a split day counts - a card without one reads exactly as before
+  if (sil && totals.dayCoverHalves > 0) notes.push("Silvis: " + totals.dayCoverHalves + " day" + (totals.dayCoverHalves === 1 ? "" : "s") + " shared with a day cover count" + (totals.dayCoverHalves === 1 ? "s" : "") + " 0.5 - half for the primary, half for the cover. The Davenport app's card still counts such a day whole for the primary.");
   const refreshed = dav ? ctLocalDay(inp.davenport.fetchedAt) : null;
   const silPart = !sil ? "Silvis: not available (" + silWhy + ")"
     : ctIsDay(range.silvisFrom) ? "Silvis from " + ctMdy(range.silvisFrom) + " to " + ctMdy(range.silvisTo) : "Silvis: no days on file";
@@ -332,7 +382,7 @@ function callTotalsCardFor(args) {
   try {
     const inputs = callTotalsInputs(args);
     if (!inputs.ok) return { ok: false, title: CT_TITLE, subtitle: CT_SUBTITLE, error: inputs.error };
-    return callTotalsCardModel(callTotalsFor(inputs.counter), inputs);
+    return callTotalsCardModel(callTotalsApplyHalves(callTotalsFor(inputs.counter), inputs.dayCoverHalves), inputs);
   } catch (e) {
     return { ok: false, title: CT_TITLE, subtitle: CT_SUBTITLE, error: "the totals could not be computed (" + String((e && e.message) || e).slice(0, 160) + ")" };
   }
@@ -341,6 +391,6 @@ function callTotalsCardFor(args) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     NIGHT_KEYS, weekBillingCredits, callTotalPeriods, callTotalsFor,
-    CT_UNKNOWN_DAVENPORT_ID, callTotalsDeviceToday, callTotalsWeeks, callTotalsSilvisRows, callTotalsInputs, callTotalsCardModel, callTotalsCardFor,
+    CT_UNKNOWN_DAVENPORT_ID, callTotalsDeviceToday, callTotalsWeeks, callTotalsSilvisRows, callTotalsDayCoverHalves, callTotalsApplyHalves, callTotalsInputs, callTotalsCardModel, callTotalsCardFor,
   };
 }

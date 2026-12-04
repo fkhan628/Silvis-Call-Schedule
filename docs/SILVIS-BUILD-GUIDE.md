@@ -172,8 +172,11 @@ Generate, the day tap opens the read-only summary, APP lines included (§8, day-
 //                  source: "import"|"generated"|"manual"|"east-derived"|"trade",
 //                  externalCover: string|null,   // e.g. "Atwell" — covered by someone outside the roster; not OPEN, not tallied
 //                  note: string|null }
+// + only on a day that has a DAY COVER (Prompt 43, 12/3 - section 28):
+//                  dayCover: id, dayCoverStart: "HH:MM", dayCoverEnd: "HH:MM"
 ```
-Everything keyed by ISO date. Weeks are a *view* (Mon–Sun rows), never the storage key.
+Everything keyed by ISO date. Weeks are a *view* (Mon–Sun rows), never the storage key. A day without a day cover carries
+none of the three cover keys (read a cover only through `helpers.dayCoverOf`).
 
 ### 4.2 Tables
 
@@ -182,7 +185,7 @@ Paste `sql/schema.sql` into the Supabase SQL editor once. Summary:
 | Table | Purpose | Mirrors Davenport |
 |---|---|---|
 | `call_schedule_data` (`id text pk = 'main'`, `data jsonb`, `updated_at`, `updated_by`) | Roster (names/codes only — **no contact data**) + `surgeonRules` + `groupRules` + holidays + settings blob. Anon-readable. | yes (same name) |
-| `schedule_days` (`day date pk`, `primary_id`, `backup_id`, `primary_locked`, `backup_locked`, `source`, `external_cover`, `note`, `version int`, `updated_by`, `updated_at`) | One row per day. Publish = upsert changed days with compare-and-swap on `version`. | replaces `schedule_weeks` |
+| `schedule_days` (`day date pk`, `primary_id`, `backup_id`, `primary_locked`, `backup_locked`, `source`, `external_cover`, `note`, `version int`, `updated_by`, `updated_at`) | One row per day. Publish = upsert changed days with compare-and-swap on `version`. Revision ad (Prompt 43, 12/3 - prepared, report-first, NOT applied; section 28) adds three nullable columns, `day_cover_id` / `day_cover_start` / `day_cover_end`: the day cover. | replaces `schedule_weeks` |
 | `time_off` (`id uuid`, `person_id`, `start_date`, `end_date`, `note`, `created_by`, `created_at`) | **Vacations only** (no `kind` column — there are no no-call days). Self-entered by surgeons, no approval; a DB trigger refuses a range that overlaps a published day where that surgeon is primary or backup (see schema). Generator source. | adapted |
 | `availability` (`id uuid`, `person_id`, `kind: available\|unavailable\|avoid\|prefer\|backup_only\|no_backup`, `role: any\|primary\|backup`, `start_date`, `end_date`, `note`, `source`, `created_by`, `created_at`) | Dated availability statements (Sarkar windows, Burchett December list, Philip weeks, Acton October days…). Recurring patterns live in the config blob, not here. | new |
 | `east_feed` (`week_monday date pk`, `data jsonb`, `fetched_at`; since 11/11 the payload also carries `data.eastLists`, the two East week lists - §26) + `east_overrides` (`day date pk`, `person_id`, `busy bool`, `note`) + `east_forecast` (`week_monday date pk`, `data jsonb`, `generated_at`) | Cached *published* Davenport weeks, manual corrections, and the separate East forecast (§7) | new |
@@ -338,6 +341,19 @@ Proof: `sql/probes/east-reset-backstop-probe.sql` (rolled back; 15 cases in its 
 | anon | nothing | nothing: no policy, privileges revoked on both tables, EXECUTE revoked on the four functions | none (`?public=1`, share, print, the exports, the calendar feeds and the e-mails carry no APP shift or vacation) |
 
 Proof: `sql/probes/app-shifts-probe.sql` (rolled back; 135 cases in its header - the catalog, the types' reading, the APP's own shifts and vacations, perDay, the overlaps, the vacation refusals both ways, the weekdays and the holidays, the scheduler's set / change / clear, the office, a surgeon, a viewer, a former APP, account deletion, anon; it sets its shift types and one holiday unit in the blob INSIDE its rolled-back transaction - the first probe to edit the blob; PROBE_SETUP before the apply), `sql/probes/app-shifts-precheck.sql` (read-only: the gate `shift_type=no pk=day vac_table=no types_fn=no save_sig=old vac_fn=no names_vac=no` before and `shift_type=yes pk=day,shift_type,profile_id vac_table=yes types_fn=yes save_sig=new vac_fn=yes names_vac=yes` after; the row counts - `appdays_rows` must be 0 -, the APP accounts, the blob's types and holiday years, the grants, realtime), Prompt 29's probe superseded from the apply on (its setup says so; verify-rls 18f passes it), `scripts/verify-rls.sh` section 25 (25a-25e anon REST, 25f as a surgeon, 25g the graded probe - every case by name and the count of 135 -, 25h leftovers incl. the blob's probe types; strict since the record step - a PROBE_SETUP or an anon 404 FAILs), one command: Faraz's apply script `apply-app-shifts.sh` (kept outside the repo; `--dry-run` first), the record in `docs/SCHEMA-REVIEW.md` "2026-11-17 - APP shifts and APP vacations"; offline proof (PGlite in a scratch folder, never a repo dependency): Prompt 29's probe 69 / 69 before, this probe 135 / 135 after (the migration as first reviewed failed D19 and W5 / W7 / W8 / W9 - the review's fixes), leftovers 0, a second run of the migration changes nothing, the guard refuses a Prompt 29 row with nothing changed, and `sql/schema.sql` from scratch equals main + the migration on 54 facts; applied: 2026-11-18 03:04:10 UTC by Faraz (`apply-app-shifts.sh`, its CLI in agent mode `AI_AGENT=1`; repo HEAD `6b8f502` on `feat/app-shifts`, the pins from `6b8f502`; a `--dry-run` at 03:01Z applied nothing) - the pre-check gate `shift_type=no pk=day vac_table=no types_fn=no save_sig=old vac_fn=no names_vac=no` before and `shift_type=yes pk=day,shift_type,profile_id vac_table=yes types_fn=yes save_sig=new vac_fn=yes names_vac=yes` after (`appdays_rows=0` both times; the grants `save=- vac=- types=- names=t/f` -> `save=t/f vac=t/f types=f/f/t names=t/f`), Prompt 29's probe 69 / 69 before and superseded after, probe BEFORE `PROBE_SETUP`, AFTER 135 / 135, leftovers 0, verify-rls 731 / 0 with section 25 graded strictly (142 / 0; 25a-25e HTTP 401); the migration file kept as it ran, its sha256 pinned. APP shifts and APP vacations work from the build that ships Prompt 35's client (pushed on Faraz's go; an earlier build's APP Save is refused - HTTP 400, nothing written).
+
+- **The day cover (2026-12-03, Prompt 43, report-first, prepared - NOT applied; `sql/migrations/2026-12-03-day-cover.sql`, revision ad).** Faraz 12/3: one of the six takes the day part of a primary day and the primary keeps the night; half each in Totals and in call pay; 7a-5p by default, editable on each day (§28). `schedule_days` gains THREE nullable columns - `day_cover_id text`, `day_cover_start time`, `day_cover_end time` - all null (no cover: every row at the apply) or all set; three checks (`schedule_days_day_cover_shape`: all or none, `07:00 <= start < end < 24:00` on whole minutes; `_primary`: only beside a roster primary - `primary_id` set, `external_cover` null, not the primary himself; `_backup`: never the day's backup); ONE NEW trigger function `schedule_days_day_cover_guard()` (invoker, reads NEW and OLD only) with its `BEFORE INSERT OR UPDATE` row trigger - the table's first trigger: a write that moves `primary_id` and leaves the cover as it found it clears the cover, and a row whose cover is its backup is refused `DAY_COVER_BACKUP` (`P0001`) by name before the check; `time_off_no_call_conflict()` re-created (a vacation over a day the person COVERS is refused too, listed "(day cover)"; the day before a vacation stays a primary-only block; its words are today's when no cover day is involved); `call_pay_logs_guard()` re-created (`PY002` passes the day's cover as well as its primary; every other line is the 9/27 body). `apply_trade`, `claim_open_slot`, the vacation guard, every policy, grant, index and row are unchanged: the two definer functions write `primary_id` / `backup_id` by plain UPDATEs and name no cover column, so the row trigger answers for them - a trade that moves a covered day's primary clears the cover inside the trade, and a trade or claim that would make the cover the day's backup fails whole with `DAY_COVER_BACKUP`. The three columns are anon-readable with the rest of the row (a roster id and two clock times - no name, no contact data, no reason). The migration ends with `notify pgrst, 'reload schema'`.
+
+| change | before | after | client path that depends on it |
+|---|---|---|---|
+| `schedule_days` columns | none | `day_cover_id` / `day_cover_start` / `day_cover_end`, null on every row until the scheduler sets a cover | `loadScheduleDays` (`select=*` - the build reads `dayCoverReady` from the rows it gets), `dayRowToAssignment`, the row writers (`assignmentToDayRow` names the columns only when a cover is set or cleared) |
+| a write that moves the primary of a covered day | - | the cover is cleared by the database | the day editor's two saves (the sync's two writes, `dayCoverWriteSteps`, for a restore), `apply_trade` (unchanged), `tradeCoversLost` / the Alerts rows |
+| a row whose cover is its backup | - | refused `DAY_COVER_BACKUP` | `describeDbError` (its words reach the trade and claim toasts), eligibility's `holds-day-cover` |
+| a vacation over a day the person covers | allowed | refused `ON_CALL_CONFLICT ... (day cover)` | the vacation form's own check (`vacConflictText`) and the trigger behind it |
+| a call-in logged by the day's cover | refused `PY002` | accepted | My pay's call-in entry on a day he covers (`payDb`) |
+| anon | reads `schedule_days` | the same policy; three more columns in the row | `?public=1`, share and print show the D line |
+
+Proof: `sql/probes/day-cover-probe.sql` (rolled back; 43 cases in its header - the catalog, the checks, the guard's clear and its refusal, the vacation trigger both ways and the day before, the pay guard; throwaway roster ids `probe-dc-*` on days of 2031-03 and one in 2020-06; three `PROBE_SETUP` refusals before any write, so before the apply it answers `PROBE_SETUP`), `sql/probes/day-cover-precheck.sql` (ONE read-only statement: the gate `cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old` before and `cols=3 checks=3 guard_fn=yes guard_trg=yes vac_fn=new pay_fn=new` after; the md5 of the three function bodies, exact and whitespace-normalised - the two bodies the migration replaces must be the ones it was written from before it runs; the triggers; the facts - rows, covered days; the coming week's rows), no `scripts/verify-rls.sh` section (that script's sha256 is pinned; the probe and the pre-check carry the proof), one command: Faraz's apply script `apply-day-cover.sh` (kept outside the repo; `--dry-run` first), the record in `docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)"; offline proof (PGlite in a scratch folder, never a repo dependency): the pre-check gate before and after, the probe `PROBE_SETUP` before and 43 / 43 after with leftovers 0 0 0, a second run of the migration changes nothing, the nine earlier probes of the three tables answer as before, and `apply_trade` / `claim_open_slot` over covered days 9 of 9 as expected (a scratch harness - the live probe stays at its 43 cases). **Either order:** the build reads and writes no cover column until the rows it reads carry them (the editor's Day cover line is off and says so, a save naming a cover is refused in words), and the applied database behaves as today for every row without a cover - so the push and the apply may land in either order.
 
 ### 4.4 Data-loss safeguards (copy, don't reinvent)
 
@@ -3966,3 +3982,166 @@ trades, give-away, open shifts, Totals, pay, the calendar feeds, the exports, th
   his go. *As run: steps 1-8 on 2026-11-18 (applied 03:04:10 UTC - 11/17 in Central time; a `--dry-run` at 03:01 UTC first applied
   nothing), each as listed; the record step made section 25 strict and dropped `SILVIS_APP_SHIFTS_APPLIED`; the client push
   follows, on Faraz's go.*
+
+## 28. The day cover (Faraz 12/3; Prompt 43)
+
+*Faraz 2026-12-03 (Prompt 43): "Fierce is on call next week but he is having someone cover the days and he will be on at night -
+can we make a way to do that in the app?" His decisions the same evening: the cover is one of the six - a roster id, checked like
+any primary day, never a free-text name; the day counts half each - 0.5 to the primary and 0.5 to the day cover, in Totals and in
+call pay; the hours are 7a-5p by default and editable on each day, and the primary keeps the rest of the 07:00 -> 07:00 shift.
+Built 12/3 on a branch from main `4719382`; the database part (revision ad, `sql/migrations/2026-12-03-day-cover.sql`,
+report-first) is prepared and NOT applied - section 4.3 and `docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)".
+Rules doc: section 1 "Day cover" and section 8 item 33 (the readings taken).*
+
+### 28.1 The data - least machinery
+
+- **Three nullable columns on `schedule_days`, not a new table.** A cover is a fact of the day's row: read with the row (the
+  calendar, the public page, every export), written with the row under its compare-and-swap `version`, and cleared with the row's
+  primary. A second table would need its own read policy, its own write path and a join in every reader - and a cover could
+  outlive the primary it was arranged for.
+- **In memory** a covered day carries `dayCover` (a roster id), `dayCoverStart` and `dayCoverEnd` ("HH:MM"); a day without a
+  cover carries none of the three keys, so every map, diff, export and snapshot of a schedule that has no cover is byte for
+  byte what it was. `helpers.dayCoverOf(a)` is the ONE reading: `{ id, start, end }` or null - a cover stands only beside a
+  roster primary and is never the day's primary or backup; anything else reads as no cover. (`rules.js` and `generator.js`
+  load no helper: they read the row's `dayCover` raw, beside its `primary`. The two readings agree on every row the
+  database's checks allow - the engine does not ask again that a cover is not the day's primary or backup.)
+- **The default hours are Setup data:** `groupRules.dayCover { start, end }` (Setup > Rules > Advanced > Group rules; `dayCoverDefaults`
+  reads 07:00 - 17:00 when the key is absent or does not make a day part; `dayCoverSetupProblem` refuses a save that states half
+  of it). The seed carries the key (its 2026-12-03 revision entry) and no cover.
+- **A day part:** start at 07:00 or later, end after the start and before midnight, whole minutes (`dayCoverHoursProblem`; the
+  database's `schedule_days_day_cover_shape` says the same). The primary keeps the rest (`dayCoverPrimaryHours`: "5p-7a", or
+  "7a-9a and 5p-7a" when the cover starts after the handoff).
+
+### 28.2 The database (revision ad)
+
+Section 4.3 has the summary and the table of what changes; `docs/SCHEMA-REVIEW.md` has the migration verbatim, the refusals, who
+it binds, the blast radius, the pre-check's gate rows, the probe's 43 cases, the offline proof, the apply order and the rollback.
+Three things a reader of the client must know:
+
+- **The cover goes with the primary it was arranged for.** `schedule_days_day_cover_guard` clears the three columns on any
+  write that moves `primary_id` and leaves the cover as it found it - the day editor, `apply_trade`, the importer, the SQL
+  editor alike. A cover re-stated unchanged beside a new primary is therefore dropped by the database without a word, so the
+  client never sends one: `helpers.dayCoverWriteSteps(day, prev, a)` turns such a change into TWO compare-and-swap writes (the
+  new primary with the cover cleared, then the cover against the version the first write set). Since the review (12/4) the
+  day editor never asks for that shape - it takes a change of primary and a new cover as two SAVES (28.4) - so the two writes
+  are left to a restore, an imported backup or an Undo that carries such a day whole.
+- **The cover is never the day's backup.** The guard refuses the row by name (`DAY_COVER_BACKUP`, `P0001`) before the check
+  constraint speaks, so a trade or a claim that would make the cover the backup fails whole inside its function with words the
+  app shows (`describeDbError` knows `DAY_COVER_*`).
+- **Either order.** The build reads `dayCoverReady` from the rows a `schedule_days` read returns (`select=*` answers the
+  three columns once revision ad is applied; a read of zero rows says nothing). Until then the editor's Day cover line is off and says why
+  ("Not available yet - the day cover needs the next database update"), `saveDayEdit` refuses a draft that names a cover, and
+  no write names a cover column: `assignmentToDayRow(day, a, prev)` sends the three columns only when the day has a cover, or as nulls when the row
+  last persisted had one.
+
+### 28.3 The rules and the generator
+
+- **`eligibility(ctx, day, "primary", id, { dayCover: true })`** asks "may he be this day's cover". It is the primary check
+  with four differences (the comment above `eligibility` lists them): no slot is taken (no `slot-locked:`, no
+  `derived-lock-held:`, never the lock holder), neither role may be his that day (`holds-other-role`, whatever
+  `backupDistinct` says), the two trailing-edge reasons (`day-before-vacation`, `day-before-aledo`) do not apply, and the day
+  counts half in the monthly cap and the primary target. An outside surgeon is never a cover, by hand either.
+- **`holds-day-cover`** (hard, backup only): the day's cover asked as its backup. It sits beside `holds-other-role` and is in
+  the reason tables of the page, the open-shifts board and the regression.
+- **Half each, where days are counted against a number** (`rdPrimaryShare`): the monthly cap and the primary target in
+  `eligibility`, `talliesFor`, the over-soft-limit walk (an entry of a month counted in half days carries `split: true` and
+  reads "7.5 primary days in December", never an ordinal). **A whole primary day of both, where the question is "is he on
+  primary call"** (`rdOnPrimary`, `eligibility`'s `holdsRole`): the runs, the weekend shapes, the weekend cap, the
+  major-holiday limit (`max-major-holidays`), the window count, `preferAlternate`, the lone-weekend-day partner test, the
+  day-neighbour softs. An East primary-week
+  day of a cap that counts East days stays one whole day.
+- **A derived backup lock is moot on a day its surgeon covers** (`rdDerivedOverridden` (d), the generator's lock seeding): the
+  cover is never also the backup, so nothing is held for him there.
+- **The generator never sets, moves or removes a cover.** A day that carries one keeps its primary in every mode (`fixedWhy`
+  "day-cover"), the cover rides into the run beside it and goes out on the output row as it came; the day's backup stays
+  regenerable. The run's own fairness counts (the water-fill, the targets) take such a day as one whole primary day of its
+  primary - they count in whole days (rules doc section 8 item 33 d).
+- **A derived vacation over a covered day** (`eastVacationConflicts`): the cover is listed as role "dayCover", never with a
+  trailing edge.
+
+### 28.4 The client
+
+- **The day editor** (the scheduler): the Day cover line between Primary and Backup - none, or one of the active pool minus
+  the day's primary and backup, each judged through `opts.dayCover` on the same draft context as the two roles (a failed rule
+  goes through the Override panel, role "dayCover"; a check that throws fails closed), and the two hours, defaulting to the
+  group's. A pick that changes the primary, or makes the cover the backup, clears the cover in the draft and says so. **One
+  change at a time (the review, 12/4):** while the draft's primary differs from the primary of a day that was opened WITH a
+  cover, the Day cover line is off and says "Save the change of primary first" - the cover for the new primary is a second
+  save. A day edit is therefore always ONE write, and its notices never announce a cover that a second write still has to
+  land; `saveDayEdit` refuses the two-write shape itself, against the row as shown and against the row as last written
+  (`lastSyncRef`). Everyone else sees the cover in the day summary. `saveDayEdit` refuses a cover the day cannot carry (`dayCoverProblem`), writes the
+  `schedule.day_edit` audit row with the row before and after, and tells the cover like a holder (the in-app note and the
+  `manual_edit` e-mail; its "D" line rides in the text).
+- **The write path** (`syncScheduleDays`): per-day compare-and-swap as before. A two-step day (never from the day editor - a
+  restore, an imported backup or an Undo only) marks only its first step persisted until the second lands, so a failure or a
+  conflict in between leaves the new primary without a cover on file and on screen alike, never a cover the table does not
+  hold. The page-close flush chains the same two writes (keepalive); a page that dies between them leaves the day with its
+  new primary and no cover - the restore is run again, and no notice had named that cover.
+- **Where it shows:** the calendar's "D <name> 7a-5p" line between P and B (the cover's pill - ringed when it is the viewer's
+  own - and the hours; the legend's D entry only while the month draws one; `?public=1`, share and print carry it); On call now
+  and the group-call line (`onCallNow`'s `cover` / `nextCover`, `onCallPrimaryNow`, `dayPrimaryAt`: the cover inside the day
+  part, the primary before and after it); Mine (a row of its own, "Day cover 7a-5p" for the primary - no trade, give or claim
+  action); the week rows and the exports (`D` beside the name and the hours, only on a day that has one).
+- **Totals and pay.** `ttTotalsFor` adds half for each of the two (primary, total, weekend days; `halfDays` / `coverDays` and
+  `ttHalfDaysTitle` say how a figure like 6.5 came about); the weighted load follows. `payForDay` answers for the cover as for
+  the primary (`role`, `share`, `split`): the stipend and the call-in rate halved (`payHalf` - the primary's half takes the
+  odd cent), the hours worked paid in full to whoever logged them; a day he covers is no orphan for his call-ins.
+- **"My call - Silvis + Davenport"** (`call-totals.js`): the verbatim counter is not edited; the adapter moves half a day
+  from the primary to the cover afterwards (`callTotalsDayCoverHalves` / `callTotalsApplyHalves`) and the card says so in a note.
+- **Paths that could move a covered day's primary say what happens to the cover:** a trade or a give (`tradeCoversLost` - the
+  card's warning before it is accepted, one "Day cover removed" Alerts row per cover after the apply, read by the cover, the
+  two parties and the scheduler), Accept after Generate and Setup > Import seed (`dayCoverCarry` keeps the cover on file while
+  the day keeps its primary; `suDayCoverFate` names the kept and the removed before anything is written), the holiday plan
+  (`coversDropped` in its confirm), Publish (a cover set, changed or removed since the last publish is a change: its "D" line in
+  the dialog, and one item of the office's notice - `officePublishChange` sends it as a primary item with display strings,
+  because the office function as deployed prints primary and backup items only).
+- **Vacations:** the form's own check lists a day the surgeon covers ("(day cover)", `vacConflictText` - the advice is to ask
+  the scheduler, a cover is not traded), and the database's trigger says the same.
+- **The command-line tools set no cover.** `scripts/day-edit.js` keeps a cover through a backup edit and removes it with the
+  primary it belongs to, or when its edit makes the cover that day's backup ("day cover REMOVED", three nulls in the same
+  UPDATE, `dayCoverRemoved` with its `why` in the audit detail); a lock-only edit of a covered day's primary keeps him in the
+  draft his rules are judged on (the review, 12/4 - his covered days count half there too).
+  `scripts/publish-preview.js` refuses to move the primary of a covered day or to write its cover as the backup; its check
+  after the write compares each planned day's cover with the plan, and its tallies count a covered day half for each of the
+  two (the review, 12/4).
+- **Known limits (the review, 12/4).** `dayCoverReady` follows each read of the schedule's rows (a read of zero rows says
+  nothing): a page kept open across the database apply, or across a rollback, changes at its next read, and a save in between
+  is refused with words, nothing saved. A trade applied by a page whose schedule was stale, or by a build that predates this
+  one, clears the cover in the database and posts no "Day cover removed" row (`docs/SCHEMA-REVIEW.md`, Known limits). Clear
+  schedule, Accept after Generate, the holiday plan's accept, Undo and a restore act on the scheduler's own word and post
+  nothing to a cover they remove (the first three count or name those covers in their confirm).
+
+### 28.5 Not in this ship
+
+- **The calendar file and the subscribed calendars, the morning reminder and the weekly office digest** read a covered day as
+  the primary's whole day and do not name the cover. They are the second ship, after the database apply: the client's calendar
+  export (`buildICSEvents`) and the `calendar-sync` function change together, then `daily-reminder` and the digest of
+  `office-notifications`; each is a deploy of Faraz's.
+- **The daily East refresh** needs no change: it reads the Davenport project's tables and writes this project's East cache,
+  never `schedule_days`.
+- **The Davenport app** keeps its own copy of the Silvis schedule (day, primary code, backup code). A split day reads there as
+  the primary's whole day, a Silvis day the East-code surgeon only covers is not in that copy, and its "My call" card counts
+  accordingly - a change in the Davenport app if wanted; none was made.
+- **Self-service** (the primary proposing his own cover, the cover accepting it) is not built: the scheduler sets a cover.
+
+### 28.6 Tests, the apply and the ship
+
+- `test/rules.test.js` "Prompt 43" (the dayCover ask on a locked derived week, no trailing edge, `holds-day-cover`, half each in
+  the cap / the runs / `talliesFor` / the over-soft-limit walk, a standing cover inside the notice and a derived vacation over a
+  covered day, Generate keeping the primary of a covered day) and `test/generator-regression.js` (its day-cover fixtures; every
+  seed x range run restates `holds-day-cover`).
+- `test/schema.test.js` "revision ad" (the migration statement by statement, its mirror in `sql/schema.sql`, the two re-created
+  functions against the bodies they were written from, the probe's 43 cases, the read-only pre-check, the docs) - CI's run on
+  the feature branch stands in for the local one.
+- The model, the page and the scripts: `test/day-edit.test.js`, `test/publish.test.js`, `test/totals.test.js`,
+  `test/pay.test.js`, `test/call-totals.test.js`, `test/week-rows.test.js`, `test/exports.test.js`, `test/holiday-plan.test.js`,
+  `test/importer.test.js`, `test/open-shifts.test.js` and `test/data-layer.test.js` each carry their "Prompt 43" checks; the
+  smoke (`test/ui/smoke.mjs` "P43") drives the day editor against rows without and with the three columns. The smoke serves no
+  LIVE cover to any page: it takes the three columns off every `schedule_days` row it serves (its other checks restate a day from
+  its primary and backup) and "P43" serves its own picture on its own pages - so the run reads the same before and after the
+  apply, and once covers are set; its last lines say whether the live rows carry the columns and which covered days it served
+  without their cover.
+- The order (`docs/SCHEMA-REVIEW.md`'s eight steps; Faraz runs steps 1-6 with `apply-day-cover.sh`, `--dry-run` first): the
+  pre-check (the gate row, and the two function bodies the migration replaces), the probe BEFORE (`PROBE_SETUP`), the migration
+  after typing APPLY, the gate after, the probe AFTER (43 / 43, leftovers 0 0 0), the anon read-back of the three columns; then
+  the record step (one commit) and the client push, on his go - in either order with the apply (28.2).

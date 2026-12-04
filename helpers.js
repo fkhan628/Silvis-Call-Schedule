@@ -183,12 +183,12 @@ function shiftIsoPlus(y, m, d, n) {
   const t = new Date(Date.UTC(y, m - 1, d + n));
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(t.getUTCDate()).padStart(2, "0")}`;
 }
-function shiftClockCentral(now) {
-  const c = shiftCentralParts(now);
+function shiftClockOfParts(c) {
   const beforeHandoff = c.h < SHIFT_HANDOFF_HOUR;
   const back = beforeHandoff ? -1 : 0;
   return { calendarDay: shiftIsoPlus(c.y, c.m, c.d, 0), shiftDay: shiftIsoPlus(c.y, c.m, c.d, back), handoffDay: shiftIsoPlus(c.y, c.m, c.d, back + 1), beforeHandoff };
 }
+function shiftClockCentral(now) { return shiftClockOfParts(shiftCentralParts(now)); }
 // shiftDayCentral(now) -> "YYYY-MM-DD": the call day whose 07:00 -> 07:00 shift covers `now` (Central).
 function shiftDayCentral(now) { return shiftClockCentral(now).shiftDay; }
 
@@ -198,11 +198,39 @@ function shiftDayCentral(now) { return shiftClockCentral(now).shiftDay; }
 // schedule[calendarDay] before 07:00 (the pair from 07:00), else null. A missing
 // row is null (the banner's HolderTag reads it OPEN - through dayHolder, never
 // slotIsOpen, which answers false for yesterday's shift). Pure given `now`.
+// Prompt 43 (12/3): a day cover takes the day part of the primary's shift, so "who is on call now" depends on the
+// minute. Two more keys, each present ONLY when that row has a day cover (every other view is what it was):
+//   cover     - the shift on now: { id, start, end, hours: "7a-5p", phase } with phase "before" (after 07:00, the day
+//               part has not started), "during" (the cover is on primary call now) or "after" (it is over - also
+//               the whole stretch after midnight: the day part ends by midnight)
+//   nextCover - before 07:00, the shift that starts at 07:00: the same shape, phase "during" when the day part
+//               starts with the shift, else "before"
+// onCallPrimaryNow(view) -> the holder on PRIMARY call at that moment (the cover while "during", else the primary).
 function onCallNow(schedule, now) {
-  const c = shiftClockCentral(now);
+  const p = shiftCentralParts(now);
+  const c = shiftClockOfParts(p);
   const s = schedule && typeof schedule === "object" ? schedule : {};
-  return { shiftDay: c.shiftDay, calendarDay: c.calendarDay, handoffDay: c.handoffDay, handoffDow: ttDow(c.handoffDay), beforeHandoff: c.beforeHandoff,
+  const out = { shiftDay: c.shiftDay, calendarDay: c.calendarDay, handoffDay: c.handoffDay, handoffDow: ttDow(c.handoffDay), beforeHandoff: c.beforeHandoff,
     current: s[c.shiftDay] || null, next: c.beforeHandoff ? (s[c.calendarDay] || null) : null };
+  const minute = p.h * 60 + p.mi;
+  const view = (cov, phase) => ({ id: cov.id, start: cov.start, end: cov.end, hours: dayCoverHoursLabel(cov.start, cov.end), phase: phase });
+  const cov = dayCoverOf(out.current);
+  if (cov) out.cover = view(cov, c.beforeHandoff || minute >= dayCoverMinutes(cov.end) ? "after" : minute >= dayCoverMinutes(cov.start) ? "during" : "before");
+  const ncov = dayCoverOf(out.next);
+  if (ncov) out.nextCover = view(ncov, dayCoverMinutes(ncov.start) <= SHIFT_HANDOFF_HOUR * 60 ? "during" : "before");
+  return out;
+}
+function onCallPrimaryNow(view) {
+  const v = view || {};
+  return v.cover && v.cover.phase === "during" ? v.cover.id : dayHolder(v.current, "primary");
+}
+// onCallPrimaryText(a, cover, nameOf) -> the primary's part of a call line: "Fierce" (no cover, or its day part is over),
+// "Acton (day cover until 5p, then Fierce)" while the cover is on, "Fierce (Acton covers 8a-4p)" before it starts.
+function onCallPrimaryText(a, cover, nameOf) {
+  const p = holderLabel(dayHolder(a, "primary"), nameOf);
+  if (!cover || cover.phase === "after") return p;
+  const who = holderLabel(cover.id, nameOf);
+  return cover.phase === "during" ? who + " (day cover until " + appHourLabel(dayCoverMinutes(cover.end)) + ", then " + p + ")" : p + " (" + who + " covers " + cover.hours + ")";
 }
 // onCallNowMsg(view, nameOf, loaded) -> the Share today text (names only, never contact data):
 //   "Silvis call now (until 07:00 Mon): P Khan / B Acton"
@@ -214,9 +242,10 @@ function onCallNowMsg(view, nameOf, loaded, daysRead) {
   const v = view || {};
   if (!loaded && !v.current) return "Silvis call now: loading schedule";
   if (daysRead === false) return "Silvis call now: schedule not loaded";
-  const pair = (a) => `P ${holderLabel(dayHolder(a, "primary"), nameOf)} / B ${holderLabel(dayHolder(a, "backup"), nameOf)}`;
-  let msg = `Silvis call now (until 07:00 ${v.handoffDow || "?"}): ${pair(v.current)}`;
-  if (v.beforeHandoff) msg += `; from 07:00: ${pair(v.next)}`;
+  // Prompt 43: a day cover is named where it changes who is called - "P Acton (day cover until 5p, then Fierce) / B Philip"
+  const pair = (a, cov) => `P ${onCallPrimaryText(a, cov, nameOf)} / B ${holderLabel(dayHolder(a, "backup"), nameOf)}`;
+  let msg = `Silvis call now (until 07:00 ${v.handoffDow || "?"}): ${pair(v.current, v.cover)}`;
+  if (v.beforeHandoff) msg += `; from 07:00: ${pair(v.next, v.nextCover)}`;
   return msg;
 }
 // myNextCallLine(view, me, upcoming, through) -> the On call now banner's own line for the signed-in surgeon (Faraz 11/1,
@@ -234,11 +263,21 @@ function myNextCallLine(view, me, upcoming, through) {
   if (!me || !view || typeof view !== "object" || !suIsIso(view.shiftDay) || !suIsIso(view.calendarDay)) return null;
   const cur = view.current || null;
   const nowRole = dayHolder(cur, "primary") === me ? "primary" : dayHolder(cur, "backup") === me ? "backup" : null;
-  const next = (Array.isArray(upcoming) ? upcoming : []).find(x => x && suIsIso(x.day) && x.day > view.shiftDay && (x.role === "primary" || x.role === "backup")) || null;
-  const when = (d) => { const n = suDaysBetween(view.calendarDay, d); return n <= 0 ? "today, from 07:00" : n === 1 ? "tomorrow" : "in " + n + " days"; };
-  const dayText = (x) => (x.role === "primary" ? "Primary" : "Backup") + " " + ttDow(x.day) + " " + fmtMD(x.day) + " (" + when(x.day) + ")";
+  // Prompt 43 (12/3): an upcoming entry may be a day he COVERS - { day, role: "dayCover", hours: "7a-5p" } - and the shift on
+  // now may have a day cover (view.cover, with its phase): the cover is on call only inside the day part, and the primary
+  // of such a day is not on call while the cover is.
+  const next = (Array.isArray(upcoming) ? upcoming : []).find(x => x && suIsIso(x.day) && x.day > view.shiftDay && (x.role === "primary" || x.role === "backup" || x.role === "dayCover")) || null;
+  const when = (d, cover) => { const n = suDaysBetween(view.calendarDay, d); return n <= 0 ? (cover ? "today" : "today, from 07:00") : n === 1 ? "tomorrow" : "in " + n + " days"; };
+  const dayText = (x) => (x.role === "primary" ? "Primary" : x.role === "dayCover" ? "Day cover" : "Backup") + " " + ttDow(x.day) + " " + fmtMD(x.day) + (x.role === "dayCover" && x.hours ? " " + x.hours : "") + " (" + when(x.day, x.role === "dayCover") + ")";
   const thru = suIsIso(through) ? " through " + fmtMD(through) : "";
-  if (nowRole) return { kind: "now", role: nowRole, next, text: "You're on call now - " + (next ? "next: " + dayText(next) : "no later call published" + thru) };
+  const tail = next ? "next: " + dayText(next) : "no later call published" + thru;
+  const cov = view.cover && typeof view.cover === "object" ? view.cover : null;
+  const endAt = cov ? appHourLabel(dayCoverMinutes(cov.end)) : "";
+  if (cov && cov.id === me && cov.phase === "during") return { kind: "now", role: "dayCover", next, text: "You're on call now (day cover until " + endAt + ") - " + tail };
+  if (cov && cov.id === me && cov.phase === "before") { const mine = { day: view.shiftDay, role: "dayCover", hours: cov.hours }; return { kind: "next", role: "dayCover", next: mine, text: "Your next call: " + dayText(mine) }; }
+  if (cov && nowRole === "primary" && cov.phase === "during") return { kind: "now", role: "primary", next, text: "You're on call from " + endAt + " (the day cover is on until then) - " + tail };
+  if (cov && nowRole === "primary" && cov.phase === "before") return { kind: "now", role: "primary", next, text: "You're on call now (a day cover is on " + cov.hours + ") - " + tail };
+  if (nowRole) return { kind: "now", role: nowRole, next, text: "You're on call now - " + tail };
   if (next) return { kind: "next", role: next.role, next, text: "Your next call: " + dayText(next) };
   return { kind: "none", role: null, next: null, text: "Your next call: none published" + thru };
 }
@@ -315,10 +354,11 @@ function groupCallNow(schedule, now, opts) {
   const minute = c.h * 60 + c.mi;
   if (dow !== "Sat" && dow !== "Sun" && !holidayDay && minute >= SHIFT_HANDOFF_HOUR * 60 && minute < R.untilMinutes) {
     const entry = s[cal] || null;
-    return { mode: "own", day: cal, until: R.ownPatientsUntil, untilLabel: groupCallTimeLabel(R.ownPatientsUntil), entry, holder: dayHolder(entry, "primary") };
+    // Prompt 43: who takes group call from `until` is whoever is on primary call THEN - a day cover still on at that time
+    return { mode: "own", day: cal, until: R.ownPatientsUntil, untilLabel: groupCallTimeLabel(R.ownPatientsUntil), entry, holder: dayPrimaryAt(entry, R.untilMinutes) };
   }
   const oc = onCallNow(s, t);
-  return { mode: "group", day: oc.shiftDay, until: null, untilLabel: null, entry: oc.current, holder: dayHolder(oc.current, "primary") };
+  return { mode: "group", day: oc.shiftDay, until: null, untilLabel: null, entry: oc.current, holder: onCallPrimaryNow(oc) };   // Prompt 43: the cover inside its day part
 }
 
 // slotIsOpen(dateStr, holder, today) -> true iff the slot has NO holder
@@ -472,7 +512,7 @@ const OPEN_SLOT_REASON_TABLE = [
   ["weekday patterns and stated availability", ["hard-never-weekday", "weekday-not-allowed", "recurring-unavailable", "not-recurring-available", "whitelist-month", "outside-available-weeks", "outside-window", "weekday-pattern", "weekend-block-only", "day-before-aledo", "unavailable-row", "no-backup-row", "backup-only-row", "not-offered", "lone-weekend-day"]],
   ["not available", ["east-busy", "east-forecast-busy", "derived-lock", "derived-lock-held"]], // Item E3 (9/25): East busy / forecast-busy / derived weeks, named for nobody
   ["caps reached", ["monthly-cap", "backup-cap", "backup-weekend-cap", "max-consecutive", "max-major-holidays"]],
-  ["already on call that day", ["holds-other-role"]],
+  ["already on call that day", ["holds-other-role", "holds-day-cover"]], // holds-day-cover (Prompt 43): the day's day cover is never also its backup
   ["holiday opt-outs", ["holiday-opt-out"]],
   ["backup opt-outs", ["backup-opt-out"]],
   ["locks", ["slot-locked", "external-cover", "external-surgeon", "inactive", "unknown-surgeon"]], // external-surgeon: item M, an outside surgeon is never a candidate
@@ -736,9 +776,12 @@ function emptyDayAssignment() {
   return { primary: null, backup: null, primaryLocked: false, backupLocked: false, source: null, externalCover: null, note: null };
 }
 
+// Prompt 43 (12/3): a row with a day cover (day_cover_id set - revision ad) adds dayCover / dayCoverStart /
+// dayCoverEnd; a row without one - and every row of a database that has no such columns yet - maps to the seven
+// keys above and nothing else.
 function dayRowToAssignment(row) {
   if (!row || typeof row !== "object") return emptyDayAssignment();
-  return {
+  const a = {
     primary: row.primary_id || null,
     backup: row.backup_id || null,
     primaryLocked: row.primary_locked === true,
@@ -747,13 +790,24 @@ function dayRowToAssignment(row) {
     externalCover: row.external_cover || null,
     note: (row.note === undefined || row.note === null || row.note === "") ? null : String(row.note),
   };
+  if (typeof row.day_cover_id === "string" && row.day_cover_id) {
+    a.dayCover = row.day_cover_id;
+    a.dayCoverStart = dayCoverClock(row.day_cover_start) || DAY_COVER_DEFAULTS.start;
+    a.dayCoverEnd = dayCoverClock(row.day_cover_end) || DAY_COVER_DEFAULTS.end;
+  }
+  return a;
 }
 
 // version / updated_by / updated_at are NOT part of the row body here - the
 // CAS sync adds them per write (they are write-time facts, not assignment facts).
-function assignmentToDayRow(day, a) {
+// Prompt 43 (12/3): the three day-cover columns go out ONLY when the day has a cover (dayCoverOf), or as nulls when
+// `prev` - the assignment last known persisted for the day - had one and this one has none (the write that clears
+// it). Every other row body is the eight keys it always was, so a write never names a column the database may not
+// have yet (the build ships before or after revision ad's apply), and the two-argument form stays the comparable
+// body of an assignment (sameDayAssignment, the sync's diff).
+function assignmentToDayRow(day, a, prev) {
   const x = a || {};
-  return {
+  const row = {
     day: day,
     primary_id: x.primary || null,
     backup_id: x.backup || null,
@@ -762,6 +816,168 @@ function assignmentToDayRow(day, a) {
     source: x.source || null,
     external_cover: x.externalCover || null,
     note: (x.note === undefined || x.note === null || x.note === "") ? null : String(x.note),
+  };
+  const c = dayCoverOf(x);
+  if (c) { row.day_cover_id = c.id; row.day_cover_start = c.start; row.day_cover_end = c.end; }
+  else if (prev && typeof prev === "object" && typeof prev.dayCover === "string" && prev.dayCover) { row.day_cover_id = null; row.day_cover_start = null; row.day_cover_end = null; }
+  return row;
+}
+
+/* === DAY COVER (Prompt 43, Faraz 12/3) ===
+   "Fierce is on call next week but he is having someone cover the days and he will be on at night": one of the
+   roster's surgeons takes the DAY part of another surgeon's primary day; the primary keeps the rest of the
+   07:00 -> 07:00 shift. An assignment carries dayCover (a roster id), dayCoverStart and dayCoverEnd ("HH:MM" on
+   the day's own clock) ONLY when a cover is set. Counting (Faraz 12/3): half each - the day is 0.5 of a primary
+   day to the primary and 0.5 to the cover, in Totals and in call pay; a cover is never the day's primary or its
+   backup. rules.js reads the same keys (eligibility's opts.dayCover asks "may he be the cover").
+   The day part lies inside the calendar day: it starts no earlier than the 07:00 handoff and ends, after it
+   starts, by midnight - so a cover never carries into the next morning (the day before a vacation stays the
+   primary's question alone). */
+const DAY_COVER_DEFAULTS = { start: "07:00", end: "17:00" };
+const DAY_COVER_SHIFT_START_MIN = 7 * 60;
+// dayCoverClock(v) -> "HH:MM" (24-hour) or null; reads "07:00" and the database's "07:00:00" alike
+function dayCoverClock(v) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(typeof v === "string" ? v.trim() : "");
+  return m ? m[1] + ":" + m[2] : null;
+}
+function dayCoverMinutes(v) { const c = dayCoverClock(v); return c ? Number(c.slice(0, 2)) * 60 + Number(c.slice(3)) : null; }
+// dayCoverHoursProblem(start, end) -> null, or the sentence that says why the two are not a day part
+function dayCoverHoursProblem(start, end) {
+  const s = dayCoverMinutes(start), e = dayCoverMinutes(end);
+  if (s === null || e === null) return "The day cover needs a start and an end time";
+  if (s < DAY_COVER_SHIFT_START_MIN) return "The day cover cannot start before 7a - the shift starts at 7a";
+  if (e <= s) return "The day cover must end after it starts, on the same day";
+  return null;
+}
+// dayCoverDefaults(groupRules) -> { start, end }: groupRules.dayCover { start, end } when the two make a day part,
+// else 07:00 - 17:00 (a half-entered or backwards pair reads as the default, never as half of each)
+function dayCoverDefaults(groupRules) {
+  const g = groupRules && typeof groupRules === "object" && groupRules.dayCover && typeof groupRules.dayCover === "object" ? groupRules.dayCover : null;
+  const s = g ? dayCoverClock(g.start) : null, e = g ? dayCoverClock(g.end) : null;
+  return s && e && !dayCoverHoursProblem(s, e) ? { start: s, end: e } : { start: DAY_COVER_DEFAULTS.start, end: DAY_COVER_DEFAULTS.end };
+}
+// dayCoverSetupProblem(groupRules) -> null, or why groupRules.dayCover cannot be saved as it stands (Setup > Rules >
+// Group rules refuses the save with it). An absent key - or one with neither time - is fine: the default applies.
+function dayCoverSetupProblem(groupRules) {
+  const g = groupRules && typeof groupRules === "object" ? groupRules.dayCover : undefined;
+  if (g === undefined || g === null) return null;
+  if (typeof g !== "object" || Array.isArray(g)) return "The day cover's default hours must be { start, end }";
+  const blank = (v) => v === undefined || v === null || v === "";
+  if (blank(g.start) && blank(g.end)) return null;
+  return dayCoverHoursProblem(g.start, g.end);
+}
+// dayCoverOf(a) -> { id, start, end } or null. A cover stands only beside a ROSTER primary (never an open day or
+// an outside cover) and is never that day's primary or backup; anything else reads as no cover - here, and so in
+// the row writer above, Totals, pay and every label. Hours that do not make a day part read as the default's.
+function dayCoverOf(a) {
+  if (!a || typeof a !== "object") return null;
+  const id = typeof a.dayCover === "string" && a.dayCover ? a.dayCover : null;
+  if (!id || typeof a.primary !== "string" || !a.primary || id === a.primary || id === a.backup) return null;
+  const s = dayCoverClock(a.dayCoverStart), e = dayCoverClock(a.dayCoverEnd);
+  const ok = !!s && !!e && !dayCoverHoursProblem(s, e);
+  return { id: id, start: ok ? s : DAY_COVER_DEFAULTS.start, end: ok ? e : DAY_COVER_DEFAULTS.end };
+}
+// dayCoverKey(a) -> "" or "s3|07:00|17:00": who covers and when, as one comparable value
+function dayCoverKey(a) { const c = dayCoverOf(a); return c ? c.id + "|" + c.start + "|" + c.end : ""; }
+// dayCoverShare(a, id) -> the part of the day's PRIMARY shift this person holds: 1 (the primary of a day without a
+// cover), 0.5 (the primary or the cover of a split day), 0 (anyone else - a backup holds none of it)
+function dayCoverShare(a, id) {
+  if (!a || typeof a !== "object" || !id) return 0;
+  const c = dayCoverOf(a);
+  if (c) return a.primary === id || c.id === id ? 0.5 : 0;
+  return a.primary === id ? 1 : 0;
+}
+// dayCoverHoursLabel(start, end) -> "7a-5p" (a plain hyphen: audit rows and notices print it too); "" when unreadable
+function dayCoverHoursLabel(start, end) {
+  const s = dayCoverMinutes(start), e = dayCoverMinutes(end);
+  return s === null || e === null ? "" : appHourLabel(s) + "-" + appHourLabel(e);
+}
+// dayCoverPrimaryHours(start, end) -> what the primary keeps of the 07:00 -> 07:00 shift: "5p-7a" for the default
+// day part, "7a-9a and 5p-7a" when the cover starts after the handoff; "" when the two are not a day part
+function dayCoverPrimaryHours(start, end) {
+  if (dayCoverHoursProblem(start, end)) return "";
+  const s = dayCoverMinutes(start), e = dayCoverMinutes(end);
+  const night = appHourLabel(e) + "-" + appHourLabel(DAY_COVER_SHIFT_START_MIN);
+  return s > DAY_COVER_SHIFT_START_MIN ? appHourLabel(DAY_COVER_SHIFT_START_MIN) + "-" + appHourLabel(s) + " and " + night : night;
+}
+// dayCoverLabel(a, nameOf) -> "Acton 7a-5p", or "" for a day without a cover
+function dayCoverLabel(a, nameOf) { const c = dayCoverOf(a); return c ? holderLabel(c.id, nameOf) + " " + dayCoverHoursLabel(c.start, c.end) : ""; }
+// dayCoverProblem(a) -> null, or why this day cannot carry the cover it names (the day editor refuses the save with
+// it; the database's checks say the same - revision ad). A day that names no cover has no problem.
+function dayCoverProblem(a) {
+  if (!a || typeof a !== "object" || !(typeof a.dayCover === "string" && a.dayCover)) return null;
+  if (typeof a.primary !== "string" || !a.primary) return "A day cover needs a primary surgeon on the day - set the primary first";
+  if (a.dayCover === a.primary) return "The day cover and the primary must be different people";
+  if (a.dayCover === a.backup) return "The day cover cannot also be the day's backup";
+  return dayCoverHoursProblem(a.dayCoverStart, a.dayCoverEnd);
+}
+// dayCoverWriteSteps(day, prev, a) -> [{ row, state }]: the write(s) that take the assignment last persisted for
+// the day (`prev`) to `a`; row = the body to send, state = what the table holds once it landed. One step -
+// assignmentToDayRow(day, a, prev) - for every change but one: a change that MOVES the primary of a day whose
+// persisted row had a cover, to an assignment that names a cover too, goes out as two - the new primary with the
+// cover cleared, then the cover. Revision ad's guard clears a cover when a write moves the primary unless the same
+// write changes the cover, so a cover re-stated unchanged beside a new primary would be dropped there without a word.
+function dayCoverWriteSteps(day, prev, a) {
+  const x = a || emptyDayAssignment();
+  const pc = dayCoverOf(prev), ac = dayCoverOf(x);
+  if (!(pc && ac && (prev.primary || null) !== (x.primary || null))) return [{ row: assignmentToDayRow(day, x, prev), state: x }];
+  const bare = Object.assign({}, x);
+  delete bare.dayCover; delete bare.dayCoverStart; delete bare.dayCoverEnd;
+  return [{ row: assignmentToDayRow(day, bare, prev), state: bare }, { row: assignmentToDayRow(day, x, bare), state: x }];
+}
+// dayPrimaryAt(a, minute) -> who is on PRIMARY call at that minute of the row's own calendar day: the day cover
+// inside its hours [start, end), else dayHolder(a, "primary") (a roster id, "ext:<name>" or null). A minute that is
+// not a number - a moment of the shift after midnight, when the day part is over - reads the primary.
+function dayPrimaryAt(a, minute) {
+  const c = dayCoverOf(a);
+  return c && typeof minute === "number" && minute >= dayCoverMinutes(c.start) && minute < dayCoverMinutes(c.end) ? c.id : dayHolder(a, "primary");
+}
+// dayCoverCarry(cur, a) -> a (changed in place): the cover a merged day ends with is the one ON FILE (cur's) while
+// the day keeps its primary, and none otherwise - a Generate preview or a seed row never sets, moves or removes a
+// cover of its own accord. A merged day that would name the cover as its backup keeps the backup on file instead.
+function dayCoverCarry(cur, a) {
+  if (!a || typeof a !== "object") return a;
+  const c = dayCoverOf(cur);
+  delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd;
+  if (c && a.primary === cur.primary) {
+    if (a.backup === c.id) { a.backup = cur.backup || null; a.backupLocked = !!(cur.backup && cur.backupLocked); }
+    a.dayCover = c.id; a.dayCoverStart = c.start; a.dayCoverEnd = c.end;
+  }
+  return a;
+}
+// tradeCoversLost(trade, schedule) -> [{ day, id, hours, primary, to }]: the day covers an applied trade or give removes.
+// A day cover goes with the primary it was arranged for, and the database clears it when the day's primary changes
+// hands (schedule_days_day_cover_guard, revision ad) - apply_trade moves primary_id and nothing sets the cover again.
+// Read BEFORE the apply, from the schedule on file: the row's own leg and its return leg, each a PRIMARY day its giver
+// still holds with a cover. The taker being the cover himself is left out - he takes the whole day and the trade's own
+// notes tell him. Total: [] for anything it cannot read.
+function tradeCoversLost(trade, schedule) {
+  const t = trade && typeof trade === "object" ? trade : {};
+  const sched = schedule && typeof schedule === "object" ? schedule : {};
+  const out = [];
+  const leg = (day, role, holder, taker) => {
+    if (role !== "primary" || typeof day !== "string" || !holder || !sched[day] || sched[day].primary !== holder) return;
+    const c = dayCoverOf(sched[day]);
+    if (c && c.id !== taker) out.push({ day: day, id: c.id, hours: dayCoverHoursLabel(c.start, c.end), primary: holder, to: taker || null });
+  };
+  leg(t.day, t.role, t.from_surgeon_id, t.to_surgeon_id);
+  if (t.return_day) leg(t.return_day, t.return_role, t.to_surgeon_id, t.from_surgeon_id);
+  return out;
+}
+// "12/9 (Acton 7a-5p)" - one removed cover, for the trade card's and the trade row's warning
+function tradeCoverLostText(x, nameOf) {
+  return x ? fmtMD(x.day) + " (" + holderLabel(x.id, nameOf) + (x.hours ? " " + x.hours : "") + ")" : "";
+}
+// dayCoverRemovedNote(x, trade, nameOf) -> { type, title, message, data }: the Alerts row for one removed cover. The
+// cover reads it (data.surgeon_id), so do the two parties (from / to) and the scheduler (the whole feed) - the one who
+// can set a cover again. In-app only: send-notification mails a trade's two parties and nobody else.
+function dayCoverRemovedNote(x, trade, nameOf) {
+  const t = trade && typeof trade === "object" ? trade : {};
+  return {
+    type: "day_cover_removed",
+    title: "Day cover removed",
+    message: fmtMD(x.day) + ": " + holderLabel(x.id, nameOf) + "'s day cover" + (x.hours ? " " + x.hours : "") + " was removed - the day's primary changed from " + holderLabel(x.primary, nameOf) + " to " + holderLabel(x.to, nameOf) + ", and a day cover goes with the primary it was arranged for. Ask the scheduler to set one again if it should stand.",
+    data: { surgeon_id: x.id, from_surgeon_id: t.from_surgeon_id || null, to_surgeon_id: t.to_surgeon_id || null, trade_id: t.id || null, day: x.day },
   };
 }
 
@@ -860,21 +1076,28 @@ function dayLockFlags(a) {
 }
 
 // diffScheduleDays(prev, next) -> [{ day, role, from, to }], sorted by day then
-// role in the order primary, backup, lock, note. A day missing from one side
+// role in the order primary, dayCover, backup, lock, note. A day missing from one side
 // is treated as fully empty on that side (so a deleted row reads as
 // "Philip -> OPEN", never vanishes from the diff). `source` is metadata and
 // is deliberately not diffed.
+// Prompt 43 (12/3): a day cover set, cleared, handed to someone else or given other hours is ONE change of role
+// "dayCover" - from / to are roster ids (null = none) and fromHours / toHours the "7a-5p" labels (null = none), so
+// an hours-only change has from === to.
 function diffScheduleDays(prev, next) {
   const p = prev || {}, n = next || {};
   const days = Object.keys(Object.assign({}, p, n)).sort();
   const out = [];
-  const ROLE_ORDER = ["primary", "backup", "lock", "note"];
+  const ROLE_ORDER = ["primary", "dayCover", "backup", "lock", "note"];
   for (const day of days) {
     const a = p[day] || null, b = n[day] || null;
     const changes = [];
     for (const role of ["primary", "backup"]) {
       const from = dayHolder(a, role), to = dayHolder(b, role);
       if (from !== to) changes.push({ day, role, from, to });
+    }
+    if (dayCoverKey(a) !== dayCoverKey(b)) {
+      const cf = dayCoverOf(a), ct = dayCoverOf(b);
+      changes.push({ day, role: "dayCover", from: cf ? cf.id : null, to: ct ? ct.id : null, fromHours: cf ? dayCoverHoursLabel(cf.start, cf.end) : null, toHours: ct ? dayCoverHoursLabel(ct.start, ct.end) : null });
     }
     const lf = dayLockFlags(a), lt = dayLockFlags(b);
     if (lf !== lt) changes.push({ day, role: "lock", from: lf, to: lt });
@@ -898,12 +1121,17 @@ function holderLabel(v, nameOf) {
 // formatDayChange(change, nameOf) -> "10/12 P Philip -> Fierce". Plain "->" in
 // code; the UI may render an arrow glyph instead. Prompt 19 S4: a change labelled
 // by labelGiveChanges (via "give") reads "10/10 P Acton -> Burchett (give)".
+// Prompt 43 (12/3): a day cover change reads "12/7 D none -> Acton 7a-5p" (D = the day part of the primary's day).
 function formatDayChange(change, nameOf) {
   if (!change) return "";
   const md = fmtMD(change.day);
   const via = change.via === "give" ? " (give)" : "";
   if (change.role === "primary") return `${md} P ${holderLabel(change.from, nameOf)} -> ${holderLabel(change.to, nameOf)}${via}`;
   if (change.role === "backup") return `${md} B ${holderLabel(change.from, nameOf)} -> ${holderLabel(change.to, nameOf)}${via}`;
+  if (change.role === "dayCover") {
+    const side = (id, hours) => id ? holderLabel(id, nameOf) + (hours ? " " + hours : "") : "none";
+    return `${md} D ${side(change.from, change.fromHours)} -> ${side(change.to, change.toHours)}`;
+  }
   if (change.role === "lock") {
     const lockWord = (f) => f === "PB" ? "both locked" : f === "P" ? "primary locked" : f === "B" ? "backup locked" : "unlocked";
     return `${md} lock ${lockWord(change.from)} -> ${lockWord(change.to)}`;
@@ -929,6 +1157,26 @@ function describePublishDiff(changes, nameOf) {
     groups[key].lines.push(formatDayChange(ch, nameOf));
   });
   return Object.keys(groups).sort().map(k => groups[k]);
+}
+
+// One item of the office's publish notice (office-notifications, publish mode: its `changes` list). The function as
+// deployed (v8) renders "primary" and "backup" items only and DROPS any other role - a day cover change sent as role
+// "dayCover" would never reach the office. So it goes out as a "primary" item whose from / to are DISPLAY STRINGS (the
+// function prints a string that is not a roster id as it stands, escaped): "no day cover" -> "Acton 7a-5p (day cover),
+// then Fierce" - under the day, on a line of its own after a primary change. One form for the function as deployed and
+// for any later one: nothing here waits for a deploy. before / after = the day's assignment in the last publish / now
+// (each side names the primary who keeps the rest of the shift on that side). Prompt 43 (12/3).
+function officePublishChange(c, nameOf, before, after) {
+  if (!c || typeof c !== "object") return null;
+  const item = (role, from, to, fromName, toName) => ({ day: c.day, role, from, to, from_name: fromName, to_name: toName, text: formatDayChange(c, nameOf) });
+  if (c.role !== "dayCover") return item(c.role, c.from, c.to, holderLabel(c.from, nameOf), holderLabel(c.to, nameOf));
+  const side = (id, hours, a) => {
+    if (!id) return "no day cover";
+    const p = dayHolder(a, "primary");
+    return holderLabel(id, nameOf) + (hours ? " " + hours : "") + " (day cover)" + (p ? ", then " + holderLabel(p, nameOf) : "");
+  };
+  const from = side(c.from, c.fromHours, before), to = side(c.to, c.toHours, after);
+  return item("primary", from, to, from, to);
 }
 
 // Number of days whose PRIMARY slot is populated (a roster id or an external
@@ -1523,6 +1771,11 @@ function suggestTradePartners(ctx, schedule, day, role, fromId, opts) {
    ("9/28-10/4 Atwell"); OPEN days never collapse - each open day stays
    visible as "M/D OPEN" (the ER-panel author's red entries). A day with no row is OPEN.
    Primary: roster id, else externalCover, else OPEN. Backup: roster id or OPEN.
+   A day with a day cover (Prompt 43, dayCoverOf): the primary's entry reads
+   "12/7-12/11 Fierce (Acton covers 7a-5p)" and carries cover: { id, name,
+   start, end, hours }; `name` stays the primary's own name. A run collapses
+   only over days with the same cover and hours, so a day without a cover never
+   joins a covered run - and an entry of such a day is exactly what it was.
    opts.today ("YYYY-MM-DD", default todayCentral()): an unassigned day BEFORE
    today produces NO entry at all (slotIsOpen) - the day is simply absent from
    that column, so a same-surgeon run never bridges it; assigned days, external
@@ -1540,13 +1793,19 @@ function buildWeekRows(schedule, roster, rangeStart, rangeEnd, opts) {
     const a = sched[d];
     if (!a) return { kind: "open", id: null, name: "OPEN" };
     if (role === "primary") {
-      if (a.primary) return { kind: "surgeon", id: a.primary, name: nameById[a.primary] || a.primary };
+      if (a.primary) {
+        const h = { kind: "surgeon", id: a.primary, name: nameById[a.primary] || a.primary };
+        const c = dayCoverOf(a);
+        if (c) h.cover = { id: c.id, name: nameById[c.id] || c.id, start: c.start, end: c.end, hours: dayCoverHoursLabel(c.start, c.end) };
+        return h;
+      }
       if (a.externalCover) return { kind: "external", id: null, name: String(a.externalCover) };
       return { kind: "open", id: null, name: "OPEN" };
     }
     if (a.backup) return { kind: "surgeon", id: a.backup, name: nameById[a.backup] || a.backup };
     return { kind: "open", id: null, name: "OPEN" };
   };
+  const coverKey = (c) => c ? c.id + "|" + c.start + "|" + c.end : "";
   const rows = [];
   const end = parse(rangeEnd);
   for (let mon = monOf(parse(rangeStart)); mon <= end; mon = addD(mon, 7)) {
@@ -1563,10 +1822,12 @@ function buildWeekRows(schedule, roster, rangeStart, rangeEnd, opts) {
         if (h.kind === "open" && !slotIsOpen(d, null, today)) return; // past + unassigned: blank, no entry
         const last = out[out.length - 1];
         const adjacent = last && fmt(addD(parse(last.end), 1)) === d;
-        if (last && adjacent && last.kind !== "open" && last.kind === h.kind && last.id === h.id && last.name === h.name) { last.end = d; return; }
-        out.push({ kind: h.kind, id: h.id, name: h.name, start: d, end: d });
+        if (last && adjacent && last.kind !== "open" && last.kind === h.kind && last.id === h.id && last.name === h.name && coverKey(last.cover) === coverKey(h.cover)) { last.end = d; return; }
+        const e = { kind: h.kind, id: h.id, name: h.name, start: d, end: d };
+        if (h.cover) e.cover = h.cover; // only on a covered day - every other entry keeps its shape
+        out.push(e);
       });
-      out.forEach(e => { e.text = (e.start === e.end ? fmtMD(e.start) : fmtMD(e.start) + "-" + fmtMD(e.end)) + " " + e.name; });
+      out.forEach(e => { e.text = (e.start === e.end ? fmtMD(e.start) : fmtMD(e.start) + "-" + fmtMD(e.end)) + " " + e.name + (e.cover ? " (" + e.cover.name + " covers " + e.cover.hours + ")" : ""); });
       return out;
     };
     rows.push({ monday: monStr, sunday: sunStr, label: fmtMD(monStr) + " - " + fmtMD(sunStr), days: days, primary: column("primary"), backup: column("backup") });
@@ -1900,7 +2161,9 @@ function surgeonTextColor(c, code, dark) {
    Outfit web font with a system fallback, NO scripts. Per month: the month
    grid the app shows (Sunday-first by default, Monday-first with
    opts.weekStartsOn 'mon' - Item A; two lines per day, "P <name>" / "B <name>", OPEN in
-   red, an externalCover in italics, holiday unit names, vacation lines) and
+   red, an externalCover in italics, holiday unit names, vacation lines; a day with a day
+   cover - Prompt 43 - has a third line between them, "D <name> 7a-5p", and the page then
+   carries the D legend entry and DAY_COVER_SHARE_CSS, so a page without one is unchanged) and
    the ER-panel author's week-rows table for that month (buildWeekRows, always Mon-Sun). `months` follows
    normalizeMonths(); default = the schedule's span. opts.today (default
    todayCentral()): an unassigned slot before today renders an empty line
@@ -1908,6 +2171,10 @@ function surgeonTextColor(c, code, dark) {
 // Group call (Faraz 9/29): the rule sentence's styles - appended only when the sentence is shown, so a disabled rule
 // leaves the share page and the printable month exactly as they were.
 const GROUP_CALL_SHARE_CSS = ".hd p.gc{margin-top:6px;color:#13294B;font-size:12px}\n";
+// The day cover (Prompt 43): the hours beside the D line's name - appended only when a shown day has a cover, like the
+// group-call styles above, so a share page or a printable month without one is exactly what it was.
+const DAY_COVER_SHARE_CSS = ".hrs{font-size:9px;color:#6a7a88;white-space:nowrap;flex-shrink:0}\n";
+const DAY_COVER_PRINT_CSS = "    .shift .hrs { font-size: 7.5pt; color: #505860; }\n";
 const GROUP_CALL_PRINT_CSS = "    .group-call-rule { text-align: center; font-family: Arial, Helvetica, sans-serif; font-size: 8.5pt; color: #3a2030; padding: 0 16px 8px; line-height: 1.35; }\n";
 function generateShareHTML(schedule, roster, opts) {
   const o = opts || {};
@@ -1933,6 +2200,7 @@ function generateShareHTML(schedule, roster, opts) {
   };
   const entryHtml = (e) => e.kind === "open" ? `<div class="wr-open">${escHtml(e.text)}</div>` : e.kind === "external" ? `<div class="wr-ext">${escHtml(e.text)}</div>` : `<div class="wr-s" style="color:${(colorById[e.id] || EXPORT_PAL[6]).tx}">${escHtml(e.text)}</div>`;
 
+  let anyCover = false; // Prompt 43: a shown day has a day cover - the D legend entry and its styles follow
   let body = "";
   months.forEach(ym => {
     const range = monthRange(ym);
@@ -1948,6 +2216,8 @@ function generateShareHTML(schedule, roster, opts) {
       const cls = "cd" + (hol ? " hol" : isWk ? " we" : "");
       let inner = `<div class="dn"><span>${d.getDate()}</span>${hol ? `<span class="ht">${escHtml(hol)}</span>` : ""}</div>`;
       inner += `<div class="ln"><span class="rl">P</span>${holderHtml(a, "primary", ds)}</div>`;
+      const cov = dayCoverOf(a);
+      if (cov) { anyCover = true; inner += `<div class="ln" data-daycover="1"><span class="rl">D</span>${pill(cov.id)}<span class="hrs">${escHtml(dayCoverHoursLabel(cov.start, cov.end))}</span></div>`; }
       inner += `<div class="ln"><span class="rl">B</span>${holderHtml(a, "backup", ds)}</div>`;
       const vac = list.filter(s => onVac(s.id, ds, vacations)).map(s => escHtml(s.name));
       if (vac.length) inner += `<div class="vl">VAC ${vac.join(", ")}</div>`;
@@ -2009,11 +2279,11 @@ body{font-family:'Outfit',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Hel
 <title>Silvis Call Schedule - ${escHtml(span)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
-<style>${css}${gcRule ? GROUP_CALL_SHARE_CSS : ""}</style></head>
+<style>${css}${gcRule ? GROUP_CALL_SHARE_CSS : ""}${anyCover ? DAY_COVER_SHARE_CSS : ""}</style></head>
 <body>
 <div class="hd"><h1>Silvis Surgical Care - Trauma / Acute Care Surgery Call</h1><p>${escHtml(span)} &middot; primary (P, in Silvis) and backup (B) &middot; one 24-hour shift per day, 07:00 to 07:00${o.appUrl ? ` &middot; live schedule: <a href="${escHtml(o.appUrl)}">${escHtml(o.appUrl)}</a>` : ""}</p>${gcRule ? `<p class="gc">${escHtml(gcRule)}</p>` : ""}</div>
 <div class="ro">Read-only snapshot generated ${escHtml(stamp)}. Changes made after this time are not shown - the live app is the source of truth.</div>
-<div class="lg">${legend}<span><span class="open">OPEN</span> = nobody assigned</span><span><span class="ext">Atwell (ext)</span> = external cover</span><span>Fri-Sun tinted = weekend unit</span><span>gold = holiday unit</span><span>VAC = on vacation</span></div>
+<div class="lg">${legend}<span><span class="open">OPEN</span> = nobody assigned</span>${anyCover ? `<span data-legend="daycover"><span class="rl">D</span> name hours = day cover for those hours (the primary keeps the rest of the 24 hours)</span>` : ""}<span><span class="ext">Atwell (ext)</span> = external cover</span><span>Fri-Sun tinted = weekend unit</span><span>gold = holiday unit</span><span>VAC = on vacation</span></div>
 ${body}
 <div class="ft">Silvis Call Schedule &middot; generated ${escHtml(stamp)}</div>
 </body></html>`;
@@ -2026,7 +2296,8 @@ ${body}
    grid - Monday-first with weekStartsOn 'mon', Item A - mini calendars in the
    leading empty cells, vacation bars laid out in
    lanes) with the daily-model cell content: "P <Name>" / "B <Name>" (OPEN in
-   red, an external cover in italics), the holiday unit name, and one bar per
+   red, an external cover in italics; "D <Name> 7a-5p" between them on a day with
+   a day cover - Prompt 43), the holiday unit name, and one bar per
    surgeon vacation ("<Name> VAC"). Opened with window.open + document.write;
    the toolbar offers Print / Close and hides itself when printing.
    opts.today (default todayCentral()): an unassigned slot before today is an
@@ -2057,6 +2328,7 @@ function buildPrintableCalendarHTML(opts) {
     (vacations[pid] || []).forEach(([start, end]) => { if (start && end) bars.push({ label: `${nameOf(pid)} VAC`, start, end, type: "surgeon" }); });
   });
 
+  let printHasCover = false; // Prompt 43: a printed day has a day cover - DAY_COVER_PRINT_CSS follows
   function cellLinesFor(ds) {
     const a = sched[ds] || null;
     const openOrBlank = (h) => slotIsOpen(ds, h, today) ? `<span class="open">OPEN</span>` : "";
@@ -2064,7 +2336,10 @@ function buildPrintableCalendarHTML(opts) {
       : (a && a.externalCover) ? `<span class="ext">${escHtml(a.externalCover)} (ext)</span>`
       : openOrBlank(null);
     const b = (a && a.backup) ? `<span class="who">${escHtml(nameOf(a.backup))}</span>` : openOrBlank(null);
-    return `<div class="shift"><span class="role">P</span> ${p}</div><div class="shift"><span class="role">B</span> ${b}</div>`;
+    const c = dayCoverOf(a);
+    if (c) printHasCover = true;
+    const dLine = c ? `<div class="shift" data-daycover="1"><span class="role">D</span> <span class="who">${escHtml(nameOf(c.id))}</span> <span class="hrs">${escHtml(dayCoverHoursLabel(c.start, c.end))}</span></div>` : "";
+    return `<div class="shift"><span class="role">P</span> ${p}</div>${dLine}<div class="shift"><span class="role">B</span> ${b}</div>`;
   }
 
   function buildWeeks(year, month) {
@@ -2150,7 +2425,8 @@ function buildPrintableCalendarHTML(opts) {
     weeks.forEach((week, weekIdx) => {
       const { bars: weekBars, laneCount } = computeBarsForWeek(week);
       const barZoneHeight = laneCount * 14 + 4;
-      const cellMinHeight = 85 + barZoneHeight;
+      // Prompt 43: a week with a day cover has one more line in a cell - room for it above the vacation bars
+      const cellMinHeight = 85 + barZoneHeight + (week.some(wd => wd.inMonth && dayCoverOf(sched[wd.ds])) ? 17 : 0);
       html += `<div class="week-row" style="min-height:${cellMinHeight}px">`;
       week.forEach((d, col) => {
         if (weekIdx === 0 && miniPrev && col === miniPrev.col) { html += `<div class="cell empty">${buildMiniCal(prevMonth.y, prevMonth.m)}</div>`; return; }
@@ -2178,7 +2454,8 @@ function buildPrintableCalendarHTML(opts) {
 
     const today = new Date();
     const printed = `${today.getMonth() + 1}/${today.getDate()}/${today.getFullYear()}`;
-    html += `<div class="footer">Silvis Surgical Care - Trauma / Acute Care Surgery Call &middot; P = primary (in Silvis), B = backup &middot; 07:00 to 07:00 &middot; Printed ${printed}</div>`;
+    const monthHasCover = weeks.some(w => w.some(wd => wd.inMonth && dayCoverOf(sched[wd.ds])));
+    html += `<div class="footer">Silvis Surgical Care - Trauma / Acute Care Surgery Call &middot; P = primary (in Silvis), B = backup${monthHasCover ? ", D = day cover for its hours (the primary keeps the rest)" : ""} &middot; 07:00 to 07:00 &middot; Printed ${printed}</div>`;
     html += `</div>`;
     return html;
   }
@@ -2245,7 +2522,7 @@ function buildPrintableCalendarHTML(opts) {
 <head>
 <meta charset="UTF-8">
 <title>${escHtml(title)}</title>
-<style>${css}</style>
+<style>${css}${printHasCover ? DAY_COVER_PRINT_CSS : ""}</style>
 </head>
 <body>
 <div class="toolbar">
@@ -2637,6 +2914,7 @@ function suMergePreview(current, preview, respectLocks, keepHeld) {
       if (heldP || heldB) { a.source = cur.source === undefined ? a.source : cur.source; a.note = cur.note === undefined ? a.note : cur.note; }
     }
     if (a.primary && a.primary === a.backup) a.backup = cur.backup === a.primary ? null : cur.backup;
+    dayCoverCarry(cur, a); // Prompt 43: the day cover is the one on file while the day keeps its primary - never the preview's
     next[day] = a;
   });
   return next;
@@ -2698,6 +2976,29 @@ function suLockDropChanges(current, next) {
   });
   return out;
 }
+// suDayCoverFate(current, next, days?) -> { kept: [...], dropped: [...] } (Prompt 43, 12/3): every DAY COVER on file on
+// the days a merge touches (days: a list, else every day of `next`), and what the merged map does with it. kept
+// ({ day, id, hours, primary }): the merged day still carries that cover - it kept its primary (dayCoverCarry). dropped
+// ({ day, id, hours, primary, to }): it does not - the primary changed hands, and a cover goes with the primary it was
+// arranged for (`to` = the merged day's primary holder, or null), or the merge names the cover as the day's backup.
+// suDayCoverFateText(x, nameOf) -> "12/7 Acton 7a-5p (for Fierce)". Accept names both lists before it writes.
+function suDayCoverFate(current, next, days) {
+  const cur = current || {}, nx = next || {};
+  const out = { kept: [], dropped: [] };
+  (Array.isArray(days) ? days.slice() : Object.keys(nx)).sort().forEach(day => {
+    const c = dayCoverOf(cur[day]);
+    if (!c) return;
+    const x = { day, id: c.id, hours: dayCoverHoursLabel(c.start, c.end), primary: cur[day].primary };
+    const n = dayCoverOf(nx[day]);
+    if (n && n.id === c.id) out.kept.push(x);
+    else out.dropped.push(Object.assign(x, { to: dayHolder(nx[day], "primary") }));
+  });
+  return out;
+}
+function suDayCoverFateText(x, nameOf) {
+  if (!x) return "";
+  return fmtMD(x.day) + " " + holderLabel(x.id, nameOf) + (x.hours ? " " + x.hours : "") + " (for " + holderLabel(x.primary, nameOf) + ")";
+}
 function suPreviewStaleDays(base, current) {
   if (!base || !base.rows || typeof base.rows !== "object") return null;
   const cur = current || {};
@@ -2712,7 +3013,11 @@ function suStaleDayChange(c, nameOf) {
   const b = (c && c.before) || emptyDayAssignment(), n = (c && c.now) || emptyDayAssignment();
   const who = (a, role) => holderLabel(role === "primary" ? (a.primary || (a.externalCover ? "ext:" + a.externalCover : null)) : a.backup, nameOf);
   const parts = [];
-  ["primary", "backup"].forEach(role => { if (who(b, role) !== who(n, role)) parts.push((role === "primary" ? "P " : "B ") + who(b, role) + " -> " + who(n, role)); });
+  ["primary", "backup"].forEach(role => {
+    if (who(b, role) !== who(n, role)) parts.push((role === "primary" ? "P " : "B ") + who(b, role) + " -> " + who(n, role));
+    // Prompt 43: the day cover sits between the two, as in diffScheduleDays ("D none -> Acton 7a-5p")
+    if (role === "primary" && dayCoverKey(b) !== dayCoverKey(n)) parts.push("D " + (dayCoverLabel(b, nameOf) || "none") + " -> " + (dayCoverLabel(n, nameOf) || "none"));
+  });
   return parts.length ? parts.join(", ") : "locks, note or source changed";
 }
 function suStaleDayText(c, nameOf) { return fmtMD(c.day) + " (" + suStaleDayChange(c, nameOf) + ")"; }
@@ -2735,6 +3040,7 @@ function suSeedDayMerge(current, planRows, liveRows) {
     const lv = live[r.day] || null;
     const a = dayRowToAssignment(r);
     if (!cur && !lv) { next[r.day] = a; inserted++; changedDays.push(r.day); return; }
+    dayCoverCarry(cur || null, a); // Prompt 43: a seed row names no cover - the one on file stays while the day keeps its primary
     const seedOwned = !!lv && lv.source === "import" && (lv.updated_by || "") === "seed";
     const localClean = !!lv && sameDayAssignment(r.day, cur, dayRowToAssignment(lv));
     if (!seedOwned || !localClean || (cur && cur.source !== "import")) { skipped++; return; }
@@ -2770,6 +3076,9 @@ function suFmtTs(iso) {
      { primary, backup, total, weekendDays, majorHolidays, minorHolidays, maxConsecutive, holidayUnits: [names] }
    - a day counts when schedule[day].primary === surgeonId or .backup === surgeonId;
      an externally covered day (externalCover set, primary null) is nobody's day;
+   - a day with a DAY COVER (Prompt 43, Faraz 12/3: "half each") is on primary call for two people - its primary
+     and its cover (dayCoverOf): each gets 0.5 in primary, total and weekendDays, so those three can end in .5;
+     the runs and the holiday units below count the day whole for both;
    - weekendDays: held days whose weekday is in opts.weekendDays (default Fri/Sat/Sun);
    - holiday units: opts.holidayByDay { 'YYYY-MM-DD': { name, tier, days } } (the
      rules ctx map); a unit counts ONCE per call when the surgeon holds any of
@@ -2792,9 +3101,10 @@ function ttDow(iso) { return TT_DOW[parse(iso).getDay()]; }
 function ttHolds(schedule, day, id, role) {
   var e = schedule ? schedule[day] : null;
   if (!e || !id) return false;
-  if (role === "primary") return e.primary === id;
+  var cov = dayCoverOf(e); // Prompt 43: the day's cover is on PRIMARY call that day (its day part)
+  if (role === "primary") return e.primary === id || (!!cov && cov.id === id);
   if (role === "backup") return e.backup === id;
-  return e.primary === id || e.backup === id;
+  return e.primary === id || e.backup === id || (!!cov && cov.id === id);
 }
 function ttUnitKey(u) { return u ? (u.name || "?") + ":" + ((u.days && u.days[0]) || "") : ""; }
 // The run of counted days through `day` (inclusive), walked both ways; returns
@@ -2819,18 +3129,24 @@ function ttTotalsFor(schedule, surgeonId, from, to, opts) {
   var o = opts || {};
   var weekend = o.weekendDays || TT_WEEKEND_DEFAULT;
   var byDay = o.holidayByDay || {};
-  var t = { primary: 0, backup: 0, total: 0, weekendDays: 0, majorHolidays: 0, minorHolidays: 0, maxConsecutive: 0, maxConsecutiveAnyRole: 0, holidayUnits: [] };
+  // Prompt 43: halfDays = his days in the range that count half (a day with a day cover - as its primary or as its
+  // cover); coverDays = those of them he covers. ttHalfDaysTitle(t) says it in words for the Primary cell.
+  var t = { primary: 0, backup: 0, total: 0, weekendDays: 0, majorHolidays: 0, minorHolidays: 0, maxConsecutive: 0, maxConsecutiveAnyRole: 0, holidayUnits: [], halfDays: 0, coverDays: 0 };
   if (!schedule || !surgeonId || !ttIsIso(from) || !ttIsIso(to) || to < from) return t;
   var seenUnits = {};
   var oP = Object.assign({}, o, { anyRole: false }), oA = Object.assign({}, o, { anyRole: true });
   var lastCounted = null, lastAny = null; // skip the run walk for days already inside a measured run
   for (var d = from; d <= to; d = ttAdd(d, 1)) {
     var isP = ttHolds(schedule, d, surgeonId, "primary"), isB = ttHolds(schedule, d, surgeonId, "backup");
-    if (isP) t.primary++;
+    // Prompt 43 (Faraz 12/3): a day with a day cover is half a primary day to its primary and half to its cover -
+    // in primary, total and weekendDays; the runs below and the holiday units count it as a whole day of his
+    var share = isP ? dayCoverShare(schedule[d], surgeonId) : 1;
+    if (isP && share < 1) { t.halfDays++; if (schedule[d].primary !== surgeonId) t.coverDays++; }
+    if (isP) t.primary += share;
     if (isB) t.backup++;
     if (isP || isB) {
-      t.total++;
-      if (weekend.indexOf(ttDow(d)) >= 0) t.weekendDays++;
+      t.total += share;
+      if (weekend.indexOf(ttDow(d)) >= 0) t.weekendDays += share;
       var u = byDay[d];
       if (u) { var uk = ttUnitKey(u); if (!seenUnits[uk]) { seenUnits[uk] = true; t.holidayUnits.push(u.name || "?"); if (u.tier === "minor") t.minorHolidays++; else t.majorHolidays++; } }
     }
@@ -2841,6 +3157,16 @@ function ttTotalsFor(schedule, surgeonId, from, to, opts) {
     if (isP || isB) lastAny = d;
   }
   return t;
+}
+// ttHalfDaysTitle(t) -> "" when the tally holds no half day, else the words behind a figure like 6.5:
+// "6.5 = 6 whole days + 1 half day (a day with a day cover counts half for the primary and half for the cover; 1 as the
+// day cover)". Prompt 43 (Faraz 12/3: "half each").
+function ttHalfDaysTitle(t) {
+  var n = t && typeof t.halfDays === "number" ? t.halfDays : 0;
+  if (!n) return "";
+  var whole = ttRound1(Number(t.primary || 0) - n * 0.5), cov = Number(t.coverDays || 0);
+  return ttRound1(t.primary) + " = " + whole + " whole day" + (whole === 1 ? "" : "s") + " + " + n + " half day" + (n === 1 ? "" : "s") +
+    " (a day with a day cover counts half for the primary and half for the cover" + (cov ? "; " + cov + " as the day cover" : "") + ")";
 }
 // Distinct days in [from, to] found in a Set/array/object of date strings (East days for a cap that counts them).
 function ttDaysIn(days, from, to) {
@@ -2996,18 +3322,28 @@ function oslOrdinal(n) {
 }
 // "over 7" (the badge / flag words); "over the soft limit" without a number
 function overSoftLimitWords(limit) { return typeof limit === "number" && isFinite(limit) ? "over " + limit : "over the soft limit"; }
+// Prompt 43 (Faraz 12/3, "half each"): a month with a day cover in it is counted in half days, so its count is a SUM,
+// not a position - rules.js marks such an entry split (and its count may end in .5). It reads as a count, "7.5 primary
+// days in March", never as an ordinal ("7th" for 7.5 would be wrong, and "8th" for 6 whole days and four halves too).
+// A month of whole days keeps the ordinal, word for word.
+function oslIsSplit(o) { return !!o && (o.split === true || (typeof o.count === "number" && isFinite(o.count) && o.count % 1 !== 0)); }
+function oslCountOf(o, monthWords) {
+  return oslIsSplit(o) ? (Math.round(Number(o.count) * 10) / 10) + " primary days in " + monthWords : oslOrdinal(o.count) + " primary day of " + monthWords;
+}
 // "Wed 11/18 P Acton - 8th primary day of November (over 7)" - the Generate preview's and the Publish dialog's line
+// (a month counted in half days: "Wed 3/17 P Acton - 7.5 primary days in March (over 7)")
 function overSoftLimitLine(o, nameOf) {
   const d = String(o && o.day || ""), m = Number(d.slice(5, 7));
   const wd = OSL_WD[new Date(Date.UTC(Number(d.slice(0, 4)), m - 1, Number(d.slice(8, 10)))).getUTCDay()] || "";
   const who = typeof nameOf === "function" ? nameOf(o.id) : o.id;
-  return wd + " " + fmtMD(d) + " P " + who + " - " + oslOrdinal(o.count) + " primary day of " + (OSL_MONTHS[m - 1] || d.slice(0, 7)) + " (" + overSoftLimitWords(o.limit) + ")";
+  return wd + " " + fmtMD(d) + " P " + who + " - " + oslCountOf(o, OSL_MONTHS[m - 1] || d.slice(0, 7)) + " (" + overSoftLimitWords(o.limit) + ")";
 }
 // "Khan: 8th primary day of November 2026 - over the soft limit of 7 primary days a month" - the badge's hover
+// (a month counted in half days: "Acton: 7.5 primary days in March 2027 - over the soft limit of 7 primary days a month")
 function overSoftLimitTitle(o, nameOf) {
   const d = String(o && o.day || ""), m = Number(d.slice(5, 7));
   const who = typeof nameOf === "function" ? nameOf(o.id) : o.id;
-  return who + ": " + oslOrdinal(o.count) + " primary day of " + (OSL_MONTHS[m - 1] || d.slice(0, 7)) + " " + d.slice(0, 4) + " - over the soft limit" + (typeof o.limit === "number" ? " of " + o.limit + " primary days a month" : "");
+  return who + ": " + oslCountOf(o, (OSL_MONTHS[m - 1] || d.slice(0, 7)) + " " + d.slice(0, 4)) + " - over the soft limit" + (typeof o.limit === "number" ? " of " + o.limit + " primary days a month" : "");
 }
 // { day: entry } (a day has one primary, so one entry) - the calendar badge's lookup; junk -> {}
 function overSoftLimitIndex(list) {
@@ -3018,10 +3354,23 @@ function overSoftLimitIndex(list) {
 // The Publish dialog's list: the days of a (holder, month) to which this publish's changes GAVE a primary - his new day
 // itself when it is over, or a later unchanged day an earlier new one moved up past the limit. A backup change, a primary
 // taken away from him, a lock or note change gives him nothing. List order (date order) kept; junk -> [].
-function overSoftLimitForChanges(list, changes) {
+// Prompt 43 (12/3): a DAY COVER change gives primary time too - half a day to the surgeon it puts on as the cover (a
+// new cover, or one replacing another), and, when a cover is taken OFF, the half back to that day's primary. The change
+// row names only the cover, so the primary is read from `after` - the schedule the list was computed over ({ day:
+// assignment }; optional: without it a cover taken off gives nothing, as before). A change of the hours alone, and a
+// cover that only swaps (the primary keeps his half), give the primary nothing.
+function overSoftLimitForChanges(list, changes, after) {
   if (!Array.isArray(list) || !Array.isArray(changes)) return [];
   const gained = new Set();
-  changes.forEach(c => { if (c && c.role === "primary" && typeof c.to === "string" && c.to && c.to !== c.from && /^\d{4}-\d{2}/.test(String(c.day || ""))) gained.add(c.to + "|" + String(c.day).slice(0, 7)); });
+  changes.forEach(c => {
+    if (!c || !/^\d{4}-\d{2}/.test(String(c.day || "")) || c.to === c.from) return;
+    const gain = (id) => { if (typeof id === "string" && id) gained.add(id + "|" + String(c.day).slice(0, 7)); };
+    if (c.role === "primary") gain(c.to);
+    else if (c.role === "dayCover") {
+      if (typeof c.to === "string" && c.to) gain(c.to);
+      else if (c.from && after && typeof after === "object" && after[c.day] && typeof after[c.day] === "object") gain(after[c.day].primary);
+    }
+  });
   return list.filter(o => oslOk(o) && gained.has(o.id + "|" + o.day.slice(0, 7)));
 }
 // The Accept audit row's detail.overSoftLimit: [{ day, id }] - ids and days only (never a name, the ordinal or the limit)
@@ -4097,6 +4446,10 @@ function holidayPlanRecheck(year, opts) {
 //   the plan's holder of the other role - then it is cleared, a conflict with clash: true). conflicts = every planned
 //   slot whose row already holds someone else (locked or not - a published holder) - Accept refuses them unless the
 //   scheduler confirms replacing them. changes = the (day, role) holder changes.
+//   Prompt 43 (12/3): a DAY COVER on file on a unit day stands while the plan keeps that day's primary (the plan never
+//   sets one); it is dropped - coversDropped: [{ day, unit, id, hours, primary, to }], named in the confirm - when the
+//   plan moves the primary (a cover goes with the primary it was arranged for) or names the cover as the unit's backup
+//   (the cover is never also the backup: the plan wins).
 var HPL_NOTE_RE = /^.+ unit - holiday plan \d{4}$/;
 function holidayPlanAcceptRows(year, plan, schedule, opts) {
   var Y = hplYear(year, "holidayPlanAcceptRows");
@@ -4108,7 +4461,7 @@ function holidayPlanAcceptRows(year, plan, schedule, opts) {
   var A = hplAssignByUi({ units: units }, plan).A;
   var only = Array.isArray(o.only) ? o.only : null, today = suIsIso(o.today) ? o.today : null;
   var src = holidayPlanSource(Y), sched = schedule && typeof schedule === "object" ? schedule : {};
-  var rows = {}, written = [], skipped = [], conflicts = [], keptNotes = [], changes = 0;
+  var rows = {}, written = [], skipped = [], conflicts = [], keptNotes = [], coversDropped = [], changes = 0;
   units.forEach(function (u, ui) {
     if (only && only.indexOf(u.name) < 0) return;
     var a = A[ui];
@@ -4144,11 +4497,14 @@ function holidayPlanAcceptRows(year, plan, schedule, opts) {
         var other = role === "primary" ? "backup" : "primary";
         if (next[role] && next[role] === next[other]) { conflicts.push({ day: d, unit: u.name, role: role, from: next[role], to: null, locked: !!next[role + "Locked"], clash: true }); next[role] = null; next[role + "Locked"] = false; changes++; }
       });
+      var cov = dayCoverOf(cur);
+      if (cov && next.primary === cur.primary && next.backup !== cov.id) { next.dayCover = cov.id; next.dayCoverStart = cov.start; next.dayCoverEnd = cov.end; }
+      else if (cov) coversDropped.push({ day: d, unit: u.name, id: cov.id, hours: dayCoverHoursLabel(cov.start, cov.end), primary: cur.primary, to: next.primary || null });
       rows[d] = next;
     });
     written.push({ name: u.name, tier: u.tier, days: u.days.slice(), primary: a.primary, backup: a.backup });
   });
-  return { year: Y, source: src, rows: rows, days: Object.keys(rows).sort(), units: written, skipped: skipped, conflicts: conflicts, keptNotes: keptNotes, changes: changes };
+  return { year: Y, source: src, rows: rows, days: Object.keys(rows).sort(), units: written, skipped: skipped, conflicts: conflicts, keptNotes: keptNotes, coversDropped: coversDropped, changes: changes };
 }
 // holidayPlanWrittenCheck(year, plan, acc, opts) -> { year, plan: [assignments], started: [unit names], breaks, added }
 //   acc = holidayPlanAcceptRows' result for `plan`; opts = planHolidays' opts. The year as Accept will ACTUALLY leave it:
@@ -5241,6 +5597,21 @@ function eastVacationWarnDays(warnings) {
   });
   return m;
 }
+// vacConflictText(name, items) -> the refusal of a vacation over published call days, in words (Prompt 43, 12/3: a day
+//   he COVERS refuses it too - the database's trigger says "(day cover)" the same way). items = [{ day, role }] with role
+//   "primary" | "backup" | "dayCover". A cover is not traded - the scheduler set it and changes it - so the advice
+//   follows what is in the list: "Khan is on call 12/9 (day cover) - ask the scheduler to change the day cover before
+//   entering this vacation." / "... 12/8 (primary), 12/9 (day cover) - trade those shifts (a day cover is changed by
+//   the scheduler) before entering this vacation." / the sentence it always was when no cover is listed.
+function vacConflictText(name, items) {
+  const list = (Array.isArray(items) ? items : []).filter(c => c && c.day);
+  const covers = list.filter(c => c.role === "dayCover").length;
+  const advice = !covers ? "trade those shifts" : covers === list.length ? "ask the scheduler to change the day cover" : "trade those shifts (a day cover is changed by the scheduler)";
+  return name + " is on call " + list.map(c => fmtMD(c.day) + " (" + eastVacRoleWord(c.role) + ")").join(", ") + " - " + advice + " before entering this vacation.";
+}
+// eastVacRoleWord(role) -> the words for a conflict row's role (rules.eastVacationConflicts): "primary" / "backup" as they
+//   are, "day cover" for the day part of someone else's primary day (role "dayCover" - Prompt 43, 12/3).
+function eastVacRoleWord(role) { return role === "dayCover" ? "day cover" : String(role == null ? "" : role); }
 // eastVacationWarnText(w, nameOf) -> one warning for the scheduler's boxes (Setup > East feed, the Time off East card):
 //   "Khan 4/6-4/9 (unreviewed): under the vacation minimum on 4/7, 4/8 (1 of 6 around, minimum 2); published day(s) held:
 //   4/5 primary (the day before), 4/6 primary". Dates only - no reason. "" for junk.
@@ -5251,18 +5622,20 @@ function eastVacationWarnText(w, nameOf) {
   const sd = (Array.isArray(w.shortDays) ? w.shortDays : []).filter((x) => x && suIsIso(x.day));
   if (sd.length) parts.push("under the vacation minimum on " + vgDaysLabel(sd.map((x) => x.day)) + " (" + sd.reduce((m, x) => Math.min(m, x.around), Infinity) + " of " + w.active + " around, minimum " + w.minimum + ")");
   const hd = (Array.isArray(w.held) ? w.held : []).filter((h) => h && suIsIso(h.day));
-  if (hd.length) parts.push("published day(s) held: " + hd.map((h) => fmtMD(h.day) + " " + h.role + (h.trailingEdge ? " (the day before)" : "")).join(", "));
+  if (hd.length) parts.push("published day(s) held: " + hd.map((h) => fmtMD(h.day) + " " + eastVacRoleWord(h.role) + (h.trailingEdge ? " (the day before)" : "")).join(", "));
   return name + " " + vgRangeLabel(w.start, w.end) + " (" + w.state + ")" + (parts.length ? ": " + parts.join("; ") : "");
 }
 // eastVacationWarnLine(item, nameOf) -> one day item of eastVacationWarnDays for the scheduler's day editor:
 //   "Khan's East vacation 4/6-4/9 (unreviewed): 1 of 6 around this day - under the minimum of 2 (a Davenport range is never
 //   refused)" / "...: Khan holds primary this day - inside it; decide home or trade the day" (a trailing-edge day: "- the day
-//   before it (the 07:00 handoff)"). "" for junk.
+//   before it (the 07:00 handoff)"); the day part of someone else's primary day (role "dayCover", Prompt 43): "...: Khan is
+//   the day cover this day - inside it; decide home or change the day cover" (a cover has no trailing edge). "" for junk.
 function eastVacationWarnLine(item, nameOf) {
   if (!item || typeof item !== "object" || !suIsIso(item.start) || !suIsIso(item.end)) return "";
   const name = typeof nameOf === "function" ? nameOf(item.id) : item.id;
   const head = name + "'s East vacation " + vgRangeLabel(item.start, item.end) + " (" + item.state + "): ";
   if (item.kind === "short") return head + item.around + " of " + item.active + " around this day - under the minimum of " + item.minimum + " (a Davenport range is never refused)";
+  if (item.kind === "held" && item.role === "dayCover") return head + name + " is the day cover this day - inside it; decide home or change the day cover";
   if (item.kind === "held") return head + name + " holds " + item.role + " this day - " + (item.trailingEdge ? "the day before it (the 07:00 handoff)" : "inside it") + "; decide home or trade the day";
   return "";
 }
@@ -7337,7 +7710,12 @@ function daysReadTripped(count, lastCount) {
    except through todayOrCentral when opts.today is missing.
    Paid by the call stipend (Faraz 9/27, item 5b): settings.stipendOffIds lists the roster ids switched OFF in Setup > Pay rates
    (default: nobody). A switched-off person has no My pay (payForMonth answers stipendOff with no day) and is left out of
-   Totals > Pay and its CSV (payTotalsRows); the database enforces it too (RLS + PY005 in call_pay_logs_guard). */
+   Totals > Pay and its CSV (payTotalsRows); the database enforces it too (RLS + PY005 in call_pay_logs_guard).
+   Day cover (Prompt 43, Faraz 12/3: "half each ... in Totals and in call pay"): a day with a day cover (dayCoverOf) is a
+   paid day of TWO people, its primary and its cover, half a day each. The stipend and the call-in rate are halved (payHalf:
+   the two halves add up to the whole amount - the primary takes the odd cent); each is paid the call-in half on HIS OWN
+   call-in (or always, when a call-in is not required), and the activation pay of the hours HE logged, whole. primaryDays
+   counts such a day 0.5, so a month can read 6.5. The backup is still never paid. */
 var PAY_FLAG_DEFAULTS = { weekendDays: ["Sat", "Sun"], holidayUnitDaysAreHolidays: true, callInRequiredWeekday: true, callInRequiredWeekendHoliday: true, activationUnit: "hour", stipendOffIds: [] };
 var PAY_WEEK_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];   // weekend chips and the stored list, Monday first
 var PAY_RATE_KEYS = ["stipendPerShift", "callInWeekdayRate", "callInWeekendHolidayRate", "activationRate"];
@@ -7442,23 +7820,42 @@ function payDayKind(day, settings, holidaySet) {
   if (s.holidayUnitDaysAreHolidays && holidaySet && holidaySet[day]) return "holiday";
   return ttIsIso(day) && s.weekendDays.indexOf(ttDow(day)) >= 0 ? "weekend" : "weekday";
 }
-// payPrimaryDays(schedule, personId, from, to) -> the sorted ISO days in [from, to] whose primary is personId.
+// payPrimaryDays(schedule, personId, from, to) -> the sorted ISO days in [from, to] whose primary is personId - or,
+// Prompt 43, whose day cover he is (dayCoverShare: a whole day, or half of a split one).
 function payPrimaryDays(schedule, personId, from, to) {
   if (!schedule || typeof schedule !== "object" || !personId) return [];
   return Object.keys(schedule).filter(function (d) {
     var e = schedule[d];
-    return ttIsIso(d) && (!from || d >= from) && (!to || d <= to) && e && e.primary === personId;
+    return ttIsIso(d) && (!from || d >= from) && (!to || d <= to) && e && dayCoverShare(e, personId) > 0;
   }).sort();
+}
+// payHalf(cents, primarySide) -> half of an amount in whole cents: the primary's half takes the odd cent, the cover's
+// drops it, so the two always add up to the amount; null stays null (a rate that is not set is never 0).
+function payHalf(cents, primarySide) {
+  if (cents === null || cents === undefined) return null;
+  return primarySide ? Math.ceil(cents / 2) : Math.floor(cents / 2);
+}
+// paySplitWords(dayPay, nameOf) -> "" for a whole day; for a split day the words a pay line carries:
+// "half - day cover for Fierce 7a-5p" (the cover's line) / "half - Acton covers 7a-5p" (the primary's line).
+function paySplitWords(dayPay, nameOf) {
+  var sp = dayPay && dayPay.split;
+  if (!sp) return "";
+  var nm = function (id) { var n = typeof nameOf === "function" ? nameOf(id) : id; return n || String(id); };
+  return dayPay.role === "dayCover" ? "half - day cover for " + nm(sp.primaryId) + " " + sp.hours : "half - " + nm(sp.coverId) + " covers " + sp.hours;
 }
 function payLogDay(l) { return l && l.day ? String(l.day).slice(0, 10) : ""; }
 function payLogQuarters(l) { var n = Number(l && l.hours); return isFinite(n) && n > 0 ? Math.round(n * 4) : 0; }
-// payForDay(day, personId, { schedule, holidays | holidaySet, logs, settings, today }) -> null when personId is not the
-// day's primary; else { day, kind, holiday, primary: true, calledIn, activations, quarters, hours, logs, components:
+// payForDay(day, personId, { schedule, holidays | holidaySet, logs, settings, today }) -> null when personId is neither the
+// day's primary nor its day cover; else { day, kind, holiday, primary: true, role: "primary" | "dayCover", share: 1 | 0.5,
+// split: null | { primaryId, coverId, start, end, hours: "7a-5p" }, calledIn, activations, quarters, hours, logs, components:
 // { stipend, callIn, activation } (cents or null), totalCents (null when a needed rate is missing), projected, missing }.
 function payForDay(day, personId, opts) {
   var o = opts || {};
   var e = o.schedule && ttIsIso(day) ? o.schedule[day] : null;
-  if (!e || !personId || e.primary !== personId) return null;
+  var share = e && personId ? dayCoverShare(e, personId) : 0;
+  if (!share) return null;
+  var cov = dayCoverOf(e), primarySide = e.primary === personId;
+  var part = function (c) { return cov ? payHalf(c, primarySide) : c; };   // Prompt 43: half each on a split day
   var s = paySettingsNorm(o.settings);
   var hs = o.holidaySet || payHolidaySet(o.holidays);
   var kind = payDayKind(day, s, hs);
@@ -7470,22 +7867,28 @@ function payForDay(day, personId, opts) {
   var activations = counted.length, calledIn = activations > 0;
   var missing = [];
   var need = function (k) { var c = payCents(s.rates[k]); if (c === null && missing.indexOf(k) < 0) missing.push(k); return c; };
-  var comp = { stipend: need("stipendPerShift"), callIn: 0, activation: 0 };
+  var comp = { stipend: part(need("stipendPerShift")), callIn: 0, activation: 0 };
   var wkHol = kind !== "weekday";
   var required = wkHol ? s.callInRequiredWeekendHoliday : s.callInRequiredWeekday;
-  if (projected ? !required : (calledIn || !required)) comp.callIn = need(wkHol ? "callInWeekendHolidayRate" : "callInWeekdayRate");
+  if (projected ? !required : (calledIn || !required)) comp.callIn = part(need(wkHol ? "callInWeekendHolidayRate" : "callInWeekdayRate"));
   var units = s.activationUnit === "activation" ? activations : quarters;
   if (units > 0) {
     var rc = need("activationRate");
     comp.activation = rc === null ? null : (s.activationUnit === "activation" ? rc * units : Math.round(rc * units / 4));
   }
   var total = comp.stipend === null || comp.callIn === null || comp.activation === null ? null : comp.stipend + comp.callIn + comp.activation;
-  return { day: day, kind: kind, holiday: hs[day] || null, primary: true, calledIn: calledIn, activations: activations, quarters: quarters, hours: quarters / 4,
+  return { day: day, kind: kind, holiday: hs[day] || null, primary: true, role: primarySide ? "primary" : "dayCover", share: share,
+    split: cov ? { primaryId: e.primary, coverId: cov.id, start: cov.start, end: cov.end, hours: dayCoverHoursLabel(cov.start, cov.end) } : null,
+    calledIn: calledIn, activations: activations, quarters: quarters, hours: quarters / 4,
     logs: logs, components: comp, totalCents: total, projected: projected, missing: missing };
 }
+// Prompt 43: primaryDays adds each day's share (a split day is 0.5 - a month can read 6.5); earnedDays, projectedDays and
+// calledInDays stay counts of calendar days.
 function paySummary(days) {
-  var out = { earnedCents: 0, projectedCents: 0, primaryDays: days.length, earnedDays: 0, projectedDays: 0, calledInDays: 0, activations: 0, hours: 0, missing: [] };
+  var out = { earnedCents: 0, projectedCents: 0, primaryDays: 0, halfDays: 0, earnedDays: 0, projectedDays: 0, calledInDays: 0, activations: 0, hours: 0, missing: [] };
   days.forEach(function (d) {
+    out.primaryDays += typeof d.share === "number" ? d.share : 1;
+    if (typeof d.share === "number" && d.share < 1) out.halfDays++;   // the split days among them (each paid half)
     if (d.projected) { out.projectedDays++; out.projectedCents = out.projectedCents === null || d.totalCents === null ? null : out.projectedCents + d.totalCents; }
     else {
       out.earnedDays++; out.earnedCents = out.earnedCents === null || d.totalCents === null ? null : out.earnedCents + d.totalCents;
@@ -7514,7 +7917,7 @@ function payForMonth(personId, year, month0, opts) {
     var d = payLogDay(l);
     if (!l || l.person_id !== personId || d < from || d > to) return false;
     var e = o.schedule ? o.schedule[d] : null;
-    return !e || e.primary !== personId;
+    return !e || dayCoverShare(e, personId) === 0;   // Prompt 43: a day he covers is a paid day of his
   });
   return { from: from, to: to, ytdFrom: ytdFrom, stipendOff: false, days: days, orphanLogs: orphanLogs, month: paySummary(days), ytd: paySummary(all) };
 }
@@ -7571,7 +7974,7 @@ function payLogValidate(input, opts) {
   var day = String(i.day || "");
   if (!ttIsIso(day)) return "Pick the call day (07:00 to 07:00) the call-in belongs to.";
   var e = o.schedule ? o.schedule[day] : null;
-  if (!e || !o.personId || e.primary !== o.personId) return "Call pay is logged for the primary only - " + fmtMD(day) + " is not a primary call day of this surgeon.";
+  if (!e || !o.personId || dayCoverShare(e, o.personId) === 0) return "Call pay is logged for the primary only - " + fmtMD(day) + " is not a primary call day of this surgeon.";
   if (day > todayOrCentral(o.today)) return "A call-in is logged once it happened - " + fmtMD(day) + " is after today.";
   var raw = i.hours;
   var h = raw === "" || raw === null || raw === undefined ? NaN : Number(raw);
@@ -7654,7 +8057,7 @@ function payRatesView(state, settings) {
 function payErrorText(err) {
   var t = String(err && (err.message || err.error || err.body) || err || "");
   if (/PY001|PAY_FUTURE/.test(t)) return "A call-in is logged once it happened - that day is after today.";
-  if (/PY002|PAY_NOT_PRIMARY/.test(t)) return "Call pay is logged for the primary only - that surgeon is not the primary on that day (a trade may have moved it).";
+  if (/PY002|PAY_NOT_PRIMARY/.test(t)) return "Call pay is logged for the primary only - that surgeon is not the primary (or the day cover) on that day (a trade may have moved it).";
   if (/PY003|PAY_HOURS_OVER/.test(t)) return "One call day holds at most 24 hours.";
   if (/PY004|PAY_READ_ONLY/.test(t)) return "The office reads call pay only - a call-in is logged by the surgeon or the scheduler.";
   if (/PY005|PAY_STIPEND_OFF/.test(t)) return "Not paid by the call stipend - no call-in is logged for this surgeon (Setup > Pay rates).";
@@ -7686,18 +8089,19 @@ if (typeof module !== "undefined" && module.exports) {
     PUSH_TABS, PUSH_FLAG_PREFIX, PUSH_ENDPOINT_RE, PUSH_UNAVAILABLE_TEXT, PUSH_CODES, pushB64u, pushB64uDecode, pushEndpointAllowed, pushIsIOS, pushIsStandalone, pushDeviceLabel, pushStateOf, pushStateWords, pushCardParts, pushDeepLink, pushOpenMessage, pushTapLeavesDraft, remindChannels, remindButtonWords, remindOutcome, pushErrorWords, pushTestWords, pushDiagLine,
     PAY_FLAG_DEFAULTS, PAY_WEEK_ORDER, PAY_RATE_KEYS, PAY_RATE_COLUMNS, PAY_FLAG_COLUMNS, PAY_RATE_LABELS, PAY_UNAVAILABLE_TEXT, PAY_RATES_UNSET_TEXT, PAY_STIPEND_OFF_TEXT,
     payStipendOn, payStipendDelta, paySettingsHidden, payStipendKnown, payStipendPending, payStipendOffRows,
-    payRateNum, paySettingsFromRow, paySettingsToRow, payRatesChanged, payHolidaySet, payDayKind, payPrimaryDays, payForDay, payForMonth, payTotalsRows, payCsv, payMoney, payLogValidate, payReadFailureState, payViewState, payStateBeforeRead, payStateAfterRead, payRatesView, payErrorText, payLogAuditText,
+    payRateNum, paySettingsFromRow, paySettingsToRow, payRatesChanged, payHolidaySet, payDayKind, payPrimaryDays, payHalf, paySplitWords, payForDay, payForMonth, payTotalsRows, payCsv, payMoney, payLogValidate, payReadFailureState, payViewState, payStateBeforeRead, payStateAfterRead, payRatesView, payErrorText, payLogAuditText,
     suIsIso, suAddDays, suDaysBetween, suMakeDate, suParseDateList, suCollapseDates, suNextMatchingDates,
     suHolidayCoverage, suHolidayCounts, suOpenPrimaryDays, suCoverageGlance, suAgeDays, suLastAssignedDay, suLastContiguousDay, suFirstOpenSlotDay, suLaterAssignedRanges, suLockedSlotChanges, suDerivesFromEast, suEastListsCached, suSetupIssues,
-    suMergePreview, suPreviewBase, suPreviewPins, suLockDropChanges, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
+    suMergePreview, suPreviewBase, suPreviewPins, suLockDropChanges, suDayCoverFate, suDayCoverFateText, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
     fmt, parse, addD, monOf, getMondays, onVac, fmtMD, todayCentral, todayOrCentral, slotIsOpen,
     SHIFT_HANDOFF_HOUR, shiftClockCentral, shiftDayCentral, onCallNow, onCallNowMsg, myNextCallLine,
-    GROUP_CALL_DEFAULTS, groupCallRules, groupCallTimeLabel, groupCallRuleSentence, groupCallNow, GROUP_CALL_SHARE_CSS, GROUP_CALL_PRINT_CSS,
+    GROUP_CALL_DEFAULTS, groupCallRules, groupCallTimeLabel, groupCallRuleSentence, groupCallNow, GROUP_CALL_SHARE_CSS, GROUP_CALL_PRINT_CSS, DAY_COVER_SHARE_CSS, DAY_COVER_PRINT_CSS,
     vacRangeLabel, groupVacationRows,
     normalizeWeekStart, weekdayLabels, monthGridDays, THEME_PREFS, themePrefFromStorage, themeIsDark, themeStorageWrites,
     openSlots, openSlotKey, openSlotCounts, openSlotWeekendKinds, OPEN_SLOT_PATTERN_WORDS, openSlotPatternWords, openSlotsLine, openShiftsEmail, obBoardRows, obLastAnnounced, obBoardSlots, obUnitMates,
     openSlotReason, openSlotReasonCurrent, openSlotsMessageCurrent, lastGenerateFromDiagnostics,
     emptyDayAssignment, dayRowToAssignment, assignmentToDayRow, sameDayAssignment, mergeRealtimeDay, dayHolder, dayLockFlags,
+    DAY_COVER_DEFAULTS, dayCoverClock, dayCoverMinutes, dayCoverHoursProblem, dayCoverDefaults, dayCoverSetupProblem, dayCoverOf, dayCoverKey, dayCoverShare, dayCoverHoursLabel, dayCoverPrimaryHours, dayCoverLabel, dayCoverProblem, dayCoverCarry, tradeCoversLost, tradeCoverLostText, dayCoverRemovedNote, dayCoverWriteSteps, dayPrimaryAt, onCallPrimaryNow, onCallPrimaryText, officePublishChange, vacConflictText,
     undoEntry, undoNoteWrite, undoApply, undoMessage,
     diffScheduleDays, holderLabel, formatDayChange, describePublishDiff,
     countPopulatedPrimary, scheduleWipeCheck, payloadLooksWipedDaily,
@@ -7707,7 +8111,7 @@ if (typeof module !== "undefined" && module.exports) {
     BLOB_KEYS, canonicalJson, blobSignature, adoptBlobState,
     tradeLegsText, tradeProposeMsg, tradeAcceptMsg, tradeDeclineMsg, tradeGiveMsg, tradeGiveEmail, tradeProposalRows, tradeIsGive, tradeGroupIsGive, tradeProposalOf, tradeProposalIsGive, tradeGiveLine, tradeGiveAcceptMsg, tradeGiveDeclineMsg, tradeGiveCancelMsg, tradeGiveAppliedLine, tradeAppliedTargets, giveAcceptedNotes, giveAppliedNotes, tradeListTitle, tradeListEmpty, tradeRowStatus, auditGiveTradeIds, displayText, auditCloseLine, auditCloseLists, auditEntryText, labelGiveChanges, slotLabel, suggestTradePartners, tradeDayShort,
     tradeAppliedMsg, tradeCancelMsg, vacationLoggedMsg, manualEditMsg, schedulePublishedMsg,
-    ttTotalsFor, ttRunThrough, ttDaysIn, ttRangeFor, ttDeviation, ttRound1, ttWeightedLoad, ttWeightedShare, backupTargetNote, ttCsvText, ttIsIso, ttOutsideSurgeons,
+    ttTotalsFor, ttHalfDaysTitle, ttRunThrough, ttDaysIn, ttRangeFor, ttDeviation, ttRound1, ttWeightedLoad, ttWeightedShare, backupTargetNote, ttCsvText, ttIsIso, ttOutsideSurgeons,
     overSoftLimitWords, overSoftLimitLine, overSoftLimitTitle, overSoftLimitIndex, overSoftLimitForChanges, overSoftLimitAudit, overSoftLimitLegend, overSoftLimitMonthsText,
     buildWeekRows, exportColorsFor,
     SURGEON_DARK_TEXT_BY_CODE, surgeonTextColor,
@@ -7731,6 +8135,6 @@ if (typeof module !== "undefined" && module.exports) {
     VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
     vacationGuardOverride, vacationGuardOverrideText,
     derivedVacationMap, derivedVacationSignature, vacationMapWithExtra, eastVacationOwnWarnings, eastVacationWarnDays, eastVacationWarnText,
-    eastVacationWarnLine, eastRefreshStatus, OFFER_EAST_BLOCK_CODES, OFFER_EAST_HIDDEN_WORDS, EAST_FEED_STALE_DAYS,
+    eastVacationWarnLine, eastVacRoleWord, eastRefreshStatus, OFFER_EAST_BLOCK_CODES, OFFER_EAST_HIDDEN_WORDS, EAST_FEED_STALE_DAYS,
   };
 }

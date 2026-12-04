@@ -114,6 +114,11 @@
     .cal-app-hours { margin-left: 3px; font-style: normal; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
     /* Prompt 35: an APP on vacation, in the vacation bar - its short name after an upright "A", like the A line */
     .cal-vac-app-tag { font-weight: 800; margin-right: 2px; }
+    /* Prompt 43 (Faraz 12/3): the DAY COVER line "D <name> 7a-5p", between P and B - the cover's pill and the hours of the day
+       part. The "D" is not a .cal-role, so it stays on a phone (there the line order alone would read it as the backup), where
+       the pill gives way to the code and the hours take a line of their own under it, as an APP shift's do. */
+    .cal-cover-tag { font-size: 9px; font-weight: 800; color: #8a94a0; width: 8px; flex-shrink: 0; }
+    .cal-cover-hours { font-size: 10px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
     .week-rows td, .week-rows th { vertical-align: top; }
     /* Generate preview (Prompt 6 Slice E): a previewed day is drawn with a
        dashed violet outline and a light hatch so it can never pass for a
@@ -211,6 +216,10 @@
       .cal-app-code { display: inline; }
       .cal-line.cal-app { flex-wrap: wrap; }
       .cal-app-hours { margin-left: 0; flex-basis: 100%; font-size: 8.5px; line-height: 9.5px; }
+      /* Prompt 43: "D <code>" and, under it, the hours (a covered day's cell is taller by that one 9.5 px line) */
+      .cal-line.cal-cover { flex-wrap: wrap; }
+      .cal-cover-tag { width: auto; margin-right: 1px; }
+      .cal-cover-hours { flex-basis: 100%; font-size: 8.5px; line-height: 9.5px; }
       .cal-legend { font-size: 10px !important; }
       /* Day-click summary (9/27): the day editor's "Esc closes - arrow keys move a day" hint means nothing on a touch screen. */
       .editor-kbd-hint { display: none; }
@@ -669,6 +678,10 @@ function CallSchedule() {
   const daysReadOkRef = useRef(false); // the Retry handler reads it after its awaited refreshAll
   const markDaysRead = () => { daysReadOkRef.current = true; setDaysReadOk(true); setDaysLoadFailed(false); clearLoadFailedStatus(); };
   const daysShown = loaded && daysReadOk; // the map is the table: counts, OPEN and "none" may be shown
+  // Prompt 43 (12/3): dayCoverReady - the schedule_days rows of the last read that answered any carry the day-cover
+  // columns (revision ad is applied). Until then the day editor's Day cover field is off and no write names those
+  // columns, so this build works before and after the apply, in either order. A read of zero rows says nothing.
+  const [dayCoverReady, setDayCoverReady] = useState(false);
   // Review 9/28 (finish of Do first 1): the autosave effects set LOAD_FAILED_STATUS while loadFailedRef is up - on a
   // Retry / poll recovery one of refreshAll's parallel reads (availability) can re-run the effect before refreshDays
   // clears the ref, and a later 0-row sync never resets the status, so the header stayed red under "Schedule loaded.".
@@ -853,7 +866,7 @@ function CallSchedule() {
   const [officeNotifBusy, setOfficeNotifBusy] = useState(false);
   const [showPublishDialog, setShowPublishDialog] = useState(false);
   const [publishLabel, setPublishLabel] = useState("");
-  const [publishChanges, setPublishChanges] = useState([]); // diffScheduleDays output (primary/backup only)
+  const [publishChanges, setPublishChanges] = useState([]); // diffScheduleDays output (primary / backup / day cover only)
   const [publishOverSoft, setPublishOverSoft] = useState([]); // Prompt 32 step 4: the over-soft-limit days this publish gave a primary (listed first)
 
   // --- Shift Trade Requests (by day + role) ---
@@ -2213,6 +2226,8 @@ function CallSchedule() {
   // plus the day BEFORE the range when they are primary (the 07:00 handoff
   // falls on the first vacation day). Mirrors the DB trigger so the refusal is
   // explained before the round trip; the trigger is the real gate.
+  // Prompt 43 (12/3): a day he COVERS (the day part of someone else's primary day - role "dayCover") refuses it too, as
+  // revision ad's trigger does; the day BEFORE the range stays a primary-only block (a day cover ends by midnight).
   const vacationConflictItems = (personId, start, end) => {
     const out = [];
     const sched = scheduleRef.current || {};
@@ -2223,10 +2238,10 @@ function CallSchedule() {
       if (!a) continue;
       if (a.primary === personId) out.push({ day: ds, role: "primary" });
       else if (a.backup === personId) out.push({ day: ds, role: "backup" });
+      else { const cov = dayCoverOf(a); if (cov && cov.id === personId) out.push({ day: ds, role: "dayCover" }); }
     }
     return out;
   };
-  const vacationConflicts = (personId, start, end) => vacationConflictItems(personId, start, end).map(c => `${fmtMD(c.day)} (${c.role})`);
   const describeDbError = (err) => {
     const s = typeof err === "string" ? err : JSON.stringify(err || {});
     // A raised message from our own triggers / functions (ON_CALL_CONFLICT from
@@ -2234,11 +2249,11 @@ function CallSchedule() {
     // TRADE_IMMUTABLE / TRADE_NOT_ACCEPTED / TRADE_NOT_FOUND from the trade
     // guard and apply_trade) is shown VERBATIM (PostgREST wraps it as
     // { message, code, details, hint }).
-    const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+/; // CLAIM_* = claim_open_slot's nine refusals (Prompt 13 part 2); OFFER_* = the call_offers guards OF001-OF003, OFFERS_* / MODE_* = save_offers / set_offer_mode (Prompt 14 part 3a); VACATION_* = the vacation guard's VG001 VACATION_TOO_FEW_AROUND (Prompt 27, the time_off trigger time_off_vacation_guard); NO_PRIMARY_* = save_no_primary's NP001-NP009 (Prompt 28; the painter's error box drops the token, helpers.noPrimaryErrorWords) - all shown verbatim
+    const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+/; // DAY_COVER_* = the day-cover guard's DAY_COVER_BACKUP raised inside apply_trade / claim_open_slot (Prompt 43, revision ad: a trade or a claim that would make a day's cover its backup); CLAIM_* = claim_open_slot's nine refusals (Prompt 13 part 2); OFFER_* = the call_offers guards OF001-OF003, OFFERS_* / MODE_* = save_offers / set_offer_mode (Prompt 14 part 3a); VACATION_* = the vacation guard's VG001 VACATION_TOO_FEW_AROUND (Prompt 27, the time_off trigger time_off_vacation_guard); NO_PRIMARY_* = save_no_primary's NP001-NP009 (Prompt 28; the painter's error box drops the token, helpers.noPrimaryErrorWords) - all shown verbatim
     if (OWN.test(s)) {
       let verbatim = "";
       try { const o = typeof err === "string" ? JSON.parse(err) : err; verbatim = String((o && (o.message || o.details)) || ""); } catch (e) { console.warn("describeDbError: error body is not JSON - extracting the raised message by regex", e); verbatim = ""; }
-      if (!OWN.test(verbatim)) { const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+)[^"}\\]*/.exec(s); verbatim = m ? m[0] : s.slice(0, 240); }
+      if (!OWN.test(verbatim)) { const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+)[^"}\\]*/.exec(s); verbatim = m ? m[0] : s.slice(0, 240); }
       return verbatim;
     }
     if (/23514|check constraint|distinct/i.test(s)) return "The database refused the change (a check constraint failed - e.g. the same person in both roles on one day): " + s.slice(0, 160);
@@ -2281,9 +2296,9 @@ function CallSchedule() {
     const deny = String(note || "").match(SU_NOTE_DENYLIST);
     if (deny) { const msg = `Refused: the vacation note carries a personal word ("${deny[1]}") - keep it operational (e.g. conference) or leave it blank; vacations are readable with the public key.`; showToast(msg, "error"); return { ok: false, error: msg }; }
     const conflictItems = vacationConflictItems(personId, start, end);
-    const conflicts = conflictItems.map(c => `${fmtMD(c.day)} (${c.role})`);
+    const conflicts = conflictItems.map(c => `${fmtMD(c.day)} (${eastVacRoleWord(c.role)})`);
     if (conflicts.length) {
-      const msg = `${nameOf(personId)} is on call ${conflicts.join(", ")} - trade those shifts before entering this vacation.`;
+      const msg = vacConflictText(nameOf(personId), conflictItems); // Prompt 43: a day cover is not traded - the advice follows the list
       setVacConflict({ personId, start, end, items: conflictItems });
       showToast(msg, "error");
       return { ok: false, error: msg, conflicts };
@@ -2370,8 +2385,9 @@ function CallSchedule() {
     // review 10/1 item 6: a range of over ten years is refused before any check, as on the Add form
     const tooLong = vacationGuard({ start: newStart, end: newEnd });
     if (tooLong.tooLong) { setVacEditGuardRefusal({ rowId, personId, start: newStart, end: newEnd, message: tooLong.message, db: false }); showToast(tooLong.message, "error"); return { ok: false }; }
-    const conflicts = vacationConflicts(personId, newStart, newEnd);
-    if (conflicts.length) { showToast(`${nameOf(personId)} is on call ${conflicts.join(", ")} - trade first.`, "error"); return { ok: false }; }
+    // Prompt 43 review (12/4): the Add form's words (helpers.vacConflictText) - a day cover is not traded, the advice follows the list
+    const conflictItems = vacationConflictItems(personId, newStart, newEnd);
+    if (conflictItems.length) { showToast(vacConflictText(nameOf(personId), conflictItems), "error"); return { ok: false }; }
     // Prompt 27: the vacation guard over the NEW days only (the edited row's own days were his already - the trigger reads NEW
     // minus OLD the same way); a narrowing never trips it
     // review 10/1 item 2: a refusal is kept for the Edit row too (vacEditGuardRefusal - the same box as the Add form's)
@@ -2413,17 +2429,18 @@ function CallSchedule() {
   // is data, not failure). Returns { sched, vers, count }.
   const loadScheduleDays = async () => {
     const sched = {}, vers = {};
-    let offset = 0, count = 0;
+    let offset = 0, count = 0, coverColumns = false;
     for (;;) {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/schedule_days?select=*&order=day.asc&limit=${DAY_PAGE}&offset=${offset}`, { headers: dbReadHeaders() });
       if (!res.ok) throw new Error(`schedule_days load failed: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
       const rows = await res.json();
       if (!Array.isArray(rows)) throw new Error("schedule_days load: unexpected response body");
-      rows.forEach(r => { sched[r.day] = dayRowToAssignment(r); vers[r.day] = r.version; });
+      rows.forEach(r => { sched[r.day] = dayRowToAssignment(r); vers[r.day] = r.version; if (r && Object.prototype.hasOwnProperty.call(r, "day_cover_id")) coverColumns = true; });
       count += rows.length;
       if (rows.length < DAY_PAGE) break;
       offset += DAY_PAGE;
     }
+    if (count > 0) setDayCoverReady(coverColumns); // Prompt 43: select=* answers the day-cover columns once revision ad is applied
     if (count > 0) everHadRealDataRef.current = true; // real data confirmed -> arm the empty-save guard
     return { sched, vers, count };
   };
@@ -2478,6 +2495,11 @@ function CallSchedule() {
   };
   const writeFailToast = (status, body) => {
     const s = String(body || "");
+    // Prompt 43 (12/3): the day-cover refusals (revision ad's guard and checks; a column the API does not know yet) -
+    // read before the generic 23514, whose sentence is about the two roles
+    if (/DAY_COVER_BACKUP|schedule_days_day_cover_backup/.test(s)) return "The day cover cannot also be the day's backup - change not saved.";
+    if (/schedule_days_day_cover_/.test(s)) return "The day cover was refused - it needs a roster primary, someone other than the primary, and hours that start at 7a or later and end after they start. Change not saved.";
+    if (/PGRST204|day_cover_/.test(s)) return "The day cover could not be saved - the database does not have the day-cover columns yet. Change not saved.";
     if (/schedule_days_distinct_roles|23514/.test(s)) return "Primary and backup must be different people - change not saved.";
     if (/42501|row-level security|\b403\b/.test(s) || status === 403) return "Couldn't save the schedule - your account doesn't have permission.";
     if (status === 401 || /JWT|expired/i.test(s)) return "Couldn't save the schedule - your session expired. Sign in again.";
@@ -2580,7 +2602,12 @@ function CallSchedule() {
     let conflict = false, failed = 0, failMsg = "", written = 0, authFail = 0;
     for (const day of changed) {
       const a = next[day] || emptyDayAssignment();
-      const row = assignmentToDayRow(day, a);
+      // Prompt 43 (12/3): the day-cover columns go out only when the day has a cover, or as nulls when the row last
+      // persisted had one (helpers.assignmentToDayRow's prev). One write per day, except the one change the database's
+      // guard would read wrong: a new primary on a day whose persisted row had a cover, with a cover named again, goes
+      // out as two compare-and-swap writes - the primary with the cover cleared, then the cover (helpers.dayCoverWriteSteps).
+      const steps = dayCoverWriteSteps(day, prev[day], a);
+      const row = steps[0].row;
       // Prompt 41 (the 11/30 re-review): a pinned day (an Accept's) goes out against the version its run read - a write that
       // landed since, even one whose version was adopted mid-loop, fails the compare-and-swap into the conflict reload below
       const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);
@@ -2627,6 +2654,27 @@ function CallSchedule() {
       const nh = undoNoteWrite(scheduleHistoryRef.current, day, sentAgainst, r.version);
       if (nh !== scheduleHistoryRef.current) setHistory(nh);
       persisted[day] = JSON.parse(JSON.stringify(a));
+      if (steps.length > 1) {
+        // Prompt 43: the second write of a two-step day - the cover, against the version the first write just set. Until
+        // it lands only the first step is on file (the new primary, no cover), and that is what is marked persisted: a
+        // failure or a conflict here leaves it so, and the retry, or the conflict reload, takes it from there - never a
+        // cover the table does not hold.
+        persisted[day] = JSON.parse(JSON.stringify(steps[0].state));
+        let r2;
+        try { r2 = await patchDayRow(steps[1].row, r.version, by, ts); }
+        catch (e) { r2 = { error: "network error: " + String((e && e.message) || e), status: 0 }; }
+        if (r2.error !== undefined) {
+          failed++; failMsg = writeFailToast(r2.status, r2.error);
+          if (r2.status === 401 || r2.status === 403) authFail = r2.status;
+          console.warn("schedule_days write failed (day cover step)", day, r2.status, String(r2.error).slice(0, 200));
+          continue;
+        }
+        if (r2.conflict) { conflict = true; continue; }
+        dayVersionsRef.current[day] = r2.version;
+        const nh2 = undoNoteWrite(scheduleHistoryRef.current, day, r.version, r2.version);
+        if (nh2 !== scheduleHistoryRef.current) setHistory(nh2);
+        persisted[day] = JSON.parse(JSON.stringify(steps[1].state));
+      }
       written++;
     }
     lastSyncRef.current = persisted;
@@ -3398,13 +3446,29 @@ function CallSchedule() {
           for (const day of Object.keys(Object.assign({}, base, cur))) {
             if (sameAssignment(day, base[day], cur[day])) continue;
             const ver = dayVersionsRef.current[day];
-            const row = assignmentToDayRow(day, cur[day] || emptyDayAssignment());
+            // Prompt 43: prev = the row last persisted (a cleared cover goes out as nulls). The one change that takes two writes
+            // (a new primary on a covered day with a cover named again - helpers.dayCoverWriteSteps, as syncScheduleDaysNow sends
+            // it) goes out as two here too, never as the single write the database's guard would read as "the cover goes with
+            // the old primary" and clear without a word.
+            const steps = dayCoverWriteSteps(day, base[day], cur[day] || emptyDayAssignment());
+            const row = steps[0].row;
             const rearm = (e) => { console.warn(`Keepalive flush (${source}): schedule_days ${day} not sent -`, e); pendingSaveRef.current = payload; };
             // The response IS read: a 401/403/409 (or a CAS miss) re-arms the
             // pending payload so the next foreground re-syncs it - never a
             // silent "sent" (Prompt 11 hardening).
             const checkDay = (res) => { if (!res.ok) { console.warn(`Keepalive flush (${source}): schedule_days ${day} rejected with HTTP ${res.status} - re-armed for the next sync`); pendingSaveRef.current = payload; } };
-            if (typeof ver === "number") {
+            if (typeof ver === "number" && steps.length > 1) {
+              // The first write (the new primary, the cover cleared) is read back: one row = it landed against this version.
+              // Only then does the second - the cover - follow, against the version the first left; a first write that
+              // matched no row (the day moved) sends nothing more. The payload stays armed either way: a page that dies
+              // between the two leaves the day with its new primary and NO cover, and a page that lives re-syncs it.
+              pendingSaveRef.current = payload;
+              const casPatch = (r, v, prefer) => fetch(`${SUPABASE_URL}/rest/v1/schedule_days?day=eq.${day}&version=eq.${v}`, { method: "PATCH", keepalive: true, headers: { ...hdrs, "Prefer": prefer }, body: JSON.stringify({ ...r, version: v + 1, updated_by: by, updated_at: ts }) });
+              casPatch(row, ver, "return=representation")
+                .then((res) => { checkDay(res); return res.ok ? res.json() : null; })
+                .then((rows) => { if (Array.isArray(rows) && rows.length === 1) return casPatch(steps[1].row, ver + 1, "return=minimal").then(checkDay); })
+                .catch(rearm);
+            } else if (typeof ver === "number") {
               fetch(`${SUPABASE_URL}/rest/v1/schedule_days?day=eq.${day}&version=eq.${ver}`, { method: "PATCH", keepalive: true, headers: dayHdrs, body: JSON.stringify({ ...row, version: ver + 1, updated_by: by, updated_at: ts }) }).then(checkDay).catch(rearm);
             } else {
               fetch(`${SUPABASE_URL}/rest/v1/schedule_days`, { method: "POST", keepalive: true, headers: dayHdrs, body: JSON.stringify({ ...row, version: 1, updated_by: by, updated_at: ts }) }).then(checkDay).catch(rearm);
@@ -3660,6 +3724,24 @@ function CallSchedule() {
     if (after.primary && after.primary === after.backup) { showToast("Primary and backup must be different people.", "error"); return false; }
     if (after.primary) after.externalCover = null; // a roster primary replaces an external cover
     after.externalCover = (after.externalCover || "").trim() || null;
+    // Prompt 43 (Faraz 12/3): the day cover. A day that names none carries none of the three keys; one that names a
+    // cover must be able to carry it (helpers.dayCoverProblem - the database's checks say the same), and the columns
+    // must exist (dayCoverReady) - refused here with words rather than at the write, which would retry for ever.
+    if (!(typeof after.dayCover === "string" && after.dayCover)) { delete after.dayCover; delete after.dayCoverStart; delete after.dayCoverEnd; }
+    else {
+      if (!dayCoverReady) { showToast("The day cover is available after the next database update - nothing was saved.", "error"); return false; }
+      const coverProblem = dayCoverProblem(after);
+      if (coverProblem) { showToast(coverProblem + " - nothing was saved.", "error"); return false; }
+      after.dayCoverStart = dayCoverClock(after.dayCoverStart); after.dayCoverEnd = dayCoverClock(after.dayCoverEnd);
+    }
+    // Prompt 43 review (12/4): a day edit is ONE write. A cover beside a NEW primary, on a day whose row - as shown, or as last
+    // written - carries a cover, would go out as two (helpers.dayCoverWriteSteps: the primary with the cover cleared, then the
+    // cover), and a page closed between them would leave the new primary and no cover after the notices below had announced
+    // one. The editor's list is off for it; refused here too, before anything is recorded or sent. (The two-write path stays
+    // for the sync of a restore or an import, which carry such a day whole.)
+    const dayOnFile = (lastSyncRef.current || {})[day];
+    if (dayCoverWriteSteps(day, before, after).length > 1) { showToast("Save the change of primary first, then set the day cover - nothing was saved.", "error"); return false; }
+    if (dayOnFile && dayCoverWriteSteps(day, dayOnFile, after).length > 1) { showToast("The change of primary on " + fmtMD(day) + " is still being saved - wait a moment, then save the day cover again. Nothing was saved.", "error"); return false; }
     const overrides = (meta && meta.overrides) || [];
     // Item E3 (Faraz 9/25: "Overrides stop writing reason codes into schedule_days.note; the schedule.override audit row
     // already keeps them"): schedule_days is anon-readable and CLAUDE.md says notes in anon-readable tables carry no
@@ -3693,7 +3775,7 @@ function CallSchedule() {
     // the last place the reasons exist. (As before E3, the audit rows go out before the autosave's CAS sync; a sync
     // conflict still leaves them standing for an override that did not land.)
     if (overrides.length) {
-      const overrideText = overrides.map(o => nameOf(o.id) + " " + o.role + " despite " + o.reasons.join(", ")).join("; ");
+      const overrideText = overrides.map(o => nameOf(o.id) + " " + (o.role === "dayCover" ? "day cover" : o.role) + " despite " + o.reasons.join(", ")).join("; "); // Prompt 43: a cover set over a rule is an override like a pick
       const overrideLogged = logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, { day, overrides });
       Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {
         if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");
@@ -3704,11 +3786,14 @@ function CallSchedule() {
     // too, but "who locked what" must be searchable by action.
     const lockChanges = ["primary", "backup"].filter(r => !!before[r + "Locked"] !== !!after[r + "Locked"]).map(r => ({ role: r, locked: !!after[r + "Locked"] }));
     if (lockChanges.length) logAudit("schedule.lock", fmtMD(day) + ": " + lockChanges.map(c => c.role + (c.locked ? " locked" : " unlocked")).join(", "), { day, changes: lockChanges });
-    const roleChanged = before.primary !== after.primary || before.backup !== after.backup || (before.externalCover || null) !== (after.externalCover || null);
-    const affected = [...new Set([before.primary, before.backup, after.primary, after.backup].filter(Boolean))];
+    // Prompt 43: a day cover set, cleared or changed is a change of who is on call - its "D" line rides in the notice,
+    // and the cover before and after is told like the two holders
+    const coverBefore = dayCoverOf(before), coverAfter = dayCoverOf(after);
+    const roleChanged = before.primary !== after.primary || before.backup !== after.backup || (before.externalCover || null) !== (after.externalCover || null) || dayCoverKey(before) !== dayCoverKey(after);
+    const affected = [...new Set([before.primary, before.backup, after.primary, after.backup, coverBefore && coverBefore.id, coverAfter && coverAfter.id].filter(Boolean))];
     if (roleChanged && affected.length) {
       // '10/12 P Philip -> Fierce (by Khan)': the in-app note and the email share one composed text.
-      const msg = manualEditMsg(lines.filter(l => / [PB] /.test(l)), userProfile?.display_name || nameOf(mySurgeon));
+      const msg = manualEditMsg(lines.filter(l => / [PDB] /.test(l)), userProfile?.display_name || nameOf(mySurgeon));
       addNotification("manual_edit", "Schedule changed", msg, { surgeon_id: after.primary || after.backup || before.primary || before.backup, day, affected });
       // Prompt 30: `day` rides along so the phone notification opens the calendar on the edited day (the e-mail ignores it)
       sendEmailNotif("manual_edit", { message: msg, subject: "Schedule changed - " + fmtMD(day), day }, affected);
@@ -3769,7 +3854,10 @@ function CallSchedule() {
     if (!start || !end || end < start) { showToast("Pick a valid date range to clear.", "error"); return; }
     const days = Object.keys(schedule).filter(d => d >= start && d <= end);
     if (days.length === 0) { showToast("No scheduled days in that range.", "info"); return; }
-    if (!confirm(`Clear primary and backup on ${days.length} day(s) from ${fmtMD(start)} to ${fmtMD(end)}? Locked slots are kept. Vacations and setup are untouched.\n\nA snapshot is saved first.`)) return;
+    // Prompt 43 review (12/4): a day cover goes with its primary - the question says how many go, and the cleared day drops
+    // the three keys in memory too (the write already sent the three nulls; the keys left behind showed a cover on an open day)
+    const coversGone = days.filter(d => { const a = schedule[d]; return !!a && !a.primaryLocked && !!(a.primary || a.externalCover) && !!dayCoverOf(a); }).length;
+    if (!confirm(`Clear primary and backup on ${days.length} day(s) from ${fmtMD(start)} to ${fmtMD(end)}? Locked slots are kept.${coversGone ? " " + coversGone + (coversGone === 1 ? " day cover on those days goes" : " day covers on those days go") + " with the primary." : ""} Vacations and setup are untouched.\n\nA snapshot is saved first.`)) return;
     setSaveStatus("Saving backup snapshot");
     const clearSnap = await snapshots.capture("clear_schedule");
     if (!clearSnap.ok) {
@@ -3781,7 +3869,7 @@ function CallSchedule() {
     let cleared = 0;
     days.forEach(d => {
       const a = { ...next[d] };
-      if (!a.primaryLocked && (a.primary || a.externalCover)) { a.primary = null; a.externalCover = null; cleared++; }
+      if (!a.primaryLocked && (a.primary || a.externalCover)) { a.primary = null; a.externalCover = null; delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; cleared++; }
       if (!a.backupLocked && a.backup) { a.backup = null; cleared++; }
       next[d] = a;
     });
@@ -4404,6 +4492,12 @@ function CallSchedule() {
     // 'respect locks' and 'Fill open slots only' both off the generator puts the same surgeon back unlocked - is a
     // replacement too: listed, and it takes REPLACE (it used to pass on a plain OK as "replaces no held slot")
     const lockDrops = suLockDropChanges(cur, next);
+    // Prompt 43 (12/3): the day covers on the preview's days. A run keeps the primary of a covered day and the merge
+    // carries the cover on file, so they are KEPT; one is removed only when the day's primary changes hands (a cover goes
+    // with the primary it was arranged for) - that primary is a replaced slot above, so the dialog is up and takes REPLACE,
+    // and the removed cover is named in it. The kept ones are listed too, and counted in the toast when no dialog shows.
+    const coverFate = suDayCoverFate(cur, next, Object.keys(pv.schedule || {}));
+    const coverText = (list) => list.map(x => suDayCoverFateText(x, nameOf)).join(", ");
     // Prompt 41 (11/30) and its review: EVERY replaced slot is named, locked ones too; a day the day editor wrote (manual /
     // manual-external) and a holiday-plan day are marked as DAYS (a row has one source for both roles); the counts and the
     // warning come right after the instruction and the lists last (a browser may cut a long dialog short); replacing held
@@ -4428,6 +4522,8 @@ function CallSchedule() {
       if (lockedChanges.length) parts.push(`Locked / published slots replaced (${lockedChanges.length}): ${lockedChanges.map(slotText).join(", ")}`);
       if (heldChanges.length) parts.push(`Held but unlocked slots replaced (${heldChanges.length}): ${heldChanges.map(slotText).join(", ")}`);
       if (lockDrops.length) parts.push(`Locks dropped, same holder (${lockDrops.length}): ${lockDrops.map(lockDropText).join(", ")}`);
+      if (coverFate.dropped.length) parts.push(`Day covers REMOVED (${coverFate.dropped.length}) - the day's primary changes, and a day cover goes with the primary it was arranged for: ${coverText(coverFate.dropped)}`);
+      if (coverFate.kept.length) parts.push(`Day covers kept as on file (${coverFate.kept.length}): ${coverText(coverFate.kept)}`);
       const msg = parts.join("\n\n");
       if (replacing) {
         const typed = prompt(msg, "");
@@ -4462,6 +4558,8 @@ function CallSchedule() {
   };
   const acceptMerged = async (pv, cur, next, snap) => {
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
+    const covers = suDayCoverFate(cur, next, Object.keys(pv.schedule || {})); // Prompt 43: the day covers on the generated days - kept with their primary, or removed with it
+    const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
     pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
@@ -4475,7 +4573,7 @@ function CallSchedule() {
     // Audited AFTER the CAS sync with its outcome (Prompt 11): a wipe-blocked
     // or failed write must not leave a row saying the schedule was accepted.
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";
-    logAudit("schedule.generate_accept", `Accepted a generated schedule ${fmtMD(pv.start)} - ${fmtMD(pv.end)} (seed ${pv.seed}, best of ${pv.bestOf}): ${changes.length} slot change(s), ${(pv.diagnostics.uncovered || []).length} open slot(s)${outcome === "ok" ? "" : " - write " + outcome.toUpperCase()}`, { start: pv.start, end: pv.end, seed: String(pv.seed), bestOf: pv.bestOf, respectLocks: pv.respectLocks, fillOpenOnly: pv.fillOpenOnly === true, changes: changes.length, uncovered: (pv.diagnostics.uncovered || []).length, overSoftLimit: overSoftLimitAudit(pv.diagnostics.overSoftLimit), snapshot: snap.counts || null, outcome, error: r && r.error ? String(r.error).slice(0, 160) : null });
+    logAudit("schedule.generate_accept", `Accepted a generated schedule ${fmtMD(pv.start)} - ${fmtMD(pv.end)} (seed ${pv.seed}, best of ${pv.bestOf}): ${changes.length} slot change(s), ${(pv.diagnostics.uncovered || []).length} open slot(s)${outcome === "ok" ? "" : " - write " + outcome.toUpperCase()}`, { start: pv.start, end: pv.end, seed: String(pv.seed), bestOf: pv.bestOf, respectLocks: pv.respectLocks, fillOpenOnly: pv.fillOpenOnly === true, changes: changes.length, uncovered: (pv.diagnostics.uncovered || []).length, overSoftLimit: overSoftLimitAudit(pv.diagnostics.overSoftLimit), ...(covers.kept.length || covers.dropped.length ? { dayCovers: { kept: covers.kept.length, dropped: covers.dropped.map(x => ({ day: x.day, id: x.id })) } } : {}), snapshot: snap.counts || null, outcome, error: r && r.error ? String(r.error).slice(0, 160) : null });
     if (r && r.ok) {
       setSaveStatus("Generated days saved"); setTimeout(() => setSaveStatus(""), 2000);
       // WHY IS IT OPEN (Prompt 13 part 4): the generator's reasons, rendered to
@@ -4485,7 +4583,7 @@ function CallSchedule() {
       // P13R (e): the previous record is passed - a run over a sub-range (the October fill-open-only backfill,
       // item AB's first-open start) keeps the earlier reasons for days outside its range; mode + fixedSlots are recorded.
       setLastGenerate(lastGenerateFromDiagnostics(pv.diagnostics, new Date().toISOString(), lastGenerate));
-      showToast(`Saved ${changes.length} generated slot change(s). Review the publish diff.`, "success");
+      showToast(`Saved ${changes.length} generated slot change(s).${coversWord} Review the publish diff.`, "success");
       // Prompt 13 part 5a (fix round): the group's open-shifts notice belongs to
       // Accept & Publish itself, not to the office e-mail - arm it here, once the
       // days are on file; the publish dialog fires it whichever way it closes.
@@ -4562,6 +4660,8 @@ function CallSchedule() {
     if (breaks.length) parts.push(`This plan BREAKS ${breaks.length} rule(s):\n- ${breaks.join("\n- ")}`);
     if (skipBreaks.length) parts.push(`${started.map(s => s.unit).join(", ")} ${started.length === 1 ? "has" : "have"} started and stay${started.length === 1 ? "s" : ""} as on file, so the year as written BREAKS ${skipBreaks.length} more rule(s):\n- ${skipBreaks.map(b => b.text).join("\n- ")}`);
     if (acc.conflicts.length) parts.push(`${acc.conflicts.length} planned slot(s) are already held differently on file and will be REPLACED:\n- ${conflictText(acc.conflicts).join("\n- ")}`);
+    // Prompt 43: a day cover on a unit day stands while the plan keeps that day's primary; one the plan removes is named
+    if (acc.coversDropped.length) parts.push(`Day covers REMOVED (${acc.coversDropped.length}) - the plan moves the day's primary, or names the cover as the unit's backup (a day cover is never also the backup): ${acc.coversDropped.map(x => suDayCoverFateText(x, nameOf)).join(", ")}`);
     if (acc.keptNotes.length) parts.push(`Day notes kept as on file (the plan note is not added there): ${acc.keptNotes.map(k => fmtMD(k.day) + " \"" + String(k.note).slice(0, 60) + "\"").join("; ")}.`);
     if (acc.skipped.length) parts.push(`Left as on file: ${acc.skipped.map(s => s.unit + " (" + s.why + ")").join("; ")}.`);
     parts.push(`${swap ? "Apply this swap" : "Accept the " + year + " holiday plan"}: lock ${acc.days.length} day(s) of ${acc.units.length} unit(s) (${acc.units.map(u => u.name).join(", ")}), both roles, for every viewer. A backup snapshot is saved first.${acc.conflicts.length ? " Typing REPLACE replaces the held slots listed above;" : ""} Cancel writes nothing.`);
@@ -4584,8 +4684,12 @@ function CallSchedule() {
       rows = holidayPlanAcceptRows(year, plan, base, opts);
       const seen = new Set(acc.conflicts.map(c => c.day + "|" + c.role + "|" + c.from));
       const fresh = rows.conflicts.filter(c => !seen.has(c.day + "|" + c.role + "|" + c.from));
-      if (fresh.length) {
-        const typed2 = prompt(`Type REPLACE to replace these too (anything else writes no schedule day; the backup snapshot is already saved).\n\nThe schedule changed while the snapshot was saving - ${fresh.length} more planned slot(s) are now held differently:\n- ${conflictText(fresh).join("\n- ")}`, "");
+      // Prompt 43: a day cover set on a unit day while the snapshot was saving, which this plan would remove, asks again
+      // too - in the same REPLACE prompt (a removed cover is a held arrangement like a held slot)
+      const seenCovers = new Set(acc.coversDropped.map(x => x.day + "|" + x.id));
+      const freshCovers = rows.coversDropped.filter(x => !seenCovers.has(x.day + "|" + x.id));
+      if (fresh.length || freshCovers.length) {
+        const typed2 = prompt(`Type REPLACE to replace these too (anything else writes no schedule day; the backup snapshot is already saved).\n\nThe schedule changed while the snapshot was saving${fresh.length ? " - " + fresh.length + " more planned slot(s) are now held differently:\n- " + conflictText(fresh).join("\n- ") : "."}${freshCovers.length ? "\n\nDay covers this plan now REMOVES (" + freshCovers.length + "): " + freshCovers.map(x => suDayCoverFateText(x, nameOf)).join(", ") : ""}`, "");
         if (String(typed2 == null ? "" : typed2).trim() !== "REPLACE") { showToast("No schedule day was written (the backup snapshot was saved) - the plan is kept.", "info"); setSaveStatus(""); return false; }
       }
     }
@@ -4609,7 +4713,8 @@ function CallSchedule() {
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";
     const unitList = rows.units.map(u => ({ name: u.name, days: u.days, primary: u.primary, backup: u.backup }));
     logAudit(swap ? "holiday_plan.swap" : "holiday_plan.accept", `${swap ? "Holiday plan " + year + ": swap applied" : "Accepted the " + year + " holiday plan"} - ${rows.days.length} day(s) locked: ${unitList.map(u => u.name + " " + (u.primary || "-") + "/" + (u.backup || "-")).join(", ")}${rows.conflicts.length ? "; " + rows.conflicts.length + " held slot(s) replaced" : ""}${outcome === "ok" ? "" : " - write " + outcome.toUpperCase()}`,
-      { year, source: rows.source, units: unitList, days: rows.days.length, changes: changed.length, replaced: rows.conflicts.map(c => ({ day: c.day, role: c.role, from: c.from, to: c.to, locked: c.locked })), breaks: (Array.isArray(m.breakKeys) ? m.breakKeys : []).concat(skipBreaks.map(b => b.key)), snapshot: snap.counts || null, outcome, error: r && r.error ? String(r.error).slice(0, 160) : null });
+      // Prompt 43: the day covers the plan removed ride along as { day, id } - only when there are any (the detail's own literal is unchanged)
+      Object.assign({ year, source: rows.source, units: unitList, days: rows.days.length, changes: changed.length, replaced: rows.conflicts.map(c => ({ day: c.day, role: c.role, from: c.from, to: c.to, locked: c.locked })), breaks: (Array.isArray(m.breakKeys) ? m.breakKeys : []).concat(skipBreaks.map(b => b.key)), snapshot: snap.counts || null, outcome, error: r && r.error ? String(r.error).slice(0, 160) : null }, rows.coversDropped.length ? { dayCoversDropped: rows.coversDropped.map(x => ({ day: x.day, id: x.id })) } : null));
     if (r && r.ok) {
       setSaveStatus(swap ? "Holiday swap saved" : "Holiday plan saved"); setTimeout(() => setSaveStatus(""), 2000);
       const left = {};
@@ -5132,8 +5237,15 @@ function CallSchedule() {
   const upcomingDaysOf = (pid, horizonDays) => {
     if (!pid) return [];
     const limit = typeof horizonDays === "number" ? fmt(addD(parse(todayStr), horizonDays)) : null;
-    return Object.keys(schedule).sort().filter(d => d >= todayStr && (!limit || d <= limit) && schedule[d] && (schedule[d].primary === pid || schedule[d].backup === pid))
-      .map(d => { const a = schedule[d]; const role = a.primary === pid ? "primary" : "backup"; return { day: d, role, other: role === "primary" ? dayHolder(a, "backup") : dayHolder(a, "primary"), locked: role === "primary" ? a.primaryLocked : a.backupLocked, a }; });
+    // Prompt 43 (Faraz 12/3): a day he COVERS (helpers.dayCoverOf) is a call day of his too - role "dayCover" with the day
+    // part's hours and, as "other", the primary who keeps the night. It is no slot: nothing here trades, gives or locks it.
+    const covers = (a) => { const c = dayCoverOf(a); return !!c && c.id === pid; };
+    return Object.keys(schedule).sort().filter(d => d >= todayStr && (!limit || d <= limit) && schedule[d] && (schedule[d].primary === pid || schedule[d].backup === pid || covers(schedule[d])))
+      .map(d => {
+        const a = schedule[d];
+        if (a.primary !== pid && a.backup !== pid) { const c = dayCoverOf(a); return { day: d, role: "dayCover", hours: dayCoverHoursLabel(c.start, c.end), other: dayHolder(a, "primary"), locked: false, a }; }
+        const role = a.primary === pid ? "primary" : "backup"; return { day: d, role, other: role === "primary" ? dayHolder(a, "backup") : dayHolder(a, "primary"), locked: role === "primary" ? a.primaryLocked : a.backupLocked, a };
+      });
   };
   // Prompt 16 B6 review: the stored from/to names are write-only display data - trade_insert_guard writes the roster's on
   // insert, but a party's status PATCH can still rewrite them (trade_update_guard does not pin those columns yet), so the
@@ -5301,6 +5413,10 @@ function CallSchedule() {
   // opts.silent: a unit group's caller sends ONE notification for all its rows.
   const runApplyTrade = async (trade, opts) => {
     const t = tradeNamed(trade);
+    // Prompt 43 (Faraz 12/3): a day cover goes with the primary it was arranged for - the database removes it when this
+    // apply moves the day's primary (schedule_days_day_cover_guard). Read from the schedule on file BEFORE the apply (the
+    // refetch below no longer has it); said in Alerts once the apply went through, never before.
+    const coversLost = tradeCoversLost(t, schedule);
     const a = await applyTradeRpc(t);
     if (!a.ok) {
       console.warn("apply_trade refused:", a.error);
@@ -5316,6 +5432,9 @@ function CallSchedule() {
     // delivers the rows too, but refetch so the calendar is right immediately.
     try { if (refreshDaysRef.current) await refreshDaysRef.current(); } catch (e) { console.warn("schedule refetch after apply_trade failed:", e); showToast((tradeIsGiveProposal(t) ? "Give" : "Trade") + " applied, but the calendar could not be refreshed - reload to see it.", "error"); }
     if (refreshTradesRef.current) refreshTradesRef.current();
+    // Prompt 43: one Alerts row per day cover this apply removed - the cover, the two parties and the scheduler read it
+    // (in-app only: send-notification mails a trade's two parties). A unit's silent rows post theirs too.
+    for (const lost of coversLost) { const n = dayCoverRemovedNote(lost, t, nameOf); await addNotification(n.type, n.title, n.message, n.data); }
     if (opts && opts.silent) return true;
     // Prompt 19 S3: a give row applied on its own (Retry apply) is reported as a give - the parties and the scheduler(s)
     if (tradeIsGiveProposal(applied)) { const mailed = await notifyGiveApplied([applied]); showToast("Give applied to the schedule." + (mailed ? "" : GIVE_NO_SCHED_MAIL), mailed ? "success" : "error"); return true; }
@@ -5720,7 +5839,11 @@ function CallSchedule() {
   const publishedAsSchedule = (lp) => {
     const out = {};
     const days = (lp && lp.days) || {};
-    Object.keys(days).forEach(d => { out[d] = { ...emptyDayAssignment(), primary: days[d].primary || null, backup: days[d].backup || null, externalCover: days[d].externalCover || null }; });
+    Object.keys(days).forEach(d => {
+      out[d] = { ...emptyDayAssignment(), primary: days[d].primary || null, backup: days[d].backup || null, externalCover: days[d].externalCover || null };
+      // Prompt 43: the day cover the last publish told the office about (stored only when one was set - see below)
+      if (typeof days[d].dayCover === "string" && days[d].dayCover) { out[d].dayCover = days[d].dayCover; out[d].dayCoverStart = days[d].dayCoverStart || null; out[d].dayCoverEnd = days[d].dayCoverEnd || null; }
+    });
     return out;
   };
   const snapshotForPublish = (sched) => {
@@ -5728,6 +5851,10 @@ function CallSchedule() {
     Object.keys(sched).forEach(d => {
       const a = sched[d];
       if (a && (a.primary || a.backup || a.externalCover)) days[d] = { primary: a.primary || null, backup: a.backup || null, externalCover: a.externalCover || null };
+      // Prompt 43: a day cover rides in the watermark only when one is set (helpers.dayCoverOf - the ONE reading), with the
+      // hours it reads as: a watermark written before the feature and a day without a cover keep today's three keys
+      const cov = days[d] ? dayCoverOf(a) : null;
+      if (cov) { days[d].dayCover = cov.id; days[d].dayCoverStart = cov.start; days[d].dayCoverEnd = cov.end; }
     });
     return days;
   };
@@ -5743,11 +5870,14 @@ function CallSchedule() {
   const openPublishDialog = () => {
     // Prompt 19 S4: a change a give made reads "10/10 P Acton -> Burchett (give)" - schedule_days only says source 'trade',
     // so helpers.labelGiveChanges finds the latest applied shift_trade_requests leg that put the holder there.
-    const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup"), schedule, tradeRequests, tradeIsGiveProposal);
+    // Prompt 43: a day cover set, changed or taken off since the last publish is a change of who is on call - its "D" line
+    // rides in the list, after its day's primary line
+    const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup" || c.role === "dayCover"), schedule, tradeRequests, tradeIsGiveProposal);
     setPublishChanges(changes);
     // Prompt 32 step 4 (Faraz 10/11 decision 5): the days this publish puts over a holder's soft limit - the ONE helper over the
     // schedule, trimmed to the (holder, month) pairs these changes gave a primary - listed FIRST in the dialog
-    setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === "function" ? overSoftLimitDays(rulesCtx, schedule) : [], changes));
+    // (Prompt 43: the schedule rides along - a day cover taken off gives the half back to that day's primary, read there)
+    setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === "function" ? overSoftLimitDays(rulesCtx, schedule) : [], changes, schedule));
     setPublishLabel(computePeriodLabel());
     setShowPublishDialog(true);
   };
@@ -5772,12 +5902,15 @@ function CallSchedule() {
     setOfficeNotifBusy(true);
     try {
       const lines = publishChanges.map(c => formatDayChange(c, nameOf));
+      // Prompt 43: the office function prints primary and backup items only - a day cover change goes out as a primary
+      // item with display strings (helpers.officePublishChange), so the office reads it without a deploy
+      const was = publishedAsSchedule(lastPublished);
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, {
         method: "POST", // scheduler JWT through authFetch (Prompt 16 A3)
         body: JSON.stringify({
           mode: "publish",
           period_label: publishLabel || "",
-          changes: publishChanges.map(c => ({ day: c.day, role: c.role, from: c.from, to: c.to, from_name: holderLabel(c.from, nameOf), to_name: holderLabel(c.to, nameOf), text: formatDayChange(c, nameOf) })),
+          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], schedule[c.day])).filter(Boolean),
           change_lines: lines,
           groups: describePublishDiff(publishChanges, nameOf),
         }),
@@ -5850,8 +5983,9 @@ function CallSchedule() {
   const commitTimeOffPaint = async (entries) => {
     try {
       for (const en of entries) {
-        const conflicts = vacationConflicts(en.personId, en.start, en.end);
-        if (conflicts.length) return { ok: false, error: `${nameOf(en.personId)} is on call ${conflicts.join(", ")} - trade first` };
+        // Prompt 43 review (12/4): the Add form's words (helpers.vacConflictText, without its full stop) - a day cover is not traded
+        const conflictItems = vacationConflictItems(en.personId, en.start, en.end);
+        if (conflictItems.length) return { ok: false, error: vacConflictText(nameOf(en.personId), conflictItems).slice(0, -1) };
       }
       // Prompt 27: the vacation guard over the whole draft, each entry counted with the entries before it (the database's
       // time_off_vacation_guard counts the bulk insert's earlier rows the same way). A non-scheduler is refused with the first
@@ -6441,7 +6575,9 @@ function CallSchedule() {
   // (the effect runs once).
   const groupCallOptsRef = useRef({ groupRules, holidays });
   groupCallOptsRef.current = { groupRules, holidays };
-  const shiftClockKeyNow = () => { const c = shiftClockCentral(); const g = groupCallNow(null, Date.now(), groupCallOptsRef.current); return c.calendarDay + "|" + c.shiftDay + "|" + (g ? g.mode : "off"); };
+  // Prompt 43 (12/3): a day cover changes who is on primary call INSIDE the shift (its start and its end), so the key
+  // carries the cover's phase too - read over the latest rows (scheduleRef; the effect runs once)
+  const shiftClockKeyNow = () => { const now = Date.now(); const c = shiftClockCentral(now); const g = groupCallNow(null, now, groupCallOptsRef.current); const oc = onCallNow(scheduleRef.current, now); return c.calendarDay + "|" + c.shiftDay + "|" + (g ? g.mode : "off") + "|" + (oc.cover ? oc.cover.phase : "") + "|" + (oc.nextCover ? oc.nextCover.phase : ""); };
   const [, setShiftClockKey] = useState(shiftClockKeyNow);
   useEffect(() => {
     const tick = () => setShiftClockKey(shiftClockKeyNow());
@@ -6534,6 +6670,20 @@ function CallSchedule() {
     if (typeof v === "string" && v.indexOf("ext:") === 0) return <span style={{fontSize:small?10:11,fontWeight:700,color:"#7a5a20",background:"#fbf1d8",border:"1px solid #e8d090",borderRadius:5,padding:small?"1px 6px":"2px 9px"}}>{v.slice(4)} (ext)</span>;
     return <Badge id={v} small={small}/>;
   };
+  // Prompt 43 (Faraz 12/3): the banner's words beside a P pill while the shift has a day cover that is on or still to come
+  // (cover = onCallNow's cover / nextCover: { id, hours, end, phase }; a = that shift's row). "during": the pill is the
+  // cover's and this names when the primary takes over; "before": the pill is the primary's and this names the cover.
+  const CoverNote = ({cover, a, testid}) => (
+    <span data-testid={testid} data-phase={cover.phase} data-cover={cover.id} style={{fontSize:11.5,color:dkSubtext,display:"inline-flex",alignItems:"center",gap:4,flexWrap:"wrap"}}>
+      {cover.phase === "during"
+        ? <>(day cover until {appHourLabel(dayCoverMinutes(cover.end))}, then <HolderTag a={a} role="primary" small/>)</>
+        : <>({nameOf(cover.id)} covers {cover.hours})</>}
+    </span>
+  );
+  // Group call (Prompt 22) goes to whoever is on primary call at that time - helpers.groupCallNow's holder, the day cover
+  // inside its day part; the row's own primary otherwise (HolderTag: loading / not loaded / OPEN / external as ever)
+  const groupCallIsCover = (g) => !!g && !!g.holder && !!g.entry && g.holder !== dayHolder(g.entry, "primary");
+  const GroupCallTag = ({g}) => groupCallIsCover(g) ? <Badge id={g.holder} small/> : <HolderTag a={g.entry} role="primary" small/>;
 
   // --- Calendar month grid (Slice B) ---
   // Sun..Sat columns by default (Item A, Faraz 9/23 - like the Davenport app), Mon..Sun when the
@@ -7461,15 +7611,17 @@ function CallSchedule() {
       {renderVacGuard("vac", vacGuardPreview, vacRefusalShown(vacGuardRefusal, vacSurgeon, vacStart, vacEnd, vacGuardPreview), () => setVacGuardRefusal(null))}
       {vacConflict && vacConflict.items && vacConflict.items.length > 0 && (
         <div data-testid="vac-conflict" role="alert" style={{...css.errBox,flex:"1 1 100%",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
-          <span><strong>Refused:</strong> {nameOf(vacConflict.personId)} is published on {vacConflict.items.length} day(s) in {fmtMD(vacConflict.start)} - {fmtMD(vacConflict.end)} - trade those shifts first:</span>
+          <span><strong>Refused:</strong> {nameOf(vacConflict.personId)} is published on {vacConflict.items.length} day(s) in {fmtMD(vacConflict.start)} - {fmtMD(vacConflict.end)} - {(() => { const n = vacConflict.items.filter(c => c.role === "dayCover").length; return !n ? "trade those shifts first" : n === vacConflict.items.length ? "ask the scheduler to change the day cover first" : "trade those shifts first (a day cover is changed by the scheduler)"; })()}:</span>
           {vacConflict.items.map(c => {
             // Item C: the top suggested counter-party for this slot (the holder is the person whose vacation was refused); the tap pre-fills the card
-            const sug = tradeSuggestionsFor(c.day, c.role, vacConflict.personId)[0] || null;
+            const sug = c.role === "dayCover" ? null : tradeSuggestionsFor(c.day, c.role, vacConflict.personId)[0] || null;
             return (
             <span key={c.day + c.role} style={{display:"inline-flex",gap:3,alignItems:"center",flexWrap:"wrap"}}>
-              {isScheduler && <button data-testid="vac-conflict-day" onClick={()=>goToDay(c.day)} title={"Open the day editor for " + c.day} style={css.mini(false)}>{fmtMD(c.day)} {c.role} - go to day</button>}
-              {!isScheduler && <span data-testid="vac-conflict-item" style={{fontWeight:600}}>{fmtMD(c.day)} {c.role}</span>}
-              <button data-testid="vac-conflict-trade" data-suggested={sug ? sug.id : undefined} onClick={()=>proposeTradeForDay(c.day, c.role, tradePickOf(vacConflict.personId, sug))} title={"Propose a trade for " + slotLabel(c.day, c.role) + (sug ? " - suggested: " + sug.name + " (" + sug.reason + ")" : "")} style={{...css.mini(false),color:"#6030a0",borderColor:"#c0a8e0"}}>propose a trade{sug ? " - suggested: " + sug.name : ""}</button>
+              {isScheduler && <button data-testid="vac-conflict-day" onClick={()=>goToDay(c.day)} title={"Open the day editor for " + c.day} style={css.mini(false)}>{fmtMD(c.day)} {eastVacRoleWord(c.role)} - go to day</button>}
+              {!isScheduler && <span data-testid="vac-conflict-item" style={{fontWeight:600}}>{fmtMD(c.day)} {eastVacRoleWord(c.role)}</span>}
+              {/* Prompt 43: a day cover is set and changed by the scheduler - there is no trade to propose for it */}
+              {c.role === "dayCover" && !isScheduler && <span data-testid="vac-conflict-cover" style={{fontSize:11}}>set by the scheduler - ask for a change</span>}
+              {c.role !== "dayCover" && <button data-testid="vac-conflict-trade" data-suggested={sug ? sug.id : undefined} onClick={()=>proposeTradeForDay(c.day, c.role, tradePickOf(vacConflict.personId, sug))} title={"Propose a trade for " + slotLabel(c.day, c.role) + (sug ? " - suggested: " + sug.name + " (" + sug.reason + ")" : "")} style={{...css.mini(false),color:"#6030a0",borderColor:"#c0a8e0"}}>propose a trade{sug ? " - suggested: " + sug.name : ""}</button>}
             </span>
             );
           })}
@@ -7510,6 +7662,9 @@ function CallSchedule() {
     // a unit's row names the unit and its days (helpers.tradeWaitingUnitLine) and its Accept / Decline act on the whole
     // group through acceptTrade / declineTrade, exactly as the Pending card's unit rows do.
     const unitGroup = waiting && tag && groupN > 1 ? tradeGroupOf(r).map(tradeNamed) : null;
+    // Prompt 43: the day covers accepting this proposal removes (a covered day's primary changes hands) - said on the
+    // row the answer is given from, while it can still be declined. tradeCoversLost is total.
+    const coversLost = r.status === "pending" ? (groupN > 1 ? tradeGroupOf(r).map(tradeNamed) : [named]).flatMap(g => tradeCoversLost(g, schedule)) : [];
     return (
       <div key={r.id} data-testid={waiting ? "trade-waiting-row" : "trade-row"} data-trade-id={r.id} data-status={r.status} data-kind={giveGroup ? "give" : "trade"} data-unit={tag ? tag.kind + ":" + tag.start : undefined} data-group={groupN} data-days={unitGroup ? unitGroup.map(g => g.day).join(",") : undefined} style={rowBox}>
         <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
@@ -7519,6 +7674,7 @@ function CallSchedule() {
         </div>
         <div data-testid="trade-meta" style={{fontSize:10,color:"#9aa4ae",fontFamily:mono,marginTop:2}}>{giveGroup ? "offered" : "proposed"} by {named.from_surgeon_name} {fmtAuditTime(r.submitted_at)}{r.decided_at ? ` - decided ${fmtAuditTime(r.decided_at)}` : ""}</div>
         {err && <div data-testid="trade-apply-error" style={{...css.errBox,marginTop:6}}>Apply failed: {err}</div>}
+        {coversLost.length > 0 && <div data-testid="trade-row-cover-drop" style={{...css.warnBox,marginTop:6}}>Day cover on {coversLost.map(x => tradeCoverLostText(x, nameOf)).join(", ")}: it goes with the primary it was arranged for - accepting removes it. Ask the scheduler to set one again if it should stand.</div>}
         {(canAnswer || (!waiting && (canCancel || canRetry || (isScheduler && r.status === "applied")))) && (
           <div style={{display:"flex",gap:6,marginTop:6,flexWrap:"wrap"}}>
             {canAnswer && <button data-testid={waiting ? "trade-waiting-accept" : "trade-accept"} disabled={busy} onClick={()=>acceptTrade(r)} style={{...css.btn(true),padding:"4px 12px",fontSize:11,...(waiting ? {minHeight:36} : {})}}>{busy ? "Working" : groupN > 1 ? `Accept (${groupN} days)` : "Accept"}</button>}
@@ -8291,7 +8447,9 @@ function CallSchedule() {
           // Prompt 35: the A line's legend names the hours of the shifts this month draws ("7a\u20135p", or two when two types show)
           const legendAppHours = gridDays.reduce((acc, gd) => { (appByDay[gd] || []).forEach(e => { if (e.hours && acc.indexOf(e.hours) < 0) acc.push(e.hours); }); return acc; }, []);
           // Item 2 (Faraz 11/1): the ring's legend line - only while this month's grid draws a ring (the rows the cells read: gridRow)
-          const legendMine = gridDays.some(gd => { const g = gridRow(gd); return isMine(dayHolder(g, "primary")) || isMine(dayHolder(g, "backup")); });
+          const legendMine = gridDays.some(gd => { const g = gridRow(gd), gc = dayCoverOf(g); return isMine(dayHolder(g, "primary")) || isMine(dayHolder(g, "backup")) || (!!gc && isMine(gc.id)); }); // Prompt 43: his own day cover wears the ring too
+          // Prompt 43: the D line's legend - only while this month's grid draws one
+          const legendCover = gridDays.some(gd => !!dayCoverOf(gridRow(gd)));
           // Faraz 11/12: the held pill's legend line - only while this month's grid draws one (its first holder lends the swatch its colour)
           const legendHeld = gridDays.map(gd => { const h = heldOf(gd); return h.primary || h.backup || null; }).find(Boolean) || null;
           // Item 2: "Your next call" in On call now - Mine's next-call list (upcomingDaysOf: the published rows, never a preview) read
@@ -8307,7 +8465,11 @@ function CallSchedule() {
             <div data-testid="today-banner" className="ocn-banner" data-shift-day={onCall.shiftDay} data-before-handoff={onCall.beforeHandoff ? "1" : "0"} style={{fontSize:12.5,color:dkText,background:dk?"#13294B":"#f8f9fb",border:"1px solid " + dkCardBorder,borderRadius:6,padding:"6px 10px",marginBottom:10,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
               <strong title={"The " + fmtMD(onCall.shiftDay) + " shift, 07:00 " + ttDow(onCall.shiftDay) + " to 07:00 " + onCall.handoffDow + " (Central)"}>On call now<span className="ocn-until"> (until 07:00 {onCall.handoffDow})</span>:</strong>
               {/* 10/30: a role letter never wraps away from its name on a phone */}
-              <span style={{whiteSpace:"nowrap"}}>P <HolderTag a={onCall.current} role="primary" small/></span>
+              {/* Prompt 43 (Faraz 12/3): a day cover is on primary call inside its day part - the P pill is the cover's then ("day
+                  cover until 5p, then <primary>"); before it starts the primary's pill stays and the line says who covers which hours;
+                  once it is over the line is the plain pair again (onCall.cover - helpers.onCallNow; the 30 s tick re-reads it) */}
+              <span style={{whiteSpace:"nowrap"}}>P {onCall.cover && onCall.cover.phase === "during" ? <Badge id={onCall.cover.id} small/> : <HolderTag a={onCall.current} role="primary" small/>}</span>
+              {onCall.cover && onCall.cover.phase !== "after" && <CoverNote cover={onCall.cover} a={onCall.current} testid="ocn-cover"/>}
               <span style={{whiteSpace:"nowrap"}}>B <HolderTag a={onCall.current} role="backup" small/></span>
               {/* 10/30: the share text repeated the pills; signed in it shows only when copying fails (the toast says long-press it) and
                   rides in Share today's hover; ?public=1 (no Share button) keeps it. Hidden, not unmounted: its text stays readable */}
@@ -8316,7 +8478,7 @@ function CallSchedule() {
               {!isPublicMode && <button data-testid="share-today" className="ocn-share" onClick={shareTonightMsg} disabled={!daysShown} title={daysShown ? "Shares: " + buildTonightMsg() : "The schedule has not loaded - nothing to share yet"} style={{...css.btn(false),padding:"4px 10px",fontSize:11,marginLeft:"auto",opacity:daysShown?1:0.5,cursor:daysShown?"pointer":"default"}}>{copied ? "Copied" : <>Share<span className="ocn-share-long"> today</span></>}</button>}
               {onCall.beforeHandoff && (
                 <div data-testid="today-banner-next" style={{flexBasis:"100%",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",color:dkSubtext}}>
-                  <span>From 07:00:</span> <HolderTag a={onCall.next} role="primary" small/> <span>/</span> <HolderTag a={onCall.next} role="backup" small/>
+                  <span>From 07:00:</span> {onCall.nextCover && onCall.nextCover.phase === "during" ? <Badge id={onCall.nextCover.id} small/> : <HolderTag a={onCall.next} role="primary" small/>} {onCall.nextCover && <CoverNote cover={onCall.nextCover} a={onCall.next} testid="ocn-next-cover"/>} <span>/</span> <HolderTag a={onCall.next} role="backup" small/>
                 </div>
               )}
               {/* Item 2 (Faraz 11/1): his own line - his next call on the published schedule after the shift on now (myNext above);
@@ -8326,8 +8488,8 @@ function CallSchedule() {
               {groupCall && (
                 <div data-testid="group-call" data-group-mode={groupCall.mode} data-group-day={groupCall.day} style={{flexBasis:"100%",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
                   {groupCall.mode === "own"
-                    ? <><strong>Group call:</strong> <span>own patients until {groupCall.untilLabel} &middot; from {groupCall.untilLabel}:</span> <HolderTag a={groupCall.entry} role="primary" small/></>
-                    : <><strong>Group call now:</strong> <HolderTag a={groupCall.entry} role="primary" small/> <span>(Trauma primary)</span></>}
+                    ? <><strong>Group call:</strong> <span>own patients until {groupCall.untilLabel} &middot; from {groupCall.untilLabel}:</span> <GroupCallTag g={groupCall}/></>
+                    : <><strong>Group call now:</strong> <GroupCallTag g={groupCall}/> <span>(Trauma primary{groupCallIsCover(groupCall) ? " - day cover" : ""})</span></>}
                 </div>
               )}
               {groupCall && <div data-testid="group-call-rule" style={{flexBasis:"100%",fontSize:11,lineHeight:1.4,color:dkSubtext}}>{groupCallRuleSentence(groupRules)}</div>}
@@ -8467,13 +8629,17 @@ function CallSchedule() {
                 const openP = daysReadOk && slotIsOpen(d, pH, todayStr), openB = daysReadOk && slotIsOpen(d, bH, todayStr);
                 // Faraz 11/12: the derived surgeon the next Generate puts on an open slot of this day (heldOf; null for a slot somebody holds)
                 const heldD = heldOf(d), heldP = !pH ? heldD.primary : null, heldB = !bH ? heldD.backup : null;
-                const inFilter = calSurgeonFilters.length === 0 || (a && (calSurgeonFilters.includes(a.primary) || calSurgeonFilters.includes(a.backup))) || (!!heldP && calSurgeonFilters.includes(heldP)) || (!!heldB && calSurgeonFilters.includes(heldB));
+                // Prompt 43 (Faraz 12/3): the day's DAY COVER (helpers.dayCoverOf - null unless a roster primary stands beside it) -
+                // one of the group takes the day part, the primary keeps the night; its own "D" line between P and B
+                const cov = dayCoverOf(a), covHours = cov ? dayCoverHoursLabel(cov.start, cov.end) : "";
+                const inFilter = calSurgeonFilters.length === 0 || (a && (calSurgeonFilters.includes(a.primary) || calSurgeonFilters.includes(a.backup))) || (!!cov && calSurgeonFilters.includes(cov.id)) || (!!heldP && calSurgeonFilters.includes(heldP)) || (!!heldB && calSurgeonFilters.includes(heldB));
                 const dim = !inFilter || (calOnlyOpen && !(openKeys.has(openSlotKey(d, "primary")) || openKeys.has(openSlotKey(d, "backup")))); // only-OPEN reads the openSlots Set, never a per-cell rule
                 const isToday = d === todayStr;
                 const bg = hol ? T.holiday : isWk ? T.weekend : T.surface;
                 const bracket = isWk ? { borderTop: "2px solid " + (isToday ? T.accent : T.navyMuted), borderTopLeftRadius: dow === 5 ? 8 : 6, borderTopRightRadius: dow === 0 ? 8 : 6 } : {};
                 // The hover title follows the cell: a past unassigned slot reads "-", not OPEN (holderLabel itself stays as the publish diff needs it).
                 const titleBits = [DAY_HDR[dow] + " " + fmtMD(d), "P " + (heldP ? "held for " + nameOf(heldP) : pH || openP ? holderLabel(pH, nameOf) : "-"), "B " + (heldB ? "held for " + nameOf(heldB) : bH || openB ? holderLabel(bH, nameOf) : "-")];
+                if (cov) titleBits.splice(2, 0, "D " + nameOf(cov.id) + " " + covHours + " (day cover - " + nameOf(a.primary) + " keeps " + dayCoverPrimaryHours(cov.start, cov.end) + ")"); // Prompt 43: between P and B, as the lines stand
                 if (hol) titleBits.push(hol.name + " (holiday unit)"); const noteT = a && a.note ? (isScheduler ? a.note : dayNoteShown(a.note)) : ""; if (noteT) titleBits.push("note: " + noteT); // 10/30: the importer's provenance is the scheduler's (dayNoteShown)
                 // Prompt 29 / 35: the day's APP shifts, one A line each with the shift's hours (signed-in sessions only - appByDay is {}
                 // on ?public=1)
@@ -8496,7 +8662,7 @@ function CallSchedule() {
                 const vacJoin = { l: vacHere.length > 0 && col > 0 && pvAt(dPrev) === isPreview && calVacKey(dPrev) === calVacKey(d), r: vacHere.length > 0 && col < 6 && pvAt(dNext) === isPreview && calVacKey(dNext) === calVacKey(d) };
                 const vacTitle = [(vacByDay[d] || []).length ? "On vacation: " + vacByDay[d].map(nameOf).join(", ") : "", (eastVacByDay[d] || []).length ? "East vacation: " + eastVacByDay[d].map(m => nameOf(m.id) + " (" + m.state + (m.feedBusy ? ", feed says busy" : "") + ")").join(", ") : "", (appVacByDay[d] || []).length ? "APP on vacation: " + appVacByDay[d].map(v => v.name).join(", ") : ""].filter(Boolean).join(" | ");
                 return (
-                  <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
+                  <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-cover={cov ? cov.id : ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
                     onClick={()=>openCellDay(d)} onKeyDown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCellDay(d); } }}
                     title={titleBits.join(" | ")}
                     style={{background:bg, border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder, ...bracket, opacity: dim ? 0.28 : inMonth ? 1 : 0.5, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"}}>
@@ -8509,6 +8675,14 @@ function CallSchedule() {
                       {ovS && <span data-badge="over-soft" data-testid="over-soft-badge" data-over-soft-id={ovS.id} title={overSoftLimitTitle(ovS, nameOf)} style={overSoftBadgeStyle}><span className="cal-os-long">{overSoftLimitWords(ovS.limit)}</span><span className="cal-os-short">{">" + ovS.limit}</span></span>}
                     </div>
                     <SlotLine role="P" day={d} holder={pH} locked={!!(a && a.primaryLocked)} held={heldP}/>
+                    {/* Prompt 43: "D <name> 7a-5p" - the cover's pill (his code on a phone; ringed when it is the viewer's own) and the hours */}
+                    {cov && (() => { const cc = colorOf(cov.id), mineC = isMine(cov.id); return (
+                      <div className="cal-line cal-cover" data-testid="cal-cover" data-cover={cov.id} data-cover-day={d}>
+                        <span className="cal-cover-tag">D</span>
+                        <span className="cal-pill" data-mine={mineC ? "1" : undefined} title={nameOf(cov.id) + " (day cover)"} style={{background:cc.tg,color:cc.tx,borderColor:cc.bd,borderStyle:cc.dashed?"dashed":"solid",...(mineC ? mineRing : {})}}><span className="cal-name">{nameOf(cov.id)}</span><span className="cal-code">{codeOf(cov.id)}</span></span>
+                        <span className="cal-cover-hours" data-testid="cal-cover-hours">{covHours}</span>
+                      </div>
+                    ); })()}
                     <SlotLine role="B" day={d} holder={bH} locked={!!(a && a.backupLocked)} held={heldB}/>
                     {/* Prompt 29 / 35: one line per APP shift "A <name> <hours>" (italic, no pill, appText; the hours upright); the shift's
                         label and the full name are in the hover and the day summary */}
@@ -8543,6 +8717,8 @@ function CallSchedule() {
               {/* Item 2 (Faraz 11/1): his own pill, ringed, as the swatch - only while the grid draws a ring (legendMine) */}
               {legendMine && (() => { const c = colorOf(mySurgeon); return <span data-testid="legend-mine" style={{display:"inline-flex",alignItems:"center",gap:4}}><span className="cal-pill" style={{background:c.tg,color:c.tx,borderStyle:c.dashed?"dashed":"solid",...mineRing}}><span className="cal-name">{nameOf(mySurgeon)}</span><span className="cal-code">{codeOf(mySurgeon)}</span></span> = you on call</span>; })()}
               {legendExt && <span data-testid="legend-ext"><span style={{fontStyle:"italic"}}>{legendExt}</span> = external cover</span>}
+              {/* Prompt 43: the D line - only while this month's grid draws one (legendCover) */}
+              {legendCover && <span data-testid="legend-cover"><span style={{fontWeight:800}}>D</span> name hours = day cover (the primary keeps the rest of the shift)</span>}
               {/* Faraz 11/12: the held pill - only while this month's grid draws one (legendHeld) */}
               {legendHeld && <span data-testid="legend-held" style={{display:"inline-flex",alignItems:"center",gap:4}}><span className="cal-pill cal-held" style={heldPillStyle(legendHeld)}><span className="cal-name">{nameOf(legendHeld)}</span><span className="cal-code">{codeOf(legendHeld)}</span></span> = held for the next schedule (not published yet)</span>}
               {!isPublicMode && (isScheduler || gridDays.some(gd => { const g = schedule[gd]; return !!g && slotIsOpen(gd, null, todayStr) && ((g.primaryLocked && !dayHolder(g, "primary")) || (g.backupLocked && !g.backup)); })) && <span data-testid="legend-lock" style={{display:"inline-flex",alignItems:"center",gap:3}}><Padlock/> locked slot{isScheduler ? "" : " (ask the scheduler)"}</span>}
@@ -8638,6 +8814,7 @@ function CallSchedule() {
             nameOf={nameOf} codeOf={codeOf} colorOf={colorOf} mySurgeon={mySurgeon}
             vacationNames={vacNamesOn(editorDay)} focusExternal={editorFocus === "external"}
             held={heldFor(editorDay)}
+            dayCoverReady={dayCoverReady} dayCoverHours={dayCoverDefaults(groupRules)}
             eastVacWarn={eastDetailsVisible ? (eastVacWarnByDay[editorDay] || []) : []}
             appEntries={!isPublicMode ? appByDay[editorDay] || [] : []} appTypes={appTypes} appHolidayDays={appHolidayDays} appVacNames={!isPublicMode ? appVacationsOn(appVacs, editorDay).map(v => v.name) : []} appChoices={appPickList(appNameRows)} appState={appDaysState} myProfileId={authUser && authUser.id} onSetApp={saveAppDayFromEditor}
             onGive={proposeGiveForDay} onOpenShifts={openShiftsBoard} openOnBoard={(d, r) => boardKeys.has(openSlotKey(d, r))}
@@ -8828,7 +9005,7 @@ function CallSchedule() {
             return out;
           };
           const countdown = (d) => { const n = suDaysBetween(todayStr, d); return n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days"; };
-          const roleWord = (r) => r === "primary" ? "Primary" : "Backup";
+          const roleWord = (r) => r === "primary" ? "Primary" : r === "dayCover" ? "Day cover" : "Backup"; // Prompt 43: a day he covers (upcomingDaysOf's role "dayCover")
           // Prompt 14 part 3c (U3c): an upcoming assignment inside a period the person SUBMITTED offers for is either
           // one of the offered days or a placement outside them (the publish e-mail's "a day you did not list - trade
           // if needed"). Read from rules.offerState on the app ctx; nothing for a rules-only / not-started period.
@@ -8852,6 +9029,10 @@ function CallSchedule() {
           const daysBlock = (who, own) => {
             const upcoming = upcomingDaysOf(who, 90);
             const next = upcomingDaysOf(who, null)[0] || null;
+            // Prompt 43 (Faraz 12/3): a day he COVERS (role "dayCover") reads "Day cover 7a-5p" and "for <primary>" - a row of its
+            // own shape: it is no slot, so no Trade, no Give away and no offer tag (the scheduler sets and removes covers). A
+            // primary or backup day that HAS a cover names it after the other holder ("backup: Philip" + "Acton covers 7a-5p").
+            const coverNoteOf = (x) => { const c = x.role !== "dayCover" ? dayCoverOf(x.a) : null; return c ? nameOf(c.id) + " covers " + dayCoverHoursLabel(c.start, c.end) : ""; };
             // a row's H / E / F / EV badges (the holiday unit's name gives way to its legend letter H on a phone - the phone
             // block's .mine-hol-name / .mine-hol-letter)
             const badgeEls = (x) => badgesFor(x.day, who).map(b => <span key={b.k} title={b.title} data-badge={b.k} style={{fontSize:9,fontWeight:800,padding:"0 5px",borderRadius:4,background:b.bg,color:b.fg}}>{b.k === "H" ? <><span className="mine-hol-name">{b.text}</span><span className="mine-hol-letter">H</span></> : b.text}</span>);
@@ -8859,12 +9040,14 @@ function CallSchedule() {
             // trades ignore locks (tradeEligibility passes ignoreLocks), so to a surgeon, a follower or an APP's Following card the
             // mark only read as "you cannot trade this day"
             return <>
-              <div data-testid="next-call" data-next-day={next ? next.day : ""} data-next-role={next ? next.role : ""} style={{padding:"12px 14px",borderRadius:8,marginBottom:12,background:next ? (next.role === "primary" ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : "linear-gradient(135deg,#8a6a20,#b08a30)") : T.raised,color:next ? "#fff" : dkText}}>
+              <div data-testid="next-call" data-next-day={next ? next.day : ""} data-next-role={next ? next.role : ""} style={{padding:"12px 14px",borderRadius:8,marginBottom:12,background:next ? (next.role !== "backup" ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : "linear-gradient(135deg,#8a6a20,#b08a30)") : T.raised,color:next ? "#fff" : dkText}}>
                 {!loaded ? <span style={{fontStyle:"italic"}}>Loading schedule</span> : !daysReadOk ? <span data-testid="next-call-unread" style={{fontStyle:"italic"}}>Schedule not loaded - the next call is not known until it loads.</span> : !next ? <span>No upcoming call on file for {nameOf(who)}.</span> : (
                   <>
                     <div style={{fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",opacity:0.85}}>Next call - {countdown(next.day)}</div>
-                    <div style={{fontSize:18,fontWeight:700,marginTop:2}}>{roleWord(next.role)} - {dowShort(next.day)} {MO[parse(next.day).getMonth()]} {parse(next.day).getDate()}, {parse(next.day).getFullYear()}</div>
-                    <div style={{fontSize:12.5,marginTop:4,opacity:0.95}}>{next.role === "primary" ? "Backup" : "Primary"}: {holderLabel(next.other, nameOf)} - 07:00 to 07:00 next day{next.locked && isScheduler ? " - locked" : ""}{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>
+                    <div style={{fontSize:18,fontWeight:700,marginTop:2}}>{roleWord(next.role)}{next.role === "dayCover" && next.hours ? " " + next.hours : ""} - {dowShort(next.day)} {MO[parse(next.day).getMonth()]} {parse(next.day).getDate()}, {parse(next.day).getFullYear()}</div>
+                    {next.role === "dayCover"
+                      ? <div data-testid="next-call-cover" style={{fontSize:12.5,marginTop:4,opacity:0.95}}>For {holderLabel(next.other, nameOf)}, who keeps the rest of the 07:00 to 07:00 shift{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>
+                      : <div style={{fontSize:12.5,marginTop:4,opacity:0.95}}>{next.role === "primary" ? "Backup" : "Primary"}: {holderLabel(next.other, nameOf)} - 07:00 to 07:00 next day{next.locked && isScheduler ? " - locked" : ""}{coverNoteOf(next) ? " - " + coverNoteOf(next) : ""}{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>}
                   </>
                 )}
               </div>
@@ -8895,11 +9078,22 @@ function CallSchedule() {
                 // second review fixes 10/2) - the Following view's badges, still right after it, wrap under the name
                 // instead of clipping it, and a name that does not fit beside the date and role takes a line of its own.
                 <div data-testid="mine-upcoming" className="mine-upcoming">
-                  {upcoming.map(x => (
+                  {upcoming.map(x => x.role === "dayCover" ? (
+                    // Prompt 43: the cover's own row - the date, "Day cover 7a-5p", "for <primary>", the badges; no action (see coverNoteOf above)
+                    <div key={x.day} data-testid="mine-day" data-day={x.day} data-role={x.role} style={{display:"flex",gap:"6px 10px",alignItems:"center",padding:"5px 8px",borderBottom:`1px solid ${dkCardBorder}`,flexWrap:"wrap"}}>
+                      <span data-testid="mine-date" style={{fontFamily:mono,fontSize:12,color:dkText,width:92,flexShrink:0,display:"inline-flex",alignItems:"center",gap:4,whiteSpace:"nowrap"}}>{dowShort(x.day)} {fmtMD(x.day)}</span>
+                      <span data-testid="mine-role" data-cover-hours={x.hours || ""} style={{fontSize:11,fontWeight:700,color:T.title,whiteSpace:"nowrap"}}>{roleWord(x.role)}{x.hours ? " " + x.hours : ""}</span>
+                      <span data-testid="mine-holder" className="mine-holder" title={"primary: " + holderLabel(x.other, nameOf) + " (keeps the rest of the shift)"} style={{...muted,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>for {holderLabel(x.other, nameOf)}</span>
+                      {badgeEls(x)}
+                      {own && <span data-testid="mine-cover-ask" style={{...muted,fontSize:10.5,whiteSpace:"nowrap",marginLeft:"auto"}}>set by the scheduler</span>}
+                    </div>
+                  ) : (
                     <div key={x.day} data-testid="mine-day" data-day={x.day} data-role={x.role} style={{display:"flex",gap:"6px 10px",alignItems:"center",padding:"5px 8px",borderBottom:`1px solid ${dkCardBorder}`,flexWrap:"wrap"}}>
                       <span data-testid="mine-date" style={{fontFamily:mono,fontSize:12,color:dkText,width:92,flexShrink:0,display:"inline-flex",alignItems:"center",gap:4,whiteSpace:"nowrap"}}>{dowShort(x.day)} {fmtMD(x.day)}{x.locked && isScheduler && <Padlock title="locked" size={9}/>}</span>
                       <span data-testid="mine-role" style={{fontSize:11,fontWeight:700,width:58,color:x.role==="primary"?T.title:T.backupText}}>{roleWord(x.role)}</span>
                       <span data-testid="mine-holder" className="mine-holder" title={(x.role === "primary" ? "backup" : "primary") + ": " + holderLabel(x.other, nameOf)} style={{...muted,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.role === "primary" ? "backup" : "primary"}: {holderLabel(x.other, nameOf)}</span>
+                      {/* Prompt 43: the day has a day cover - named after the other holder (nothing on a day without one) */}
+                      {!!coverNoteOf(x) && <span data-testid="mine-cover-note" style={{...muted,whiteSpace:"nowrap"}}>{coverNoteOf(x)}</span>}
                       {!own && badgeEls(x)}
                       {own && <span data-testid="mine-acts" className="mine-acts" style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",marginLeft:"auto"}}>
                         {badgeEls(x)}
@@ -9084,8 +9278,9 @@ function CallSchedule() {
           {(() => {
             const fromId = isScheduler ? (tradeFrom || mySurgeon || "") : (mySurgeon || "");
             if (isCoordinator || isViewer) return null; // Prompt 16 A7 / B3: the office and a viewer propose no trades (no roster link; the insert guard refuses it anyway) - no card, no request list
-            const mine = upcomingDaysOf(fromId, null);
-            const theirs = upcomingDaysOf(tradeTo, null);
+            // Prompt 43: a day cover is no slot - a day he only covers is not on offer here (the scheduler sets and removes covers)
+            const mine = upcomingDaysOf(fromId, null).filter(x => x.role !== "dayCover");
+            const theirs = upcomingDaysOf(tradeTo, null).filter(x => x.role !== "dayCover");
             const dayOk = suIsIso(tradeDay);
             const holder = dayOk && schedule[tradeDay] ? schedule[tradeDay][tradeRole] : null;
             // fg-1: the picked day's unit (holiday unit / Fri-Sun block) and whether the whole unit is on offer
@@ -9104,6 +9299,10 @@ function CallSchedule() {
             const retPaired = !!(retUnit && whole && retUnit.days.length === offerDays.length);
             const retElig = !give && suIsIso(tradeReturnDay) && fromId ? (retPaired ? tradeEligibilityOver(retUnit.days, tradeReturnRole, fromId) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId)) : null;
             const unitOfDay = (d) => rulesCtx && rulesCtx.holidayByDay ? rulesCtx.holidayByDay[d] : null;
+            // Prompt 43 (Faraz 12/3): a day cover belongs to the primary it was arranged with - when a covered day's PRIMARY
+            // changes hands (either leg of this proposal) the database removes the cover with the move. Said before the proposal.
+            const coverDropOf = (days, role) => role === "primary" ? days.filter(d => !!dayCoverOf(schedule[d])).map(d => fmtMD(d) + " (" + dayCoverLabel(schedule[d], nameOf) + ")") : [];
+            const coverDrops = (dayOk && holder === fromId ? coverDropOf(offerDays, tradeRole) : []).concat(!give && suIsIso(tradeReturnDay) && tradeTo && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? coverDropOf(retPaired ? retUnit.days : [tradeReturnDay], tradeReturnRole) : []);
             const givenLabel = whole ? "the " + unitText(unit) : slotLabel(tradeDay, tradeRole);
             const pending = myTradeRequests.filter(r => r.status === "pending" || r.status === "accepted");
             const done = myTradeRequests.filter(r => r.status === "applied" || r.status === "declined" || r.status === "cancelled");
@@ -9191,6 +9390,7 @@ function CallSchedule() {
                     {retUnit && <div data-testid="trade-return-unit" data-paired={retPaired ? "1" : "0"} style={{...css.warnBox,flex:"1 1 100%"}}>{nameOf(tradeTo)}'s {fmtMD(tradeReturnDay)} is part of the {unitText(retUnit)}{retPaired ? " - it comes back as a whole unit, day for day." : (isScheduler ? " - taking that day alone would split it (you will be asked to confirm)." : " - it can only come back as a whole unit matching the " + offerDays.length + "-day unit you give; pick another day.")}</div>}
                     {retElig && !retElig.ok && <div data-testid="trade-return-reason" style={{...css.errBox,flex:"1 1 100%"}}>{nameOf(fromId)} can't take {retPaired ? "the " + unitText(retUnit) : slotLabel(tradeReturnDay, tradeReturnRole)} in return: {tradeReasonText(retElig)}.</div>}
                     </>}
+                    {coverDrops.length > 0 && <div data-testid="trade-cover-drop" style={{...css.warnBox,flex:"1 1 100%"}}>Day cover on {coverDrops.join(", ")}: it goes with the primary it was arranged for - when the primary changes hands the day cover is removed. Ask the scheduler to set one again if it should stand.</div>}
                     <button data-testid="trade-submit" disabled={tradeBusy === "propose"} onClick={submitTradeRequest} style={{...css.btn(true),padding:"7px 18px",background:"linear-gradient(135deg,#6030a0,#8050c0)",borderColor:"#6030a0"}}>{tradeBusy === "propose" ? "Submitting" : give ? (whole ? "Offer the " + unitText(unit) : "Offer this day") + (tradeTo ? " to " + nameOf(tradeTo) : "") : whole ? `Propose unit trade (${offerDays.length} days)` : "Propose trade"}</button>
                   </div>
                 )}
@@ -10602,6 +10802,7 @@ const REASON_WORDS = {
   "whitelist-month": "not on this month's stated list", "outside-available-weeks": "outside the listed weeks",
   "outside-window": "outside the availability window", "not-recurring-available": "not a recurring available day",
   "holds-other-role": "already holds the other role that day", "unknown-surgeon": "not on the roster", "bad-role": "unknown role",
+  "holds-day-cover": "is that day's day cover (never also its backup)", // Prompt 43 (12/3)
   "backup-opt-out": "does not take backup", "external-surgeon": "outside surgeon (written in by hand)",
   "derived-lock-held": "East week slot belongs to someone else", "rules-error": "eligibility check failed",
   // soft vocabulary (softTag falls back here) - Prompt 12 L / N / A, 9/22
@@ -11559,8 +11760,37 @@ function DayEditor(props) {
       .concat(ext.filter(o => o.active || o.id === draft[role]));
   };
   const opts = React.useMemo(() => canEdit ? { primary: evalRole("primary"), backup: evalRole("backup") } : { primary: [], backup: [] }, [ctx, day, draft, roster, canEdit]); // eslint-disable-line
+  // Prompt 43 (Faraz 12/3): the DAY COVER - one of the group takes the day part of the primary's day and the primary
+  // keeps the night. The scheduler's field, and only once the database has the columns (props.dayCoverReady - the
+  // build ships before or after revision ad's apply). The pick list is the active pool minus the day's primary and
+  // backup; each is asked "may he be the cover" through eligibility()'s opts.dayCover on the SAME draft ctx as the two
+  // roles ("checked like any primary day" - a failed rule goes through the Override panel like any pick, and a check
+  // that throws fails closed). An inactive surgeon is listed only while he is the cover in the draft.
+  const coverReady = props.dayCoverReady === true;
+  const coverHours = props.dayCoverHours && typeof props.dayCoverHours === "object" ? props.dayCoverHours : DAY_COVER_DEFAULTS;
+  const draftCover = typeof draft.dayCover === "string" && draft.dayCover ? draft.dayCover : null;
+  // Prompt 43 review (12/4): ONE change at a time. A new primary on a day whose row carries a cover removes that cover (the
+  // database's guard does it to the write); a cover named beside the new primary in the SAME save would take two writes
+  // (helpers.dayCoverWriteSteps), and a page closed between them - a phone that drops the app - would leave the new primary
+  // without the cover the notices had just announced. So the list is off until the change of primary is saved: the day is
+  // then opened again and its cover set in one write (saveDayEdit refuses the two-write shape too).
+  const coverAfterSave = !!dayCoverOf(opened) && (draft.primary || null) !== (opened.primary || null);
+  const coverOpts = React.useMemo(() => {
+    if (!canEdit) return [];
+    const list = roster.filter(s => s.type !== "external" && s.id !== draft.primary && s.id !== draft.backup && (s.active !== false || s.id === draftCover)).map(s => {
+      let r;
+      try { r = ctx ? eligibility(ctx, day, "primary", s.id, { dayCover: true, allHard: true, manual: true }) : { ok: true, hard: [], soft: [] }; }
+      catch (e) {
+        console.warn("eligibility threw for the day cover", s.id, day, e);
+        const msg = String(e && e.message || e).slice(0, 120);
+        r = { ok: false, hard: ["rules-error:" + msg], soft: [], error: msg };
+      }
+      return { id: s.id, name: s.name, code: s.code, ok: !!r.ok, hard: r.hard || [], soft: r.soft || [], error: r.error || null, eastStanding: r.eastStanding || null, eastVacation: r.eastVacation || null };
+    });
+    return list.filter(o => o.ok).concat(list.filter(o => !o.ok));
+  }, [ctx, day, draft, roster, canEdit]); // eslint-disable-line
   // Small items (9/22): any option whose check THREW -> the error is shown and Save is disabled (fail closed).
-  const evalErrors = [].concat(opts.primary, opts.backup).filter(o => o.error);
+  const evalErrors = [].concat(opts.primary, opts.backup, coverOpts).filter(o => o.error);
   const evalBroken = evalErrors.length > 0;
   // Prompt 14 part 3c (U3c): each pool surgeon's offer standing for this day, from rules.offerState on the SAME
   // draft ctx the options are judged on (the offers / periods reached it through ctxInputs). null when the day
@@ -11586,32 +11816,67 @@ function DayEditor(props) {
     return w ? w.tag : null;
   };
 
+  // Prompt 43: the cover belongs to the primary it was arranged with and is never the day's backup. A pick that
+  // changes the primary - or makes the cover the backup - clears the cover in the draft and SAYS so (the info line);
+  // the database's guard does the same to a write that moves the primary (revision ad).
+  const withoutCover = (d) => { const n = { ...d }; delete n.dayCover; delete n.dayCoverStart; delete n.dayCoverEnd; return n; };
+  const withCover = (d, id) => ({ ...d, dayCover: id, dayCoverStart: dayCoverClock(d.dayCoverStart) || coverHours.start, dayCoverEnd: dayCoverClock(d.dayCoverEnd) || coverHours.end });
+  const dropsCover = (role, value) => !!draftCover && ((role === "primary" && (value || null) !== (draft.primary || null)) || (role === "backup" && value === draftCover));
+  // (review 12/4) after = the cover on FILE went with a new primary: the next cover is set after this change is saved
+  const coverDroppedLine = (role, after) => "The day cover (" + (dayCoverLabel(draft, nameOf) || nameOf(draftCover)) + ") was cleared - " + (role === "primary" ? "the primary changed. " + (after ? "Save this change first, then open the day again to set a day cover." : "Set a day cover again if one still applies.") : nameOf(draftCover) + " is the backup now, and the day cover is never also the backup.");
+  const coverGoesWith = (role, value) => role === "primary" && !!dayCoverOf(opened) && (value || null) !== (opened.primary || null);
   const pick = (role, value) => {
     setHint(""); setInfo("");
-    if (!value) { setDraft(d => ({ ...d, [role]: null })); setOverrides(o => o.filter(x => x.role !== role)); return; }
+    const drops = dropsCover(role, value);
+    // (review 12/4) an outside surgeon's line and the cleared cover's line are both said
+    const dropNow = (lead) => { if (drops) setOverrides(o => o.filter(x => x.role !== "dayCover")); const line = [lead || "", drops ? coverDroppedLine(role, coverGoesWith(role, value)) : ""].filter(Boolean).join(" "); if (line) setInfo(line); };
+    if (!value) { setDraft(d => { const n = { ...d, [role]: null }; return drops ? withoutCover(n) : n; }); setOverrides(o => o.filter(x => x.role !== role)); dropNow(); return; }
     const opt = opts[role].find(o => o.id === value);
     // a thrown check is not overridable - the error is shown; Save stays disabled while evalBroken
     if (opt && opt.error) { setHint("Eligibility check failed for " + opt.name + " (" + opt.error + ") - nobody can be assigned until the rules evaluate again."); return; }
-    if (opt && !opt.ok) { setPending({ id: value, role, reasons: opt.hard.slice() }); return; }
+    // Prompt 43: the cover picked as the backup - holds-day-cover is answered by clearing the cover (it is no override);
+    // any OTHER failed rule still goes through the Override panel
+    const reasons = opt && !opt.ok ? opt.hard.filter(c => !(drops && role === "backup" && c === "holds-day-cover")) : [];
+    if (reasons.length) { setPending({ id: value, role, reasons }); return; }
     // Prompt 12 M: an outside surgeon is written in by hand - the role locks with the pick and the save
     // carries source manual-external (saveDayEdit reads the roster type). His only blocks are slot facts
     // (locked to someone else, holds the other role), which take the ordinary override path above.
     const external = !!(opt && opt.external);
-    setDraft(d => ({ ...d, [role]: value, ...(external ? { [role + "Locked"]: true } : {}), ...(role === "primary" ? { externalCover: null } : {}) }));
+    setDraft(d => { const n = { ...d, [role]: value, ...(external ? { [role + "Locked"]: true } : {}), ...(role === "primary" ? { externalCover: null } : {}) }; return drops ? withoutCover(n) : n; });
     setOverrides(o => o.filter(x => x.role !== role));
-    if (external) setInfo(extInfo(opt.name));
+    dropNow(external ? extInfo(opt.name) : "");
+  };
+  // Prompt 43: the Day cover pick - none, an eligible surgeon (the hours default to the group's, or stay as entered),
+  // or an ineligible one through the Override panel (role "dayCover")
+  const pickCover = (value) => {
+    setHint(""); setInfo("");
+    if (!value) { setDraft(d => withoutCover(d)); setOverrides(o => o.filter(x => x.role !== "dayCover")); return; }
+    const opt = coverOpts.find(o => o.id === value);
+    if (opt && opt.error) { setHint("Eligibility check failed for " + opt.name + " (" + opt.error + ") - nobody can be assigned until the rules evaluate again."); return; }
+    if (opt && !opt.ok) { setPending({ id: value, role: "dayCover", reasons: opt.hard.slice() }); return; }
+    setDraft(d => withCover(d, value));
+    setOverrides(o => o.filter(x => x.role !== "dayCover"));
   };
   const confirmOverride = () => {
     if (!pending) return;
     const p = pending;
+    if (p.role === "dayCover") {
+      setDraft(d => withCover(d, p.id));
+      setOverrides(o => o.filter(x => x.role !== "dayCover").concat([p]));
+      setPending(null);
+      return;
+    }
     // M (review 9/22): an outside surgeon written in over a slot fact (locked to someone else, holds the other
     // role) locks the role and shows the note exactly like a plain pick.
     const opt = opts[p.role].find(o => o.id === p.id);
     const external = !!(opt && opt.external);
-    setDraft(d => ({ ...d, [p.role]: p.id, ...(external ? { [p.role + "Locked"]: true } : {}), ...(p.role === "primary" ? { externalCover: null } : {}) }));
-    setOverrides(o => o.filter(x => x.role !== p.role).concat([p]));
+    const drops = dropsCover(p.role, p.id);
+    setDraft(d => { const n = { ...d, [p.role]: p.id, ...(external ? { [p.role + "Locked"]: true } : {}), ...(p.role === "primary" ? { externalCover: null } : {}) }; return drops ? withoutCover(n) : n; });
+    setOverrides(o => o.filter(x => x.role !== p.role && !(drops && x.role === "dayCover")).concat([p]));
     setPending(null);
-    if (external) setInfo(extInfo(opt.name));
+    // (review 12/4) both lines are said: the outside surgeon's and the cleared cover's
+    const line = [external ? extInfo(opt.name) : "", drops ? coverDroppedLine(p.role, coverGoesWith(p.role, p.id)) : ""].filter(Boolean).join(" ");
+    if (line) setInfo(line);
   };
   const clearRole = (role) => {
     if (draft[role + "Locked"]) { setHint((role === "primary" ? "Primary" : "Backup") + " is locked - unlock it first."); return; }
@@ -11622,6 +11887,9 @@ function DayEditor(props) {
     if (evalBroken) { setHint("Eligibility check failed - saving is disabled until the rules evaluate again."); return; }
     if (!dirty) { onCancel(); return; }
     if (draft.primary && draft.primary === draft.backup) { setHint("Primary and backup must be different people."); return; }
+    // Prompt 43: a day that names a cover must be able to carry it (helpers.dayCoverProblem; saveDayEdit refuses too)
+    const coverProblem = dayCoverProblem(draft);
+    if (coverProblem) { setHint(coverProblem + "."); return; }
     if (stale) { setHint("This day's row changed while the editor was open - close it and open it again to edit the row on file."); return; }
     onSave({ ...draft }, { overrides, base: opened });
   };
@@ -11768,6 +12036,79 @@ function DayEditor(props) {
     );
   };
 
+  // Prompt 43 (Faraz 12/3): the DAY COVER line, between Primary and Backup. The SUMMARY (everyone but the scheduler - the
+  // public page too: the cover is part of who is on call) shows it only when the day has one: the cover's full name, the
+  // hours, a You chip on the viewer's own cover, and what the primary keeps. The scheduler's block has the pick list
+  // (coverOpts, above), the hours (the group's default until changed), Clear, the "keeps" line, the cover's soft notes
+  // and who is not eligible. It is off, with a line in words, until the database has the columns (coverReady) and while
+  // the day has no roster primary. The reasons are worded as the role blocks word theirs.
+  const coverBlock = () => {
+    const c = dayCoverOf(draft);
+    if (!canEdit) {
+      if (!c) return null;
+      const mine = !isPublicMode && !!mySurgeon && c.id === mySurgeon;
+      const s = roster.find(x => x.id === c.id) || null;
+      const col = colorOf(c.id);
+      const keepsView = dayCoverPrimaryHours(c.start, c.end);
+      return (
+        <div data-testid="editor-daycover-block" data-cover={c.id} data-mine={mine ? "1" : undefined} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 0",borderBottom:"1px solid " + border}}>
+          <span style={{...label,marginBottom:0,minWidth:60}}>Day cover</span>
+          <span style={{background:col.tg,color:col.tx,border:"1px solid " + col.bd,borderRadius:5,padding:"1px 8px",fontSize:12.5,fontWeight:700}}>{(s && s.fullName) || nameOf(c.id)}</span>
+          <span data-testid="editor-daycover-hours" style={{fontSize:12.5,color:T.text,fontWeight:700}}>{dayCoverHoursLabel(c.start, c.end)}</span>
+          {mine && <span data-testid="editor-daycover-you" style={{background:T.surface,color:T.accentText,border:"1px solid " + T.accent,borderRadius:10,padding:"0 8px",fontSize:11,fontWeight:700}}>You</span>}
+          {keepsView && <span data-testid="editor-daycover-keeps" style={{color:T.muted,fontSize:12}}>{nameOf(draft.primary)} keeps {keepsView}</span>}
+        </div>
+      );
+    }
+    const hasPrimary = !!draft.primary;
+    const off = !coverReady || !hasPrimary || coverAfterSave;
+    const hoursOff = off || !draftCover;
+    const cur = draftCover ? coverOpts.find(o => o.id === draftCover) || null : null;
+    const ineligible = coverOpts.filter(o => !o.ok);
+    const ov = overrides.find(x => x.role === "dayCover");
+    const hoursProblem = draftCover ? dayCoverHoursProblem(draft.dayCoverStart, draft.dayCoverEnd) : null;
+    const keeps = draftCover && !hoursProblem ? dayCoverPrimaryHours(draft.dayCoverStart, draft.dayCoverEnd) : "";
+    const setHours = (key, v) => { setHint(""); setDraft(d => ({ ...d, [key]: v })); };
+    return (
+      <div data-testid="editor-daycover-block" data-ready={coverReady ? "1" : "0"} style={{border:"1px solid " + border,borderRadius:8,padding:"10px 12px",marginBottom:10,background: dk ? "#1a2540" : "#fafbfc"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:6}}>
+          <span style={{...label,marginBottom:0,minWidth:60}}>Day cover</span>
+          {draftCover ? pill(draftCover) : <span data-testid="editor-daycover-none" style={{color:sub,fontSize:12}}>none</span>}
+          {draftCover && !hoursProblem && <span data-testid="editor-daycover-hours" style={{fontSize:12,fontWeight:700,color:text}}>{dayCoverHoursLabel(draft.dayCoverStart, draft.dayCoverEnd)}</span>}
+          {ov && <span data-testid="override-tag-dayCover" style={{fontSize:10,color:"#a83232",fontWeight:700}}>override: {ov.reasons.join(", ")}</span>}
+        </div>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+          <select data-testid="editor-daycover" aria-label="day cover" value={draftCover || ""} disabled={off} onChange={e => pickCover(e.target.value)} style={{...inp,minWidth:230,fontSize:13,opacity:off?0.6:1}}>
+            <option value="" data-eligible="true">none</option>
+            {coverOpts.map(o => (
+              <option key={o.id} value={o.id} data-eligible={o.ok ? "true" : "false"} style={o.ok ? {} : {color:"#a0a8b0"}}>{optionLabel(o, "primary")}</option>
+            ))}
+          </select>
+          <label style={{display:"flex",alignItems:"center",gap:4,fontSize:11,color:sub}}>From
+            <input type="time" data-testid="editor-daycover-start" aria-label="day cover from" value={draftCover ? (draft.dayCoverStart || "") : coverHours.start} disabled={hoursOff} onChange={e => setHours("dayCoverStart", e.target.value)} style={{...inp,fontSize:13,opacity:hoursOff?0.6:1}}/>
+          </label>
+          <label style={{display:"flex",alignItems:"center",gap:4,fontSize:11,color:sub}}>To
+            <input type="time" data-testid="editor-daycover-end" aria-label="day cover to" value={draftCover ? (draft.dayCoverEnd || "") : coverHours.end} disabled={hoursOff} onChange={e => setHours("dayCoverEnd", e.target.value)} style={{...inp,fontSize:13,opacity:hoursOff?0.6:1}}/>
+          </label>
+          <button type="button" data-testid="editor-clear-daycover" onClick={() => pickCover("")} disabled={!draftCover} title="No day cover" style={{...css.btn(false),padding:"4px 10px",fontSize:11,opacity:!draftCover?0.5:1}}>Clear</button>
+        </div>
+        {!coverReady && <div data-testid="editor-daycover-unavailable" style={{fontSize:11,color:sub,marginTop:6}}>Not available yet - the day cover needs the next database update. Until then, put the arrangement in the day's note.</div>}
+        {coverReady && !hasPrimary && <div data-testid="editor-daycover-noprimary" style={{fontSize:11,color:sub,marginTop:6}}>Set the primary first - a day cover takes the day part of a roster primary's shift.</div>}
+        {coverReady && hasPrimary && coverAfterSave && <div data-testid="editor-daycover-savefirst" style={{fontSize:11,color:sub,marginTop:6}}>Save the change of primary first - then open the day again to set a day cover for {nameOf(draft.primary)}.</div>}
+        {hoursProblem && <div role="alert" data-testid="editor-daycover-hours-problem" style={{fontSize:11,color:"#a83232",fontWeight:700,marginTop:6}}>{hoursProblem}.</div>}
+        {keeps && <div data-testid="editor-daycover-keeps" style={{fontSize:12,color:text,marginTop:6}}>{nameOf(draft.primary)} keeps {keeps}. The day counts half each - in Totals and in call pay.</div>}
+        {cur && cur.ok && cur.soft.length > 0 && (
+          <div style={{fontSize:11,color:"#8a5a10",marginTop:5}}>Soft penalties for {cur.name}: {cur.soft.map(softTag).join(", ")}</div>
+        )}
+        {canEdit && !off && ineligible.length > 0 && (
+          <div data-testid="editor-daycover-reasons" style={{fontSize:11,color:sub,marginTop:6,lineHeight:1.5}}>
+            <span style={{fontWeight:700}}>Not eligible:</span> {ineligible.map(o => o.name + " - " + o.hard.map(code => reasonLabel(code, nameOf) + (o.eastStanding && code === "east-busy" ? " (standing rule: " + o.eastStanding + ", every year)" : "") + (o.eastVacation && /^time-off:/.test(code) ? " (East vacation, " + o.eastVacation + (o.eastVacation === "unreviewed" ? " - decide it in Setup > East feed or Time off" : "") + ")" : "")).join(", ")).join("; ")}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // Prompt 29: the APP of the day. The SUMMARY (everyone but the scheduler; never ?public=1) shows a line when the day has an
   // APP - its full name and a You chip on the APP's own day; no buttons. The scheduler's EDITOR block shows only when there is
   // something to show: the "not available yet" / "could not be loaded" line, or - once read - the holder (or none) with the pick
@@ -11891,13 +12232,14 @@ function DayEditor(props) {
         </div>
 
         {roleBlock("primary")}
+        {coverBlock()}
         {roleBlock("backup")}
         {appSummaryLine()}
         {appEditorBlock()}
 
         {pending && (
           <div data-testid="override-confirm" role="alertdialog" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
-            <div style={{fontSize:13,fontWeight:800,color:"#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible for {pending.role} on {fmtMD(day)}</div>
+            <div style={{fontSize:13,fontWeight:800,color:"#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible {pending.role === "dayCover" ? "as the day cover" : "for " + pending.role} on {fmtMD(day)}</div>
             <ul style={{margin:"0 0 8px",paddingLeft:18,fontSize:12,color: dk ? "#e0b0b0" : "#8a3030",lineHeight:1.5}}>
               {pending.reasons.map(r => <li key={r}><span style={{fontFamily:mono}}>{r}</span> - {reasonLabel(r, nameOf)}</li>)}
             </ul>
@@ -12229,7 +12571,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
         <strong>{periodText}</strong> - {range.from} to {range.to}.{tableMode ? " " + (sw ? "Weighted = primary x " + sw.primary + " + backup x " + sw.backup + " (Silvis days only)." : "Weighted: unavailable until the rules engine loads.") : ""}{!loaded ? " Loading schedule..." : ""}{daysUnread ? <strong data-testid="totals-days-unread" style={{color:T.open}}> Schedule not loaded - these counts are not the schedule's until it loads.</strong> : null}
       </div>
       {/* 10/30: the counting method behind a closed native disclosure (it was a 7-line paragraph on a phone, in every mode) */}
-      {tableMode && <details data-testid="totals-how" style={{ fontSize: 11.5, color: T.muted, margin: "-4px 0 8px", lineHeight: 1.5 }}><summary className="cardtoggle" style={{ cursor: "pointer", color: T.accentText, fontWeight: 600, padding: "4px 0" }}>How these are counted</summary>One 24-hour day = one shift (holiday days included); in Holidays maj/min a unit counts once. Max consec. is the longest run touching the period, in real days (a holiday unit is one day only for a surgeon who opted in); the number in brackets is the limit - P: primary days against the hard limit, any: either role against the soft limit.</details>}
+      {tableMode && <details data-testid="totals-how" style={{ fontSize: 11.5, color: T.muted, margin: "-4px 0 8px", lineHeight: 1.5 }}><summary className="cardtoggle" style={{ cursor: "pointer", color: T.accentText, fontWeight: 600, padding: "4px 0" }}>How these are counted</summary>One 24-hour day = one shift (holiday days included); a day with a day cover counts half for the primary and half for the cover (a month can read 6.5 - the runs and the holiday units still count it as a day); in Holidays maj/min a unit counts once. Max consec. is the longest run touching the period, in real days (a holiday unit is one day only for a surgeon who opted in); the number in brackets is the limit - P: primary days against the hard limit, any: either role against the soft limit.</details>}
       {!ctx && <div style={{ ...css.warnBox, marginBottom: 8 }}>Rules context unavailable - caps, targets{eastDetailsVisible ? ", holiday units and East days" : " and holiday units"} show as '-' until the setup loads.</div>}
       {modeEff === "pay" ? (
         <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} office={payTotalsRole === "office"}/>
@@ -12248,7 +12590,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
               {rows.map(r => (
                 <tr key={r.id + r.src} data-testid={"totals-row-" + r.id} data-source={r.src} data-primary={r.t.primary} data-backup={r.t.backup} data-total={r.t.total} data-weekend={r.t.weekendDays} data-major={r.t.majorHolidays} data-minor={r.t.minorHolidays} data-maxconsec={r.t.maxConsecutive} data-maxconsecany={r.t.maxConsecutiveAnyRole} data-east={showEast ? r.east : undefined} data-weighted={r.weighted === null ? undefined : r.weighted} data-over-soft={r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined} style={{ borderTop: "1px solid " + border, opacity: r.src === "preview" ? 0.85 : 1, fontStyle: r.src === "preview" ? "italic" : "normal" }}>
                   <td style={tdL}><Badge id={r.id}/></td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: r.src === "preview" ? "#7a4fbf" : "#5B6B82" }}>{r.srcLabel}</td>}
-                  <td style={td}>{r.t.primary}</td><td style={td}>{r.t.backup}</td><td style={{ ...td, fontWeight: 700 }}>{r.t.total}</td><td data-col="weighted" style={td} title={sw ? r.t.primary + " x " + sw.primary + " + " + r.t.backup + " x " + sw.backup : undefined}>{r.weighted === null ? "-" : r.weighted}</td><td data-col="weekend" style={td}>{r.t.weekendDays}</td>
+                  <td data-col="primary" data-half={r.t.halfDays ? r.t.halfDays : undefined} style={td} title={ttHalfDaysTitle(r.t) || undefined}>{r.t.primary}</td><td style={td}>{r.t.backup}</td><td style={{ ...td, fontWeight: 700 }}>{r.t.total}</td><td data-col="weighted" style={td} title={sw ? r.t.primary + " x " + sw.primary + " + " + r.t.backup + " x " + sw.backup : undefined}>{r.weighted === null ? "-" : r.weighted}</td><td data-col="weekend" style={td}>{r.t.weekendDays}</td>
                   <td style={td} title={r.t.holidayUnits.join(", ") || "none"}>{r.t.majorHolidays} / {r.t.minorHolidays}</td>
                   <td data-col="maxconsec" data-flag={overConsec(r) ? "over" : undefined} style={{ ...td, color: overConsec(r) ? "#c04040" : td.color }}>{r.t.maxConsecutive}{r.maxRule !== null ? " (" + r.maxRule + ")" : ""}</td>
                   <td data-col="maxconsecany" data-flag={overConsecAny(r) ? "over" : undefined} style={{ ...td, color: overConsecAny(r) ? "#c04040" : td.color }}>{r.t.maxConsecutiveAnyRole}{r.maxRuleAny !== null ? " (" + r.maxRuleAny + ")" : ""}</td>
@@ -12376,6 +12718,10 @@ function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settin
   const unavailable = logsState === "unavailable" || setState === "unavailable";
   const pm = payForMonth(personId, year, month0, { schedule: schedule || {}, holidays, logs: logs || [], settings, today });
   const loggable = pm.days.filter(d => !d.projected).map(d => d.day).reverse();   // this month's primary days on or before today, latest first
+  // Prompt 43 (Faraz 12/3, "half each ... in call pay"): a day with a day cover is a paid day of its primary AND of its
+  // cover - half the stipend and half the call-in rate each, the hours each logs paid in full (helpers.payForDay)
+  const splitDayOf = {}; pm.days.forEach(d => { if (d.split) splitDayOf[d.day] = d; });
+  const anySplit = pm.days.some(d => !!d.split);
   const formDay = editing ? String(editing.day).slice(0, 10) : (loggable.indexOf(draft.day) >= 0 ? draft.day : (loggable[0] || ""));
   const formKind = formDay ? payDayKind(formDay, settings, payHolidaySet(holidays)) : "weekday";
   const years = []; { const yNow = parse(today).getFullYear(); for (let y = yNow - 2; y <= yNow + 1; y++) years.push(y); }
@@ -12432,14 +12778,15 @@ function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settin
         {sumLine(pm.month, TOTALS_MON[month0] + " " + year, "pay-total-month")}
         {sumLine(pm.ytd, "Year to date (through " + TOTALS_MON[month0] + ")", "pay-total-ytd")}
       </div>
-      <div style={{ ...muted, marginBottom: 6 }}>Primary days only (backup is not paid); later days are projected (stipend only). A call-in after midnight goes on the day before.</div>
+      <div style={{ ...muted, marginBottom: 6 }}>Primary days only (backup is not paid); later days are projected (stipend only). A call-in after midnight goes on the day before.{anySplit ? <span data-testid="pay-split-note"> A day with a day cover is paid half each: the stipend and the call-in rate are halved, the hours you log are paid in full.</span> : null}</div>
       {pm.days.length === 0 ? <div data-testid="pay-empty" style={muted}>No primary call days in {TOTALS_MON[month0]} {year}.</div> : (
         <div data-testid="pay-days">
           {pm.days.map(d => (
-            <div key={d.day} data-testid="pay-day" data-day={d.day} data-kind={d.kind} data-projected={d.projected ? "1" : "0"} style={{ borderTop: rowBorder, padding: "6px 0" }}>
+            <div key={d.day} data-testid="pay-day" data-day={d.day} data-kind={d.kind} data-projected={d.projected ? "1" : "0"} data-role={d.split ? d.role : undefined} data-share={d.split ? d.share : undefined} style={{ borderTop: rowBorder, padding: "6px 0" }}>
               <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
                 <strong style={{ fontSize: 13, color: T.text, minWidth: 72 }}>{TT_DOW[parse(d.day).getDay()]} {fmtMD(d.day)}</strong>
                 <span style={{ fontSize: 11, color: T.muted }}>{PAY_KIND_WORD[d.kind]}{d.holiday && d.kind === "holiday" ? " (" + d.holiday + ")" : ""}</span>
+                {d.split && <span data-testid="pay-day-split" style={{ fontSize: 11, color: T.accentText, fontWeight: 600 }}>{paySplitWords(d, nameOf)}</span>}
                 <span style={{ fontSize: 11, color: T.muted }}>{d.projected ? "projected" : d.calledIn ? "called in " + d.activations + "x, " + d.hours + " h" : "not called in"}</span>
                 <span style={{ marginLeft: "auto", fontFamily: mono, fontSize: 13, color: T.text, fontWeight: 600 }}>{money(d.totalCents)}</span>
               </div>
@@ -12473,7 +12820,7 @@ function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settin
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11, color: T.muted }}>Call day (07:00 to 07:00)
                 <select data-testid="pay-log-day" value={formDay} disabled={!!editing || busy} onChange={e => setDraft(d => ({ ...d, day: e.target.value }))} style={{ ...css.inp, padding: "4px 8px", fontSize: 12 }}>
-                  {(editing ? [formDay] : loggable).map(d => <option key={d} value={d}>{TT_DOW[parse(d).getDay()]} {fmtMD(d)}</option>)}
+                  {(editing ? [formDay] : loggable).map(d => <option key={d} value={d}>{TT_DOW[parse(d).getDay()]} {fmtMD(d)}{splitDayOf[d] ? " (" + paySplitWords(splitDayOf[d], nameOf) + ")" : ""}</option>)}
                 </select>
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11, color: T.muted }}>{formKind === "weekday" ? "After-hours hours" : "Hours worked"}
@@ -12597,6 +12944,8 @@ function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs
       {vs === "stale" && <div style={{ fontSize: 12, color: T.open, marginBottom: 8 }}>Couldn't refresh the {year} call-ins - showing the last ones loaded.{refreshBtn}</div>}
       {payRatesNote(ratesView, T, false)}
       {offRows.length > 0 && <div data-testid="pay-totals-stipend-off" style={{ fontSize: 12, color: T.muted, marginBottom: 8 }}>{PAY_STIPEND_OFF_TEXT.replace(/\.$/, "")} (left out): {offRows.map(r => r.name).join(", ")}.</div>}
+      {/* Prompt 43: a day with a day cover is half a paid day for its primary and half for its cover - said when the month has one */}
+      {rows.some(r => r.month.halfDays > 0) && <div data-testid="pay-totals-split-note" style={{ fontSize: 12, color: T.muted, marginBottom: 8 }}>A day with a day cover counts half for the primary and half for the cover (half the stipend and half the call-in rate each): {rows.filter(r => r.month.halfDays > 0).map(r => r.name + " " + r.month.halfDays + " half day" + (r.month.halfDays === 1 ? "" : "s")).join(", ")}.</div>}
       <div className="table-wrap" style={css.tableWrap}>
         <table data-testid="pay-totals-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 620 }}>
           <thead><tr><th style={thL}>Surgeon</th><th style={th}>Primary days</th><th style={th}>Called in</th><th style={th}>Hours</th><th style={th}>Earned</th><th style={th}>Projected</th><th style={th}>YTD earned</th><th style={th}>YTD projected</th></tr></thead>
@@ -12604,7 +12953,7 @@ function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs
             {rows.map(r => (
               <tr key={r.id} data-testid={"pay-row-" + r.id} data-earned={r.month.earnedCents === null ? "" : r.month.earnedCents} style={{ borderTop: "1px solid " + T.border }}>
                 <td style={{ ...td, textAlign: "left", fontFamily: font }}><Badge id={r.id}/>{r.inactive && <span data-testid="pay-row-inactive" style={{ fontSize: 10, color: T.muted, marginLeft: 6 }}>inactive</span>}{r.orphans > 0 && <span title="call-ins on days no longer this surgeon's primary (not counted)" style={{ fontSize: 10, color: T.accentText, marginLeft: 6 }}>{r.orphans} not counted</span>}</td>
-                <td style={td}>{r.month.primaryDays}</td><td style={td}>{r.month.calledInDays}</td><td style={td}>{r.month.hours}</td>
+                <td data-col="primary-days" data-half={r.month.halfDays ? r.month.halfDays : undefined} style={td}>{r.month.primaryDays}</td><td style={td}>{r.month.calledInDays}</td><td style={td}>{r.month.hours}</td>
                 <td style={{ ...td, fontWeight: 700 }}>{payMoney(r.month.earnedCents)}</td><td style={td}>{payMoney(r.month.projectedCents)}</td>
                 <td style={td}>{payMoney(r.ytd.earnedCents)}</td><td style={td}>{payMoney(r.ytd.projectedCents)}</td>
               </tr>
@@ -13081,6 +13430,14 @@ function RulesEditor({ css, dk, roster, surgeonRules, groupRules, holidayNames, 
   const nameOf = {}; (roster || []).forEach(x => { if (x && x.id) nameOf[x.id] = x.name || x.id; });
   const gset = (path, value) => { setGroupDirty(true); setGroup(g => { const n = suClone(g) || {}; let o = n; const parts = path.split("."); for (let i = 0; i < parts.length - 1; i++) { if (!o[parts[i]] || typeof o[parts[i]] !== "object") o[parts[i]] = {}; o = o[parts[i]]; } if (value === undefined) delete o[parts[parts.length - 1]]; else o[parts[parts.length - 1]] = value; return n; }); };
   const gget = (path, dflt) => { let o = group; for (const k of path.split(".")) { if (!o || typeof o !== "object") return dflt; o = o[k]; } return o === undefined ? dflt : o; };
+  // Prompt 43 review (12/4): the first edit of ONE of the two default day-cover hours writes BOTH (the other from the built-in
+  // default the field was showing) - a lone { end } read as "no start": the other field went blank and Save was refused until
+  // 07:00 was typed again. With the pair on file each field is edited on its own, as before.
+  const setDayCoverDefault = (key, v) => {
+    const cur = gget("dayCover", null);
+    if (cur && typeof cur === "object" && !Array.isArray(cur)) { gset("dayCover." + key, v || undefined); return; }
+    if (v) gset("dayCover", { start: DAY_COVER_DEFAULTS.start, end: DAY_COVER_DEFAULTS.end, [key]: v });
+  };
   // Weight keys: the engine defaults plus any numeric extra the blob carries (a prose "note" key is not a weight).
   const weightKeys = Array.from(new Set(Object.keys(typeof defaultWeights === "function" ? defaultWeights() : {}).concat(Object.keys(gget("weights", {}) || {}).filter(k => typeof gget("weights." + k, null) === "number"))));
   const box = { border: "1px solid " + T.border, borderRadius: 8, padding: "10px 12px", marginBottom: 10, background: T.surface };
@@ -13393,6 +13750,14 @@ function RulesEditor({ css, dk, roster, surgeonRules, groupRules, holidayNames, 
               <SuCheck label="backup must differ from primary" checked={gget("backupDistinctFromPrimary", true) !== false} onChange={v => gset("backupDistinctFromPrimary", v)} />
               <SuCheck label="holiday units waive weekday rules" checked={gget("holidays.ignoreWeekdayRules", true) !== false} onChange={v => gset("holidays.ignoreWeekdayRules", v)} />
             </div>
+            {/* Prompt 43 (Faraz 12/3): the day cover's DEFAULT hours (groupRules.dayCover { start, end }; 07:00 - 17:00 when unset) - what
+                the day editor fills in for a new day cover. Each day's own hours stay editable there. The day part starts at 7a or
+                later and ends, after it starts, by midnight; a pair that does not is not saved. */}
+            <div data-testid="group-daycover" style={{ marginTop: 6 }}>
+              <RuField T={T} label="Day cover: default start" hint="7a or later"><input type="time" step="900" data-testid="group-daycover-start" value={dayCoverClock(gget("dayCover.start", "")) || (gget("dayCover", null) ? "" : DAY_COVER_DEFAULTS.start)} onChange={e => setDayCoverDefault("start", e.target.value)} style={{ ...inp, width: 110 }} /></RuField>
+              <RuField T={T} label="Day cover: default end" hint="after the start, same day - the primary keeps the rest"><input type="time" step="900" data-testid="group-daycover-end" value={dayCoverClock(gget("dayCover.end", "")) || (gget("dayCover", null) ? "" : DAY_COVER_DEFAULTS.end)} onChange={e => setDayCoverDefault("end", e.target.value)} style={{ ...inp, width: 110 }} /></RuField>
+              {dayCoverSetupProblem(group) ? <div data-testid="group-daycover-problem" role="alert" style={{ fontSize: 11.5, color: T.open }}>{dayCoverSetupProblem(group)} - not saved until it is.</div> : <div data-testid="group-daycover-reads" style={{ fontSize: 11.5, color: T.muted }}>A new day cover starts as {dayCoverHoursLabel(dayCoverDefaults(group).start, dayCoverDefaults(group).end)}; the primary keeps {dayCoverPrimaryHours(dayCoverDefaults(group).start, dayCoverDefaults(group).end)}.</div>}
+            </div>
             <div data-testid="rules-weights" data-open={weightsOpen ? "1" : "0"} style={{ marginTop: 6 }}>
               <button data-testid="rules-weights-toggle" type="button" aria-expanded={weightsOpen} onClick={() => setWeightsOpen(o => !o)} style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "transparent", border: "none", padding: "4px 0", cursor: "pointer", fontFamily: font, minHeight: 32 }}>
                 <span aria-hidden="true" style={{ fontSize: 11, color: T.muted, transition: "transform .15s", transform: weightsOpen ? "rotate(90deg)" : "rotate(0deg)", display: "inline-block", width: 10 }}>&#9654;</span>
@@ -13404,7 +13769,7 @@ function RulesEditor({ css, dk, roster, surgeonRules, groupRules, holidayNames, 
               </div>}
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-              <button data-testid="group-save" onClick={() => { const leaks = suContactPaths(group); if (leaks.length) { showToast("Refused: contact-looking data at " + leaks.join(", "), "error"); return; } onSaveGroup(group); setGroupDirty(false); }} disabled={!groupDirty} style={{ ...css.btn(true), padding: "6px 14px", opacity: groupDirty ? 1 : 0.5 }}>Save group rules</button>
+              <button data-testid="group-save" onClick={() => { const leaks = suContactPaths(group); if (leaks.length) { showToast("Refused: contact-looking data at " + leaks.join(", "), "error"); return; } const dcp = dayCoverSetupProblem(group); if (dcp) { showToast("Refused: " + dcp + ".", "error"); return; } onSaveGroup(group); setGroupDirty(false); }} disabled={!groupDirty} style={{ ...css.btn(true), padding: "6px 14px", opacity: groupDirty ? 1 : 0.5 }}>Save group rules</button>
               {groupDirty && <button data-testid="group-revert" onClick={() => { setGroup(suClone(groupRules || {})); setGroupDirty(false); }} style={css.mini(false)}>Revert</button>}
               <button data-testid="group-raw-toggle" onClick={() => { setGroupRaw(JSON.stringify(group, null, 2)); setGroupRawOpen(o => !o); setGroupRawErr(""); }} style={css.mini(groupRawOpen)}>{groupRawOpen ? "Hide JSON" : "Edit group rules as JSON"}</button>
             </div>
@@ -13412,7 +13777,7 @@ function RulesEditor({ css, dk, roster, surgeonRules, groupRules, holidayNames, 
               <div style={{ marginTop: 8 }}>
                 <textarea data-testid="group-raw" value={groupRaw} onChange={e => setGroupRaw(e.target.value)} spellCheck={false} style={{ ...inp, width: "100%", minHeight: 200, fontFamily: mono, fontSize: 11, boxSizing: "border-box" }} />
                 {groupRawErr && <div style={css.errBox}>Not applied: {groupRawErr}</div>}
-                <button data-testid="group-raw-apply" onClick={() => { try { const o = JSON.parse(groupRaw); if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("groupRules must be a JSON object"); const leaks = suContactPaths(o); if (leaks.length) throw new Error("contact-looking data at " + leaks.join(", ")); setGroup(o); setGroupDirty(true); setGroupRawOpen(false); setGroupRawErr(""); } catch (e) { console.warn("Group rules JSON not applied:", e); setGroupRawErr(String(e && e.message || e)); } }} style={{ ...css.btn(true), padding: "5px 12px", marginTop: 6 }}>Apply JSON</button>
+                <button data-testid="group-raw-apply" onClick={() => { try { const o = JSON.parse(groupRaw); if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("groupRules must be a JSON object"); const leaks = suContactPaths(o); if (leaks.length) throw new Error("contact-looking data at " + leaks.join(", ")); const dcp = dayCoverSetupProblem(o); if (dcp) throw new Error(dcp); setGroup(o); setGroupDirty(true); setGroupRawOpen(false); setGroupRawErr(""); } catch (e) { console.warn("Group rules JSON not applied:", e); setGroupRawErr(String(e && e.message || e)); } }} style={{ ...css.btn(true), padding: "5px 12px", marginTop: 6 }}>Apply JSON</button>
               </div>
             )}
           </div>
@@ -13874,7 +14239,7 @@ function EastVacationList({ css, dk, people, reviewState, onReview, busyKey, can
             {conflicts.length === 0 ? "none" : conflicts.map(c => (
               <div key={c.day + c.role}>
                 <button type="button" onClick={() => onEditDay && onEditDay(c.day)} style={{ ...css.mini(false), fontFamily: mono, padding: "1px 6px", marginRight: 6 }}>{c.day}</button>
-                {" "}{c.role} {nameOf(c.surgeonId)}: East vacation ({c.state}){c.trailingEdge ? " starts the next morning" : ""}
+                {" "}{eastVacRoleWord(c.role)} {nameOf(c.surgeonId)}: East vacation ({c.state}){c.trailingEdge ? " starts the next morning" : ""}
               </div>
             ))}
           </div>

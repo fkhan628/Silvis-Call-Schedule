@@ -96,6 +96,11 @@ const TRADE_OFFER_MIGRATION = path.join(ROOT, "sql", "migrations", TRADE_OFFER_F
 // sha256 of the bodies revision y supersedes, frozen as applied: apply_trade (revision m, the 5b file) and trade_update_guard (revision n, the give-kind file)
 const M_APPLY_TRADE_SHA256 = "70a3bbc36f70c41732b278d6eb33ef357c580b6b2a7c60a52e95caf47522eb72";
 const N_UPDATE_GUARD_SHA256 = "71197d76eaba0737041956e138e677f7c42aa06c50636e565b1117c8e833d074";
+// Revision ad (2026-12-03, Faraz 12/3 - Prompt 43, the day cover; report-first, prepared, NOT applied): the newest for time_off_no_call_conflict
+// (until now defined in schema.sql only) and call_pay_logs_guard, and the one file that creates schedule_days_day_cover_guard
+const AD_FILE = "2026-12-03-day-cover.sql";
+// sha256 of the call pay file's call_pay_logs_guard, frozen as applied 2026-09-28 (revision r; live until revision ad's apply)
+const R_PAY_GUARD_SHA256 = "9bc8b7ca47e96e4206f36ecb049e0ca272bb1e22c8caee5de88ce649ead45c84";
 const PROBE = path.join(ROOT, "sql", "probes", "trade-guards-probe.sql");
 const VERIFY = path.join(ROOT, "scripts", "verify-rls.sh");
 
@@ -2677,7 +2682,12 @@ eq(payStmts.filter((st) => /^create or replace function/.test(st)).map((st) => s
 
 step("call pay: schema.sql mirrors every statement of the migration; the six policies read exactly as approved, in order; triggers identical; revision r after q");
 const schemaCode = schema.split("\n").filter((l) => !/^\s*--/.test(l)).join("\n");
-payStmts.forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this call pay statement byte for byte:\n" + st.slice(0, 300)));
+// pin moved deliberately 12/3 (revision ad, Prompt 43 - prepared, NOT applied): schema.sql mirrors the NEWEST migration, so call_pay_logs_guard
+// is revision ad's there (PY002 also lets the day's cover log a call-in; the revision ad block pins it) - the 9/27 statement is frozen by sha256
+// below and every other statement of the call pay file is mirrored byte for byte, as before
+const PAY_SUPERSEDED_BY_AD = (st) => /^create or replace function public\.call_pay_logs_guard\(/.test(st);
+payStmts.filter((st) => !PAY_SUPERSEDED_BY_AD(st)).forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this call pay statement byte for byte:\n" + st.slice(0, 300)));
+eq(payStmts.filter(PAY_SUPERSEDED_BY_AD).length, 1, "the call pay file's ONE statement superseded by revision ad: call_pay_logs_guard;");
 Object.keys(PAY_POLICIES).forEach((pn) => {
   ok(policyText(payMig, pn) === PAY_POLICIES[pn], "the migration's policy " + pn + " must read exactly:\n" + PAY_POLICIES[pn]);
   ok(policyText(schema, pn) === PAY_POLICIES[pn], "schema.sql's policy " + pn + " must read exactly:\n" + PAY_POLICIES[pn]);
@@ -2692,7 +2702,11 @@ ok(schema.indexOf(PAY_POLICIES.call_pay_settings_read) > schema.indexOf("create 
   ok(payMig.indexOf("drop trigger if exists " + tn + " on public.") >= 0, "trigger " + tn + " must be dropped-if-exists first");
 });
 ok(/before insert or update on public\.call_pay_logs\n  for each row execute function public\.call_pay_logs_guard\(\);/.test(schema), "call_pay_logs_guard runs BEFORE INSERT OR UPDATE (never on delete: an orphan row stays deletable)");
-["call_pay_logs_guard", "call_pay_settings_touch"].forEach((fn) => ok(functionText(schema, fn) === functionText(payMig, fn), fn + "(): schema.sql differs from the migration"));
+// pin moved deliberately 12/3 (revision ad): call_pay_logs_guard in schema.sql is revision ad's (its PY002 line also passes the day's cover);
+// the 9/27 body, superseded, is frozen as applied - the pins on payGuard below still read it from the call pay file
+ok(functionText(schema, "call_pay_settings_touch") === functionText(payMig, "call_pay_settings_touch"), "call_pay_settings_touch(): schema.sql differs from the migration");
+eq(crypto.createHash("sha256").update(functionText(payMig, "call_pay_logs_guard") || "").digest("hex"), R_PAY_GUARD_SHA256, "2026-09-27-call-pay.sql call_pay_logs_guard() must stay byte for byte what was applied 2026-09-28 (a change belongs in a NEW migration - revision ad re-creates it);");
+ok(functionText(schema, "call_pay_logs_guard") === functionText(read(path.join(ROOT, "sql", "migrations", AD_FILE)), "call_pay_logs_guard") && functionText(schema, "call_pay_logs_guard") !== functionText(payMig, "call_pay_logs_guard"), "call_pay_logs_guard(): schema.sql carries revision ad's body (sql/migrations/" + AD_FILE + ", the newest touching it) - never the superseded 9/27 one");
 const payGuard = functionText(payMig, "call_pay_logs_guard");
 ok(!/security definer/.test(payGuard), "call_pay_logs_guard must be security invoker (schedule_days is readable by every role)");
 ok(/today_c date := \(now\(\) at time zone 'America\/Chicago'\)::date;/.test(payGuard), "call_pay_logs_guard's today is the Central date");
@@ -2741,7 +2755,8 @@ ok(payBlock.length > 0 && /PY001 PAY_FUTURE/.test(payBlock) && /revoke all/.test
   const rAt = header.search(/^-- Revision 2026-09-27 r \(call pay, sql\/migrations\/2026-09-27-call-pay\.sql, applied 2026-09-28 01:15:26Z after the probe\): /m);
   const qAt = header.search(/^-- Revision 2026-09-25 q /m);
   ok(rAt > 0 && rAt > qAt, "schema.sql's header must record revision 2026-09-27 r (call pay; 'applied 2026-09-28 01:15:26Z after the probe' since the record step, 'report-first, NOT yet applied' before it) after revision q");
-  ok(!/NOT yet applied/.test(payBlock) && !/call pay \(2026-09-27, revision r - report-first, NOT yet applied\)/.test(schema), "schema.sql's call pay comments must read applied since the record step (no 'NOT yet applied' left for revision r)");
+  // widened 12/3 (revision ad, prepared, not applied): the guard's revision ad line names its own file and is counted in the ad block
+  ok(!/NOT yet applied/.test(payBlock.split("\n").filter((bl) => !bl.includes("sql/migrations/" + AD_FILE)).join("\n")) && !/call pay \(2026-09-27, revision r - report-first, NOT yet applied\)/.test(schema), "schema.sql's call pay comments must read applied since the record step (no 'NOT yet applied' left for revision r)");
   const revR = header.slice(rAt).split("\n-- Revision ")[0].split("\n-- Two same-day migrations")[0];
   ok(/PY001/.test(revR) && /not anon-readable|Neither is anon-readable/.test(revR) && /no rate figure/.test(revR) && /reverses the 9\/21/.test(revR), "revision r must name the guards, the anon posture, the absence of rate figures and the 9/21 reversal");
 }
@@ -4798,7 +4813,8 @@ ok(/^alter table public\.push_subscriptions +enable row level security;$/m.test(
   // pin moved deliberately 10/22 (revision z's record step): revision z's three lines read applied 2026-10-22 04:33:15Z, so only revision
   // aa's own lines may still say it; widened 11/17 for revision ac (APP shifts, prepared, not applied): its three lines name its own file
   // pin moved deliberately 11/18 (revision ac's record step): revision ac's three lines read applied 2026-11-18 03:04:10Z - its exclusion is gone
-  ok(schema.includes("\n-- ---------- phone push (Prompt 30, revision w; sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z)\n") && schema.includes("\n-- Prompt 30 (phone push, sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z): the two phone switches on an\n") && schema.includes("\n-- push_subscriptions (Prompt 30, revision w - report-first; applied 2026-10-03 16:30:43Z): own rows only.") && schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql")).length === 0, "schema.sql's push comments (the revision line, the columns, the table block, the policies) read applied 2026-10-03 16:30:43Z (four places); no 'report-first, NOT yet applied' is left but on revision aa's own lines (revision z's record step, 10/22; revision aa prepared 10/21) and revision ab's (prepared 10/25) - revision ac's read applied since its record step (11/18)");
+  // widened 12/3 for revision ad (the day cover, Prompt 43 - prepared, not applied): its four lines name its own file (counted in the ad block)
+  ok(schema.includes("\n-- ---------- phone push (Prompt 30, revision w; sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z)\n") && schema.includes("\n-- Prompt 30 (phone push, sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z): the two phone switches on an\n") && schema.includes("\n-- push_subscriptions (Prompt 30, revision w - report-first; applied 2026-10-03 16:30:43Z): own rows only.") && schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AD_FILE)).length === 0, "schema.sql's push comments (the revision line, the columns, the table block, the policies) read applied 2026-10-03 16:30:43Z (four places); no 'report-first, NOT yet applied' is left but on revision aa's own lines (revision z's record step, 10/22; revision aa prepared 10/21) and revision ab's (prepared 10/25) - revision ac's read applied since its record step (11/18)");
 }
 
 step("Prompt 30: the probe - self-rolling-back, PROBE_SETUP (absent) first, the two column checks next, three throwaway users, random-tagged endpoints, 51 cases each stating its AFTER string in the header, readbacks as postgres");
@@ -5756,9 +5772,10 @@ step("Prompt 31 Part A (A5): docs - SCHEMA-REVIEW.md section (APPLIED 2026-10-19
   {
     // widened 10/25: then revision ab's (locked trades, prepared after aa's record); widened 11/17: then revision ac's (APP shifts and
     // APP vacations, Prompt 35 - prepared after ab's record)
-    const XV_FOLLOWERS = ["## 2026-10-18 - apply_trade writes the receiver's offer (revision y)", "## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:"];
+    // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
+    const XV_FOLLOWERS = ["## 2026-10-18 - apply_trade writes the receiver's offer (revision y)", "## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)"];
     const after = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
-    ok(at > review.indexOf("## 2026-10-03 - phone push:") && after.length <= XV_FOLLOWERS.length && after.every((l, i) => l.startsWith(XV_FOLLOWERS[i])), "the section is the last one after the Prompt 30 record (revision y's, 10/18, then revision z's, 10/20, then revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, alone may follow it): " + after.map((l) => l.slice(0, 60)).join(" | "));
+    ok(at > review.indexOf("## 2026-10-03 - phone push:") && after.length <= XV_FOLLOWERS.length && after.every((l, i) => l.startsWith(XV_FOLLOWERS[i])), "the section is the last one after the Prompt 30 record (revision y's, 10/18, then revision z's, 10/20, then revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, alone may follow it): " + after.map((l) => l.slice(0, 60)).join(" | "));
   }
   // pin moved deliberately 10/19 (the record step): the status reads APPLIED (it read PREPARED - report-first, NOT applied before)
   ok(/^\*\*Status: APPLIED 2026-10-19 22:53:18Z\*\* \(Faraz - `apply-east-vacations\.sh`, which exports `AI_AGENT`[^)]*; the observed lines at the end\)\. Was PREPARED - report-first, NOT applied until then\./m.test(xr) && !/^\*\*Status: PREPARED/m.test(xr) && !/w - phone push - is the last applied/.test(xr), "the status line reads '**Status: APPLIED 2026-10-19 22:53:18Z** (Faraz - `apply-east-vacations.sh`, which exports `AI_AGENT`, ...; the observed lines at the end). Was PREPARED - report-first, NOT applied until then.'");
@@ -6400,8 +6417,9 @@ step("revision y: schema.sql's header revision y line (after x, before the same-
   const yNext = end < 0 ? -1 : review.indexOf("\n## ", end + 1);
   const yNext2 = yNext < 0 ? -1 : review.indexOf("\n## ", yNext + 1);
   // widened 11/17: then revision ac's (APP shifts and APP vacations, Prompt 35 - prepared after ab's record)
-  { const Y_FOLLOWERS = ["## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:"], afterY = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
-    ok(at > review.indexOf("## 2026-10-14 - East vacations:") && afterY.length <= Y_FOLLOWERS.length && afterY.every((l, i) => l.startsWith(Y_FOLLOWERS[i])), "the revision y section is the last one, after Part A's (revision z's, 10/20, then revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, alone may follow it): " + afterY.map((l) => l.slice(0, 60)).join(" | ")); }
+  // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
+  { const Y_FOLLOWERS = ["## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)"], afterY = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+    ok(at > review.indexOf("## 2026-10-14 - East vacations:") && afterY.length <= Y_FOLLOWERS.length && afterY.every((l, i) => l.startsWith(Y_FOLLOWERS[i])), "the revision y section is the last one, after Part A's (revision z's, 10/20, then revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, alone may follow it): " + afterY.map((l) => l.slice(0, 60)).join(" | ")); }
   ok(yr.includes("x - Part A - went first (applied 2026-10-19 22:53:18Z)") && !/x - Part A - is prepared and goes first/.test(yr), "revision y's sentence on the order reads as run: x - Part A - went first (applied 2026-10-19 22:53:18Z)");
   // pin moved deliberately (revision y's record step): the status reads APPLIED with the script, the clone and the order; was PREPARED until then
   ok(/^\*\*Status: APPLIED 2026-10-20 00:41:25Z\*\* \(Faraz - `apply-trade-offer\.sh`, which exports `AI_AGENT`[^)]*; the observed lines at the end\)\. Was PREPARED - report-first, NOT applied until then\.$/m.test(yr) && !/^\*\*Status: PREPARED/m.test(yr), "the status line reads APPLIED 2026-10-20 00:41:25Z (Faraz - apply-trade-offer.sh, which exports AI_AGENT ...; the observed lines at the end). Was PREPARED - report-first, NOT applied until then.");
@@ -6682,7 +6700,8 @@ step("revision z: schema.sql - the header revision z line (after y, before the s
   // widened 10/25: revision ab's two lines (prepared, not applied; they name its own file) are counted in the ab block; widened 11/17:
   // revision ac's three (prepared, not applied; they name its own file) are counted in the ac block
   // pin moved deliberately 11/18 (revision ac's record step): revision ac's three lines read applied 2026-11-18 03:04:10Z - its exclusion is gone
-  const zLines = schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql"));
+  // widened 12/3: revision ad's four lines (the day cover, prepared, not applied; they name its own file) are counted in the ad block
+  const zLines = schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AD_FILE));
   eq(zLines.length, 0, "no schema.sql line says 'report-first, NOT yet applied' but revision aa's two (revision z's record step) and revision ab's (prepared 10/25) - revision ac's three read applied since its record step (11/18);");
   ok(!/push-followups\.sql[^\n]*NOT yet applied/.test(schema), "no schema.sql line says revision z's file is NOT yet applied (the record step)");
   ok(schema.includes("\n-- revision z (phone push follow-ups, sql/migrations/" + Z_FILE + " - report-first; applied 2026-10-22 04:33:15Z): the day-before shift\n") && schema.includes("\n-- ---------- phone push follow-ups (revision z; sql/migrations/" + Z_FILE + " - report-first; applied 2026-10-22 04:33:15Z)\n"), "the column's and the function's block comments read 'report-first; applied 2026-10-22 04:33:15Z' (Prompt 30's form)");
@@ -7105,8 +7124,9 @@ step("revision z: docs - SCHEMA-REVIEW.md's revision z section (followed only by
   const zr = at < 0 ? "" : review.slice(at, end < 0 ? review.length : end);
   const zrFlat = zr.replace(/\s+/g, " ");
   // widened 11/17: then revision ac's (APP shifts and APP vacations, Prompt 35 - prepared after ab's record)
-  { const Z_FOLLOWERS = ["## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:"], afterZ = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
-    ok(at > review.indexOf("## 2026-10-18 - apply_trade writes the receiver's offer (revision y)") && afterZ.length <= Z_FOLLOWERS.length && afterZ.every((l, i) => l.startsWith(Z_FOLLOWERS[i])), "the revision z section is the last one, after revision y's (revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, alone may follow it): " + afterZ.map((l) => l.slice(0, 60)).join(" | ")); }
+  // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
+  { const Z_FOLLOWERS = ["## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)"], afterZ = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+    ok(at > review.indexOf("## 2026-10-18 - apply_trade writes the receiver's offer (revision y)") && afterZ.length <= Z_FOLLOWERS.length && afterZ.every((l, i) => l.startsWith(Z_FOLLOWERS[i])), "the revision z section is the last one, after revision y's (revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, alone may follow it): " + afterZ.map((l) => l.slice(0, 60)).join(" | ")); }
   // pin moved deliberately 10/22 (revision z's record step): the status reads APPLIED with the script, the clone and the order; was PREPARED until then
   ok(/^\*\*Status: APPLIED 2026-10-22 04:33:15Z\*\* \(Faraz - `apply-push-followups\.sh`, its CLI in agent mode \(`AI_AGENT=1`\), from the main clone at `cc4cecc`; the observed lines at the end\)\. Was PREPARED - report-first, NOT applied until then\.$/m.test(zr) && !/^\*\*Status: PREPARED/m.test(zr), "the status line reads APPLIED 2026-10-22 04:33:15Z (Faraz - apply-push-followups.sh, its CLI in agent mode, from the main clone at cc4cecc; the observed lines at the end). Was PREPARED - report-first, NOT applied until then.");
   // review 10/22 (the order as run): D16 ordered the apply, then the client - the client shipped first (2026.10.20b) and fell back until the
@@ -7414,7 +7434,8 @@ step("revision aa: schema.sql mirrors the migration (the reset, its grants and c
   // widened 10/25: revision ab's two lines (prepared, not applied; they name its own file) are counted in the ab block
   // widened 11/17: revision ac's three lines (prepared, not applied; they name its own file) are counted in the ac block
   // pin moved deliberately 11/18 (revision ac's record step): revision ac's three lines read applied 2026-11-18 03:04:10Z - its exclusion is gone
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-25-locked-trade.sql")), [], "no schema.sql line says NOT yet applied since revision aa's record step (its header line and the derived block's line read applied) but revision ab's two (prepared 10/25);");
+  // widened 12/3: revision ad's four lines (the day cover, prepared, not applied; they name its own file) are counted in the ad block
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AD_FILE)), [], "no schema.sql line says NOT yet applied since revision aa's record step (its header line and the derived block's line read applied) but revision ab's two (prepared 10/25);");
   ok(!/east-reset-backstop\.sql[^\n]*NOT yet applied/.test(schema) && (schema.match(/sql\/migrations\/2026-10-21-east-reset-backstop\.sql[^\n]*applied 2026-10-22 04:50:53Z/g) || []).length === 2, "revision aa's two schema.sql lines name its file and read applied 2026-10-22 04:50:53Z");
   // the md5 of each body's prosrc, derived from the files (PGlite read the same; a body edit must fail here until the gate's record moves)
   const bodyMd5 = (s) => { const t = functionText(s, "east_vacation_reset_stale") || "", a = t.indexOf("$$") + 2; return crypto.createHash("md5").update(t.slice(a, t.lastIndexOf("$$"))).digest("hex"); };
@@ -7534,8 +7555,9 @@ step("revision aa: docs - SCHEMA-REVIEW.md's section (APPLIED 2026-10-22 04:50:5
   // moved 10/21, the rebase onto z: the x / y / z "may follow" pins above name aa's); this pin moves only if a section lands after this one
   // widened 10/25: revision ab's section (locked trades, prepared after aa's record) alone may follow it
   // widened 11/17: then revision ac's (APP shifts and APP vacations, Prompt 35 - prepared after ab's record)
-  { const AA_FOLLOWERS = ["## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:"], afterAa = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
-    ok(at > review.indexOf("## 2026-10-20 - phone push follow-ups (revision z)") && afterAa.length <= AA_FOLLOWERS.length && afterAa.every((l, i) => l.startsWith(AA_FOLLOWERS[i])), "the revision aa section is the last one, after revision z's (revision ab's, 10/25, then revision ac's, 11/17, alone may follow it): " + afterAa.map((l) => l.slice(0, 60)).join(" | ")); }
+  // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
+  { const AA_FOLLOWERS = ["## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)"], afterAa = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+    ok(at > review.indexOf("## 2026-10-20 - phone push follow-ups (revision z)") && afterAa.length <= AA_FOLLOWERS.length && afterAa.every((l, i) => l.startsWith(AA_FOLLOWERS[i])), "the revision aa section is the last one, after revision z's (revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, alone may follow it): " + afterAa.map((l) => l.slice(0, 60)).join(" | ")); }
   // pin moved deliberately 10/22 (the record step): the status reads APPLIED with the script, the clone and the order; was PREPARED until then
   ok(/^\*\*Status: APPLIED 2026-10-22 04:50:53Z\*\* \(Faraz - `apply-east-reset-backstop\.sh`, its CLI in agent mode \(`AI_AGENT=1`\), from the main clone at `cc4cecc`; the observed lines at the end\)\. Was PREPARED - report-first, NOT applied until then\.$/m.test(ar) && !/^\*\*Status: PREPARED/m.test(ar), "the status line reads APPLIED 2026-10-22 04:50:53Z (Faraz - apply-east-reset-backstop.sh, its CLI in agent mode, from the main clone at cc4cecc; the observed lines at the end). Was PREPARED - report-first, NOT applied until then.");
   ok(af.includes("Faraz ran it and pasted the log back, and the record step filled the observed lines at the end of this section and added verify-rls section 23. As run, revision z's apply went first (2026-10-22 04:33:15Z) and this one followed about 18 minutes later; z's record step (`32e9f20`) merged before this one.") && !/the record step fills the observed line/.test(ar), "the status paragraph reads as run: the log pasted back, the observed lines filled, section 23 added; z's apply first, its record step merged first");
@@ -8080,7 +8102,8 @@ const AB_OBSERVED_SHA256 = "03d3eb7ae8d83b70ddaa2a27ab7f7deb02017a28c4013f3e0c8e
   ok(read(path.join(ROOT, "docs", "ONBOARDING.md")).includes("Once the other surgeon accepts, the trade is applied at once - on a locked day too, holidays included, but for an East-derived day, which stays the scheduler's (revision ab, applied 2026-10-26; before it a locked day waited for the scheduler's Retry apply)."), "ONBOARDING tells the surgeons an accepted trade is applied at once, a locked day included");
   // widened 11/17 for revision ac's three prepared lines; pin moved back deliberately 11/18 (revision ac's record step): they read applied
   // 2026-11-18 03:04:10Z - no schema.sql line says NOT yet applied
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l)), [], "no schema.sql line says NOT yet applied since revision ab's record step (its header line and its block comment line read applied; revision ac's three since its record step, 11/18);");
+  // widened 12/3 for revision ad's four prepared lines (the day cover; they name its own file and are counted in the ad block)
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AD_FILE)), [], "no schema.sql line says NOT yet applied since revision ab's record step (its header line and its block comment line read applied; revision ac's three since its record step, 11/18);");
   eq((schema.match(/sql\/migrations\/2026-10-25-locked-trade\.sql[^\n]*applied 2026-10-26 03:50:31Z/g) || []).length, 2, "revision ab's two schema.sql lines name its file and read applied 2026-10-26 03:50:31Z;");
   const aaAt = header.search(/^-- Revision 2026-10-21 aa /m), abAt = header.search(/^-- Revision 2026-10-25 ab \(locked trades, sql\/migrations\/2026-10-25-locked-trade\.sql, applied 2026-10-26 03:50:31Z after the probe\): /m);
   ok(aaAt > 0 && abAt > aaAt && abAt < header.indexOf("\n-- Two same-day migrations"), "schema.sql's header records revision 2026-10-25 ab ('applied 2026-10-26 03:50:31Z after the probe') after revision aa and before the same-day rule");
@@ -8523,11 +8546,13 @@ acStmts.filter((st) => !/^notify pgrst/.test(st) && st !== AC_VAC_ENABLE && st !
   const acAt = header.search(/^-- Revision 2026-11-17 ac \(APP shifts and APP vacations, sql\/migrations\/2026-11-17-app-shifts\.sql, applied 2026-11-18 03:04:10Z after the probe\): Faraz 11\/17$/m);
   const abAt = header.search(/^-- Revision 2026-10-25 ab /m);
   ok(abAt > 0 && acAt > abAt && acAt < header.indexOf("\n-- Two same-day migrations"), "schema.sql's header records revision 2026-11-17 ac ('applied 2026-11-18 03:04:10Z after the probe' since the record step) after revision ab and before the same-day rule");
-  const revAc = header.slice(acAt).split("\n-- Two same-day migrations")[0].replace(/\n-- ?/g, " ");
+  // widened 12/3: revision ad's header line (the day cover, prepared) follows ac's, so ac's text ends at the next Revision line too (z's reading)
+  const revAc = header.slice(acAt).split("\n-- Revision ")[0].split("\n-- Two same-day migrations")[0].replace(/\n-- ?/g, " ");
   ok(revAc.includes("app_call_days is EXTENDED, not replaced") && revAc.includes("ONE NEW table app_time_off") && revAc.includes("never anon") && revAc.includes("AP001-AP010") && revAc.includes("AV001-AV008") && revAc.includes("no vacation guard") && revAc.includes("Letter u stays taken by the weekend pair claim; ab was the last applied before it"), "revision ac's header line names the choice, the new table, never anon, both code ranges, no vacation guard and the letters");
   // pins moved deliberately 11/18 (the record step, revision ab's form): revision ac's three lines read applied - no schema.sql line says NOT
   // yet applied any more
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l)), [], "no schema.sql line says NOT yet applied since revision ac's record step (its header line, its block divider and its policy comment read applied);");
+  // widened 12/3 for revision ad's four prepared lines (the day cover; they name its own file and are counted in the ad block)
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AD_FILE)), [], "no schema.sql line says NOT yet applied since revision ac's record step (its header line, its block divider and its policy comment read applied);");
   ok(!/app-shifts\.sql[^\n]*NOT yet applied/.test(schema) && (schema.match(/sql\/migrations\/2026-11-17-app-shifts\.sql[^\n]*applied 2026-11-18 03:04:10Z/g) || []).length === 3 && schema.includes("\n-- app_time_off (Prompt 35, revision ac; sql/migrations/2026-11-17-app-shifts.sql - report-first; applied 2026-11-18 03:04:10Z): every signed-in role reads\n"), "revision ac's three schema.sql lines (the header, the block divider, the policy comment) name its file and read applied 2026-11-18 03:04:10Z;");
 }
 
@@ -8778,7 +8803,10 @@ const AC_OBSERVED_SHA256 = "695c6467734068d9e98e5e070b591dfdd87414f891ac7d4e41d9
   const at = review.indexOf("## 2026-11-17 - APP shifts and APP vacations:"), end = review.indexOf("\n## ", at + 1);
   const sec = at < 0 ? "" : review.slice(at, end < 0 ? review.length : end);
   const flat = sec.replace(/\s+/g, " ");
-  ok(end < 0, "the revision ac section is the last section of SCHEMA-REVIEW.md");
+  // pin moved deliberately 12/3 (revision ad, the day cover - prepared, NOT applied): revision ad's section alone may follow revision ac's;
+  // kept intent: nothing else comes after it (the section's own text still ends at the next heading - its frozen paragraph is unchanged)
+  { const afterAc = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+    ok(afterAc.length <= 1 && afterAc.every((l) => l.startsWith("## 2026-12-03 - the day cover (revision ad)")), "the revision ac section is the last section of SCHEMA-REVIEW.md (revision ad's, 12/3, alone may follow it): " + afterAc.map((l) => l.slice(0, 60)).join(" | ")); }
   // pin moved deliberately 11/18 (the record step, revision ab's form): the status reads APPLIED (it read `**Status: PREPARED - report-first,
   // NOT APPLIED** (revision ac; ...` before); its client sentence holds before and after the client push, the prepared text kept under
   // *As prepared:*
@@ -8860,5 +8888,295 @@ step("revision ac: no apply script in the repo (Faraz 10/1: apply scripts live o
   ok(vr.indexOf("/app-shifts-probe.sql\"") > vr.indexOf('echo "== 25. ') && vr.split("/app-shifts-probe.sql\"").length === 2, "verify-rls.sh runs the APP shifts probe in section 25 only (section 18 names it in its superseded PASS line, never runs it)");
 }
 console.log("- revision ac (2026-11-17): APP shifts and APP vacations - the migration (report-first, applied 2026-11-18 03:04:10Z; the file kept as it ran, sha256-pinned), its mirror, the probe (135 cases), the pre-check, verify-rls section 25 (strict, graded against a faked CLI, the 2026-11-18 live picture replayed) and section 18's superseded arm, the docs (APPLIED 2026-11-18 03:04:10Z)");
+
+/* ------------------------------------------------------------ revision ad (2026-12-03): the day cover - PREPARED, NOT applied */
+// Prompt 43 (Faraz 12/3): one of the six takes the day part of a primary day and the primary keeps the night. The migration is
+// report-first and NOT applied: Faraz's apply script (kept outside the repo) runs it. Its record step moves the pins on the prepared
+// words below (the migration's and the probes' status lines, schema.sql's four "NOT yet applied" lines, SCHEMA-REVIEW's status and
+// observed paragraph, the table rows) and freezes the file as it ran.
+const AD_MIGRATION = path.join(ROOT, "sql", "migrations", AD_FILE);
+const AD_PROBE = path.join(ROOT, "sql", "probes", "day-cover-probe.sql");
+const AD_PRECHECK = path.join(ROOT, "sql", "probes", "day-cover-precheck.sql");
+const AD_HEADING = "## 2026-12-03 - the day cover (revision ad): schedule_days.day_cover_id / day_cover_start / day_cover_end + schedule_days_day_cover_guard, time_off_no_call_conflict and call_pay_logs_guard re-created (Faraz 12/3, Prompt 43; `sql/migrations/" + AD_FILE + "`)";
+// sha256 of time_off_no_call_conflict() as sql/schema.sql held it from 2026-09-22 until revision ad (main at 4719382) - the body the
+// migration replaces and its rollback restores; no migration file ever carried it
+const AD_VAC_BASE_SHA256 = "be0e0b944b359f710f1e1b675e0ec32d18d596306e76509726325b2400e7d3ad";
+// the probe's cases, in the header's order, and the AFTER string each must read (the probe's header and SCHEMA-REVIEW's table carry the
+// same strings; observed offline 12/3 on a scratch Postgres - the section's offline proof)
+const AD_AFTER = {
+  P01: "cols=3 checks=3 guard_trg=yes guard_definer=f",
+  A01: "primary=probe-dc-a backup=probe-dc-b cover=probe-dc-c 07:00-17:00",
+  A02: "ERR 23514 schedule_days_day_cover_shape",
+  A03: "ERR 23514 schedule_days_day_cover_shape",
+  A04: "ERR 23514 schedule_days_day_cover_shape",
+  A05: "ERR 23514 schedule_days_day_cover_shape",
+  A06: "ERR 23514 schedule_days_day_cover_shape",
+  A07: "ERR 23514 schedule_days_day_cover_shape",
+  A08: "ERR 23514 schedule_days_day_cover_shape",
+  A09: "ERR 23514 schedule_days_day_cover_shape",
+  A10: "primary=probe-dc-a backup=probe-dc-b cover=probe-dc-c 07:00-23:59",
+  A11: "primary=probe-dc-a backup=open cover=probe-dc-c 12:30-13:15",
+  B01: "ERR 23514 schedule_days_day_cover_primary",
+  B02: "ERR 23514 schedule_days_day_cover_primary",
+  B03: "ERR 23514 schedule_days_day_cover_primary",
+  B04: "ERR 23514 schedule_days_day_cover_primary",
+  C01: "ERR P0001 DAY_COVER_BACKUP: probe-dc-c is the day cover on 2031-03-06 - a day cover is never also the backup (clear the cover or pick another backup)",
+  C02: "ERR P0001 DAY_COVER_BACKUP: probe-dc-c is the day cover on 2031-03-03 - a day cover is never also the backup (clear the cover or pick another backup)",
+  C03: "primary=probe-dc-a backup=probe-dc-b cover=probe-dc-c 07:00-17:00",
+  G01: "primary=probe-dc-d backup=probe-dc-b cover=none",
+  G02: "primary=probe-dc-d backup=probe-dc-b cover=probe-dc-a 07:00-17:00",
+  G03: "primary=probe-dc-d backup=probe-dc-b cover=none",
+  G04: "primary=probe-dc-c backup=probe-dc-b cover=none",
+  G05: "primary=open backup=probe-dc-b cover=none",
+  G06: "primary=probe-dc-a backup=probe-dc-d cover=probe-dc-c 07:00-17:00",
+  G07: "primary=probe-dc-a backup=probe-dc-b cover=probe-dc-c 08:00-15:30",
+  G08: "primary=probe-dc-a backup=probe-dc-b cover=probe-dc-c 07:00-17:00",
+  G09: "primary=probe-dc-d backup=probe-dc-b cover=probe-dc-c 07:00-18:00",
+  G10: "primary=probe-dc-d backup=probe-dc-c cover=none",
+  G11: "primary=probe-dc-d backup=probe-dc-b cover=none",
+  G12: "primary=probe-dc-a backup=probe-dc-b cover=none",
+  V01: "ERR P0001 ON_CALL_CONFLICT: probe-dc-c is on call 03/24 (day cover), ask the scheduler to change the day cover before entering this vacation",
+  V02: "ok",
+  V03: "ERR P0001 ON_CALL_CONFLICT: probe-dc-a is on call 03/24 (primary), trade those shifts before entering this vacation",
+  V04: "ERR P0001 ON_CALL_CONFLICT: probe-dc-c is on call 03/24 (day cover), 03/26 (backup), trade those shifts (a day cover is changed by the scheduler) before entering this vacation",
+  V05: "ERR P0001 ON_CALL_CONFLICT: probe-dc-b is on call 03/24 (backup), trade those shifts before entering this vacation",
+  V06: "ERR P0001 ON_CALL_CONFLICT: probe-dc-c is on call 03/24 (day cover), ask the scheduler to change the day cover before entering this vacation",
+  V07: "ok",
+  Y01: "ok",
+  Y02: "ok",
+  Y03: "ERR PY002 PAY_NOT_PRIMARY: probe-dc-b is not the primary on 2020-06-02 - call pay is logged for the primary only",
+  Y04: "ERR PY002 PAY_NOT_PRIMARY: probe-dc-c is not the primary on 2020-06-02 - call pay is logged for the primary only",
+  Y05: "rows=1",
+};
+const AD_CASES = Object.keys(AD_AFTER);
+const AD_CHECKS = {
+  schedule_days_day_cover_shape: "check ((day_cover_id is null and day_cover_start is null and day_cover_end is null)\n      or (day_cover_id is not null and day_cover_id <> '' and day_cover_start is not null and day_cover_end is not null\n          and day_cover_start >= time '07:00' and day_cover_start < day_cover_end and day_cover_end < time '24:00'\n          and extract(second from day_cover_start) = 0 and extract(second from day_cover_end) = 0))",
+  schedule_days_day_cover_primary: "check (day_cover_id is null or (primary_id is not null and external_cover is null and day_cover_id <> primary_id))",
+  schedule_days_day_cover_backup: "check (day_cover_id is null or backup_id is null or day_cover_id <> backup_id)",
+};
+const AD_TRIGGER = "create trigger schedule_days_day_cover_guard_trg\n  before insert or update on public.schedule_days\n  for each row execute function public.schedule_days_day_cover_guard();";
+const AD_ROLLBACK = [
+  "drop trigger if exists schedule_days_day_cover_guard_trg on public.schedule_days;",
+  "drop function if exists public.schedule_days_day_cover_guard();",
+  "alter table public.schedule_days drop constraint if exists schedule_days_day_cover_backup;",
+  "alter table public.schedule_days drop constraint if exists schedule_days_day_cover_primary;",
+  "alter table public.schedule_days drop constraint if exists schedule_days_day_cover_shape;",
+  "alter table public.schedule_days drop column if exists day_cover_end, drop column if exists day_cover_start, drop column if exists day_cover_id;",
+  "notify pgrst, 'reload schema';",
+];
+const adMig = read(AD_MIGRATION), adProbe = read(AD_PROBE), adPre = read(AD_PRECHECK);
+const adBody = (t) => (t || "").slice((t || "").indexOf("$$") + 2, (t || "").lastIndexOf("$$"));
+// md5 as the pre-check reads a body (md5(prosrc)), and its _ws reading (every run of whitespace one space, the ends trimmed)
+const adMd5 = (t) => crypto.createHash("md5").update(adBody(t)).digest("hex");
+const adMd5Ws = (t) => crypto.createHash("md5").update(adBody(t).replace(/\s+/g, " ").trim()).digest("hex");
+const adGuard = functionText(adMig, "schedule_days_day_cover_guard"), adVac = functionText(adMig, "time_off_no_call_conflict"), adPay = functionText(adMig, "call_pay_logs_guard");
+let adVacOld = "", adPayOld = "";
+
+step("revision ad: migration 2026-12-03-day-cover.sql - LF / ASCII, REPORT-FIRST, NOT APPLIED; three columns, three checks, ONE new trigger function and its trigger, time_off_no_call_conflict and call_pay_logs_guard re-created, three column comments, the reload - nothing else; every statement but the reload byte-identical in schema.sql");
+{
+  ok(!/\r/.test(adMig) && !/[^\x00-\x7f]/.test(adMig), "the day cover migration must be LF and ASCII");
+  ok(migFiles.includes(AD_FILE) && !PREPARED_NOT_MIRRORED.includes(AD_FILE), "sql/migrations/" + AD_FILE + " is a mirrored migration (not exempt)");
+  eq([newest.schedule_days_day_cover_guard, newest.time_off_no_call_conflict, newest.call_pay_logs_guard], [AD_FILE, AD_FILE, AD_FILE], "revision ad is the newest migration touching its three functions (schema.sql mirrors their bodies from it);");
+  const hdr = adMig.slice(0, adMig.indexOf("\n-- (1) the three columns")), hdrFlat = hdr.replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
+  ok(hdr.length > 0 && /^-- REPORT-FIRST, NOT APPLIED \(CLAUDE\.md: /m.test(hdr) && !/^-- APPLIED 20/m.test(adMig) && !/^-- supersedes:/m.test(adMig) && !/^-- PREPARED FOLLOW-UP/m.test(adMig), "the header reads REPORT-FIRST, NOT APPLIED (its record step turns the line); no supersedes line, not a NOT-MIRRORED follow-up");
+  ["(revision ad): the day cover (Faraz 12/3, Prompt 43:", "The decisions (Faraz 12/3): who covers the day part is one of the six - a roster id, checked like any primary pick, never a free-text name.", "Counting: half each - the day counts 0.5 to the primary and 0.5 to the day cover, in Totals and in call pay.", "Hours: 7a-5p by default, editable on each day; the primary keeps the rest of the 07:00 -> 07:00 shift.", "The choice (least new machinery): three nullable columns on schedule_days, not a new table.", "no name, no contact data, no reason", "a cover goes with the primary it was arranged for", "DAY_COVER_BACKUP (P0001)", "The day BEFORE the range stays a primary-only block", "PY002 also lets the day's COVER log a call-in", "apply_trade and claim_open_slot are untouched (the guard answers for them)", "Who it binds.", "Blast radius.", "The push and the apply can go in either order", "supabase db query --linked --workdir <dir> -f <abs>/sql/migrations/" + AD_FILE, "apply-day-cover.sh --dry-run", "(the script lives OUTSIDE the repo)", "The CLI's -f runs the file as ONE implicit transaction; a failure anywhere changes nothing.", "cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old", "cols=3 checks=3 guard_fn=yes guard_trg=yes vac_fn=new pay_fn=new", "Re-running: idempotent", "Rolling back (every cover is lost - export them first:", "the two functions FIRST, or every vacation entry and call-in fails on the missing column", "rollback-day-cover.sql"].forEach((t) => ok(hdrFlat.includes(t), "the day cover migration's header must carry: " + t));
+  { let at = -1; AD_ROLLBACK.forEach((l) => { const i = hdr.indexOf("\n--   " + l + "\n", at + 1); ok(i > at, "the header's rollback lists, in order: " + l); at = i; }); }
+  const st = payStatements(adMig);
+  eq(st.map((s) => s.split("\n")[0].replace(/\s+/g, " ")), [
+    "alter table public.schedule_days add column if not exists day_cover_id text;",
+    "alter table public.schedule_days add column if not exists day_cover_start time;",
+    "alter table public.schedule_days add column if not exists day_cover_end time;",
+    "alter table public.schedule_days drop constraint if exists schedule_days_day_cover_shape;",
+    "alter table public.schedule_days add constraint schedule_days_day_cover_shape",
+    "alter table public.schedule_days drop constraint if exists schedule_days_day_cover_primary;",
+    "alter table public.schedule_days add constraint schedule_days_day_cover_primary",
+    "alter table public.schedule_days drop constraint if exists schedule_days_day_cover_backup;",
+    "alter table public.schedule_days add constraint schedule_days_day_cover_backup",
+    "create or replace function public.schedule_days_day_cover_guard() returns trigger",
+    "drop trigger if exists schedule_days_day_cover_guard_trg on public.schedule_days;",
+    "create trigger schedule_days_day_cover_guard_trg",
+    "create or replace function public.time_off_no_call_conflict() returns trigger",
+    "create or replace function public.call_pay_logs_guard() returns trigger",
+    "comment on column public.schedule_days.day_cover_id is 'Revision ad (Prompt 43, Faraz 12/3): the roster id of the surgeon who takes the DAY part of this day''s primary shift (null = no cover). Never the day''s primary or backup, and cleared when the primary changes (schedule_days_day_cover_guard). The day counts half to each of the two.';",
+    "comment on column public.schedule_days.day_cover_start is 'Revision ad: when the day cover starts, on the day''s own clock (07:00 or later - null without a cover).';",
+    "comment on column public.schedule_days.day_cover_end is 'Revision ad: when the day cover ends, the same day, after it starts and before midnight (null without a cover). The primary keeps the rest of the 07:00 to 07:00 shift.';",
+    "notify pgrst, 'reload schema';",
+  ], "the day cover migration's statements, in order (nothing else: no policy, grant, index, row or other function);");
+  Object.keys(AD_CHECKS).forEach((cn) => {
+    const add = "alter table public.schedule_days add constraint " + cn + "\n  " + AD_CHECKS[cn] + ";";
+    ok(st.includes(add) && st.indexOf("alter table public.schedule_days drop constraint if exists " + cn + ";") === st.indexOf(add) - 1, "the check " + cn + " reads exactly as decided and is dropped-if-exists right before it is added (a re-run changes nothing)");
+  });
+  ok(st.includes(AD_TRIGGER) && st.indexOf("drop trigger if exists schedule_days_day_cover_guard_trg on public.schedule_days;") === st.indexOf(AD_TRIGGER) - 1, "the guard's trigger: BEFORE INSERT OR UPDATE, FOR EACH ROW, dropped-if-exists first");
+  st.filter((s) => s !== "notify pgrst, 'reload schema';").forEach((s) => ok(schemaCode.indexOf(s) >= 0, "schema.sql does not mirror this day cover statement byte for byte:\n" + s.slice(0, 300)));
+  ok(/\nnotify pgrst, 'reload schema';\n$/.test(adMig), "the migration ends with the PostgREST schema-cache reload (the columns reach the REST API at once)");
+  ok(!/'s[0-9]+'/.test(st.join("\n")), "the migration names no roster id (who covers which day is data the scheduler sets)");
+}
+
+step("revision ad: the guard (a cover goes with its primary - cleared when primary_id moves unless the same write changes the cover; then DAY_COVER_BACKUP, P0001; reads NEW and OLD only), time_off_no_call_conflict = the 9/22 body plus the day cover (five edits, nothing else), call_pay_logs_guard = the 9/27 body but PY002");
+{
+  ok(adGuard && adVac && adPay, "the migration creates schedule_days_day_cover_guard, time_off_no_call_conflict and call_pay_logs_guard");
+  ok(adGuard.startsWith("create or replace function public.schedule_days_day_cover_guard() returns trigger\nlanguage plpgsql security invoker set search_path = public as $$\nbegin\n"), "the guard: plpgsql, security invoker, search_path pinned, no declarations");
+  ok(adGuard.includes("\n  if tg_op = 'UPDATE'\n     and old.day_cover_id is not null\n     and new.primary_id is distinct from old.primary_id\n     and new.day_cover_id is not distinct from old.day_cover_id\n     and new.day_cover_start is not distinct from old.day_cover_start\n     and new.day_cover_end is not distinct from old.day_cover_end then\n    new.day_cover_id := null;\n    new.day_cover_start := null;\n    new.day_cover_end := null;\n  end if;\n"), "the guard clears the three columns when an UPDATE moves primary_id on a covered row and leaves the cover as it found it (a write that changes the cover stands)");
+  ok(adGuard.endsWith("\n  if new.day_cover_id is not null and new.backup_id is not null and new.day_cover_id = new.backup_id then\n    raise exception 'DAY_COVER_BACKUP: % is the day cover on % - a day cover is never also the backup (clear the cover or pick another backup)', new.day_cover_id, new.day\n      using errcode = 'P0001';\n  end if;\n  return new;\nend $$;") && adGuard.indexOf("new.day_cover_id := null;") < adGuard.indexOf("raise exception 'DAY_COVER_BACKUP"), "the guard refuses a cover that is the row's backup AFTER the clear (a primary moved to someone else with the old cover made the backup passes), with DAY_COVER_BACKUP / P0001");
+  ok(!/\b(select|insert|update|delete|perform|execute|from)\b/i.test(adGuard.split("\n").filter((l) => !/^\s*--/.test(l)).join("\n").replace("tg_op = 'UPDATE'", "").replace("is distinct from", "").replace(/is not distinct from/g, "")), "the guard reads NEW and OLD only (no table, no dynamic SQL)");
+  // time_off_no_call_conflict: revision ad's body with its five edits undone IS the body schema.sql held since 2026-09-22
+  const once = (t, from, to, what) => { ok(t.split(from).length === 2, "revision ad's time_off_no_call_conflict / call_pay_logs_guard: expected exactly one " + what); return t.split(from).join(to); };
+  let old = adVac || "";
+  old = once(old, "declare\n  conflicts text;\n  covers    integer;\n  total     integer;\nbegin\n", "declare conflicts text;\nbegin\n", "declare block (conflicts, covers, total)");
+  old = once(old, "  -- The range itself blocks both roles and (revision ad) a day the person covers. The day BEFORE the range blocks\n  -- PRIMARY only: that shift ends 07:00 on the first vacation day (trailing edge, groupRules.dayBeforeRules) - a day\n  -- cover ends the same day, by midnight.\n", "  -- The range itself blocks both roles. The day BEFORE the range blocks PRIMARY only: that\n  -- shift ends 07:00 on the first vacation day (trailing edge, groupRules.dayBeforeRules).\n", "comment (the range, the day before)");
+  old = once(old, "case when primary_id = new.person_id then 'primary' when backup_id = new.person_id then 'backup' else 'day cover' end || ')', ', ' order by day),\n         count(*) filter (where primary_id is distinct from new.person_id and backup_id is distinct from new.person_id),\n         count(*)\n    into conflicts, covers, total\n", "case when primary_id = new.person_id then 'primary' else 'backup' end || ')', ', ' order by day)\n    into conflicts\n", "select list (the role words and the two counts)");
+  old = once(old, "          and (primary_id = new.person_id or backup_id = new.person_id or day_cover_id = new.person_id))\n", "          and (primary_id = new.person_id or backup_id = new.person_id))\n", "range predicate (primary, backup or day cover)");
+  old = once(old, "is on call %; % before entering this vacation', new.person_id, conflicts,\n      case when covers = 0 then 'trade those shifts'\n           when covers = total then 'ask the scheduler to change the day cover'\n           else 'trade those shifts (a day cover is changed by the scheduler)' end\n      using errcode = 'P0001';", "is on call %; trade those shifts before entering this vacation', new.person_id, conflicts\n      using errcode = 'P0001';", "raise (the advice by what the conflicts are)");
+  eq(crypto.createHash("sha256").update(old).digest("hex"), AD_VAC_BASE_SHA256, "revision ad's time_off_no_call_conflict with its five edits undone must be the body schema.sql held since 2026-09-22 (sha256);");
+  adVacOld = old;
+  ok((adVac || "").includes("\n      or (day = new.start_date - 1 and primary_id = new.person_id);\n"), "the day BEFORE the range stays a primary-only block (a day cover ends the same day)");
+  // call_pay_logs_guard: revision ad's body with its PY002 edit undone IS the 9/27 file's body
+  adPayOld = once(adPay || "", "  -- revision ad: the day's cover holds half the primary day - his call-ins are logged like the primary's\n  if not exists (select 1 from public.schedule_days d where d.day = new.day and (d.primary_id = new.person_id or d.day_cover_id = new.person_id)) then\n", "  if not exists (select 1 from public.schedule_days d where d.day = new.day and d.primary_id = new.person_id) then\n", "PY002 test (the primary or the day cover)");
+  ok(adPayOld === functionText(payMig, "call_pay_logs_guard"), "revision ad's call_pay_logs_guard with its PY002 edit undone must be the 9/27 file's body byte for byte (the PY002 words unchanged)");
+  ok(functionText(schema, "time_off_no_call_conflict") === adVac && functionText(schema, "schedule_days_day_cover_guard") === adGuard && functionText(schema, "call_pay_logs_guard") === adPay, "schema.sql carries revision ad's three bodies byte for byte");
+  eq((schema.match(/create or replace function public\.(schedule_days_day_cover_guard|time_off_no_call_conflict|call_pay_logs_guard)\(/g) || []).length, 3, "schema.sql defines each of the three functions exactly once;");
+  eq((schema.match(/create trigger schedule_days_day_cover_guard_trg\n/g) || []).length, 1, "schema.sql creates the guard's trigger exactly once;");
+}
+
+step("revision ad: the probe - LF / ASCII, self-rolling-back (ONE batch; the last statement raises PROBE_RESULTS), PROBE_SETUP before any fixture (not applied, the collision guard, an earlier run's rows), four ids on no roster, no signed-in user, 43 cases each stating its AFTER string in the header and recorded by the code; the pre-check - ONE read-only SELECT that runs before and after the apply");
+{
+  ok(!/\r/.test(adProbe) && !/[^\x00-\x7f]/.test(adProbe) && !/\r/.test(adPre) && !/[^\x00-\x7f]/.test(adPre), "the day cover probe and pre-check must be LF and ASCII");
+  const ph = adProbe.slice(0, adProbe.indexOf("create temp table probe_results (k text, v text);")), code = adProbe.slice(ph.length);
+  const phFlat = ph.replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
+  ok(ph.length > 0 && phFlat.includes("sql/migrations/" + AD_FILE + ", revision ad, REPORT-FIRST, NOT APPLIED") && phFlat.includes("WITHOUT PERSISTING ANYTHING") && phFlat.includes("supabase db query --linked --workdir <dir> -f <abs>/sql/probes/day-cover-probe.sql") && phFlat.includes("BEFORE the migration the first block raises 'PROBE_SETUP: schedule_days.day_cover_id is absent ...'"), "the probe header: the migration it grades (report-first, NOT applied), nothing persisted, the CLI line, the BEFORE reading");
+  eq(AD_CASES.length, 43, "the day cover probe has 43 cases;");
+  eq(Array.from(ph.matchAll(/^--   ([A-Z]\d\d) /gm)).map((m) => m[1]), AD_CASES, "the probe header lists exactly the cases, in order;");
+  const phLines = ph.split("\n");
+  AD_CASES.forEach((k) => {
+    const i = phLines.findIndex((l) => l.startsWith("--   " + k + " "));
+    ok(i >= 0 && (phLines[i].includes(" " + AD_AFTER[k]) || (phLines[i + 1] || "").replace(/^--\s+/, "").startsWith(AD_AFTER[k])), "the probe header states case " + k + "'s AFTER string: " + AD_AFTER[k]);
+  });
+  eq(Array.from(new Set(Array.from(code.matchAll(/\('([A-Z]\d\d)',/g)).map((m) => m[1]))).sort(), AD_CASES.slice().sort(), "the probe's code records exactly the header's cases;");
+  { const tried = Array.from(code.matchAll(/pg_temp\.dc_try\('([A-Z]\d\d)',/g)).map((m) => m[1]); eq(tried.length, new Set(tried).size, "no case is run twice through dc_try;"); }
+  ok(/\ndo \$\$ declare msg text; begin\n  select string_agg\(k \|\| '=' \|\| v, ';' order by k\) into msg from probe_results;\n  raise exception 'PROBE_RESULTS %;END', coalesce\(msg, '\(no results\)'\);\nend \$\$;\n$/.test(adProbe), "the probe's LAST statement raises PROBE_RESULTS ...;END - the batch's one transaction rolls back");
+  ok(!/^\s*(commit|rollback|begin|start transaction|savepoint)\s*;/im.test(code) && !/\bset\s+(local\s+)?role\b/i.test(code) && !/\bauth\.users\b/.test(code), "no transaction control, no role switch and no throwaway user in the probe (it runs as postgres with no signed-in user)");
+  const setups = Array.from(code.matchAll(/raise exception 'PROBE_SETUP: ([^']*)'/g)), firstWrite = code.search(/insert into public\.|update public\.|delete from public\./);
+  ok(setups.length === 3 && firstWrite > 0 && setups.every((m) => m.index < firstWrite), "three PROBE_SETUP refusals, all before the first write to a public table");
+  eq(setups.map((m) => m[1]), ["schedule_days.day_cover_id is absent - sql/migrations/" + AD_FILE + " is not applied", "live rows already sit in 2031-03 or 2020-06 (schedule_days / time_off / call_pay_logs) - the probe fixtures would collide", "rows of an earlier probe run are still there (probe-dc-* ids) - clean them up first"], "the PROBE_SETUP refusals: not applied, the collision guard, an earlier run's rows;");
+  ok(code.includes("perform set_config('request.jwt.claims', '{}', true);") && !/'s[0-9]+'/.test(code) && Array.from(code.matchAll(/'(20\d\d-\d\d)-\d\d'/g)).every((m) => m[1] === "2031-03" || m[1] === "2020-06"), "the fixtures: no signed-in user, no roster id, days in 2031-03 and 2020-06 only");
+  // the pre-check
+  const preHdr = adPre.slice(0, adPre.indexOf("\nwith objects as (")), preFlat = preHdr.replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
+  const preStmts = payStatements(adPre);
+  ok(preStmts.length === 1 && /^with objects as \(/.test(preStmts[0]) && /\norder by ord, role;$/.test(preStmts[0]), "the pre-check is ONE statement: a WITH ... SELECT ordered by ord, role");
+  ok(!/\b(insert|update|delete|create|alter|drop|grant|revoke|truncate|notify|lock|perform|set_config|nextval|setval|pg_advisory\w*)\b/i.test(preStmts[0].replace(/'(?:[^']|'')*'/g, "''")), "the pre-check writes, locks and changes nothing (string literals aside)");
+  ok(preFlat.includes("READ-ONLY: one SELECT, nothing is written, locked or changed") && preFlat.includes("sql/migrations/" + AD_FILE + ", REPORT-FIRST, NOT APPLIED") && preFlat.includes("supabase db query --linked --workdir <dir> -o json -f <abs>/sql/probes/day-cover-precheck.sql"), "the pre-check header: read-only, the migration it gates (report-first, NOT applied), the CLI line");
+  ["1 objects", "2 bodies", "3 triggers", "4 facts", "5 leftovers"].forEach((r) => ok(new RegExp("^--   " + r + " ", "m").test(preHdr), "the pre-check header documents row " + r));
+  ok(preFlat.includes("Before the apply it reads cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old, after it cols=3 checks=3 guard_fn=yes guard_trg=yes vac_fn=new pay_fn=new"), "the pre-check header states the gate before and after the apply");
+  ok(adPre.includes("to_jsonb(d) ->> 'day_cover_id' as cover_id") && !/\b[a-z]\.day_cover_(id|start|end)\b/.test(preStmts[0]), "the pre-check reads the three columns through to_jsonb(row) only (the same statement runs before the apply)");
+  eq((adPre.match(/md5\(p\.prosrc\)/g) || []).length, 3, "the pre-check reads the exact md5 of the three bodies;");
+  eq((adPre.match(/md5\(btrim\(regexp_replace\(p\.prosrc, '\\s\+', ' ', 'g'\)\)\)/g) || []).length, 3, "the pre-check reads the whitespace-normalized md5 of the three bodies (a body pasted with other line endings is not a stop);");
+  ok(!/@|\bemail\b|\bphone\b|display_name|\bnote\b\s*(,|from|as)/i.test(preStmts[0]), "the pre-check selects no name, contact or note column");
+}
+
+step("revision ad: schema.sql - the header's revision ad line after ac's (before the same-day rule), the schedule_days block right after the table's indexes, FOUR lines that say report-first, NOT yet applied (each naming the file); docs - SCHEMA-REVIEW.md's section (PREPARED, the last one: the objects, the choice, the statements verbatim, the refusals, the gate rows with the md5s derived from the files, the probe table = the header's cases, the offline proof, the apply order, the rollback = the header's), tables (a)");
+{
+  const adAt = header.search(/^-- Revision 2026-12-03 ad \(the day cover, sql\/migrations\/2026-12-03-day-cover\.sql, report-first, NOT yet applied\): Faraz 12\/3 \(Prompt 43\) - /m);
+  ok(adAt > header.search(/^-- Revision 2026-11-17 ac /m) && header.search(/^-- Revision 2026-11-17 ac /m) > 0 && adAt < header.indexOf("\n-- Two same-day migrations"), "schema.sql's header records revision ad after ac, before the same-day rule");
+  const adHdr = header.slice(adAt).split("\n-- Two same-day migrations")[0].replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
+  ["day_cover_id", "schedule_days_day_cover_guard", "DAY_COVER_BACKUP", "time_off_no_call_conflict", "call_pay_logs_guard", "Letter u stays taken by the weekend pair claim; ac was the last applied before it (2026-11-18 03:04:10Z; independent - either order)."].forEach((t) => ok(adHdr.includes(t), "schema.sql's revision ad header line names: " + t));
+  const notYet = schema.split("\n").filter((l) => /NOT yet applied/.test(l));
+  eq(notYet.length, 4, "schema.sql says NOT yet applied on exactly four lines - revision ad's (the header line, the schedule_days block's divider, the two function comments);");
+  ok(notYet.every((l) => l.includes("sql/migrations/" + AD_FILE) && /report-first, NOT yet applied/.test(l)), "each of the four lines names sql/migrations/" + AD_FILE + " (the earlier revisions' pins skip them by that name)");
+  const divider = "\n-- ---------- the day cover (Prompt 43, revision ad; sql/migrations/" + AD_FILE + " - report-first, NOT yet applied)\n";
+  const divAt = schema.indexOf(divider), colAt = schema.indexOf("\nalter table public.schedule_days add column if not exists day_cover_id    text;\n");
+  ok(divAt > schema.indexOf("create index if not exists schedule_days_backup_idx") && colAt > divAt && colAt < schema.indexOf("create or replace function public.time_off_no_call_conflict()") && schema.indexOf(AD_TRIGGER) > colAt && schema.indexOf(AD_TRIGGER) < schema.indexOf("create or replace function public.time_off_no_call_conflict()"), "schema.sql: the day cover block follows schedule_days' indexes (columns, checks, guard, trigger - before time_off's trigger function)");
+  ok(schema.includes("\n-- Revision ad (the day cover, sql/migrations/" + AD_FILE + " - report-first, NOT yet applied): a day the person COVERS blocks the vacation too\n") && schema.includes("\n-- revision ad (the day cover, sql/migrations/" + AD_FILE + " - report-first, NOT yet applied): PY002 also lets the day's COVER log a call-in -\n"), "schema.sql: the two re-created functions carry their revision ad comment line");
+  // SCHEMA-REVIEW.md
+  ok(review.includes("\n" + AD_HEADING + "\n"), "SCHEMA-REVIEW.md lacks the '## 2026-12-03 - the day cover (revision ad): ...' section");
+  const at = review.indexOf(AD_HEADING), end = review.indexOf("\n## ", at + 1);
+  const sec = at < 0 ? "" : review.slice(at, end < 0 ? review.length : end), flat = sec.replace(/\s+/g, " ");
+  ok(at > review.indexOf("## 2026-11-17 - APP shifts and APP vacations:") && end < 0, "the revision ad section is the last section of SCHEMA-REVIEW.md, after revision ac's");
+  ok(flat.includes("**Status: PREPARED - report-first, NOT APPLIED** (revision ad; u stays reserved for the weekend pair claim; ac was the last letter applied, 2026-11-18 03:04:10Z). Nothing in the repo applies it: Faraz's apply script `apply-day-cover.sh` (kept outside the repo) runs it") && !/\*\*Status: APPLIED/.test(sec), "the section's status reads PREPARED - report-first, NOT APPLIED (the record step turns it)");
+  ok(flat.includes("**The decisions (Faraz 12/3):** who covers the day part is one of the six - a roster id, checked like any primary pick, never a free-text name; the day counts half each - 0.5 to the primary and 0.5 to the day cover, in Totals and in call pay; the hours are 7a-5p by default and editable on each day"), "the section states the decisions");
+  ok(flat.includes("**The choice: three nullable columns on schedule_days, not a new table**") && flat.includes("**The cover goes with the primary it was arranged for:**") && flat.includes("**The cover is never the day's backup**") && flat.includes("**The push and the apply can go in either order:**"), "the section states the choice, the two rules of the guard and the either-order blast radius");
+  ["| `schedule_days` |", "| `schedule_days_day_cover_shape` |", "| `schedule_days_day_cover_primary` |", "| `schedule_days_day_cover_backup` |", "| `schedule_days_day_cover_guard()` + `schedule_days_day_cover_guard_trg` |", "| `time_off_no_call_conflict()` |", "| `call_pay_logs_guard()` |", "| `apply_trade`, `claim_open_slot`, `time_off_vacation_guard` and its trigger, every policy, grant, index and row, every other function | - | **unchanged**", "| PostgREST schema cache |"].forEach((r) => ok(sec.includes("\n" + r), "the section's object table has the row: " + r));
+  { const a = adMig.indexOf("\nalter table public.schedule_days add column if not exists day_cover_id    text;") + 1, tail = "  " + AD_CHECKS.schedule_days_day_cover_backup + ";", b = adMig.indexOf(tail, a);
+    ok(a > 0 && b > a && sec.includes("```sql\n" + adMig.slice(a, b + tail.length) + "\n" + adGuard + "\ndrop trigger if exists schedule_days_day_cover_guard_trg on public.schedule_days;\n" + AD_TRIGGER + "\n```"), "the section carries the columns, the checks, the guard and its trigger verbatim"); }
+  ["| `P0001` | `DAY_COVER_BACKUP: <id> is the day cover on <day> - a day cover is never also the backup (clear the cover or pick another backup)` |", "| `23514` | `schedule_days_day_cover_shape` |", "| `23514` | `schedule_days_day_cover_primary` |", "| `23514` | `schedule_days_day_cover_backup` |", "| `P0001` | `ON_CALL_CONFLICT: <id> is on call <MM/DD (primary / backup / day cover), ...>; <advice> before entering this vacation` |", "| `PY002` | `PAY_NOT_PRIMARY: <id> is not the primary on <day> - call pay is logged for the primary only` (unchanged words) |"].forEach((r) => ok(sec.includes("\n" + r), "the section's refusal table has the row: " + r));
+  // the gate rows: the md5s are derived from the files (the bodies the migration replaces, and its own three)
+  const rowBefore = "guard=none vac=" + adMd5(adVacOld) + " pay=" + adMd5(adPayOld) + " guard_ws=none vac_ws=" + adMd5Ws(adVacOld) + " pay_ws=" + adMd5Ws(adPayOld);
+  const rowAfter = "guard=" + adMd5(adGuard) + " vac=" + adMd5(adVac) + " pay=" + adMd5(adPay) + " guard_ws=" + adMd5Ws(adGuard) + " vac_ws=" + adMd5Ws(adVac) + " pay_ws=" + adMd5Ws(adPay);
+  ok(sec.includes("\n| before | 1 objects | `cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old` |\n") && sec.includes("\n| after | 1 objects | `cols=3 checks=3 guard_fn=yes guard_trg=yes vac_fn=new pay_fn=new` |\n"), "the section's gate rows (row 1 before and after)");
+  ok(sec.includes("\n| before | 2 bodies | `" + rowBefore + "` - the script stops unless `vac_ws` and `pay_ws` read these"), "the section's BEFORE bodies row carries the md5s of the two bodies the migration replaces, derived from the files: " + rowBefore);
+  ok(sec.includes("\n| after | 2 bodies | `" + rowAfter + "` (the migration file's three bodies, exact) |\n"), "the section's AFTER bodies row carries the md5s of the migration's three bodies, derived from the file: " + rowAfter);
+  ok(sec.includes("\n| before | 3 triggers | `schedule_days=(none) time_off=time_off_no_call_conflict_trg,time_off_vacation_guard_trg` |\n") && sec.includes("\n| after | 3 triggers | `schedule_days=schedule_days_day_cover_guard_trg time_off=time_off_no_call_conflict_trg,time_off_vacation_guard_trg` |\n") && sec.includes("\n| both, and after every probe run | 5 leftovers | `schedule_days=0 time_off=0 call_pay_logs=0` |\n"), "the section's trigger rows and the leftover row");
+  eq(Array.from(sec.matchAll(/^\| ([A-Z]\d\d) \| /gm)).map((m) => m[1]), AD_CASES, "the section's probe table lists exactly the probe's cases, in order;");
+  AD_CASES.forEach((k) => ok(new RegExp("^\\| " + k + " \\| [^\\n|]+ \\| `" + apEsc(AD_AFTER[k]) + "` \\|$", "m").test(sec), "the section's probe table lists case " + k + " with its AFTER string"));
+  ok(flat.includes("**What could break, and the offline proof**") && flat.includes("Probe AFTER: all " + AD_CASES.length + " cases as its header lists; leftovers `0 0 0`.") && flat.includes("vacation guard (20 cases), call pay (52), trade guards (34), claim_open_slot (15), trade offer (32), locked trade (18), no-primary days (43), coordinator (33), East vacations (56)") && flat.includes("(9 of 9 as expected)") && flat.includes("Not proved offline: PostgREST's schema-cache reload"), "the section records the offline proof: the probe's cases, the nine existing probes unchanged, the two functions over covered days, and what it does not prove");
+  ["1. Pre-check BEFORE (`sql/probes/day-cover-precheck.sql`, read-only)", "2. The probe BEFORE: `PROBE_SETUP: schedule_days.day_cover_id is absent - sql/migrations/" + AD_FILE + " is not applied`.", "3. The migration: `supabase db query --linked --workdir <dir> -f <abs>/sql/migrations/" + AD_FILE + "` - ONE implicit transaction; a failure anywhere changes nothing.", "4. Pre-check AFTER:", "5. The probe AFTER: all " + AD_CASES.length + " cases as the table above; then the pre-check's row 5 again - `0 0 0`.", "6. The REST read-back, anon:", "7. The record step, ONE commit:", "8. The client push, on Faraz's go - before or after steps 1-7 (either order, Blast radius above)."].forEach((t) => ok(flat.includes(t), "the section's apply order carries: " + t));
+  ok(flat.includes("**One command (Faraz):** his apply script `apply-day-cover.sh`, kept OUTSIDE the repo") && flat.includes("first with `--dry-run` (steps 1-2 only, nothing applied)") && flat.includes("asks for `APPLY` in capitals before step 3") && flat.includes("PASTE THIS BACK TO CLAUDE CODE") && flat.includes("It holds no secret and exports `AI_AGENT=1` for the CLI."), "the section names the one command (outside the repo), its dry run, the APPLY prompt and the paste-back block");
+  ok(sec.includes("```sql\n" + AD_ROLLBACK.join("\n") + "\n```") && flat.includes("The two functions FIRST, or every vacation entry and call-in fails on the missing column") && flat.includes("`rollback-day-cover.sql`"), "the section's rollback = the migration header's (the two functions first; the kit's one file)");
+  ok(sec.replace(/\n+$/, "").endsWith("\n**Observed** (apply): not yet - the record step copies it from the apply log."), "the section ends with the observed placeholder (the record step fills it from the log)");
+  // tables (a): the three rows name revision ad as prepared
+  ok(/^\| `schedule_days` \|[^\n]*Revision ad \(Faraz 12\/3, Prompt 43; prepared 2026-12-03 - report-first, \*\*NOT applied\*\* - section at the end\): a day cover - `day_cover_id` \(a roster id\), `day_cover_start`, `day_cover_end`/m.test(tblA) && /^\| `time_off` \|[^\n]*Revision ad \(Prompt 43, prepared 2026-12-03 - report-first, \*\*NOT applied\*\* - section at the end\): the on-call trigger also refuses a range over a day the person COVERS/m.test(tblA) && /^\| `call_pay_logs` \|[^\n]*Revision ad \(Prompt 43, prepared 2026-12-03 - report-first, \*\*NOT applied\*\* - section at the end\): `PY002` also passes the day's cover/m.test(tblA), "SCHEMA-REVIEW table (a): the schedule_days, time_off and call_pay_logs rows name revision ad as prepared, NOT applied");
+}
+
+step("revision ad: the other docs - the rules doc (section 1's Day cover row, the exception in the Shift accounting row, section 8 item 33 with its readings (a)-(l), the last item), the build guide (4.1's three keys, 4.2's row, the 4.3 bullet - the last one - with its change table and proof paragraph, section 28 - the last numbered section, 28.1-28.6), CLAUDE.md (the shift model's sentence, Prompt 43's line) and ONBOARDING's section; each names revision ad as prepared, NOT applied, and no doc says it is applied");
+{
+  const rulesDoc = read(path.join(ROOT, "docs", "SILVIS-CALL-RULES.md")), guide = read(path.join(ROOT, "docs", "SILVIS-BUILD-GUIDE.md"));
+  const claudeMd = read(path.join(ROOT, "CLAUDE.md")), onboarding = read(path.join(ROOT, "docs", "ONBOARDING.md"));
+  const flatOf = (t) => t.replace(/\s+/g, " ");
+  // the rules doc, section 1: the Day cover row follows the Shift accounting row, whose pinned opening stands
+  const rows = rulesDoc.split("\n");
+  const saAt = rows.findIndex((l) => /^\| Shift accounting \| \*\*Each 24-hour day is one shift\.\*\* No half-days,/.test(l));
+  ok(saAt > 0 && /^\| Day cover \(12\/3\) \| /.test(rows[saAt + 1] || ""), "the rules doc's section 1: the 'Day cover (12/3)' row follows the Shift accounting row");
+  ok(rows[saAt].includes("**12/3 (Faraz; Prompt 43): one exception to \"no half-days\" - a day with a day cover counts half for its primary and half for its cover** (next row)."), "the Shift accounting row names the one exception and points at the next row");
+  const dcRow = rows[saAt + 1] || "";
+  ["one of the six takes the **day part** of that day's primary shift and the primary keeps the rest of the 07:00 → 07:00 shift - the night.", "a roster id, never a free-text name, never an outside surgeon - **checked like any primary pick for that day** (`rules.js` `eligibility()` with `opts.dayCover`", "7a-5p by default (`groupRules.dayCover { start, end }` - Setup → Rules → Advanced → Group rules; 07:00-17:00 when unset), editable on each day", "**half a primary day for the primary and half for the cover** in Totals (primary, total, weekend days, the weighted load), in the monthly primary limits", "in **call pay** (the stipend and the call-in rate halved, the primary's half taking an odd cent; each logs his own call-ins and is paid his own hours in full)", "**The cover goes with the primary it was arranged for:**", "**Never the day's backup:**", "a vacation over a day the surgeon covers is refused like one over a call day (\"(day cover)\"", "the day BEFORE a vacation blocks the primary only", "**Not yet - a second ship:** the calendar file and the subscribed feeds, the morning reminder and the weekly office digest still read a covered day as the primary's whole day", "revision ad, `sql/migrations/" + AD_FILE + "`, prepared 12/3, report-first, **NOT applied**; until it is applied the editor's Day cover line is off and says so", "The readings taken: §8 item 33. | Faraz **12/3** |"].forEach((t) => ok(dcRow.includes(t), "the Day cover row says: " + t.slice(0, 90)));
+  ok(/^\| Call pay \(9\/27\) \|[^\n]*a day with a day cover is paid half to its primary and half to its cover \(the Day cover row; §8 item 33 e\)\. \| Khan \*\*9\/27\*\*, Faraz \*\*12\/3\*\* \|$/m.test(rulesDoc) && /^\| Time off \|[^\n]*a vacation over a day the surgeon covers as a day cover is refused like one over a call day; the day before a vacation blocks the primary only \(the Day cover row\)\. \| /m.test(rulesDoc), "the Call pay and Time off rows point at the Day cover row");
+  // section 8 item 33: the last item, its status line and the lettered readings in order
+  const i33 = rulesDoc.indexOf("\n33. **The day cover (Faraz 12/3, Prompt 43) — DECIDED 12/3; the database part (revision ad) is prepared, report-first,\n    NOT applied; readings taken, confirm.**");
+  ok(i33 > rulesDoc.indexOf("\n32. **Khan's monthly backup target and the East-day switch") && rulesDoc.indexOf("\n32. **Khan's monthly backup target") > 0 && !/\n\d+\. \*\*/.test(rulesDoc.slice(i33 + 5)) && !/\n## /.test(rulesDoc.slice(i33)), "the rules doc's section 8 item 33 follows item 32 and is the last item of the document");
+  const item33 = flatOf(rulesDoc.slice(i33));
+  eq(Array.from(item33.matchAll(/ \(([a-z])\) \*\*/g)).map((m) => m[1]).join(""), "abcdefghijkl", "item 33's readings are lettered (a)-(l), in order;");
+  ["(a) **\"Checked like any primary day\" means every primary rule of that day**", "**his consecutive-day run**: a covered day is a primary day of his run, so his own limit of consecutive primary days applies (Setup → Rules → Limits; in the seed 2 for Burchett and Sarkar - the group's default - 3 for Khan and Acton, 4 for Philip) and a day cover past it asks for an override","(c) **The hours are a day part of that calendar day:** start at 07:00 or later, end after the start and before midnight", "(d) **Half each, by day and not by hours:**", "(e) **Call pay:** the stipend is halved, and so is the call-in rate", "(g) **The cover goes with the primary:**", "(h) **Only the scheduler sets a cover.**", "The morning reminder, the weekly office digest, the calendar file and the subscribed calendars are a second ship", "(l) **The seed** carries the default hours (`groupRules.dayCover`, its 2026-12-03 revision entry) and no cover"].forEach((t) => ok(item33.includes(t), "item 33 says: " + t.slice(0, 90)));
+  ok(Array.from(item33.matchAll(/\*\*confirm\*\*/g)).length === 11, "item 33 marks eleven readings **confirm** ((a)-(k); (l) is a statement about the seed)");
+  // the build guide: 4.1, 4.2, the 4.3 bullet (the last one) and section 28 (the last numbered section)
+  ok(guide.includes("\n// + only on a day that has a DAY COVER (Prompt 43, 12/3 - section 28):\n//                  dayCover: id, dayCoverStart: \"HH:MM\", dayCoverEnd: \"HH:MM\"\n```\n") && guide.includes("A day without a day cover carries\nnone of the three cover keys (read a cover only through `helpers.dayCoverOf`)."), "the build guide's 4.1 names the three keys of a covered day");
+  ok(/^\| `schedule_days` \(`day date pk`[^\n]*Revision ad \(Prompt 43, 12\/3 - prepared, report-first, NOT applied; section 28\) adds three nullable columns, `day_cover_id` \/ `day_cover_start` \/ `day_cover_end`: the day cover\. \| replaces `schedule_weeks` \|$/m.test(guide), "the build guide's 4.2 schedule_days row names revision ad's three columns as prepared, NOT applied");
+  const s43 = guide.slice(guide.indexOf("\n### 4.3 "), guide.indexOf("\n### 4.4 "));
+  const bullets = s43.split("\n").filter((l) => /^- \*\*/.test(l));
+  const adBullet = bullets[bullets.length - 1] || "";
+  ok(adBullet.startsWith("- **The day cover (2026-12-03, Prompt 43, report-first, prepared - NOT applied; `sql/migrations/" + AD_FILE + "`, revision ad).** Faraz 12/3:"), "the build guide's 4.3: the day cover's bullet is the last one and reads prepared - NOT applied");
+  ["`schedule_days` gains THREE nullable columns - `day_cover_id text`, `day_cover_start time`, `day_cover_end time`", "ONE NEW trigger function `schedule_days_day_cover_guard()` (invoker, reads NEW and OLD only) with its `BEFORE INSERT OR UPDATE` row trigger - the table's first trigger", "refused `DAY_COVER_BACKUP` (`P0001`) by name before the check", "`time_off_no_call_conflict()` re-created", "`call_pay_logs_guard()` re-created (`PY002` passes the day's cover as well as its primary; every other line is the 9/27 body)", "`apply_trade`, `claim_open_slot`, the vacation guard, every policy, grant, index and row are unchanged", "The migration ends with `notify pgrst, 'reload schema'`."].forEach((t) => ok(adBullet.includes(t), "the 4.3 bullet says: " + t.slice(0, 90)));
+  const adTail = s43.slice(s43.indexOf(adBullet));
+  ["| `schedule_days` columns | none |", "| a write that moves the primary of a covered day | - | the cover is cleared by the database |", "| a row whose cover is its backup | - | refused `DAY_COVER_BACKUP` |", "| a vacation over a day the person covers | allowed | refused `ON_CALL_CONFLICT ... (day cover)` |", "| a call-in logged by the day's cover | refused `PY002` | accepted |", "| anon | reads `schedule_days` | the same policy; three more columns in the row |"].forEach((r) => ok(adTail.includes("\n" + r), "the 4.3 bullet's change table has the row: " + r));
+  const proof = flatOf(adTail.slice(adTail.indexOf("\nProof: `sql/probes/day-cover-probe.sql`")));
+  ok(proof.includes("(rolled back; " + AD_CASES.length + " cases in its header") && proof.includes("the gate `cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old` before and `cols=3 checks=3 guard_fn=yes guard_trg=yes vac_fn=new pay_fn=new` after") && proof.includes("no `scripts/verify-rls.sh` section") && proof.includes("Faraz's apply script `apply-day-cover.sh` (kept outside the repo; `--dry-run` first)") && proof.includes("the probe `PROBE_SETUP` before and " + AD_CASES.length + " / " + AD_CASES.length + " after with leftovers 0 0 0") && proof.includes("**Either order:**"), "the 4.3 proof paragraph: the probe's case count, the gate rows, no verify-rls section, the one command, the offline proof, either order");
+  const nums = Array.from(guide.matchAll(/^## (\d+)\. /gm)).map((m) => Number(m[1]));
+  ok(nums[nums.length - 1] === 28 && guide.includes("\n## 28. The day cover (Faraz 12/3; Prompt 43)\n"), "the build guide's section 28 (the day cover) is the last numbered section");
+  const s28 = guide.slice(guide.indexOf("\n## 28. The day cover (Faraz 12/3; Prompt 43)\n"));
+  eq(Array.from(s28.matchAll(/^### (28\.\d) /gm)).map((m) => m[1]), ["28.1", "28.2", "28.3", "28.4", "28.5", "28.6"], "section 28's sub-headings, in order;");
+  const f28 = flatOf(s28);
+  ["the database part (revision ad, `sql/migrations/" + AD_FILE + "`, report-first) is prepared and NOT applied - section 4.3 and `docs/SCHEMA-REVIEW.md` \"2026-12-03 - the day cover (revision ad)\"", "`helpers.dayCoverOf(a)` is the ONE reading", "`helpers.dayCoverWriteSteps(day, prev, a)` turns such a change into TWO compare-and-swap writes", "**Either order.** The build reads `dayCoverReady` from the rows a `schedule_days` read returns", "**`eligibility(ctx, day, \"primary\", id, { dayCover: true })`** asks \"may he be this day's cover\"", "**`holds-day-cover`** (hard, backup only)", "**The generator never sets, moves or removes a cover.**", "### 28.5 Not in this ship", "**The daily East refresh** needs no change", "The order (`docs/SCHEMA-REVIEW.md`'s eight steps; Faraz runs steps 1-6 with `apply-day-cover.sh`, `--dry-run` first)", "the probe AFTER (" + AD_CASES.length + " / " + AD_CASES.length + ", leftovers 0 0 0)"].forEach((t) => ok(f28.includes(t), "section 28 says: " + t.slice(0, 90)));
+  // CLAUDE.md and ONBOARDING
+  const cm = flatOf(claudeMd);
+  ok(cm.includes("The one split of a day is a **day cover** (Prompt 43, Faraz 12/3): one of the six takes the day part of a primary day (7a-5p by default - `groupRules.dayCover`; editable on each day) and the primary keeps the night; the day then counts **half** for each of the two in Totals, the monthly primary limits and call pay.") && cm.includes("read a cover only through `helpers.dayCoverOf`"), "CLAUDE.md's shift model names the day cover");
+  ok(cm.includes("Prompt 43 (the day cover, Faraz 12/3): the model, the rules, the page, the scripts and the tests are built; revision ad (`sql/migrations/" + AD_FILE + "` - three nullable columns on `schedule_days`, three checks, one trigger, two functions re-created) was prepared 12/3, report-first, NOT applied (`docs/SCHEMA-REVIEW.md` \"2026-12-03 - the day cover (revision ad)\").") && cm.includes("Faraz's own steps: the apply (`apply-day-cover.sh`, kept outside the repo, `--dry-run` first) and the client push on his go - in either order") && cm.includes("Readings to confirm: §8 item 33."), "CLAUDE.md's Prompt 43 line: prepared, NOT applied; Faraz's own steps; the readings to confirm");
+  ok(onboarding.includes("\n## The day cover (Prompt 43, 12/3 - from the build that ships it, once the database part is applied)\n") && flatOf(onboarding).includes("Until the database update (revision ad) the line is there but off, and says so."), "ONBOARDING has the day cover's section and says the line is off until the database update");
+  // no doc says revision ad is applied (the record step turns the words, and this pin with them)
+  const applied = [];
+  [["CLAUDE.md", claudeMd], ["docs/SILVIS-CALL-RULES.md", rulesDoc], ["docs/SILVIS-BUILD-GUIDE.md", guide], ["docs/ONBOARDING.md", onboarding], ["docs/SCHEMA-REVIEW.md", review]].forEach(([rel, t]) => {
+    const f = flatOf(t);
+    for (const m of f.matchAll(/revision ad\b|2026-12-03-day-cover|apply-day-cover/g)) {
+      const w = f.slice(Math.max(0, m.index - 200), m.index + 240);
+      if (/(APPLIED|applied|Applied) 2026-12-\d\d/.test(w)) applied.push(rel + ": ..." + w.slice(120, 300) + "...");
+    }
+  });
+  eq(applied, [], "no mention of revision ad in CLAUDE.md or the docs says it was applied in December;");
+}
+
+step("revision ad: no apply script in the repo (Faraz 10/1: apply scripts live outside it); scripts/verify-rls.sh does not run the day cover probe (the apply script's own pre-check, probe and post-check stand in)");
+{
+  ok(!fs.existsSync(path.join(ROOT, "scripts", "apply-day-cover.sh")) && !fs.existsSync(path.join(ROOT, "sql", "rollback-day-cover.sql")), "scripts/apply-day-cover.sh and the rollback file must not be in the repo (they live outside it)");
+  [AD_MIGRATION, AD_PROBE, AD_PRECHECK].forEach((p) => ok(!/bash scripts\/apply-|scripts\/apply-day-cover\.sh/.test(read(p)), path.relative(ROOT, p) + " names an in-repo apply script"));
+  ok(!vr.includes("day-cover-probe.sql") && !vr.includes("day-cover-precheck.sql"), "verify-rls.sh does not name the day cover probe or pre-check (no section until a later revision adds one)");
+}
+console.log("- revision ad (2026-12-03): the day cover - the migration (report-first, PREPARED, NOT applied), its mirror, the guard and the two re-created bodies, the probe (43 cases), the pre-check, the docs (PREPARED)");
 
 console.log("schema.test.js: " + N + " assertions passed");

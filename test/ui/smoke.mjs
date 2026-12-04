@@ -409,6 +409,13 @@
 // dated constant), and when the live board has no open slot s1 may take, the harness OPENS ONE backup slot in what
 // it serves (a Mon/Wed 'generated' row after the seed's range, chosen by asking the app's own board) so the claim
 // scenario runs - see harnessOpen. Nothing is ever written to the project.
+// The day cover (Prompt 43, 12/3): NO live day cover reaches a page of this run - the three columns (day_cover_id / _start /
+// _end) are taken off every schedule_days row a page is served (stripDayCover: the shared route, scheduleDayRows and the public
+// pages' pass-through), because the checks above restate a day from its primary and backup and name the eight columns of a day
+// write. The step "P43 day cover" drives the feature on its own pages, which serve their own picture on top: rows without the
+// columns (the Day cover block off, a day write of the eight columns) and with them (set, change the hours, a new primary
+// clearing it, the two-write change, clear; the cell's D line, the week row, a viewer's read-only line). The run's last lines
+// say whether the live rows carry the columns and which covered days were served without their cover.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -1393,6 +1400,51 @@ const dayStore = {};
 // JSON comes back. A second claim of the same slot is refused with the
 // function's own CLAIM_HELD token so the verbatim-message path can be seen.
 const claimedDays = {}; // day -> { primary_id? , backup_id?, source, updated_by, updated_at } overlaid on every schedule_days GET
+// Prompt 43 (Faraz 12/3): the day-cover columns (schedule_days.day_cover_id / _start / _end - revision ad, applied by hand
+// before or after the build that reads them) NEVER reach a page from the live table. Every restatement of this run reads
+// schedule_days without them (the up-front read and the published rows name their columns), so every page is served the
+// same picture: a cover set in the live table would otherwise show in a grid, a week row, Totals or an export the harness
+// restates without it. stripDayCover is applied wherever live schedule_days rows enter a page - scheduleDayRows, the shared
+// route's passthrough (daysGetStripped) and the seven ?public=1 / sign-in passthroughs. The day cover itself is driven on
+// the "P43" step's own pages, which serve their own picture on top (rows with the three columns).
+//   pretendLiveCover - a harness switch for that step: while set ({ day, id, start, end }), the rows read from the live
+//   table (or the fixture) are first given the three columns (pretendCoverRows: null everywhere, the cover on that day -
+//   what a migrated table holding one cover answers), so the strip is seen at work on a page: dayCoverStrip.pretended
+//   counts the reads it removed that cover from, and the page must show none of it.
+const DAY_COVER_COLS = ["day_cover_id", "day_cover_start", "day_cover_end"];
+let pretendLiveCover = null;
+const dayCoverStrip = { liveColumns: false, liveCovers: new Set(), pretendedPages: new Set() }; // what the strip met - printed at the end of the run
+const pretendCoverRows = (rows) => {
+  const p = pretendLiveCover;
+  if (!p || !Array.isArray(rows)) return rows;
+  return rows.map(r => r && typeof r === "object" ? { ...r, day_cover_id: r.day === p.day ? p.id : null, day_cover_start: r.day === p.day ? p.start : null, day_cover_end: r.day === p.day ? p.end : null } : r);
+};
+// req: the request the rows answer - the page a pretended cover was removed for is remembered (the P43 step asks for its own)
+const stripDayCover = (rows, req) => {
+  if (!Array.isArray(rows)) return rows;
+  const p = pretendLiveCover;
+  rows.forEach(r => {
+    if (!r || typeof r !== "object") return;
+    if (!p && Object.prototype.hasOwnProperty.call(r, "day_cover_id")) dayCoverStrip.liveColumns = true; // while pretending, every row has the key
+    if (!r.day_cover_id) return;
+    if (p && r.day === p.day && r.day_cover_id === p.id) { try { dayCoverStrip.pretendedPages.add(req.frame().page()); } catch (e) {} }
+    else dayCoverStrip.liveCovers.add(r.day);
+  });
+  return rows.map(r => { if (!r || typeof r !== "object") return r; const o = { ...r }; DAY_COVER_COLS.forEach(k => { delete o[k]; }); return o; });
+};
+const daysGetReq = (req) => { try { return req.method() === "GET" && new URL(req.url()).pathname === "/rest/v1/schedule_days"; } catch (e) { return false; } };
+// A schedule_days GET answered from the live table (anon) with the day-cover columns removed. An answer that is not a 2xx
+// list is handed on as it came (status and body); a request that dies at the network level - or a page that closed mid-read -
+// is aborted, as the page would have seen it.
+const daysGetStripped = async (route, req) => {
+  try {
+    const res = await route.fetch({ headers: { ...req.headers(), authorization: "Bearer " + ANON_KEY } });
+    const text = await res.text();
+    let rows = null; try { rows = JSON.parse(text); } catch (e) { rows = null; }
+    const asCame = !res.ok() || !Array.isArray(rows);
+    return await route.fulfill({ status: res.status(), contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: asCame ? (text || "{}") : JSON.stringify(stripDayCover(pretendCoverRows(rows), req)) });
+  } catch (e) { try { await route.abort("failed"); } catch (e2) {} }
+};
 // The schedule_days rows a GET is answered with while an overlay is active: the fixture or the live rows, a claimed day
 // read back with the claimer (version + 1, what the function's UPDATE leaves) and the harness-opened slot blank. Shared
 // by the route below and (Prompt 19 S5) the give receiver's session, which lays the applied give on top.
@@ -1402,6 +1454,7 @@ const scheduleDayRows = async (route, req, url) => {
     const res = await route.fetch({ headers: { ...req.headers(), authorization: "Bearer " + ANON_KEY } });
     rows = await res.json().catch(() => []);
   }
+  rows = stripDayCover(pretendCoverRows(Array.isArray(rows) ? rows : []), req); // Prompt 43: no live day cover reaches a page
   const overlay = (r) => {
     let o = r;
     if (harnessOpen.day && r.day === harnessOpen.day) o = { ...o, [harnessOpen.role === "primary" ? "primary_id" : "backup_id"]: null };
@@ -2495,6 +2548,9 @@ const routeSupabase = async (route, scope, asProfile) => {
   if (schedFeed && method === "GET" && url.pathname === "/rest/v1/notifications" && req.frame().page() === schedFeed.page) {
     return json(200, url.searchParams.get("type") ? [] : schedFeed.rows);
   }
+  // Prompt 43: every other schedule_days read - the fixture's rows or the live table's - is answered without the day-cover
+  // columns (see stripDayCover above); nothing below this line reads that table
+  if (daysGetReq(req)) { const fxd = fixtureAnswer(url); return fxd ? json(200, stripDayCover(pretendCoverRows(fxd), req)) : daysGetStripped(route, req); }
   const fx = fixtureAnswer(url);
   if (fx) return json(200, fx);
   // Prompt 15 part 3: the East feed cache stays live, but its vacation lists are the harness's: every row's
@@ -4479,7 +4535,7 @@ try {
       if (url.pathname === "/rest/v1/east_feed") return routeSupabase(route);   // the same East-vacation overlay the signed-in pages read
       const fx = fixtureAnswer(url);
       if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-      const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+      if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
       return route.continue({ headers });
     };
     const ROLES_E3 = [
@@ -5115,7 +5171,7 @@ try {
       if (url.pathname === "/rest/v1/east_feed") return routeSupabase(route);
       const fx = fixtureAnswer(url);
       if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-      const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+      if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
       return route.continue({ headers });
     };
     const SURG4_UID = "00000000-0000-4000-8000-00000000e4e4", KHAN4_UID = "00000000-0000-4000-8000-00000000e4e1";
@@ -13286,7 +13342,7 @@ try {
     if (req.method() !== "GET") { writes.push({ method: req.method(), path: new URL(req.url()).pathname, body: req.postData() || "", public: true }); return route.fulfill({ status: 200, contentType: "application/json", body: "[]" }); }
     const fx = fixtureAnswer(new URL(req.url()));
     if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-    const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+    if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
     return route.continue({ headers });
   });
   await signin.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {});
@@ -13579,7 +13635,7 @@ try {
         if (req.method() !== "GET") { writes.push({ method: req.method(), path: new URL(req.url()).pathname, body: req.postData() || "", public: true }); return route.fulfill({ status: 200, contentType: "application/json", body: "[]" }); }
         const fx = fixtureAnswer(new URL(req.url()));
         if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-        const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+        if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
         return route.continue({ headers });
       });
       await loadWithRetry(zp, BASE + "?public=1", "[data-testid=cal-month]", 20000, "item 5 public page");
@@ -14720,7 +14776,7 @@ try {
         if (req.method() !== "GET") { writes.push({ method: req.method(), path: u.pathname, body: req.postData() || "", public: true }); return route.fulfill({ status: 200, contentType: "application/json", body: "[]" }); }
         const fx = fixtureAnswer(u);
         if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-        const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+        if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
         return route.continue({ headers });
       });
       await pp.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {});
@@ -15197,7 +15253,7 @@ try {
           if (req.method() !== "GET") { writes.push({ method: req.method(), path: u.pathname, body: req.postData() || "", public: true }); return route.fulfill({ status: 200, contentType: "application/json", body: "[]" }); }
           const fx = fixtureAnswer(u);
           if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-          const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+          if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
           return route.continue({ headers });
         });
         await pp.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {});
@@ -15299,7 +15355,7 @@ try {
     if (req.method() !== "GET") { writes.push({ method: req.method(), path: new URL(req.url()).pathname, body: req.postData() || "", public: true }); return route.fulfill({ status: 200, contentType: "application/json", body: "[]" }); }
     const fx = fixtureAnswer(new URL(req.url()));
     if (fx) return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(fx) });
-    const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY;
+    if (daysGetReq(req)) return daysGetStripped(route, req); const headers = { ...req.headers() }; headers["authorization"] = "Bearer " + ANON_KEY; // Prompt 43: no live day cover reaches a page
     return route.continue({ headers });
   });
   await pub.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {}); // mocked, silent
@@ -17033,6 +17089,344 @@ try {
     await B.ctx.close();
   }
 
+  // ====================== Prompt 43 (Faraz 12/3): the day cover - one of the six takes the day part of a primary day ======================
+  // The scheduler's own page on a published weekday after today (a roster primary and backup, the primary unlocked, no
+  // holiday). No live cover is read (see stripDayCover) and every write is recorded, never sent.
+  // (A) BEFORE revision ad - and the harness's own guard. The page is served by the shared route alone while the harness
+  //     PRETENDS the live table answered the three day-cover columns with a cover on the target day (pretendLiveCover): the
+  //     shared route must strip them (the counter moves), so the page reads rows without the columns - the Day cover block is
+  //     off (data-ready="0", "Not available yet", the pick list and the two times disabled), the cell shows no D line, and a
+  //     Save of the day's note PATCHes exactly the columns a day write always carried (no day_cover_* key).
+  // (B) AFTER revision ad. The page's schedule_days reads are answered with the three columns on every row (null, or what
+  //     this step's own writes left - kept and served back, the times as the table answers them, HH:MM:SS - so a re-read
+  //     never drops them). The block is on; the pick list is the active roster minus the day's primary and backup; a pick
+  //     shows the default hours and what the primary keeps; with the hours set to 8a-4p, Save sends ONE PATCH carrying the
+  //     three columns beside the eight; the cell shows "D <name> 8a-4p" between its P and B lines and the week row reads
+  //     "(<name> covers 8a-4p)"; a reload keeps all of it (the read path). ONE change at a time (the review of 12/4): a new
+  //     primary clears the cover in the draft and says so, and the Day cover list and both times are off until that change
+  //     is saved; a cover forced into the draft all the same is refused at Save - the editor stays open, nothing is written.
+  //     The change of primary is ONE PATCH with the three columns null; the day opened again, the cover for the new primary
+  //     is a second Save - ONE PATCH against the version the first one set. Clear sends the three nulls; a later note edit
+  //     names no day-cover column again.
+  // (C) Read-only: a viewer's page (its own context), served the same covered day, shows the D line and the day summary's
+  //     "Day cover" line with the hours and what the primary keeps - no pick list, no Save.
+  // Screenshots p43-editor-off.png, p43-editor-cover.png, p43-cell-cover.png, p43-viewer-summary.png.
+  {
+    const P43 = "P43 day cover";
+    const p43 = { mode: "bare", store: {} };
+    const p43Hr = (t) => { const h = +t.slice(0, 2), m = +t.slice(3, 5); return (h % 12 === 0 ? 12 : h % 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? "a" : "p"); };
+    const p43Label = (s, e) => p43Hr(s) + "-" + p43Hr(e);
+    const p43Md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
+    const p43Roster = (gcBlobEarly.roster || []).filter(s => s && typeof s.id === "string" && s.type !== "external");
+    const p43Active = p43Roster.filter(s => s.active !== false).map(s => s.id);
+    const p43Name = (id) => (p43Roster.find(s => s.id === id) || {}).name || String(id);
+    // the group's default hours, restated: groupRules.dayCover { start, end } when the two make a day part, else 7a-5p
+    const p43Dflt = (() => {
+      const g = gcBlobEarly.groupRules && gcBlobEarly.groupRules.dayCover, hm = (v) => (/^(?:[01]\d|2[0-3]):[0-5]\d/.exec(typeof v === "string" ? v.trim() : "") || [""])[0];
+      const s = g && typeof g === "object" ? hm(g.start) : "", e = g && typeof g === "object" ? hm(g.end) : "";
+      return s && e && s >= "07:00" && e > s ? { start: s, end: e } : { start: "07:00", end: "17:00" };
+    })();
+    const p43Holidays = (() => { const out = new Set(), u = gcBlobEarly.holidays && gcBlobEarly.holidays.units; Object.values(u && typeof u === "object" && !Array.isArray(u) ? u : {}).forEach(v => (Array.isArray(v) ? v : []).forEach(x => { if (x && Array.isArray(x.days)) x.days.forEach(d => out.add(d)); })); return out; })();
+    const p43Avoid = new Set([harnessOpen.day].concat(Object.keys(claimedDays), Object.keys(planDayStore)).filter(Boolean));
+    const p43Row = liveRowsEarly.find(r => r && r.day > isoPlus(todayCentral, 4) && !p43Avoid.has(r.day) && !p43Holidays.has(r.day)
+      && [2, 3, 4].includes(new Date(r.day + "T12:00:00Z").getUTCDay())
+      && p43Active.includes(r.primary_id) && p43Active.includes(r.backup_id) && r.primary_id !== r.backup_id
+      && r.primary_locked !== true && !r.external_cover && !/^(claim|trade)$/.test(String(r.source || "")));
+    // this page's schedule_days in the "ready" picture: the shared rows (already without any live cover), the three columns on
+    // every row, this step's own writes on top; a write is kept, then handed to the shared route (recorded, answered)
+    const p43Time = (v) => typeof v === "string" && /^\d\d:\d\d$/.test(v) ? v + ":00" : v;
+    const p43Days = async (route) => {
+      const req = route.request(), url = new URL(req.url()), method = req.method();
+      if (p43.mode !== "ready") return route.fallback();
+      if (method === "GET") {
+        try {
+          const rows = await scheduleDayRows(route, req, url);
+          const out = rows.map(r => { const w = p43.store[r.day] || {}; const o = { ...r, day_cover_id: null, day_cover_start: null, day_cover_end: null, ...w }; o.day_cover_start = p43Time(o.day_cover_start); o.day_cover_end = p43Time(o.day_cover_end); return o; });
+          return await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(out) });
+        } catch (e) { try { await route.abort("failed"); } catch (e2) {} return; }
+      }
+      if (method === "PATCH" || method === "POST") {
+        try { const b = JSON.parse(req.postData() || "{}"); const d = b.day || (url.searchParams.get("day") || "").replace(/^eq\./, ""); if (d) p43.store[d] = { ...(p43.store[d] || {}), ...b, day: d }; } catch (e) {}
+      }
+      return route.fallback();
+    };
+    const pc = await context.newPage();
+    watchPage(pc, "p43");
+    await pc.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {}); // silenced: no Realtime re-read
+    await pc.route((url) => url.hostname === SUPABASE_HOST, routeSupabase);
+    await pc.route((url) => url.hostname === SUPABASE_HOST && url.pathname === "/rest/v1/schedule_days", p43Days);
+    const p43Dialogs = [];
+    pc.on("dialog", (d) => { p43Dialogs.push(d.message()); d.accept().catch(() => {}); });
+    let vCtx = null;
+    try {
+      if (!gcBlobEarly.read || p43Active.length < 4) fail(`${P43}: the roster was not read up front (${p43Active.length} active surgeon(s)) - the step is not exercised`);
+      else if (!p43Row) {
+        if (fixture || TT) console.log(`     (${P43}: no served Tue-Thu after ${isoPlus(todayCentral, 4)} holds an unlocked roster primary and a backup - the step is not exercised${fixture ? " (fixture mode)" : " (time travel)"})`);
+        else fail(`${P43}: no published Tue-Thu after ${isoPlus(todayCentral, 4)} holds an unlocked roster primary and a backup - the step is not exercised`);
+      } else {
+        const D = p43Row.day, P0 = p43Row.primary_id, B0 = p43Row.backup_id;
+        const others = p43Active.filter(id => id !== P0 && id !== B0).sort();
+        const dayWrites = (from) => writes.slice(from).filter(w => w.path.startsWith("/rest/v1/schedule_days?") && w.path.includes("day=eq." + D) && (w.method === "PATCH" || w.method === "POST"));
+        const auditOf = (from) => writes.slice(from).filter(w => w.method === "POST" && w.path.startsWith("/rest/v1/audit_log")).map(w => { try { return JSON.parse(w.body); } catch (e) { return null; } }).filter(b => b && b.action === "schedule.day_edit" && b.detail && b.detail.day === D);
+        const bodyOf = (w) => { try { return JSON.parse(w.body); } catch (e) { return {}; } };
+        const verOf = (w) => Number((/[?&]version=eq\.(\d+)/.exec(w.path) || [])[1]);
+        const EIGHT = ["backup_id", "backup_locked", "day", "external_cover", "note", "primary_id", "primary_locked", "source"];
+        const STAMPS = ["updated_at", "updated_by", "version"];
+        const keysOf = (b) => Object.keys(b).sort().join(",");
+        const BARE_KEYS = EIGHT.concat(STAMPS).sort().join(","), COVER_KEYS = EIGHT.concat(STAMPS, DAY_COVER_COLS).sort().join(",");
+        const openOn = async (pg) => {
+          await clickTab(pg, "calendar");
+          await gotoCalMonth(pg, +D.slice(0, 4), +D.slice(5, 7) - 1);
+          await pg.waitForSelector(`[data-testid=cal-grid] [data-day="${D}"]`, { timeout: 8000 });
+        };
+        const cellOf = (pg) => pg.$eval(`[data-testid=cal-grid] [data-day="${D}"]`, el => {
+          const c = el.querySelector("[data-testid=cal-cover]");
+          return { p: el.getAttribute("data-primary"), b: el.getAttribute("data-backup"), cover: el.getAttribute("data-cover"),
+            lines: Array.from(el.querySelectorAll(".cal-line")).map(l => l.classList.contains("cal-cover") ? "D" : ((l.querySelector(".cal-role") || {}).textContent || "?")),
+            d: c ? { id: c.getAttribute("data-cover"), tag: (c.querySelector(".cal-cover-tag") || {}).textContent || "", name: (c.querySelector(".cal-name") || {}).textContent || "", hours: (c.querySelector("[data-testid=cal-cover-hours]") || {}).textContent || "" } : null };
+        });
+        const openEditor = async (pg) => { await pg.click(`[data-testid=cal-grid] [data-day="${D}"]`); await pg.waitForSelector("[data-testid=day-editor] [data-testid=editor-daycover-block], [data-testid=day-editor] [data-testid=editor-footer]", { timeout: 5000 }); await pg.waitForTimeout(150); };
+        const blockOf = (pg) => pg.evaluate(() => {
+          const q = (s) => document.querySelector("[data-testid=day-editor] " + s), txt = (s) => { const e = q(s); return e ? e.textContent.replace(/\s+/g, " ").trim() : null; };
+          const blk = q("[data-testid=editor-daycover-block]"), sel = q("[data-testid=editor-daycover]"), st = q("[data-testid=editor-daycover-start]"), en = q("[data-testid=editor-daycover-end]");
+          return { ready: blk ? blk.getAttribute("data-ready") : null, cover: blk ? blk.getAttribute("data-cover") : null, unavailable: txt("[data-testid=editor-daycover-unavailable]"),
+            sel: sel ? { disabled: sel.disabled, value: sel.value, opts: Array.from(sel.options).map(o => ({ v: o.value, ok: o.getAttribute("data-eligible") })) } : null,
+            start: st ? { disabled: st.disabled, value: st.value } : null, end: en ? { disabled: en.disabled, value: en.value } : null,
+            none: !!q("[data-testid=editor-daycover-none]"), hours: txt("[data-testid=editor-daycover-hours]"), keeps: txt("[data-testid=editor-daycover-keeps]"),
+            info: txt("[data-testid=editor-info]"), savefirst: txt("[data-testid=editor-daycover-savefirst]"), reasons: txt("[data-testid=editor-daycover-reasons]"), save: !!q("[data-testid=editor-save]"), primary: (q("[data-testid=editor-primary]") || {}).value };
+        });
+        // pick in a role's list: the first eligible option that is none of `not`, else the first other one through the Override panel
+        const pickIn = async (pg, testid, not) => {
+          const opts = await pg.$$eval(`[data-testid=${testid}] option`, els => els.map(o => ({ v: o.value, ok: o.getAttribute("data-eligible") === "true" })));
+          const cand = opts.filter(o => /^s\d+$/.test(o.v) && !not.includes(o.v));
+          const o = cand.find(x => x.ok) || cand[0];
+          if (!o) return null;
+          await pg.selectOption(`[data-testid=${testid}]`, o.v);
+          let overrode = null;
+          const ov = await pg.$("[data-testid=override-confirm]");
+          if (ov) { overrode = await ov.$$eval("li span", els => els.map(e => e.textContent.trim()).filter(Boolean)).catch(() => []); await pg.click("[data-testid=override-accept]"); await pg.waitForTimeout(100); }
+          return { id: o.v, overrode };
+        };
+        // Save, then the day's writes that followed: waits for `n`, then a pause no further one may arrive in (the days leg debounces 800 ms)
+        const saveAndWrites = async (pg, n) => {
+          const w0 = writes.length;
+          await pg.click("[data-testid=editor-save]");
+          await pg.waitForSelector("[data-testid=day-editor]", { state: "detached", timeout: 3000 });
+          await waitFor(() => dayWrites(w0).length >= n, 8000, 100);
+          await pg.waitForTimeout(1300);
+          return { days: dayWrites(w0), audit: auditOf(w0) };
+        };
+        // a Save made inside the app's 3 s hydration window after the first load (index-source.html, the autosave legs) is not
+        // sent until the next state change - every load of the scheduler's page waits it out before the first edit
+        const loadP43 = async (pg, label) => { await loadWithRetry(pg, BASE, "h1:has-text('Silvis Call Schedule')", 30000, label); await pg.waitForSelector("text=Synced", { timeout: 30000 }); await pg.waitForTimeout(3300); };
+        const closeEditor = async (pg) => { if (await pg.$("[data-testid=day-editor]")) { await pg.keyboard.press("Escape").catch(() => {}); await pg.waitForSelector("[data-testid=day-editor]", { state: "detached", timeout: 3000 }).catch(() => {}); } };
+
+        // ---------- (A) before revision ad; the shared route strips a cover the live table is pretended to hold ----------
+        pretendLiveCover = { day: D, id: others[0], start: "07:00:00", end: "17:00:00" };
+        await loadP43(pc, "P43 page");
+        await openOn(pc);
+        const cellA = await cellOf(pc);
+        const strippedA = dayCoverStrip.pretendedPages.has(pc);
+        pretendLiveCover = null;
+        if (cellA.p !== P0 || cellA.b !== B0) fail(`${P43} (A): ${D} reads P ${cellA.p} / B ${cellA.b} on the page, the rows read up front say ${P0} / ${B0} - the step's day is not the page's`);
+        else {
+          if (!strippedA) fail(`${P43} (A): the page's schedule_days read did not pass the harness's strip (the pretended cover on ${D} was never met in a read of this page) - a live cover could reach a page`);
+          else if (cellA.cover || cellA.d || cellA.lines.join("") !== "PB") fail(`${P43} (A): the pretended live cover reached the page - ${JSON.stringify(cellA)}`);
+          else ok(`${P43} (A): a cover the live table is pretended to hold on ${D} (${p43Name(others[0])}) is stripped by the shared route - the cell shows P and B only`);
+          await openEditor(pc);
+          const a = await blockOf(pc);
+          await pc.screenshot({ path: path.join(OUT, "p43-editor-off.png"), fullPage: false });
+          if (a.ready !== "0" || !a.unavailable || !/^Not available yet - the day cover needs the next database update\./.test(a.unavailable) || !a.sel || !a.sel.disabled || !a.start || !a.start.disabled || !a.end || !a.end.disabled || !a.none)
+            fail(`${P43} (A): on rows without the day-cover columns the Day cover block should be off (data-ready 0, the "Not available yet" line, the list and both times disabled, "none") - ${JSON.stringify(a)}`);
+          else ok(`${P43} (A): rows without the day-cover columns - the editor's Day cover block is off ("${a.unavailable.slice(0, 58)}..."), the list and both times disabled`);
+          await pc.fill("[data-testid=editor-note]", "p43 note (harness)");
+          const wA = await saveAndWrites(pc, 1);
+          const bA = wA.days.length === 1 ? bodyOf(wA.days[0]) : {};
+          if (wA.days.length !== 1 || wA.days[0].method !== "PATCH" || keysOf(bA) !== BARE_KEYS || bA.note !== "p43 note (harness)" || bA.primary_id !== P0 || bA.backup_id !== B0 || bA.version !== verOf(wA.days[0]) + 1)
+            fail(`${P43} (A): a note saved on a day without a cover should be ONE PATCH of the eight columns and the three stamps, no day_cover_* key - saw ${JSON.stringify(wA.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+          else ok(`${P43} (A): the note's Save is one PATCH (version ${verOf(wA.days[0])} -> ${bA.version}) of ${EIGHT.length} columns + ${STAMPS.length} stamps - no day_cover_* key`);
+
+          // ---------- (B) after revision ad: this page's rows carry the three columns ----------
+          p43.mode = "ready";
+          await loadP43(pc, "P43 page (columns)");
+          await openOn(pc);
+          await openEditor(pc);
+          const b0 = await blockOf(pc);
+          const listed = b0.sel ? b0.sel.opts.map(o => o.v).filter(Boolean).sort() : [];
+          if (b0.ready !== "1" || b0.unavailable || !b0.sel || b0.sel.disabled || b0.sel.value !== "" || !b0.none || JSON.stringify(listed) !== JSON.stringify(others)
+            || !b0.start || !b0.start.disabled || b0.start.value !== p43Dflt.start || !b0.end || !b0.end.disabled || b0.end.value !== p43Dflt.end)
+            fail(`${P43} (B): on rows with the day-cover columns the block should be on - the list = the active roster minus the primary and the backup (${others.join(", ")}), no cover, the default hours ${p43Dflt.start}-${p43Dflt.end} shown and disabled until a cover is picked - ${JSON.stringify(b0)}`);
+          else ok(`${P43} (B): rows with the day-cover columns - the block is on; the list offers ${listed.map(p43Name).join(", ")} (not the primary ${p43Name(P0)}, not the backup ${p43Name(B0)}); default hours ${p43Label(p43Dflt.start, p43Dflt.end)}${b0.reasons ? " - " + b0.reasons.slice(0, 300) : ""}`);
+          const c1 = await pickIn(pc, "editor-daycover", []);
+          if (!c1) throw new Error("no day-cover candidate could be picked");
+          if (c1.overrode) console.log(`     (${P43}: ${p43Name(c1.id)} as the day cover of ${D} needed an override: ${c1.overrode.join("; ")})`);
+          const b1 = await blockOf(pc);
+          const dfltLabel = p43Label(p43Dflt.start, p43Dflt.end);
+          if (!b1.sel || b1.sel.value !== c1.id || b1.hours !== dfltLabel || !b1.start || b1.start.disabled || b1.start.value !== p43Dflt.start || !b1.end || b1.end.disabled || b1.end.value !== p43Dflt.end
+            || !b1.keeps || b1.keeps.indexOf(p43Name(P0) + " keeps ") !== 0 || !/The day counts half each - in Totals and in call pay\.$/.test(b1.keeps))
+            fail(`${P43} (B): picking ${p43Name(c1.id)} should show the default hours ${dfltLabel}, both times enabled and "${p43Name(P0)} keeps ... The day counts half each" - ${JSON.stringify(b1)}`);
+          else ok(`${P43} (B): picking ${p43Name(c1.id)} shows ${b1.hours} and "${b1.keeps}"`);
+          await pc.fill("[data-testid=editor-daycover-start]", "08:00");
+          await pc.fill("[data-testid=editor-daycover-end]", "16:00");
+          await pc.waitForTimeout(100);
+          const b2 = await blockOf(pc);
+          const KEEPS = p43Name(P0) + " keeps 7a-8a and 4p-7a. The day counts half each - in Totals and in call pay.";
+          if (b2.hours !== "8a-4p" || b2.keeps !== KEEPS) fail(`${P43} (B): hours 08:00-16:00 should read "8a-4p" and "${KEEPS}" - ${JSON.stringify({ hours: b2.hours, keeps: b2.keeps })}`);
+          else ok(`${P43} (B): hours 08:00-16:00 read "${b2.hours}"; "${b2.keeps}"`);
+          await pc.screenshot({ path: path.join(OUT, "p43-editor-cover.png"), fullPage: false });
+          const w1 = await saveAndWrites(pc, 1);
+          const body1 = w1.days.length === 1 ? bodyOf(w1.days[0]) : {};
+          const sum1 = (w1.audit[0] && w1.audit[0].detail.summary) || "";
+          const wantSum1 = `${p43Md(D)} D none -> ${p43Name(c1.id)} 8a-4p`;
+          if (w1.days.length !== 1 || w1.days[0].method !== "PATCH" || keysOf(body1) !== COVER_KEYS || body1.day_cover_id !== c1.id || body1.day_cover_start !== "08:00" || body1.day_cover_end !== "16:00" || body1.primary_id !== P0 || body1.backup_id !== B0 || body1.version !== verOf(w1.days[0]) + 1)
+            fail(`${P43} (B): setting a cover should be ONE PATCH carrying day_cover_id ${c1.id}, 08:00 and 16:00 beside the eight columns - saw ${JSON.stringify(w1.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+          else if (w1.audit.length !== 1 || sum1.indexOf(wantSum1) < 0 || !w1.audit[0].detail.after || w1.audit[0].detail.after.day_cover_id !== c1.id) fail(`${P43} (B): the save's schedule.day_edit audit row should say "${wantSum1}" and carry the cover in its after row - saw ${JSON.stringify(w1.audit)}`);
+          else ok(`${P43} (B): Save is one PATCH (version ${verOf(w1.days[0])} -> ${body1.version}) with day_cover_id ${c1.id}, 08:00, 16:00 beside the eight columns; the audit row says "${sum1}"`);
+          const wantCell = (id, pr) => ({ p: pr, b: B0, cover: id, lines: ["P", "D", "B"], d: { id, tag: "D", name: p43Name(id), hours: "8a-4p" } });
+          const cell1 = await cellOf(pc);
+          if (JSON.stringify(cell1) !== JSON.stringify(wantCell(c1.id, P0))) fail(`${P43} (B): the cell of ${D} should show "D ${p43Name(c1.id)} 8a-4p" between its P and B lines - ${JSON.stringify(cell1)}`);
+          else ok(`${P43} (B): the cell of ${D} shows P, "D ${cell1.d.name} ${cell1.d.hours}", B`);
+          await pc.locator(`[data-testid=cal-grid] [data-day="${D}"]`).screenshot({ path: path.join(OUT, "p43-cell-cover.png") }).catch(() => {});
+          // the read path: a reload reads the cover back from the rows (the times as HH:MM:SS), in the cell and the week row
+          await loadP43(pc, "P43 page (reload)");
+          await openOn(pc);
+          const cell2 = await cellOf(pc);
+          if (!(await pc.$("[data-testid=week-rows]"))) { await pc.click("text=Week rows (ER Call Panels layout)"); await pc.waitForSelector("[data-testid=week-rows]", { timeout: 3000 }); }
+          const monday = isoPlus(D, -((new Date(D + "T12:00:00Z").getUTCDay() + 6) % 7));
+          const wkText = await pc.$eval(`[data-testid=week-rows] tr[data-week="${monday}"] td:nth-child(2)`, td => Array.from(td.querySelectorAll("div")).map(x => x.textContent)).catch(() => []);
+          const wantEntry = `${p43Name(P0)} (${p43Name(c1.id)} covers 8a-4p)`;
+          const entry = wkText.find(t => t.indexOf(wantEntry) >= 0) || "";
+          if (JSON.stringify(cell2) !== JSON.stringify(wantCell(c1.id, P0))) fail(`${P43} (B): after a reload the cell of ${D} should still show the cover (read back from the row) - ${JSON.stringify(cell2)}`);
+          else if (!entry || entry.indexOf(p43Md(D)) < 0) fail(`${P43} (B): the week row of ${monday} should carry an entry for ${p43Md(D)} reading "... ${wantEntry}" - its TRAUMA column reads ${JSON.stringify(wkText)}`);
+          else ok(`${P43} (B): a reload reads the cover back (times served as HH:MM:SS) - the cell, and the week row's "${entry}"`);
+
+          // ---------- (C) read-only: a viewer's page on the same covered day ----------
+          try {
+            vCtx = await browser.newContext({ viewport: { width: 1180, height: 900 } });
+            await vCtx.addInitScript(({ token, version }) => { try { localStorage.setItem("silvis-auth-token", token); localStorage.setItem("silvis-auth-refresh", "fake-refresh"); localStorage.setItem("silvis-app-version", version); } catch (e) {} }, { token: VIEWER_JWT, version: APP_VERSION });
+            await vCtx.route(cdnMatcher, routeCdn);
+            await vCtx.route((url) => url.hostname === EAST_HOST, routeEast);
+            const pvw = await vCtx.newPage();
+            watchPage(pvw, "p43-viewer");
+            await pvw.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {});
+            await pvw.route((url) => url.hostname === SUPABASE_HOST, routeSupabaseAs(VIEWER_PROFILE));
+            await pvw.route((url) => url.hostname === SUPABASE_HOST && url.pathname === "/rest/v1/schedule_days", p43Days);
+            await loadWithRetry(pvw, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "P43 viewer page");
+            await pvw.waitForFunction(() => !/Loading schedule/i.test(document.body.innerText || "") && !!document.querySelector("[data-testid=cal-grid] .cal-cell"), null, { timeout: 30000 });
+            await openOn(pvw);
+            const cellV = await cellOf(pvw);
+            await openEditor(pvw);
+            const v = await blockOf(pvw);
+            await pvw.screenshot({ path: path.join(OUT, "p43-viewer-summary.png"), fullPage: false });
+            const KEEPS_V = p43Name(P0) + " keeps 7a-8a and 4p-7a";
+            if (JSON.stringify(cellV) !== JSON.stringify(wantCell(c1.id, P0))) fail(`${P43} (C): the viewer's cell of ${D} should show the cover like the scheduler's - ${JSON.stringify(cellV)}`);
+            else if (v.cover !== c1.id || v.hours !== "8a-4p" || v.keeps !== KEEPS_V || v.sel || v.start || v.end || v.save || v.ready !== null) fail(`${P43} (C): the viewer's day summary should carry a read-only Day cover line (${p43Name(c1.id)}, 8a-4p, "${KEEPS_V}") - no list, no times, no Save - ${JSON.stringify(v)}`);
+            else ok(`${P43} (C): a viewer sees the D line in the cell and the summary's Day cover line (8a-4p, "${v.keeps}") - read-only, no list, no Save`);
+            await closeEditor(pvw);
+          } catch (e) { fail(`${P43} (C): ` + errLine(e)); }
+
+          // ---------- (B, continued) one change at a time: a new primary clears the cover, and the list is off until that is saved ----------
+          await openEditor(pc);
+          const b3 = await blockOf(pc);
+          if (!b3.sel || b3.sel.disabled || b3.savefirst || b3.sel.value !== c1.id || !b3.start || b3.start.value !== "08:00" || !b3.end || b3.end.value !== "16:00") fail(`${P43} (B): the reopened editor should hold the saved cover and hours, its list on - ${JSON.stringify(b3)}`);
+          const p2 = await pickIn(pc, "editor-primary", [P0, B0, c1.id]);
+          if (!p2) throw new Error("no other primary could be picked");
+          if (p2.overrode) console.log(`     (${P43}: ${p43Name(p2.id)} as the primary of ${D} needed an override: ${p2.overrode.join("; ")})`);
+          const b4 = await blockOf(pc);
+          const wantInfo = `The day cover (${p43Name(c1.id)} 8a-4p) was cleared - the primary changed. Save this change first, then open the day again to set a day cover.`;
+          const wantFirst = `Save the change of primary first - then open the day again to set a day cover for ${p43Name(p2.id)}.`;
+          if (b4.primary !== p2.id || !b4.sel || b4.sel.value !== "" || !b4.none || !b4.info || b4.info.indexOf(wantInfo) !== 0 || b4.sel.opts.some(o => o.v === p2.id) || !b4.sel.opts.some(o => o.v === P0)
+            || !b4.sel.disabled || !b4.start || !b4.start.disabled || !b4.end || !b4.end.disabled || b4.savefirst !== wantFirst)
+            fail(`${P43} (B): a new primary should clear the cover in the draft and say "${wantInfo}", and the Day cover list and both times should be OFF with "${wantFirst}" (one change at a time) - ${JSON.stringify(b4)}`);
+          else ok(`${P43} (B): primary ${p43Name(P0)} -> ${p43Name(p2.id)} clears the cover in the draft ("${b4.info}"); the Day cover list is off: "${b4.savefirst}"`);
+          // the chokepoint: a cover forced into the draft past the disabled list (a change event the page itself never sends) is
+          // refused at Save by saveDayEdit - the editor stays open, nothing is written, no audit row
+          const forced = (() => { const f = b4.sel ? b4.sel.opts.filter(o => /^s\d+$/.test(o.v)) : []; const o = f.find(x => x.ok === "true") || f[0]; return o ? o.v : null; })();
+          if (!forced) throw new Error("no day-cover option to force beside the new primary");
+          const wF0 = writes.length;
+          await pc.evaluate((v) => { const sel = document.querySelector("[data-testid=day-editor] [data-testid=editor-daycover]"); sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); }, forced);
+          await pc.waitForTimeout(150);
+          if (await pc.$("[data-testid=override-confirm]")) { await pc.click("[data-testid=override-accept]"); await pc.waitForTimeout(100); }
+          const b5 = await blockOf(pc);
+          const forcedIn = !!b5.sel && b5.sel.value === forced;
+          if (!forcedIn) fail(`${P43} (B): the forced pick did not reach the draft - the refusal at Save is not exercised - ${JSON.stringify(b5.sel)}`);
+          else {
+            // even with a cover in the draft, the list and both times stay off beside a new primary (hoursOff reads `off` first)
+            if (!b5.sel.disabled || !b5.start || !b5.start.disabled || !b5.end || !b5.end.disabled || !b5.savefirst)
+              fail(`${P43} (B): with a cover forced into the draft beside a NEW primary the Day cover list and both times should stay OFF and the "Save the change of primary first" line stay up - ${JSON.stringify(b5)}`);
+            await pc.click("[data-testid=editor-save]");
+            await pc.waitForTimeout(400);
+            const toastF = await pc.$eval("[data-testid=toast]", el => el.textContent.trim()).catch(() => "");
+            await pc.waitForTimeout(1600); // past the days leg's 800 ms debounce: a write would have gone out by now
+            const openF = !!(await pc.$("[data-testid=day-editor]"));
+            const wF = dayWrites(wF0), aF = auditOf(wF0);
+            const WANT_TOAST = "Save the change of primary first, then set the day cover - nothing was saved.";
+            if (toastF !== WANT_TOAST || !openF || wF.length || aF.length)
+              fail(`${P43} (B): a cover forced into the draft beside a NEW primary should be refused at Save ("${WANT_TOAST}"), the editor left open, no write and no audit row - toast ${JSON.stringify(toastF)}, editor open ${openF}, ${wF.length} day write(s) ${JSON.stringify(wF.map(w => w.body))}, ${aF.length} audit row(s)`);
+            else ok(`${P43} (B): a cover forced past the disabled list (${p43Name(forced)}) is refused at Save - "${toastF}" - the editor stays open, no write, no audit row`);
+            await pc.evaluate(() => { const t = document.querySelector("[data-testid=toast]"); if (t) t.click(); });
+            if (!openF) await openEditor(pc);
+            else await pc.click("[data-testid=editor-clear-daycover]");
+          }
+          // save 1: the new primary, no cover - ONE PATCH, the three columns null
+          const b5b = await blockOf(pc);
+          if (b5b.primary !== p2.id) { const again = await pickIn(pc, "editor-primary", [P0, B0, c1.id]); if (!again || again.id !== p2.id) throw new Error("the new primary could not be picked again"); }
+          const w2 = await saveAndWrites(pc, 1);
+          const s1 = w2.days.length === 1 ? bodyOf(w2.days[0]) : {};
+          const sum2 = (w2.audit[0] && w2.audit[0].detail.summary) || "";
+          const wantSum2 = `${p43Md(D)} D ${p43Name(c1.id)} 8a-4p -> none`;
+          const cell3 = await cellOf(pc);
+          if (w2.days.length !== 1 || w2.days[0].method !== "PATCH" || keysOf(s1) !== COVER_KEYS || s1.primary_id !== p2.id || s1.day_cover_id !== null || s1.day_cover_start !== null || s1.day_cover_end !== null || s1.version !== verOf(w2.days[0]) + 1)
+            fail(`${P43} (B): the change of primary should be ONE PATCH - the new primary with the three columns null - saw ${JSON.stringify(w2.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+          else if (w2.audit.length !== 1 || sum2.indexOf(wantSum2) < 0) fail(`${P43} (B): the audit row of the change of primary should carry "${wantSum2}" - saw ${JSON.stringify(w2.audit)}`);
+          else if (cell3.p !== p2.id || cell3.cover || cell3.d || cell3.lines.join("") !== "PB") fail(`${P43} (B): after the change of primary the cell of ${D} should show ${p2.id} with P and B only - ${JSON.stringify(cell3)}`);
+          else ok(`${P43} (B): save 1 - primary ${p43Name(p2.id)}, the cover gone - is one PATCH (version ${verOf(w2.days[0])} -> ${s1.version}, the three columns null); the audit row says "${sum2}"`);
+          // save 2: the day opened again - the list is on for the new primary; his cover is ONE PATCH against the version save 1 set
+          await openEditor(pc);
+          const b6 = await blockOf(pc);
+          if (!b6.sel || b6.sel.disabled || b6.savefirst || b6.sel.value !== "" || b6.primary !== p2.id) fail(`${P43} (B): opened again after the change of primary was saved, the Day cover list should be on (no cover, no "save first" line) - ${JSON.stringify(b6)}`);
+          const c2 = await pickIn(pc, "editor-daycover", []);
+          if (!c2) throw new Error("no day-cover candidate could be picked beside the new primary");
+          if (c2.overrode) console.log(`     (${P43}: ${p43Name(c2.id)} as the day cover beside ${p43Name(p2.id)} needed an override: ${c2.overrode.join("; ")})`);
+          await pc.fill("[data-testid=editor-daycover-start]", "08:00");
+          await pc.fill("[data-testid=editor-daycover-end]", "16:00");
+          const w2b = await saveAndWrites(pc, 1);
+          const s2 = w2b.days.length === 1 ? bodyOf(w2b.days[0]) : {};
+          const cell3b = await cellOf(pc);
+          if (w2b.days.length !== 1 || w2b.days[0].method !== "PATCH" || keysOf(s2) !== COVER_KEYS || s2.primary_id !== p2.id || s2.day_cover_id !== c2.id || s2.day_cover_start !== "08:00" || s2.day_cover_end !== "16:00" || verOf(w2b.days[0]) !== s1.version || s2.version !== s1.version + 1)
+            fail(`${P43} (B): the cover for the new primary should be ONE PATCH against the version the change of primary set (${s1.version}) - saw ${JSON.stringify(w2b.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+          else if (JSON.stringify(cell3b) !== JSON.stringify(wantCell(c2.id, p2.id))) fail(`${P43} (B): the cell of ${D} should show primary ${p2.id} with "D ${p43Name(c2.id)} 8a-4p" - ${JSON.stringify(cell3b)}`);
+          else ok(`${P43} (B): save 2 - ${p43Name(c2.id)} covering for ${p43Name(p2.id)} - is one PATCH (version ${verOf(w2b.days[0])} -> ${s2.version}); the cell shows P, "D ${cell3b.d.name} ${cell3b.d.hours}", B`);
+          // Clear: the three columns go out as nulls; then a note edit names none of them
+          await openEditor(pc);
+          await pc.click("[data-testid=editor-clear-daycover]");
+          const w3 = await saveAndWrites(pc, 1);
+          const body3 = w3.days.length === 1 ? bodyOf(w3.days[0]) : {};
+          const sum3 = (w3.audit[0] && w3.audit[0].detail.summary) || "";
+          const wantSum3 = `${p43Md(D)} D ${p43Name(c2.id)} 8a-4p -> none`;
+          const cell4 = await cellOf(pc);
+          if (w3.days.length !== 1 || keysOf(body3) !== COVER_KEYS || body3.day_cover_id !== null || body3.day_cover_start !== null || body3.day_cover_end !== null || body3.primary_id !== p2.id)
+            fail(`${P43} (B): Clear should be ONE PATCH with the three columns null - saw ${JSON.stringify(w3.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+          else if (sum3.indexOf(wantSum3) < 0) fail(`${P43} (B): the Clear's audit row should say "${wantSum3}" - saw ${JSON.stringify(w3.audit)}`);
+          else if (cell4.cover || cell4.d || cell4.lines.join("") !== "PB") fail(`${P43} (B): after Clear the cell of ${D} should show P and B only - ${JSON.stringify(cell4)}`);
+          else ok(`${P43} (B): Clear is one PATCH with the three columns null ("${sum3}"); the cell shows P and B only`);
+          await openEditor(pc);
+          await pc.fill("[data-testid=editor-note]", "p43 note 2 (harness)");
+          const w4 = await saveAndWrites(pc, 1);
+          const body4 = w4.days.length === 1 ? bodyOf(w4.days[0]) : {};
+          if (w4.days.length !== 1 || keysOf(body4) !== BARE_KEYS || body4.note !== "p43 note 2 (harness)") fail(`${P43} (B): a note saved after the cover was cleared should name no day_cover_* column - saw ${JSON.stringify(w4.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+          else ok(`${P43} (B): a note saved after the Clear is one PATCH of the eight columns again - no day_cover_* key`);
+          if (p43Dialogs.length) fail(`${P43}: unexpected dialog(s) on the page: ${JSON.stringify(p43Dialogs.slice(0, 4))}`);
+        }
+      }
+    } catch (e) { fail(`${P43}: ` + errLine(e)); try { await pc.screenshot({ path: path.join(OUT, "failure-p43.png"), fullPage: false }); } catch (e2) {} }
+    finally {
+      pretendLiveCover = null;
+      if (vCtx) await vCtx.close().catch(() => {});
+      await pc.close().catch(() => {});
+    }
+  }
+
   // ====================== Prompt 11: data management end to end (recorded writes) ======================
   {
     const p3 = await context.newPage();
@@ -18016,6 +18410,8 @@ if (TT) {
   console.log(`\nTIME TRAVEL RUN - SMOKE_FAKE_NOW=${TT.fakeStartIso}, today ${todayCentral}; the served offer period ${offerPeriod ? offerPeriod.start_day + ".." + offerPeriod.end_day : "(none)"}. Data ends: schedule_days ${ttLastRow || (liveRowsEarlyRead ? "(none)" : "unread")} (${fixture ? "fixture" : "live"}), East feed published weeks ${vacFixtureEarly.pubEnd || (vacFixtureEarly.notes.some(n => /east_feed read failed/.test(n)) ? "unread" : "(none)")} (live), holiday-unit years ${gcBlobEarly.read ? (ttUnitYears.join(", ") || "(none)") : "unread"} (${fixture ? "the fixture blob" : "the served blob"}) - a check that needs data past one of them has nothing to read, which is not a date bomb. Not a merge-gate run: diff its FAIL / 'not exercised' / 'skipped' lines against a CONTROL time-travel run (SMOKE_FAKE_NOW near the real now - the same clock machinery on today's date) before calling one a date bomb`);
 }
 console.log(`\ncdn cache: ${cdnHits} hit(s), ${cdnMisses} miss(es) (${path.relative(ROOT, CDN_CACHE)})`);
+// Prompt 43: what the strip met in the rows read from the table (never served to a page - see stripDayCover)
+console.log(`day cover: the schedule_days rows read this run ${dayCoverStrip.liveColumns ? "carry" : "do not carry"} the day-cover columns (revision ad ${dayCoverStrip.liveColumns ? "is" : "is not"} in the table read)${dayCoverStrip.liveCovers.size ? `; ${dayCoverStrip.liveCovers.size} day(s) with a cover were served without it (${[...dayCoverStrip.liveCovers].sort().join(", ")})` : ""}`);
 console.log(`writes intercepted (${writes.length}):`);
 writes.forEach(w => console.log(`  ${w.method} ${w.path}${w.public ? " [public]" : ""}`));
 if (failures.length || failedRequests.length) {

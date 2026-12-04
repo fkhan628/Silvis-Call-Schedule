@@ -6,6 +6,10 @@
 // it produces NO entry (Faraz 9/22). Every fixture below passes an explicit
 // opts.today so the suite never depends on the wall clock; one check covers
 // the default (todayCentral) path with a 2020 and a 2099 fixture.
+// Prompt 43 (Faraz 12/3): a day with a day cover - the primary's entry says who
+// covers and when ("12/7-12/9 Fierce (Acton covers 7a-5p)", a `cover` key), a
+// run collapses only over the same cover and hours, and a week without a
+// cover is exactly what it was.
 // Run: node test/week-rows.test.js   (exit 1 on any failure)
 const assert = require("assert");
 const path = require("path");
@@ -156,6 +160,74 @@ check("buildWeekRows default today (none given): a 2020 fixture week is blank, a
   assert.ok(future.primary.every(e => e.kind === "open" && /^1\/\d+ OPEN$/.test(e.text)));
   const malformed = H.buildWeekRows({}, roster, "2020-01-06", "2020-01-12", { clipToRange: true, today: "yesterday" })[0];
   assert.deepStrictEqual(malformed.primary, [], "a malformed today falls back to todayCentral()");
+});
+
+/* ---- Prompt 43 (Faraz 12/3): the day cover - someone takes the day part of a primary day, the primary keeps the night ---- */
+// The week Faraz asked about: Fierce primary Mon 12/7 - Sun 12/13, Philip backup (Khan on 12/10). Here Acton covers Mon-Wed and
+// the weekend 7a-5p, nobody covers Thu, Sarkar covers Fri 8a-4p (the database's "08:00:00" form on that day).
+const COV = (id, s, e) => ({ dayCover: id, dayCoverStart: s || "07:00", dayCoverEnd: e || "17:00" });
+const wk43 = {
+  "2026-12-07": day("s5", "s4", COV("s3")), "2026-12-08": day("s5", "s4", COV("s3")), "2026-12-09": day("s5", "s4", COV("s3")),
+  "2026-12-10": day("s5", "s1"),
+  "2026-12-11": day("s5", "s4", COV("s6", "08:00:00", "16:00:00")),
+  "2026-12-12": day("s5", "s4", COV("s3")), "2026-12-13": day("s5", "s4", COV("s3")),
+};
+const bare43 = (s) => { const o = {}; Object.keys(s).forEach(d => { const a = Object.assign({}, s[d]); delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; o[d] = a; }); return o; };
+const row43 = (s, opts) => H.buildWeekRows(s, roster, "2026-12-07", "2026-12-13", Object.assign({ today: "2026-12-01" }, opts || {}))[0];
+check("P43: a covered day's primary entry says who covers and when - '12/7-12/9 Fierce (Acton covers 7a-5p)'; a run collapses only over the SAME cover and hours, so the day without a cover and the day with other hours stand alone", () => {
+  const r = row43(wk43);
+  assert.deepStrictEqual(r.primary.map(e => e.text), ["12/7-12/9 Fierce (Acton covers 7a-5p)", "12/10 Fierce", "12/11 Fierce (Sarkar covers 8a-4p)", "12/12-12/13 Fierce (Acton covers 7a-5p)"]);
+  assert.deepStrictEqual(r.primary.map(e => [e.start, e.end, e.kind, e.id, e.name]), [
+    ["2026-12-07", "2026-12-09", "surgeon", "s5", "Fierce"], ["2026-12-10", "2026-12-10", "surgeon", "s5", "Fierce"],
+    ["2026-12-11", "2026-12-11", "surgeon", "s5", "Fierce"], ["2026-12-12", "2026-12-13", "surgeon", "s5", "Fierce"]], "the entry stays the PRIMARY's: his id, his name, his colour");
+  assert.deepStrictEqual(r.primary.map(e => e.cover || null), [
+    { id: "s3", name: "Acton", start: "07:00", end: "17:00", hours: "7a-5p" }, null,
+    { id: "s6", name: "Sarkar", start: "08:00", end: "16:00", hours: "8a-4p" },
+    { id: "s3", name: "Acton", start: "07:00", end: "17:00", hours: "7a-5p" }], "cover: { id, name, start, end, hours } - the hours as HH:MM whatever form the row carried");
+  assert.ok(!("cover" in r.primary[1]), "the entry of a day without a cover has no cover key at all");
+});
+check("P43: the backup column never reads the cover - same entries, same keys, as the week without one", () => {
+  const r = row43(wk43), b = row43(bare43(wk43));
+  assert.deepStrictEqual(r.backup.map(e => e.text), ["12/7-12/9 Philip", "12/10 Khan", "12/11-12/13 Philip"]);
+  assert.deepStrictEqual(r.backup, b.backup, "the backup column is the cover-less week's");
+  assert.ok(r.backup.every(e => !("cover" in e)));
+});
+check("P43: same person, other hours - two entries; the same cover and hours in two forms ('07:00' / '07:00:00') - one run", () => {
+  const s = { "2026-12-07": day("s5", "s4", COV("s3")), "2026-12-08": day("s5", "s4", COV("s3", "07:00", "15:00")), "2026-12-09": day("s5", "s4", COV("s3", "07:00:00", "15:00:00")) };
+  const r = H.buildWeekRows(s, roster, "2026-12-07", "2026-12-09", { clipToRange: true, today: "2026-12-01" })[0];
+  assert.deepStrictEqual(r.primary.map(e => e.text), ["12/7 Fierce (Acton covers 7a-5p)", "12/8-12/9 Fierce (Acton covers 7a-3p)"]);
+  // a different primary under the same cover never joins either
+  const two = H.buildWeekRows({ "2026-12-07": day("s5", "s4", COV("s3")), "2026-12-08": day("s2", "s4", COV("s3")) }, roster, "2026-12-07", "2026-12-08", { clipToRange: true, today: "2026-12-01" })[0];
+  assert.deepStrictEqual(two.primary.map(e => e.text), ["12/7 Fierce (Acton covers 7a-5p)", "12/8 Burchett (Acton covers 7a-5p)"]);
+});
+check("P43: a cover that cannot stand reads as no cover (helpers.dayCoverOf) - the day's own primary or backup, an open day, an outside cover; hours that are not a day part read as 7a-5p; a cover off the roster shows its id", () => {
+  const s = {
+    "2026-12-07": day("s5", "s4", COV("s5")),                                  // the primary himself
+    "2026-12-08": day("s5", "s4", COV("s4")),                                  // the day's backup
+    "2026-12-09": day(null, "s4", COV("s3")),                                  // an open primary
+    "2026-12-10": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3"))),   // an outside cover
+    "2026-12-11": day("s5", "s4", COV("s3", "17:00", "09:00")),                // backwards hours
+    "2026-12-12": day("s5", "s4", COV("s9")),                                  // not on the roster
+    "2026-12-13": day("s5", "s4", { dayCover: "" }),
+  };
+  const r = row43(s);
+  assert.deepStrictEqual(r.primary.map(e => e.text), ["12/7-12/8 Fierce", "12/9 OPEN", "12/10 Atwell", "12/11 Fierce (Acton covers 7a-5p)", "12/12 Fierce (s9 covers 7a-5p)", "12/13 Fierce"]);
+  assert.deepStrictEqual(r.primary.map(e => "cover" in e), [false, false, false, true, true, false]);
+  assert.strictEqual(r.primary[2].kind, "external"); assert.strictEqual(r.primary[1].kind, "open");
+});
+check("P43: a week without a cover is exactly what it was - the same entries with the same keys, whatever empty cover fields its days carry; the input is not mutated", () => {
+  const nulls = {}; Object.keys(wk43).forEach(d => { nulls[d] = Object.assign({}, bare43(wk43)[d], { dayCover: null, dayCoverStart: null, dayCoverEnd: null }); });
+  const a = row43(bare43(wk43)), b = row43(nulls);
+  assert.deepStrictEqual(b, a, "null cover fields change nothing");
+  assert.deepStrictEqual(a.primary, [{ kind: "surgeon", id: "s5", name: "Fierce", start: "2026-12-07", end: "2026-12-13", text: "12/7-12/13 Fierce" }], "one run, the six keys an entry always had");
+  assert.deepStrictEqual(Object.keys(row43(wk43).primary[0]), ["kind", "id", "name", "start", "end", "cover", "text"], "a covered entry adds the one key");
+  assert.deepStrictEqual(Object.keys(rows[1].primary[0]), ["kind", "id", "name", "start", "end", "text"], "the October fixture's entries keep theirs");
+  const before = JSON.stringify(wk43); row43(wk43); assert.strictEqual(JSON.stringify(wk43), before);
+});
+check("P43: opts.today leaves a covered day alone (it is assigned) and clipToRange clips a covered run like any other", () => {
+  assert.deepStrictEqual(row43(wk43, { today: "2026-12-20" }).primary.map(e => e.text), row43(wk43).primary.map(e => e.text), "past days: assigned, so listed");
+  const clip = H.buildWeekRows(wk43, roster, "2026-12-08", "2026-12-12", { clipToRange: true, today: "2026-12-01" })[0];
+  assert.deepStrictEqual(clip.primary.map(e => e.text), ["12/8-12/9 Fierce (Acton covers 7a-5p)", "12/10 Fierce", "12/11 Fierce (Sarkar covers 8a-4p)", "12/12 Fierce (Acton covers 7a-5p)"]);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

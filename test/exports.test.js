@@ -9,6 +9,10 @@
 //   share     generateShareHTML: a grid and a week-rows table per month, no
 //             scripts, Outfit + system fallback, holiday / vacation / OPEN cells.
 //   print     buildPrintableCalendarHTML: P/B strings, OPEN red, pages, bars.
+//   P43       the day cover (Prompt 43, 12/3): a "D <name> 7a-5p" line between P and B on a
+//             covered day of the share page and the printable month (legend / footer words
+//             and styles only then), the ER panel's "(Acton covers 7a-5p)", a page without a
+//             cover byte for byte as before, and the .ics builders unchanged (the second ship).
 // Then (network) the ER panel for 2026-11-02..2026-12-13 from the LIVE Silvis
 // project (anon read of schedule_days + the roster in call_schedule_data),
 // saved to test/ui/out/er-panel-2026-11-02-to-12-13.html and printed as text.
@@ -933,6 +937,122 @@ check("Prompt 32 step 1: no export others see reads the shift weights or prints 
   for (const f of ["generateShareHTML", "buildPrintableCalendarHTML", "buildErCallPanelsHTML", "buildErCallPanelsText", "buildErCallPanelsDocument", "buildICSEvents", "generateICS"]) {
     assert.ok(typeof H[f] === "function" && !/shiftWeightsOf|shiftAccounting|ttWeighted/.test(H[f].toString()), f + " reads the shift weights");
   }
+});
+
+/* ---- Prompt 43 (Faraz 12/3): the day cover - a "D <name> 7a-5p" line on a covered day, and nothing anywhere else ---- */
+// Fierce primary Mon 12/7 - Sun 12/13 (Philip backup, Khan on 12/10); Acton covers Mon-Wed 7a-5p, Sarkar Fri 8a-4p (the
+// database's "08:00:00" form). The same week without the three cover fields is the control: every builder must print it
+// byte for byte as it always did, so a page of a month nobody covers is unchanged.
+const COV43 = (id, s, e) => ({ dayCover: id, dayCoverStart: s || "07:00", dayCoverEnd: e || "17:00" });
+const wk43 = {
+  "2026-12-07": day("s5", "s4", COV43("s3")), "2026-12-08": day("s5", "s4", COV43("s3")), "2026-12-09": day("s5", "s4", COV43("s3")),
+  "2026-12-10": day("s5", "s1"), "2026-12-11": day("s5", "s4", COV43("s6", "08:00:00", "16:00:00")),
+  "2026-12-12": day("s5", "s4"), "2026-12-13": day("s5", "s4"),
+};
+const bare43 = (() => { const o = {}; Object.keys(wk43).forEach(d => { const a = Object.assign({}, wk43[d]); delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; o[d] = a; }); return o; })();
+const share43 = (s, months) => H.generateShareHTML(s, roster, { months: months || ["2026-12"], generatedAt: new Date(2026, 11, 1, 9, 5), today: "2026-12-01" });
+const print43 = (s, n, start) => H.buildPrintableCalendarHTML({ startYear: 2026, startMonth: start === undefined ? 11 : start, numMonths: n || 1, schedule: s, roster, today: "2026-12-01" });
+check("P43 share page: a covered day has a third line between P and B - 'D', the cover's pill and the hours; a day without a cover keeps its two lines", () => {
+  const sh = share43(wk43);
+  const c7 = shareCell(sh, "2026-12-07"), c10 = shareCell(sh, "2026-12-10"), c11 = shareCell(sh, "2026-12-11");
+  const lines = (cell) => Array.from(cell.matchAll(/<div class="ln"( data-daycover="1")?><span class="rl">([PDB])<\/span>/g)).map(m => m[2] + (m[1] ? "*" : ""));
+  assert.deepStrictEqual(lines(c7), ["P", "D*", "B"], "P, then D, then B");
+  assert.deepStrictEqual(lines(c10), ["P", "B"], "12/10 has no cover: two lines");
+  const d7 = c7.slice(c7.indexOf('<div class="ln" data-daycover="1">'), c7.lastIndexOf('<div class="ln">'));
+  assert.ok(/^<div class="ln" data-daycover="1"><span class="rl">D<\/span><span class="bdg" style="[^"]*">Acton<\/span><span class="hrs">7a-5p<\/span><\/div>$/.test(d7), "the D line: " + d7);
+  assert.ok(c7.indexOf(">Fierce</span>") < c7.indexOf(">Acton</span>") && c7.indexOf(">Acton</span>") < c7.indexOf(">Philip</span>"), "primary, cover, backup in that order");
+  assert.ok(c11.includes('>Sarkar</span><span class="hrs">8a-4p</span>'), "Friday: Sarkar 8a-4p");
+  assert.strictEqual((sh.match(/data-daycover="1"/g) || []).length, 4, "four covered days, four D lines");
+  // the pill is the cover's own colour - the one his P / B pills carry on a day he holds
+  const pillOf = (html, name) => (html.match(new RegExp('<span class="bdg" style="([^"]*)">' + name + "</span>")) || [])[1];
+  assert.strictEqual(pillOf(d7, "Acton"), pillOf(share43({ "2026-12-07": day("s3", null) }), "Acton"), "Acton's pill is Acton's colour");
+  assert.ok(!/<script/i.test(sh), "still no script");
+});
+check("P43 share page: the legend's D entry and the hours' style are there only while a shown day has a cover; the week-rows table says who covers", () => {
+  const sh = share43(wk43), none = share43(bare43);
+  assert.strictEqual((sh.match(/data-legend="daycover"/g) || []).length, 1);
+  assert.ok(sh.includes('<span data-legend="daycover"><span class="rl">D</span> name hours = day cover for those hours (the primary keeps the rest of the 24 hours)</span>'), "the legend's words");
+  assert.ok(sh.indexOf("= nobody assigned</span>") < sh.indexOf('data-legend="daycover"') && sh.indexOf('data-legend="daycover"') < sh.indexOf("= external cover</span>"), "between OPEN and the external cover");
+  assert.ok(sh.includes(H.DAY_COVER_SHARE_CSS) && !none.includes(H.DAY_COVER_SHARE_CSS), "its style rides only with a cover");
+  assert.ok(!/data-legend="daycover"|data-daycover|class="hrs"|day cover/i.test(none), "a month nobody covers names no day cover at all");
+  const table = sh.slice(sh.indexOf('<table class="wr" data-month="2026-12">'));
+  const wkRow = table.slice(table.indexOf('<tr data-week="2026-12-07">'), table.indexOf('<tr data-week="2026-12-14">'));
+  assert.deepStrictEqual(Array.from(wkRow.matchAll(/<div class="wr-s" style="color:[^"]*">([^<]*)<\/div>/g)).map(m => m[1]),
+    ["12/7-12/9 Fierce (Acton covers 7a-5p)", "12/10 Fierce", "12/11 Fierce (Sarkar covers 8a-4p)", "12/12-12/13 Fierce", "12/7-12/9 Philip", "12/10 Khan", "12/11-12/13 Philip"]);
+  // a cover in a month the page does not show brings no legend entry and no style
+  const other = share43(wk43, ["2026-11"]);
+  assert.ok(!/data-legend="daycover"|data-daycover/.test(other) && !other.includes(H.DAY_COVER_SHARE_CSS), "November's page: no D anywhere");
+});
+check("P43 share page: without a cover the page is byte for byte what it was - removing the D lines, the legend entry and the style from the covered page gives the cover-less page (week rows apart)", () => {
+  const sh = share43(wk43), none = share43(bare43);
+  const strip = (h) => h.replace(/<div class="ln" data-daycover="1">.*?<\/div>/g, "").replace(/<span data-legend="daycover"><span class="rl">D<\/span>[^<]*<\/span>/, "").replace(H.DAY_COVER_SHARE_CSS, "");
+  // the week rows differ by design (a run breaks where the cover changes) - compare the grids and the page around them
+  const grids = (h) => h.replace(/<table class="wr"[\s\S]*?<\/table>/g, "<table/>");
+  assert.strictEqual(grids(strip(sh)), grids(none), "the grids, the legend and the styles");
+  const nulls = {}; Object.keys(bare43).forEach(d => { nulls[d] = Object.assign({}, bare43[d], { dayCover: null, dayCoverStart: null, dayCoverEnd: null }); });
+  assert.strictEqual(share43(nulls), none, "null cover fields (a migrated row without a cover) print nothing");
+  const cannot = Object.assign({}, bare43, { "2026-12-07": day("s5", "s4", COV43("s4")), "2026-12-08": day(null, "s4", COV43("s3")), "2026-12-09": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s3"))) });
+  assert.ok(!/data-daycover|data-legend="daycover"/.test(share43(cannot)), "a cover that cannot stand (the day's backup, an open day, an outside cover) is not printed");
+});
+check("P43 printable: a covered day's cell is P, D, B - 'D <name> <hours>'; the footer explains D only on a month's page that has one; the hours' style rides only with a cover", () => {
+  const pr = print43(wk43), none = print43(bare43);
+  const cell = (html, d, next) => html.slice(html.indexOf(`data-day="${d}"`), html.indexOf(`data-day="${next}"`));
+  const c7 = cell(pr, "2026-12-07", "2026-12-08");
+  assert.ok(c7.includes('<div class="shift"><span class="role">P</span> <span class="who">Fierce</span></div><div class="shift" data-daycover="1"><span class="role">D</span> <span class="who">Acton</span> <span class="hrs">7a-5p</span></div><div class="shift"><span class="role">B</span> <span class="who">Philip</span></div>'), "the three lines of 12/7: " + c7.slice(0, 400));
+  assert.ok(cell(pr, "2026-12-11", "2026-12-12").includes('<span class="role">D</span> <span class="who">Sarkar</span> <span class="hrs">8a-4p</span>'), "Friday: Sarkar 8a-4p");
+  assert.ok(cell(pr, "2026-12-10", "2026-12-11").includes('<div class="shift"><span class="role">P</span> <span class="who">Fierce</span></div><div class="shift"><span class="role">B</span> <span class="who">Khan</span></div>'), "12/10: P then B, nothing between");
+  assert.strictEqual((pr.match(/data-daycover="1"/g) || []).length, 4);
+  assert.ok(pr.includes("P = primary (in Silvis), B = backup, D = day cover for its hours (the primary keeps the rest) &middot; 07:00 to 07:00"), "the footer says what D is");
+  assert.ok(none.includes("P = primary (in Silvis), B = backup &middot; 07:00 to 07:00") && !/day cover|data-daycover|class="hrs"/.test(none), "a month nobody covers: the footer as it was, no D");
+  assert.ok(pr.includes(H.DAY_COVER_PRINT_CSS) && !none.includes(H.DAY_COVER_PRINT_CSS), "its style rides only with a cover");
+  // two pages, the cover on the second only: the first page's footer does not explain a letter it does not print
+  const two = print43(wk43, 2, 10);
+  const pages = two.split('<div class="page" data-month="').slice(1);
+  assert.strictEqual(pages.length, 2);
+  assert.ok(pages[0].startsWith("2026-11") && !/D = day cover/.test(pages[0]) && !/data-daycover/.test(pages[0]), "November's page");
+  assert.ok(pages[1].startsWith("2026-12") && /D = day cover for its hours/.test(pages[1]), "December's page");
+  assert.ok(two.includes(H.DAY_COVER_PRINT_CSS), "the style is the document's");
+});
+check("P43 printable: without a cover the document is byte for byte what it was (the D lines, the footer words and the style removed from the covered one); the one week row that holds a cover is 17px taller - room for its third line - and no other", () => {
+  const heights = (h) => Array.from(h.matchAll(/<div class="week-row" style="min-height:(\d+)px">/g)).map(m => Number(m[1]));
+  const hc = heights(print43(wk43)), hn = heights(print43(bare43));
+  assert.deepStrictEqual(hn, [89, 89, 89, 89, 89], "December 2026, Sunday-first: five week rows, no vacation bar");
+  assert.deepStrictEqual(hc, [89, 106, 89, 89, 89], "the week of 12/6 - 12/12 holds the covers; the week of 12/13 does not");
+  const strip = (h) => noPrinted(h).replace(/<div class="shift" data-daycover="1">.*?<\/div>/g, "").replace(/, D = day cover for its hours \(the primary keeps the rest\)/g, "").replace(H.DAY_COVER_PRINT_CSS, "").replace('<div class="week-row" style="min-height:106px">', '<div class="week-row" style="min-height:89px">');
+  assert.strictEqual(strip(print43(wk43)), noPrinted(print43(bare43)));
+  // a cover on a day the page shows greyed (another month's day in the first or last week) adds no room and no footer words
+  const edge = print43({ "2026-11-30": day("s5", "s4", COV43("s3")) });
+  assert.deepStrictEqual(heights(edge), hn, "a November cover does not stretch December's first week");
+  assert.ok(!/D = day cover/.test(edge), "...and December's footer does not explain D");
+  const nulls = {}; Object.keys(bare43).forEach(d => { nulls[d] = Object.assign({}, bare43[d], { dayCover: null, dayCoverStart: null, dayCoverEnd: null }); });
+  assert.strictEqual(noPrinted(print43(nulls)), noPrinted(print43(bare43)), "null cover fields print nothing");
+  // a cover's name is escaped like any other (the roster name is data)
+  const odd = H.buildPrintableCalendarHTML({ startYear: 2026, startMonth: 11, numMonths: 1, schedule: { "2026-12-07": day("s5", "s4", COV43("x1")) }, roster: roster.concat([{ id: "x1", name: "O<b>Neil & Co", code: "ON" }]), today: "2026-12-01" });
+  assert.ok(odd.includes('<span class="role">D</span> <span class="who">O&lt;b&gt;Neil &amp; Co</span>') && !odd.includes("O<b>Neil"), "escaped in the printable");
+  const oddShare = H.generateShareHTML({ "2026-12-07": day("s5", "s4", COV43("x1")) }, roster.concat([{ id: "x1", name: "O<b>Neil & Co", code: "ON" }]), { months: ["2026-12"], today: "2026-12-01" });
+  assert.ok(oddShare.includes(">O&lt;b&gt;Neil &amp; Co</span><span class=\"hrs\">7a-5p</span>") && !oddShare.includes("O<b>Neil"), "escaped on the share page");
+});
+check("P43 ER Call Panels: the TRAUMA column says who covers ('12/7-12/9 Fierce (Acton covers 7a-5p)') in the table, the text and the document; the backup column and a cover-less range are as they were", () => {
+  const html = H.buildErCallPanelsHTML(wk43, roster, "2026-12-07", "2026-12-13", { today: "2026-12-01" });
+  const text = H.buildErCallPanelsText(wk43, roster, "2026-12-07", "2026-12-13", { today: "2026-12-01" });
+  assert.strictEqual(text, "MON/SUN DATES\tTRAUMA\tTRAUMA BACKUP\n12/7 - 12/13\t12/7-12/9 Fierce (Acton covers 7a-5p); 12/10 Fierce; 12/11 Fierce (Sarkar covers 8a-4p); 12/12-12/13 Fierce\t12/7-12/9 Philip; 12/10 Khan; 12/11-12/13 Philip");
+  assert.ok(html.includes('<span data-kind="surgeon">12/7-12/9 Fierce (Acton covers 7a-5p)</span><br><span data-kind="surgeon">12/10 Fierce</span><br><span data-kind="surgeon">12/11 Fierce (Sarkar covers 8a-4p)</span><br><span data-kind="surgeon">12/12-12/13 Fierce</span>'), "the table's TRAUMA cell");
+  assert.ok(H.buildErCallPanelsDocument(wk43, roster, "2026-12-07", "2026-12-13", { today: "2026-12-01" }).includes("12/11 Fierce (Sarkar covers 8a-4p)"), "the document carries the table");
+  assert.strictEqual(H.buildErCallPanelsText(bare43, roster, "2026-12-07", "2026-12-13", { today: "2026-12-01" }), "MON/SUN DATES\tTRAUMA\tTRAUMA BACKUP\n12/7 - 12/13\t12/7-12/13 Fierce\t12/7-12/9 Philip; 12/10 Khan; 12/11-12/13 Philip", "no cover: one run, as before");
+});
+check("P43 calendar files: the .ics builders do not read the day cover yet (the second ship, with calendar-sync) - a covered week gives the same events as the week without one, for the primary, the cover and the group", () => {
+  const range = { start: "2026-12-07", end: "2026-12-13" };
+  for (const who of ["s5", "s3", "s6", "s4", null]) {
+    assert.deepStrictEqual(H.buildICSEvents(wk43, who, roster, range), H.buildICSEvents(bare43, who, roster, range), "events for " + (who || "the group"));
+  }
+  assert.strictEqual(H.buildICSEvents(wk43, "s3", roster, range).length, 0, "the cover has no event of his own yet");
+  for (const f of ["buildICSEvents", "generateICS"]) assert.ok(typeof H[f] === "function" && !/dayCover/.test(H[f].toString()), f + " reads no day cover (Ship 2 changes it together with calendar-sync)");
+  for (const f of ["generateShareHTML", "buildPrintableCalendarHTML", "buildWeekRows"]) assert.ok(/dayCoverOf\(/.test(H[f].toString()), f + " reads the cover through dayCoverOf, the one reading");
+});
+check("P43: the app hands the builders the schedule it shows - the cover rides in the same map, no extra argument (index-source.html)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "index-source.html"), "utf8");
+  assert.ok(/generateShareHTML\(schedule, surgeons, \{/.test(src) && /buildPrintableCalendarHTML\(\{ startYear: calYear[^}]*schedule/.test(src), "share and print take the schedule map");
+  assert.ok(!/dayCover[A-Za-z]*\s*:/.test((src.match(/generateShareHTML\(schedule, surgeons, \{[^}]*\}\)/) || [""])[0]), "no cover option is passed to the share page");
 });
 
 livePanel().catch(e => { failed++; console.log("FAIL live ER panel\n     " + (e && e.message || e)); }).then(() => {

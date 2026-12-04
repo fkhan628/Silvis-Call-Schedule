@@ -31,6 +31,17 @@
 //   regenerable (pinned by test/generator-regression.js, the fill-open-only
 //   fixture). An outside surgeon (item M) stays fixed by roster type, whatever
 //   the source.
+//   Prompt 43 (Faraz 12/3): a day that carries a DAY COVER (the row's dayCover -
+//   one of the roster takes the day part, the primary keeps the night) keeps its
+//   PRIMARY in both modes, the same way: the cover was set by hand for that
+//   primary and a write that moves the primary drops it. The cover rides into the
+//   run beside it (rules.js then never lets him be that day's backup -
+//   holds-day-cover - and counts the split day as half a primary day for each of
+//   the two in the monthly cap) and goes out on the output row as it came; its
+//   conflicts, if any, go to fixedViolations with kept "day-cover". The run never
+//   sets, moves or removes a cover, and the day's backup stays regenerable. The
+//   run's own fairness counts (the water-fill, the targets) still take such a day
+//   as ONE primary day of its primary: every count there is in whole days.
 //   ctx comes from rules.buildContext(). rules.js reads ctx.schedule live on
 //   every eligibility() call, so each candidate installs its own working copy
 //   as ctx.schedule for the duration of the run and the original is restored
@@ -681,7 +692,14 @@ function genSeedLocks(G, original) {
     // anyway; this pins the same reading for an unlocked row.
     // Prompt 13 / P13R: a claimed or traded day (row source) is a commitment of its holder - every held role fixed in both modes.
     var personHeld = genHeldByPerson(e);
-    var fixedP = lockedP || (fillOpen && !!e.primary) || genIsExternal(ctx, e.primary) || (personHeld && !!e.primary);
+    // Prompt 43 (Faraz 12/3): a day with a DAY COVER (the row's dayCover - one of the roster takes the day part, the
+    // primary keeps the night) keeps its PRIMARY in both modes, exactly like a claimed or traded day: the cover was
+    // arranged by hand FOR that primary, and a write that moves the primary drops the cover. So the cover always rides
+    // into the run beside a primary that cannot move, and rules.js reads it there - holds-day-cover (he is never placed
+    // as that day's backup: the row would be refused), the half-day shares of the monthly cap, his runs and weekends.
+    // The backup of such a day stays as regenerable as any other. The three cover fields are copied only when set.
+    var coverHeld = !!(e.dayCover && e.primary);
+    var fixedP = lockedP || (fillOpen && !!e.primary) || genIsExternal(ctx, e.primary) || (personHeld && !!e.primary) || coverHeld;
     var fixedB = lockedB || (fillOpen && !!e.backup) || genIsExternal(ctx, e.backup) || (personHeld && !!e.backup);
     base[d] = {
       primary: fixedP ? (e.primary || null) : null,
@@ -692,14 +710,20 @@ function genSeedLocks(G, original) {
       externalCover: e.externalCover || null,
       note: e.note === undefined ? null : e.note
     };
+    if (coverHeld) {
+      base[d].dayCover = e.dayCover;
+      if (e.dayCoverStart !== undefined) base[d].dayCoverStart = e.dayCoverStart;
+      if (e.dayCoverEnd !== undefined) base[d].dayCoverEnd = e.dayCoverEnd;
+    }
     G.lockSrc[d] = { primary: lockedP ? "import" : (fixedP ? "fixed" : null), backup: lockedB ? "import" : (fixedB ? "fixed" : null) };
     G.fixed[d] = { primary: fixedP, backup: fixedB };
     // 10/18: WHY a held slot that is not a lock was kept (diagnostics.fixedViolations[].kept and its warning) - a claimed or
     // traded DAY first (fixed in every mode; the row records the source once, so both of its held roles read it), then the
     // fill-open-only mode. An outside surgeon's slot reads "outside-surgeon" for completeness only: rules.eligibility reads
-    // his own slot as ok, so it never reaches fixedViolations.
-    var whyKept = function (fixed, locked, holder) { return !fixed || locked ? null : personHeld && holder ? e.source : genIsExternal(ctx, holder) ? "outside-surgeon" : "fill-open-only"; };
-    G.fixedWhy[d] = { primary: whyKept(fixedP, lockedP, e.primary), backup: whyKept(fixedB, lockedB, e.backup) };
+    // his own slot as ok, so it never reaches fixedViolations. Prompt 43: the primary of a day with a day cover reads
+    // "day-cover" (fixed in every mode, so it comes before the fill-open-only reading; its backup is not kept by it).
+    var whyKept = function (fixed, locked, holder, byCover) { return !fixed || locked ? null : personHeld && holder ? e.source : genIsExternal(ctx, holder) ? "outside-surgeon" : byCover ? "day-cover" : "fill-open-only"; };
+    G.fixedWhy[d] = { primary: whyKept(fixedP, lockedP, e.primary, coverHeld), backup: whyKept(fixedB, lockedB, e.backup, false) };
     // the flag the OUTPUT carries for a fixed slot: a lock stays a lock, an unlocked held slot stays unlocked
     G.outLock[d] = { primary: lockedP || (fixedP && !!e.primaryLocked), backup: lockedB || (fixedB && !!e.backupLocked) };
     G.fixedCount += (fixedP ? 1 : 0) + (fixedB ? 1 : 0);
@@ -732,6 +756,13 @@ function genSeedLocks(G, original) {
       if (e[other + "Locked"] && e[other] === id) {
         G.warnings.push("derived lock skipped: " + d + " " + role + " derived " + id + " but he is import-locked as " + other + " that day");
         yieldOn(d, role, id, id, other, e.source);
+        return;
+      }
+      // Prompt 43 (12/3): he is that day's DAY COVER - the cover is never also the backup (the row refuses it), so his
+      // derived backup lock is moot there and the slot is filled like any other (rules.js rdDerivedOverridden (d)).
+      if (role === "backup" && e.dayCover && e.dayCover === id) {
+        G.warnings.push("derived lock skipped: " + d + " " + role + " derived " + id + " but he is the day cover that day");
+        yieldOn(d, role, id, id, "dayCover", e.source);
         return;
       }
       // 11/11 review: a day a holiday unit ADDED to his derived week is seeded only while the unit is his. When every unit
@@ -1938,18 +1969,23 @@ function genRunCandidate(G, rng) {
 // countBackupInConsecutive), maxConsecutiveAnyRole = primary or backup. Real
 // days; holiday-unit days collapse to one only for a surgeon who opted in
 // (Prompt 12 A, 9/22).
+// Prompt 43 (12/3): a day with a day cover is half a primary day for its primary and half for
+// its cover, as rules.js talliesFor counts the month rows beside this one (primary, total and
+// weekendDays add 0.5 for each of the two; the runs count the day whole for both).
 function genRunStats(G, id, days) {
   var ctx = G.ctx, R = G.R, W = ctx.schedule;
   var t = { primary: 0, backup: 0, total: 0, weekendDays: 0, majorHolidays: 0, minorHolidays: 0, maxConsecutive: 0, maxConsecutiveAnyRole: 0 };
   var units = {}, prevIn = false, prevAny = false, countBackup = !!ctx.countBackupInConsecutive;
   for (var i = 0; i < days.length; i++) {
     var d = days[i], e = W[d];
-    var isP = !!(e && e.primary === id), isB = !!(e && e.backup === id);
-    if (isP) t.primary++;
+    var cov = e && e.primary && e.dayCover ? e.dayCover : null;
+    var isP = !!(e && (e.primary === id || cov === id)), isB = !!(e && e.backup === id);
+    var share = isP ? (cov ? 0.5 : 1) : 0, dayShare = isB ? 1 : share;
+    if (isP) t.primary += share;
     if (isB) t.backup++;
     if (isP || isB) {
-      t.total++;
-      if (genFridayOf(d)) t.weekendDays++;
+      t.total += dayShare;
+      if (genFridayOf(d)) t.weekendDays += dayShare;
       var u = ctx.holidayByDay[d];
       if (u) { var uk = u.name + ":" + u.days[0]; if (!units[uk]) { units[uk] = true; if (u.tier === "major") t.majorHolidays++; else t.minorHolidays++; } }
     }
@@ -2083,11 +2119,12 @@ function genOffersDiag(G, warnings) {
 // fill-open-only". It names the DAY, never the holder's act (review 10/18): the other role of a claimed day is kept with
 // it, and with the panel's "respect locks" off an input lock is no lock in the run, so a locked slot can be listed too.
 function genFixedViolationsWarning(list) {
-  var n = { claim: 0, trade: 0, "outside-surgeon": 0, "fill-open-only": 0 };
+  var n = { claim: 0, trade: 0, "day-cover": 0, "outside-surgeon": 0, "fill-open-only": 0 };
   list.forEach(function (v) { n[v.kept] = (n[v.kept] || 0) + 1; });
   var own = [], parts = [];
   if (n.claim) own.push(n.claim + (n.claim === 1 ? " on a claimed day" : " on claimed days"));
   if (n.trade) own.push(n.trade + (n.trade === 1 ? " on a traded day" : " on traded days"));
+  if (n["day-cover"]) own.push(n["day-cover"] + (n["day-cover"] === 1 ? " on a day with a day cover" : " on days with a day cover")); // Prompt 43: the primary a cover was set for
   if (own.length) parts.push(own.join(" and ") + ", fixed in every mode");
   if (n["outside-surgeon"]) parts.push(n["outside-surgeon"] + " held by an outside surgeon");
   if (n["fill-open-only"]) parts.push(n["fill-open-only"] + " kept by fill-open-only");
@@ -2421,6 +2458,13 @@ function genSnapshot(G, W) {
     // T: a fixed slot goes out with the input's own lock flag (an unlocked hand-written slot stays unlocked)
     var f = G.fixed && G.fixed[d], o = G.outLock && G.outLock[d];
     out[d] = { primary: e.primary || null, backup: e.backup || null, primaryLocked: f && f.primary ? !!o.primary : !!e.primaryLocked, backupLocked: f && f.backup ? !!o.backup : !!e.backupLocked, source: e.source, externalCover: e.externalCover || null, note: e.note === undefined ? null : e.note };
+    // Prompt 43: a day cover rode in beside its fixed primary (genSeedLocks) - it goes out as it came, and only then
+    // (a day without one keeps the seven keys above, byte for byte)
+    if (e.dayCover && e.primary) {
+      out[d].dayCover = e.dayCover;
+      if (e.dayCoverStart !== undefined) out[d].dayCoverStart = e.dayCoverStart;
+      if (e.dayCoverEnd !== undefined) out[d].dayCoverEnd = e.dayCoverEnd;
+    }
   });
   return out;
 }

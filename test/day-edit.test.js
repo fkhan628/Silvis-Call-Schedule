@@ -29,6 +29,11 @@
 //   F  notifications preview: type manual_edit to every holder before/after,
 //      the day editor's message, and NOT in the SQL
 //   G  exit-code decisions and the CLI failure classifier
+//   H  Prompt 43 (12/3), the day cover: it stays through a backup, lock or note edit (no day_cover column in the
+//      UPDATE) and leaves with its primary - or when the edit makes the cover the backup - as three nulls in the same
+//      UPDATE, with the "D" line, the plan's "day cover REMOVED" line, dayCoverRemoved in the audit detail and the
+//      cover among the notice's recipients; the gate asks the pick on the draft the editor would hold; a day
+//      without a cover plans and prints exactly as before
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -406,6 +411,186 @@ step("G: exit codes and the CLI failure classifier");
   const nov = clone(LIVE); delete nov.find(r => r.day === "2026-10-20").version;
   const pv = DE.planEdits(nov, [DE.parseSet("2026-10-20:backup=s2")], { lock: true, by: BY, roster });
   ok(!pv.ok && pv.exitCode === DE.EXIT.CAS && /no numeric version/.test(pv.problems.join(" ")), "no version -> cannot compare-and-swap (exit 3)");
+}
+
+/* ------------------------------------------------------------------ H */
+// Prompt 43 (Faraz 12/3): the day cover. The tool sets none; a covered day's cover stays through a backup, lock or note
+// edit (no day_cover column is named in the UPDATE) and leaves with the primary it was arranged for - or when the edit
+// makes the cover the backup - as three nulls in the same UPDATE, with its "D" line, a line in the plan and
+// dayCoverRemoved in the audit detail. Fixture: the week Faraz asked about - Fierce primary Mon 12/7 - Sun 12/13
+// (locked; 12/9 unlocked here), Philip backup (Khan on 12/10); Acton covers 12/7 and 12/8 7a-5p, Sarkar 12/9 8a-4p
+// (the database's time form). 12/10 is a migrated row without a cover (three nulls); 12/11 a row of a database
+// that has no such columns.
+step("H: Prompt 43 - a covered day (the cover stays through a backup edit, leaves with its primary)");
+{
+  const crow = (day, p, pl, b, bl, cover, cs, ce) => Object.assign(row(day, p, pl, b, bl, "generated", 4, PUB_TAG, null), { day_cover_id: cover || null, day_cover_start: cover ? cs || "07:00:00" : null, day_cover_end: cover ? ce || "17:00:00" : null });
+  const CL = [
+    crow("2026-12-07", "s5", true, "s4", true, "s3"),
+    crow("2026-12-08", "s5", true, "s4", true, "s3"),
+    crow("2026-12-09", "s5", false, "s4", false, "s6", "08:00:00", "16:00:00"),
+    crow("2026-12-10", "s5", true, "s1", true, null),
+    row("2026-12-11", "s5", true, "s4", true, "generated", 4, PUB_TAG, null)
+  ];
+  const P = (sets, o) => DE.planEdits(CL, sets.map(DE.parseSet), Object.assign({ lock: true, by: BY, roster }, o || {}));
+  const stmtOf = (sql, day) => sql.slice(sql.indexOf("-- " + day + ":"), sql.indexOf("get diagnostics", sql.indexOf("-- " + day + ":")));
+  const COVER_COLS = ["day_cover_id", "day_cover_start", "day_cover_end"];
+  const EIGHT = ["day", "primary_id", "backup_id", "primary_locked", "backup_locked", "source", "external_cover", "note"];
+  assert.throws(() => DE.parseSet("2026-12-07:dayCover=s3"), /role must be primary or backup/, "the tool sets no cover: dayCover is not a role of --set");
+  assert.throws(() => DE.parseExpect("2026-12-07:dayCover=s3"), /role must be primary or backup/, "...nor of --expect");
+  eq(DE.describeAssignment(H.dayRowToAssignment(CL[0])), "P s5* / D s3 7a-5p / B s4*", "a covered day reads P / D / B");
+  eq(DE.describeAssignment(H.dayRowToAssignment(CL[2])), "P s5 / D s6 8a-4p / B s4", "the hours in the app's short form, whatever form the row carries");
+  eq([DE.describeAssignment(H.dayRowToAssignment(CL[3])), DE.describeAssignment(H.dayRowToAssignment(CL[4]))], ["P s5* / B s1*", "P s5* / B s4*"], "a day without a cover reads as it always did");
+  eq(DE.scheduleFromRows(CL)["2026-12-09"], { primary: "s5", backup: "s4", primaryLocked: false, backupLocked: false, source: "generated", externalCover: null, note: null, dayCover: "s6", dayCoverStart: "08:00", dayCoverEnd: "16:00" }, "scheduleFromRows carries the cover into the map the rules read");
+
+  // H1 - a backup edit keeps the cover and names no cover column
+  const keep = P(["2026-12-07:backup=s2"]);
+  ok(keep.ok && keep.days.length === 1, "plan ok: " + JSON.stringify(keep.problems));
+  const k = keep.days[0];
+  eq(DE.describeAssignment(k.before) + " -> " + DE.describeAssignment(k.after), "P s5* / D s3 7a-5p / B s4* -> P s5* / D s3 7a-5p / B s2*", "only the backup moves");
+  eq(k.coverRemoved, null, "no cover removed");
+  eq(COVER_COLS.map(c => [k.beforeRow[c], k.afterRow[c]]), [["s3", "s3"], ["07:00", "07:00"], ["17:00", "17:00"]], "the cover rides on both rows of the plan, unchanged");
+  eq(k.changedCols, ["backup_id", "source"], "changed columns: the backup and the source - no day_cover column");
+  eq(k.lines, ["12/7 B Philip -> Burchett"], "one change line - no D line");
+  const sqlKeep = DE.dayEditSql(keep, { by: BY, now: "2026-12-04T13:00:00.000Z" });
+  ok(!/day_cover/.test(stmtOf(sqlKeep, "2026-12-07")), "the UPDATE names no day_cover column - a kept cover is not re-stated: " + stmtOf(sqlKeep, "2026-12-07"));
+  ok(/backup_id = 's2', backup_locked = true, source = 'manual', note = null,/.test(stmtOf(sqlKeep, "2026-12-07")), "it sets the backup, its lock, the source and the note");
+  ok(!("dayCoverRemoved" in DE.auditDetail(k, nameOf)) && !/dayCoverRemoved/.test(sqlKeep), "no dayCoverRemoved in the audit detail");
+  eq([DE.auditDetail(k, nameOf).before.day_cover_id, DE.auditDetail(k, nameOf).after.day_cover_id], ["s3", "s3"], "the audit's before / after rows show the cover standing");
+  ok(!/day cover REMOVED/.test(DE.renderPlan(keep, nameOf)), "the plan prints no removal line");
+  const nKeep = DE.notificationsPreview(keep, nameOf, "Faraz");
+  eq(nKeep[0].data.affected, ["s5", "s4", "s2", "s3"], "the notice the editor would queue reaches the cover too (the holders before and after, then the cover)");
+  eq(nKeep[0].message, H.manualEditMsg(["12/7 B Philip -> Burchett"], "Faraz"), "the app's text");
+  const aKeep = DE.applyToLive(CL, keep, BY);
+  ok(DE.verifyApplied(keep, aKeep, BY).ok && DE.verifyUntouched(CL, aKeep, keep).ok, "the simulated post-apply rows verify");
+  eq(COVER_COLS.map(c => aKeep[0][c]), ["s3", "07:00", "17:00"], "the applied row still carries its cover");
+  const lostKeep = clone(aKeep); Object.assign(lostKeep[0], { day_cover_id: null, day_cover_start: null, day_cover_end: null });
+  ok(DE.verifyApplied(keep, lostKeep, BY).problems.some(p => /2026-12-07: day_cover_id is null, planned "s3"/.test(p)), "a cover that vanished in the write is reported: " + JSON.stringify(DE.verifyApplied(keep, lostKeep, BY).problems));
+
+  // H2 - a primary change removes the cover in the same UPDATE and says so everywhere
+  const move = P(["2026-12-08:primary=s2"]);
+  ok(move.ok && move.days.length === 1, "plan ok: " + JSON.stringify(move.problems));
+  const m = move.days[0];
+  eq(DE.describeAssignment(m.before) + " -> " + DE.describeAssignment(m.after), "P s5* / D s3 7a-5p / B s4* -> P s2* / B s4*", "the cover leaves with Fierce");
+  eq(m.coverRemoved, { id: "s3", start: "07:00", end: "17:00", hours: "7a-5p", primary: "s5", why: "primary" }, "coverRemoved: who, when, whose day, why");
+  eq(Object.keys(m.after).filter(x => /^dayCover/.test(x)), [], "the assignment after the edit names no cover");
+  eq(COVER_COLS.map(c => m.afterRow[c]), [null, null, null], "the row written: three nulls");
+  eq(m.changedCols, ["primary_id", "source", "day_cover_id", "day_cover_start", "day_cover_end"], "changed columns: the primary, the source and the three cover columns");
+  eq(m.lines, ["12/8 P Fierce -> Burchett", "12/8 D Acton 7a-5p -> none"], "the change lines: P, then the D line");
+  eq(m.replacedLocked, [{ role: "primary", holder: "s5" }], "Fierce's lock is replaced - named as before");
+  const sqlMove = DE.dayEditSql(move, { by: BY, now: "2026-12-04T13:00:00.000Z" });
+  const stMove = stmtOf(sqlMove, "2026-12-08");
+  ok(/primary_id = 's2', primary_locked = true, day_cover_id = null, day_cover_start = null, day_cover_end = null, source = 'manual', note = null,/.test(stMove), "ONE UPDATE: the new primary and the cover cleared together: " + stMove);
+  ok(/where day = '2026-12-08' and version = 4 and primary_id is not distinct from 's5';/.test(stMove), "the compare-and-swap as before: day + version + the expected primary");
+  eq((sqlMove.match(/update public\.schedule_days/g) || []).length, 1, "one UPDATE for the day - no second statement for the cover");
+  eq(DE.auditDetail(m, nameOf).dayCoverRemoved, { id: "s3", start: "07:00", end: "17:00", why: "primary" }, "the audit detail says which cover left and why (ids and hours - no name)");
+  eq([DE.auditDetail(m, nameOf).before.day_cover_id, DE.auditDetail(m, nameOf).after.day_cover_id, DE.auditDetail(m, nameOf).summary], ["s3", null, "12/8: 12/8 P Fierce -> Burchett; 12/8 D Acton 7a-5p -> none"], "...with the rows before and after and the summary's D line");
+  ok(/"dayCoverRemoved": ?\{"id": ?"s3", ?"start": ?"07:00", ?"end": ?"17:00", ?"why": ?"primary"\}/.test(sqlMove), "...and it is in the SQL's audit row");
+  ok(DE.renderPlan(move, nameOf).includes("    day cover REMOVED: Acton 7a-5p (for Fierce) - a day cover goes with the primary it was arranged for; set one again in the app's day editor if it should stand"), "the plan says so in words: " + DE.renderPlan(move, nameOf).split("\n").filter(l => /REMOVED/.test(l)).join(" | "));
+  const nMove = DE.notificationsPreview(move, nameOf, "Faraz");
+  eq(nMove[0].data.affected, ["s5", "s4", "s2", "s3"], "the cover who lost the day is told like the holders");
+  eq(nMove[0].message, H.manualEditMsg(["12/8 P Fierce -> Burchett", "12/8 D Acton 7a-5p -> none"], "Faraz"), "the D line rides in the notice");
+  const draftMove = DE.pickTimeSchedules(DE.scheduleFromRows(CL), move)["2026-12-08"]["2026-12-08"];
+  eq(draftMove, { primary: null, backup: "s4", primaryLocked: false, backupLocked: true, source: "manual", externalCover: null, note: null }, "the pick is asked on the draft as the editor leaves it: the primary cleared, the cover gone");
+  const aMove = DE.applyToLive(CL, move, BY);
+  ok(DE.verifyApplied(move, aMove, BY).ok, "the simulated post-apply row verifies: " + JSON.stringify(DE.verifyApplied(move, aMove, BY).problems));
+  eq(COVER_COLS.map(c => aMove[1][c]), [null, null, null], "applied: the three columns are null");
+  const stuck = clone(aMove); Object.assign(stuck[1], { day_cover_id: "s3", day_cover_start: "07:00:00", day_cover_end: "17:00:00" });
+  ok(DE.verifyApplied(move, stuck, BY).problems.some(p => /2026-12-08: day_cover_id is "s3", planned null/.test(p)), "a cover still on file after the primary changed is reported: " + JSON.stringify(DE.verifyApplied(move, stuck, BY).problems));
+
+  // H3 - the primary to OPEN or to an outside cover moves the primary too: the cover leaves
+  const toOpen = P(["2026-12-09:primary=OPEN"]).days[0], toExt = P(["2026-12-09:primary=ext:Atwell"]).days[0];
+  eq([toOpen.coverRemoved, toExt.coverRemoved], [{ id: "s6", start: "08:00", end: "16:00", hours: "8a-4p", primary: "s5", why: "primary" }, { id: "s6", start: "08:00", end: "16:00", hours: "8a-4p", primary: "s5", why: "primary" }], "OPEN and an outside cover: the cover goes with Fierce");
+  eq([DE.describeAssignment(toOpen.after), DE.describeAssignment(toExt.after)], ["P OPEN / B s4", "P Atwell (external)* / B s4"], "the day after");
+  eq([toOpen.lines, toExt.lines.filter(l => / D /.test(l))], [["12/9 P Fierce -> OPEN", "12/9 D Sarkar 8a-4p -> none"], ["12/9 D Sarkar 8a-4p -> none"]], "each with its D line");
+  ok(/day_cover_id = null, day_cover_start = null, day_cover_end = null/.test(DE.dayEditSql(P(["2026-12-09:primary=ext:Atwell"]), { by: BY })), "the outside cover's UPDATE clears the three columns");
+
+  // H4 - the cover picked as the BACKUP: a day cover is never also the backup, so the cover is removed (the database would refuse the row)
+  const asB = P(["2026-12-07:backup=s3"]);
+  const b = asB.days[0];
+  eq(b.coverRemoved, { id: "s3", start: "07:00", end: "17:00", hours: "7a-5p", primary: "s5", why: "backup" }, "why: backup");
+  eq(DE.describeAssignment(b.after), "P s5* / B s3*", "Acton is the backup, no cover");
+  eq(b.lines, ["12/7 D Acton 7a-5p -> none", "12/7 B Philip -> Acton"], "the D line, then the backup's");
+  ok(/backup_id = 's3', backup_locked = true, day_cover_id = null, day_cover_start = null, day_cover_end = null, source = 'manual'/.test(stmtOf(DE.dayEditSql(asB, { by: BY }), "2026-12-07")), "the backup and the cleared cover in one UPDATE");
+  ok(DE.renderPlan(asB, nameOf).includes("    day cover REMOVED: Acton 7a-5p (for Fierce) - Acton is the backup now, and the day cover is never also the backup; set one again in the app's day editor if it should stand"), "the plan's words for it");
+  eq(DE.auditDetail(b, nameOf).dayCoverRemoved, { id: "s3", start: "07:00", end: "17:00", why: "backup" });
+  // the gate asks the pick on the draft WITHOUT the cover - on the saved day rules.js would refuse him as the day's cover
+  const liveSchedule = DE.scheduleFromRows(CL, SA.seedToSchedule(seed));
+  const mkCtx = (schedule) => R.buildContext(SA.seedToContextInput(seed, { eastDerived: [], eastFeedCoverage: { from: "2026-09-28", to: "2026-12-31" }, eastBusyDays: {}, schedule }));
+  ok(R.eligibility(mkCtx(liveSchedule), "2026-12-07", "backup", "s3", { allHard: true }).hard.indexOf("holds-day-cover") >= 0, "on the saved day Acton as backup is 'holds-day-cover' (rules.js)");
+  const evB = DE.evaluateEdits(asB, liveSchedule, mkCtx);
+  eq(evB.map(e => e.day + " " + e.role + " " + e.id), ["2026-12-07 backup s3"]);
+  ok(evB[0].hard.indexOf("holds-day-cover") < 0, "the tool's check runs on the draft the editor would hold - the cover already cleared: " + JSON.stringify(evB[0].hard));
+  // ...and a backup edit of a covered day asks the new backup with the cover still standing (it stays)
+  const evKeep = DE.evaluateEdits(keep, liveSchedule, mkCtx);
+  eq(DE.pickTimeSchedules(liveSchedule, keep)["2026-12-07"]["2026-12-07"].dayCover, "s3", "a kept cover is on the draft the rules read");
+  ok(evKeep[0].hard.indexOf("holds-day-cover") < 0, "Burchett is not the cover: " + JSON.stringify(evKeep[0].hard));
+
+  // H5 - the same primary re-stated, a lock-only edit and a note-only edit leave the cover alone
+  const same = P(["2026-12-07:primary=s5"]);
+  ok(same.ok && same.days.length === 0 && same.skipped.indexOf("2026-12-07") >= 0, "the same primary on a locked covered day: nothing to write");
+  const lockOnly = P(["2026-12-09:primary=s5"]);
+  eq([lockOnly.days.length, lockOnly.days[0].coverRemoved, lockOnly.days[0].lockChanges, DE.describeAssignment(lockOnly.days[0].after)], [1, null, [{ role: "primary", locked: true }], "P s5* / D s6 8a-4p / B s4"], "a lock-only edit keeps the cover");
+  ok(!/day_cover/.test(stmtOf(DE.dayEditSql(lockOnly, { by: BY }), "2026-12-09")), "...and its UPDATE names no day_cover column");
+  const noteOnly = P(["2026-12-07:primary=s5"], { note: "per the office 12/4" });
+  eq([noteOnly.days.length, noteOnly.days[0].coverRemoved, noteOnly.days[0].changedCols], [1, null, ["source", "note"]], "a note-only edit keeps the cover");
+  ok(!/day_cover/.test(stmtOf(DE.dayEditSql(noteOnly, { by: BY }), "2026-12-07")), "...and names no day_cover column either");
+
+  // H6 - a day without a cover: the migrated row (three nulls) and the row of a database without the columns plan alike - eight keys, no cover column anywhere
+  const pn = P(["2026-12-10:backup=s2"]).days[0], pu = P(["2026-12-11:backup=s2"]).days[0];
+  eq([Object.keys(pn.beforeRow), Object.keys(pn.afterRow), Object.keys(pu.beforeRow), Object.keys(pu.afterRow)], [EIGHT, EIGHT, EIGHT, EIGHT], "the eight keys a row body always had");
+  eq([pn.coverRemoved, pu.coverRemoved, pn.changedCols, pu.changedCols], [null, null, ["backup_id", "source"], ["backup_id", "source"]], "nothing about a cover");
+  const sqlNone = DE.dayEditSql(P(["2026-12-10:backup=s2", "2026-12-11:primary=s2"]), { by: BY });
+  ok(!/day_cover|dayCover/.test(sqlNone), "a primary change on a day that never had a cover names no cover column and no dayCoverRemoved - the SQL is what it was before Prompt 43");
+  ok(!/day_cover|dayCover|day cover/.test(sql), "...and so is the four-edit October batch of section C");
+
+  // H7 - reading 33a: the days a surgeon covers are primary days of his run - the gate sees a third day in a row
+  // (Burchett's own limit is 2 consecutive primary days - the seed's maxConsecutiveDays; Acton's is 3.)
+  eq([seed.surgeonRules.s2.maxConsecutiveDays, seed.surgeonRules.s3.maxConsecutiveDays], [2, 3], "the limits this check leans on");
+  const withCover = (id) => CL.map(r => r.day === "2026-12-07" || r.day === "2026-12-08" ? Object.assign({}, r, { day_cover_id: id, day_cover_start: id ? "07:00:00" : null, day_cover_end: id ? "17:00:00" : null }) : r);
+  const third = (rows, pick) => { const p = DE.planEdits(rows, [DE.parseSet("2026-12-09:primary=" + pick)], { lock: true, by: BY, roster }); return DE.evaluateEdits(p, DE.scheduleFromRows(rows, SA.seedToSchedule(seed)), mkCtx)[0].hard; };
+  ok(third(withCover("s2"), "s2").indexOf("max-consecutive:2") >= 0, "Burchett covers 12/7 and 12/8; primary on 12/9 would be his third day in a row: " + JSON.stringify(third(withCover("s2"), "s2")));
+  ok(third(withCover(null), "s2").indexOf("max-consecutive:2") < 0, "...without the two covers the same pick is no run at all: " + JSON.stringify(third(withCover(null), "s2")));
+  ok(third(withCover("s3"), "s2").indexOf("max-consecutive:2") < 0, "...and Acton's covers are not Burchett's days");
+  ok(!third(CL, "s3").some(h => /^max-consecutive/.test(h)), "Acton's own limit is 3: his third day in a row (two covered, one primary) is within it: " + JSON.stringify(third(CL, "s3")));
+
+  // H8 (review 12/4) - a covered day whose primary is edited WITHOUT changing hands (a lock change) is asked as the half
+  // day it is. Burchett's own monthly limit is 7 (hard): six whole primary days and two days Acton covers are 7.0. With
+  // the edited slot cleared in the pick-time draft the rules read the day as a whole day of his - 7.5 - and the gate
+  // refused the lock with "monthly-cap:7", a rule that is not broken (the only way through wrote it into the audit row).
+  eq(seed.surgeonRules.s2.monthlyCap, { primary: 7 }, "the limit this check leans on (his own number is hard)");
+  const M3 = (k) => "2027-03-" + String(k).padStart(2, "0");
+  const mk8 = (schedule) => R.buildContext(SA.seedToContextInput(seed, { eastDerived: [], eastFeedCoverage: { from: "2027-02-01", to: "2027-04-30" }, eastBusyDays: {}, schedule, timeOffRows: [] }));
+  const empty8 = mk8({});
+  const picked8 = [];
+  for (let k = 1; k <= 31 && picked8.length < 8; k++) {
+    const r = R.eligibility(empty8, M3(k), "primary", "s2", { allHard: true });
+    if (r.ok && !r.hard.length && (!picked8.length || k - picked8[picked8.length - 1] >= 2)) picked8.push(k);   // never two in a row: his run limit is 2
+  }
+  eq(picked8.length, 8, "eight March 2027 days Burchett may hold as primary, no two adjacent: " + JSON.stringify(picked8));
+  const row8 = (day, cover, pl) => Object.assign(row(day, "s2", pl, null, false, "manual", 4, BY, null), { day_cover_id: cover || null, day_cover_start: cover ? "07:00:00" : null, day_cover_end: cover ? "17:00:00" : null });
+  const rows8 = picked8.slice(0, 6).map(k => row8(M3(k), null, true)).concat(picked8.slice(6).map(k => row8(M3(k), "s3", false)));
+  const live8 = DE.scheduleFromRows(rows8), day8 = M3(picked8[7]);
+  eq([R.talliesFor(mk8(live8), "s2", "2027-03").primary, H.ttTotalsFor(live8, "s2", "2027-03-01", "2027-03-31").primary], [7, 7], "six whole days and two halves: 7.0 in the rules' count and in Totals");
+  ok(R.eligibility(mk8(live8), day8, "primary", "s2", { allHard: true, ignoreLocks: true }).ok, "the standing primary of the covered day breaks no rule on the saved schedule");
+  const lock8 = DE.planEdits(rows8, [DE.parseSet(day8 + ":primary=s2")], { lock: true, by: BY, roster });
+  eq([lock8.ok, lock8.days.length, lock8.days[0].coverRemoved, lock8.days[0].changedCols], [true, 1, null, ["primary_locked"]], "the plan: a lock-only edit, the cover kept");
+  const draft8 = DE.pickTimeSchedules(live8, lock8)[day8][day8];
+  eq([draft8.primary, draft8.primaryLocked, draft8.dayCover], ["s2", false, "s3"], "the pick-time draft keeps the standing primary beside his cover (unlocked) - the half is his");
+  const ev8 = DE.evaluateEdits(lock8, live8, mk8);
+  eq(ev8.map(e => [e.role, e.id, e.ok, e.hard]), [["primary", "s2", true, []]], "the lock is asked as the half day it is: no monthly-cap");
+  eq(DE.gate(lock8, ev8, { override: false, roster }).exitCode, 0, "the gate passes it without --override");
+  // the same edit on a day WITHOUT a cover clears the slot as it always did (the editor's pick-time draft)
+  const rows7 = picked8.slice(0, 7).map((k, i) => row8(M3(k), null, i < 6));
+  const lock7 = DE.planEdits(rows7, [DE.parseSet(M3(picked8[6]) + ":primary=s2")], { lock: true, by: BY, roster });
+  eq(DE.pickTimeSchedules(DE.scheduleFromRows(rows7), lock7)[M3(picked8[6])][M3(picked8[6])].primary, null, "a day without a cover: the edited slot is cleared in the draft, as before");
+  eq(DE.evaluateEdits(lock7, DE.scheduleFromRows(rows7), mk8).map(e => e.hard), [[]], "...and his seventh whole day is within the limit");
+  // a NEW primary on a covered day is still asked on the cleared slot, the cover gone (H2's draft) - only an unchanged holder stays
+  const take8 = DE.planEdits(rows8, [DE.parseSet(day8 + ":primary=s4")], { lock: true, by: BY, roster });
+  eq([DE.pickTimeSchedules(live8, take8)[day8][day8].primary, DE.pickTimeSchedules(live8, take8)[day8][day8].dayCover], [null, undefined], "a change of hands: the slot cleared and the cover gone from the draft");
+  // ...and the kept-holder reading asks for the SAME holder itself, not only for a plan that says the cover stays: a plan day
+  // built by hand - the hands change, coverRemoved not set - still has its slot cleared (the planner always sets it; this is the belt)
+  const byHand8 = JSON.parse(JSON.stringify(take8)); byHand8.days[0].coverRemoved = null;
+  eq([take8.days[0].coverRemoved != null, DE.pickTimeSchedules(live8, byHand8)[day8][day8].primary], [true, null], "a change of hands is asked on the cleared slot whatever the plan says of the cover");
 }
 
 console.log("ok " + n + " assertions");

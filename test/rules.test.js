@@ -4007,6 +4007,279 @@ step("Prompt 37 (Faraz 11/22): eastFeed.backupFreeOnEastDays - a backup on his o
     eq(G.genStyleMismatch({ ctx: cF(true, { schedule: row(BURCHETT, KHAN, BURCHETT, B), eastBusyDays: { [KHAN]: [SAT] } }) }, unit, B, { fri: BURCHETT, sat: KHAN, sun: BURCHETT }), [], "(G) genStyleMismatch({ ctx }) without the rules module: the same answer, no throw"); }
 }
 
+/* ------------------------------------------------ Prompt 43: the day cover (Faraz 12/3) */
+// "Someone covers the days and he is on at night": a schedule row may carry dayCover (a roster id) with dayCoverStart /
+// dayCoverEnd - the cover takes the day part of the primary's shift, the primary keeps the night, and the day counts
+// half for each. rules.js: eligibility's opts.dayCover ("checked like any primary day", minus what belongs to the slot
+// and to the night), the hard holds-day-cover (the day's cover is never its backup), the half-day shares of the monthly
+// cap / talliesFor / the over-soft-limit walk, and the day as a primary day of the cover's runs and weekends.
+step("Prompt 43: eligibility's dayCover ask on a locked derived week");
+{
+  const DC = { dayCover: true };
+  const D = (n) => "2026-12-" + String(n).padStart(2, "0");
+  // Fierce's East-backup week as it is on file: primary Fierce 12/7 - 12/13 (derived, locked), backup Philip, Khan on 12/10
+  const wk = (extra) => { const s = {}; for (let i = 7; i <= 13; i++) s[D(i)] = { primary: FIERCE, backup: i === 10 ? KHAN : PHILIP, primaryLocked: true, backupLocked: true, source: "east-derived", externalCover: null, note: null }; return Object.assign(s, extra || {}); };
+  const dc = makeCtx({ schedule: wk(), timeOffRows: [] });
+  ok(R.HARD_REASONS.includes("holds-day-cover"), "holds-day-cover is in the vocabulary");
+  const aMon = R.eligibility(dc, D(7), P, ACTON, DC);
+  eq([aMon.ok, aMon.hard, "lockHolder" in aMon, "conflicts" in aMon], [true, [], false, false], "(a) Acton may cover Mon 12/7: ok - nothing reads who holds or locks the primary slot");
+  eq(R.eligibility(dc, D(7), P, ACTON, { allHard: true }).hard, ["slot-locked:" + FIERCE, "derived-lock-held:" + FIERCE], "(a) ...while as that day's PRIMARY the lock and the derived week refuse him (the slot stays Fierce's)");
+  const fOwn = R.eligibility(dc, D(7), P, FIERCE, Object.assign({ allHard: true }, DC));
+  eq([fOwn.ok, fOwn.hard, "lockHolder" in fOwn], [false, ["holds-other-role"], false], "(b) the day's primary is never his own cover - and his locked derived primary makes him no lock holder in a cover ask");
+  ok(R.eligibility(dc, D(7), P, FIERCE).lockHolder === true, "(b) ...asked as the primary he is the lock holder, as before");
+  blocked(R.eligibility(dc, D(7), P, PHILIP, DC), "holds-other-role", "(b) the day's backup is never its cover");
+  blocked(R.eligibility(dc, D(10), P, KHAN, Object.assign({ allHard: true }, DC)), "holds-other-role", "(b) ...Khan on 12/10 likewise");
+  const loose = makeCtx({ schedule: wk(), timeOffRows: [], groupRules: Object.assign({}, seed.groupRules, { backupDistinctFromPrimary: false }) });
+  eq(loose.backupDistinct, false, "fixture: backupDistinctFromPrimary false");
+  blocked(R.eligibility(loose, D(7), P, PHILIP, DC), "holds-other-role", "(b) ...whatever backupDistinct says: the row's own checks are unconditional");
+  blocked(R.eligibility(loose, D(7), P, FIERCE, DC), "holds-other-role", "(b) ...the primary too");
+  eq(R.eligibility(dc, D(7), B, ACTON, DC), { ok: false, hard: ["bad-role:backup+dayCover"], soft: [] }, "(c) a cover is asked with role primary only");
+  // the cover's OWN rules are the primary reading: each of these is the surgeon's own primary rule that day
+  blocked(R.eligibility(dc, D(8), P, KHAN, DC), "hard-never-weekday:Tue", "(d) checked like a primary day: Khan's Tuesday");
+  blocked(R.eligibility(dc, D(9), P, ACTON, DC), "recurring-unavailable:Wed", "(d) ...Acton's outreach Wednesday");
+  blocked(R.eligibility(dc, D(7), P, BURCHETT, DC), "whitelist-month", "(d) ...Burchett's December list");
+  blocked(R.eligibility(dc, D(7), P, SARKAR, DC), "outside-window", "(d) ...Sarkar outside her window");
+  blocked(R.eligibility(dc, D(12), P, KHAN, DC), "lone-weekend-day:Sat", "(d) ...Khan's lone Saturday (the shape rules count the covered day as a primary day)");
+  okElig(R.eligibility(dc, D(9), P, BURCHETT, DC), "(d) Burchett may cover Wed 12/9 (a day on his December list)");
+  // an outside cover's day has no roster primary to share a shift with; an outside surgeon is never a cover
+  const ext = makeCtx({ roster: mRoster, schedule: wk({ [D(14)]: { primary: null, backup: null, primaryLocked: true, backupLocked: false, source: "manual", externalCover: "Locum", note: null } }), timeOffRows: [] });
+  blocked(R.eligibility(ext, D(14), P, ACTON, DC), "external-cover", "(e) no cover over an outside cover's day");
+  eq(R.eligibility(ext, D(7), P, "x1", Object.assign({ manual: true }, DC)), { ok: false, hard: ["external-surgeon"], soft: [], external: true }, "(e) an outside surgeon is never a day cover - by hand either");
+  okElig(R.eligibility(makeCtx({ roster: mRoster, schedule: {}, timeOffRows: [] }), D(7), P, "x1", { manual: true }), "(e) ...while a hand-written PRIMARY of his is allowed, as before");
+  eq(R.eligibility(mCtx, "2026-11-10", P, "x1", Object.assign({ manual: true }, DC)), { ok: false, hard: ["holds-other-role", "external-surgeon"], soft: [], external: true }, "(e) ...and his own locked hand-written primary day does not make him its lock holder in a cover ask");
+  // (f) the derived surgeon asked as the cover of a day of his own derived PRIMARY week that someone else holds unlocked:
+  // judged like anyone - a cover holds no slot, so the derived lock never makes him its holder
+  const unl = makeCtx({ schedule: { [D(8)]: { primary: ACTON, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null } }, timeOffRows: [] });
+  eq(R.eligibility(unl, D(8), P, FIERCE).lockHolder, true, "(f) fixture: as the primary of that derived day Fierce is the lock holder");
+  const fCov = R.eligibility(unl, D(8), P, FIERCE, DC);
+  eq([fCov.ok, fCov.hard, "lockHolder" in fCov], [true, [], false], "(f) as its cover he is judged on like anyone: ok, no lock-holder reading");
+}
+
+step("Prompt 43: the day part has no trailing edge");
+{
+  const DC = { dayCover: true };
+  // Acton's vacation Tue 1/19 - Wed 1/20 2027; Mon 1/18 is the day before it. Burchett is that Monday's primary.
+  const vac = makeCtx({ schedule: { "2027-01-18": { primary: BURCHETT, backup: null }, "2027-01-19": { primary: BURCHETT, backup: null } }, timeOffRows: [{ person_id: ACTON, start_date: "2027-01-19", end_date: "2027-01-20" }] });
+  eq(R.rdWeekday("2027-01-18"), "Mon", "fixture: 1/18/2027 is a Monday (not one of his outreach Mondays in 2027: the 2nd only)");
+  has(R.eligibility(vac, "2027-01-18", P, ACTON, { allHard: true, ignoreLocks: true }).hard, "day-before-vacation", "as the PRIMARY the day before his vacation blocks (the shift runs to 07:00)");
+  const cv = R.eligibility(vac, "2027-01-18", P, ACTON, Object.assign({ allHard: true }, DC));
+  eq([cv.ok, cv.hard], [true, []], "as the day COVER it does not: the day part ends by midnight");
+  blocked(R.eligibility(vac, "2027-01-19", P, ACTON, DC), "time-off:2027-01-19", "...the vacation day itself blocks a cover like anyone");
+  // Philip's Aledo rule: Tue 12/15/2026 is the day before the 3rd-Wednesday clinic
+  const al = makeCtx({ schedule: { "2026-12-15": { primary: ACTON, backup: null } }, timeOffRows: [] });
+  has(R.eligibility(al, "2026-12-15", P, PHILIP, { allHard: true }).hard, "day-before-aledo", "fixture: as the primary Tue 12/15 is day-before-aledo for Philip");
+  lacks(R.eligibility(al, "2026-12-15", P, PHILIP, Object.assign({ allHard: true }, DC)).hard, "day-before-aledo", "as the day cover day-before-aledo does not apply either");
+  // ...also where the pattern family runs LATE: a surgeon with derived weeks whose derived primary day another surgeon's
+  // lock overrode (rdPatternRules in the dynamic layer). Made-up data: Fierce with Philip's Aledo days, derived week 12/14.
+  const srA = clone(SA.seedToSurgeonRules(seed)); srA[FIERCE].aledo = clone(srA[PHILIP].aledo);
+  const late = makeCtx({ surgeonRules: srA, eastDerived: DERIVED.concat([{ weekMonday: "2026-12-14", surgeonId: FIERCE, silvisRole: "primary" }]), schedule: { "2026-12-15": { primary: ACTON, backup: null, primaryLocked: true, backupLocked: false, source: "manual", externalCover: null, note: null } }, timeOffRows: [] });
+  has(R.eligibility(late, "2026-12-15", P, FIERCE, { allHard: true, ignoreLocks: true }).hard, "day-before-aledo", "fixture: the late pattern run raises day-before-aledo for a primary ask");
+  lacks(R.eligibility(late, "2026-12-15", P, FIERCE, Object.assign({ allHard: true }, DC)).hard, "day-before-aledo", "...and never for the cover ask");
+}
+
+step("Prompt 43: holds-day-cover - the day's cover is never its backup");
+{
+  const row = (p, b, cover, extra) => Object.assign({ primary: p, backup: b, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null }, cover ? { dayCover: cover, dayCoverStart: "07:00", dayCoverEnd: "17:00" } : {}, extra || {});
+  const WED = "2026-12-16";                                      // the 3rd Wednesday of December 2026: not an Acton outreach day
+  const sched = { [WED]: row(BURCHETT, null, ACTON) };
+  const hc = makeCtx({ schedule: sched, timeOffRows: [] });
+  eq(R.eligibility(hc, WED, B, ACTON, { allHard: true }).hard, ["holds-day-cover"], "the cover asked as that day's backup: holds-day-cover, and nothing else");
+  eq(R.eligibility(hc, WED, B, ACTON).ok, false, "...refused without allHard too");
+  const hcLoose = makeCtx({ schedule: sched, timeOffRows: [], groupRules: Object.assign({}, seed.groupRules, { backupDistinctFromPrimary: false }) });
+  blocked(R.eligibility(hcLoose, WED, B, ACTON), "holds-day-cover", "...whatever backupDistinct says");
+  lacks(R.eligibility(hc, WED, B, PHILIP, { allHard: true }).hard, "holds-day-cover", "anyone else is not touched by it");
+  okElig(R.eligibility(hc, WED, B, PHILIP), "...Philip may be that day's backup");
+  const asP = R.eligibility(hc, WED, P, ACTON, { allHard: true });
+  eq(asP.hard.filter((h) => h.indexOf("holds-") === 0), [], "the cover taking the PRIMARY of his covered day is no reason: he then has the whole day (the write drops the cover)");
+  // the standing cover asked again as the cover: his own slot, counted once
+  const again = R.eligibility(hc, WED, P, ACTON, { allHard: true, dayCover: true });
+  eq([again.ok, again.hard], [true, []], "the standing cover asked again as the cover is fine");
+  eq(R.heldSnapshot(sched)[WED], { primary: BURCHETT, backup: null, dayCover: ACTON }, "heldSnapshot carries the cover of a row that has one");
+  eq(R.heldSnapshot({ [WED]: row(BURCHETT, PHILIP, null) })[WED], { primary: BURCHETT, backup: PHILIP }, "...and nothing new for a row without one");
+  eq(hc.heldSchedule[WED], { primary: BURCHETT, backup: null, dayCover: ACTON }, "...buildContext's standing snapshot too");
+  // a derived BACKUP lock is moot for the derived surgeon who is that day's cover (rdDerivedOverridden (d)); DERIVED: Fierce Silvis backup the week of 11/9
+  const TUE = "2026-11-10";
+  const dv = (cover) => makeCtx({ schedule: { [TUE]: row(ACTON, null, cover, { primaryLocked: true }) }, timeOffRows: [] });
+  has(R.eligibility(dv(null), TUE, B, PHILIP, { allHard: true }).hard, "derived-lock-held:" + FIERCE, "fixture: without a cover the derived backup slot is Fierce's");
+  eq(R.derivedPending(dv(null), dv(null).schedule, TUE).backup, FIERCE, "fixture: ...and shown as held for him");
+  lacks(R.eligibility(dv(FIERCE), TUE, B, PHILIP, { allHard: true }).hard, "derived-lock-held", "with Fierce as that day's cover his derived backup lock yields: the slot is open to the others");
+  const fB = R.eligibility(dv(FIERCE), TUE, B, FIERCE, { allHard: true });
+  eq([fB.ok, "lockHolder" in fB], [false, false], "...and he is no lock holder of it");
+  has(fB.hard, "holds-day-cover", "...he himself is refused there as the day's cover");
+  eq(R.derivedPending(dv(FIERCE), dv(FIERCE).schedule, TUE).backup, null, "...nothing is drawn as held for him");
+  has(R.eligibility(dv(null), TUE, P, FIERCE, { allHard: true, dayCover: true }).hard, "derived-lock:backup", "asked as a cover on his derived-backup day he carries his derived week's own reason (the editor's Override)");
+  const dvB = (cover) => makeCtx({ schedule: { [TUE]: row(ACTON, PHILIP, cover, { primaryLocked: true }) }, timeOffRows: [] });
+  eq(R.eastConflicts(dvB(null), [TUE]).filter((c) => c.role === B).map((c) => c.reasons), [["derived-lock-held:" + FIERCE]], "fixture: Philip as backup in Fierce's derived backup slot is an East conflict");
+  eq(R.eastConflicts(dvB(FIERCE), [TUE]).filter((c) => c.role === B), [], "...and none once Fierce is that day's cover: his cover voided the slot");
+}
+
+step("Prompt 43: half each - the monthly cap, the runs, talliesFor, the over-soft-limit walk");
+{
+  const DC = { dayCover: true };
+  const M = (n) => "2027-03-" + String(n).padStart(2, "0");
+  const row = (p, b, cover) => Object.assign({ primary: p, backup: b || null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null }, cover ? { dayCover: cover, dayCoverStart: "07:00", dayCoverEnd: "17:00" } : {});
+  const mk = (rows) => makeCtx({ schedule: rows, timeOffRows: [] });
+  const capOf = (r) => r.hard.filter((h) => h.indexOf("monthly-cap") === 0);
+  const softCap = (r) => r.soft.filter((s) => s.reason.indexOf("over-preferred-cap") === 0).map((s) => s.reason);
+  const ask = (c, d, id, o) => R.eligibility(c, d, P, id, Object.assign({ allHard: true, ignoreLocks: true }, o || {}));
+  // Burchett: a HARD cap of 7 primary days a month. Seven days he holds, every other day (his max run is 2)
+  const B7 = [1, 3, 5, 8, 10, 12, 15];
+  const bur = (covered, extra) => { const s = {}; B7.forEach((n) => { s[M(n)] = row(BURCHETT, null, covered.indexOf(n) >= 0 ? ACTON : null); }); return Object.assign(s, extra || {}); };
+  eq(mk({}).per[BURCHETT].capPrimary, 7, "fixture: Burchett's hard cap is 7");
+  eq(capOf(ask(mk(bur([])), M(17), BURCHETT)), ["monthly-cap:7"], "seven whole days: an eighth is over the cap (8 > 7)");
+  eq(capOf(ask(mk(bur([1])), M(17), BURCHETT)), ["monthly-cap:7"], "one of the seven split (6.5): a whole eighth still is (7.5 > 7)");
+  eq(capOf(ask(mk(bur([1, 3])), M(17), BURCHETT)), [], "two of the seven split (6): the eighth day fits (7)");
+  eq(capOf(ask(mk(bur([], { [M(17)]: row(ACTON) })), M(17), BURCHETT, DC)), ["monthly-cap:7"], "seven whole days: covering an eighth day is over too (7.5 > 7)");
+  eq(capOf(ask(mk(bur([1], { [M(17)]: row(ACTON) })), M(17), BURCHETT, DC)), [], "6.5 and a covered half: exactly 7, within the cap");
+  eq(capOf(ask(mk(bur([1], { [M(17)]: row(BURCHETT) })), M(1), BURCHETT)), ["monthly-cap:7"], "the standing primary of a split day, asked again: his own day counts half (0.5 + 7 whole = 7.5 > 7)");
+  eq(capOf(ask(mk(bur([1])), M(1), BURCHETT)), [], "...0.5 + 6 whole = 6.5 fits");
+  eq(capOf(ask(mk(bur([1, 3], { [M(17)]: row(BURCHETT) })), M(1), BURCHETT)), [], "...two split days and six whole: his own split day asked again is 0.5 + 0.5 + 6 = 7, within the cap (whole it would read 7.5)");
+  eq(capOf(ask(mk(bur([1])), M(1), KHAN)), [], "fixture: a NEW primary of that split day is no cap case for Khan");
+  // the COVER's halves count toward his own month: Acton is on the group's soft 7
+  const A6 = [1, 4, 5, 11, 12, 15];
+  const act = (extra) => { const s = {}; A6.forEach((n) => { s[M(n)] = row(ACTON); }); return Object.assign(s, extra || {}); };
+  eq([mk({}).per[ACTON].capPrimary, mk({}).per[ACTON].capPreferred], [null, 7], "fixture: Acton has no hard cap and the soft 7");
+  eq(softCap(ask(mk(act()), M(18), ACTON)), [], "six whole days: a seventh is at the soft limit, not over it");
+  eq(softCap(ask(mk(act({ [M(8)]: row(BURCHETT, null, ACTON) })), M(18), ACTON)), ["over-preferred-cap:7"], "six whole days and one he covers (6.5): a seventh whole day is over 7 (7.5)");
+  eq(softCap(ask(mk(act({ [M(8)]: row(BURCHETT), [M(18)]: row(ACTON) })), M(8), ACTON, DC)), ["over-preferred-cap:7"], "seven whole days: covering one more is over 7 (7.5) - soft, as for a primary");
+  eq(softCap(ask(mk(act({ [M(8)]: row(BURCHETT) })), M(8), ACTON, DC)), [], "six whole days: covering one more is 6.5, not over");
+  // runs: a day he covers is a primary day of his run (Acton: at most 3 primary days in a row)
+  const runOf = (r) => r.hard.filter((h) => h.indexOf("max-consecutive") === 0);
+  eq(mk({}).per[ACTON].maxConsec, 3, "fixture: Acton's hard run limit is 3");
+  const run3 = { [M(4)]: row(ACTON), [M(5)]: row(ACTON), [M(6)]: row(BURCHETT, null, ACTON) };
+  eq(runOf(ask(mk(run3), M(7), ACTON)), ["max-consecutive:3"], "Thu + Fri primary, Sat covered: Sunday primary would be a 4th day in a row");
+  eq(runOf(ask(mk(Object.assign({}, run3, { [M(6)]: row(BURCHETT) })), M(7), ACTON)), [], "...without the cover on Saturday it is not");
+  eq(runOf(ask(mk({ [M(4)]: row(ACTON), [M(5)]: row(ACTON), [M(6)]: row(ACTON), [M(7)]: row(BURCHETT) }), M(7), ACTON, DC)), ["max-consecutive:3"], "three primary days: COVERING the fourth is a 4th day in a row too");
+  eq([R.runThrough(mk(run3), ACTON, M(5), false), R.runThrough(mk(run3), ACTON, M(6), true), R.runThrough(mk(run3), BURCHETT, M(6), false)], [3, 3, 1], "runThrough counts the covered day whole for the cover and for the primary");
+  eq([R.runThrough(mk(run3), undefined, M(4), false), R.runThrough(mk(run3), undefined, M(4), true)], [0, 0], "...and a row without a cover is never read as covered by 'nobody' (undefined === undefined)");
+  // talliesFor: half each in primary, total and weekendDays; the cover holds the day's holiday unit
+  const T = mk({ [M(4)]: row(ACTON), [M(6)]: row(BURCHETT, PHILIP, ACTON), [M(9)]: row(KHAN, ACTON) });
+  const tA = R.talliesFor(T, ACTON, "2027-03"), tB = R.talliesFor(T, BURCHETT, "2027-03"), tP = R.talliesFor(T, PHILIP, "2027-03");
+  eq([tA.primary, tA.backup, tA.total, tA.weekendDays, tA.maxConsecutive], [1.5, 1, 2.5, 0.5, 1], "talliesFor, the cover: Thu primary + half of Sat + a backup = 1.5 P, 1 B, 2.5 days, half a weekend day");
+  eq([tB.primary, tB.backup, tB.total, tB.weekendDays], [0.5, 0, 0.5, 0.5], "talliesFor, the primary of the split day: half");
+  eq([tP.primary, tP.backup, tP.total, tP.weekendDays], [0, 1, 1, 1], "talliesFor, its backup: a whole backup day, as before");
+  const xmas = Object.keys(clean.holidayByDay).filter((d) => d.slice(0, 7) === "2026-12" && clean.holidayByDay[d].tier === "major")[0];
+  ok(!!xmas, "fixture: a major holiday-unit day in December 2026");
+  eq(R.talliesFor(mk({ [xmas]: row(BURCHETT, null, ACTON) }), ACTON, "2026-12").majorHolidays, 1, "the cover of a holiday-unit day holds that unit like any holder");
+  // the over-soft-limit walk: shares, in date order; the day's entry stays its primary's
+  const eight = (covered) => { const s = {}; for (let n = 1; n <= 8; n++) s[M(n)] = row(ACTON, null, covered.indexOf(n) >= 0 ? BURCHETT : null); return s; };
+  const walk = (rows) => { const c = mk(rows); return { days: R.overSoftLimitDays(c, rows), months: R.overSoftLimitMonths(c, rows) }; };
+  eq(walk(eight([])), { days: [{ day: M(8), id: ACTON, month: "2027-03", count: 8, limit: 7 }], months: [{ id: ACTON, month: "2027-03", count: 8, limit: 7 }] }, "eight whole days: the 8th is over 7 (the entry as it always was - no split key)");
+  eq(walk(eight([1])), { days: [{ day: M(8), id: ACTON, month: "2027-03", count: 7.5, limit: 7, split: true }], months: [{ id: ACTON, month: "2027-03", count: 7.5, limit: 7 }] }, "one of them split: the last day stands at 7.5, marked split");
+  eq(walk(eight([1, 2])), { days: [], months: [] }, "two of them split: 7 in all - nothing is over");
+  const sevenPlusCover = (() => { const s = {}; for (let n = 1; n <= 7; n++) s[M(n)] = row(ACTON); s[M(20)] = row(KHAN, null, ACTON); return s; })();
+  eq(walk(sevenPlusCover), { days: [], months: [{ id: ACTON, month: "2027-03", count: 7.5, limit: 7 }] }, "seven whole days and one he covers: his month reads 7.5 (over 7); the covered day is its primary's entry, never his");
+  const coverFirst = (() => { const s = {}; s[M(1)] = row(KHAN, null, ACTON); for (let n = 2; n <= 8; n++) s[M(n)] = row(ACTON); return s; })();
+  eq(walk(coverFirst).days, [{ day: M(8), id: ACTON, month: "2027-03", count: 7.5, limit: 7, split: true }], "a covered half earlier in the month pushes his later whole day over (7.5)");
+  // the weekend cap counts a weekend he covers a day of (Khan: weekendCap on primary)
+  eq(R.weekendCapCounts(mk({ [M(6)]: row(BURCHETT, null, KHAN) }), KHAN, "2027-03").weekends, [{ saturday: M(6), silvis: true, east: false }], "weekendCapCounts: a Saturday he covers counts that weekend for him");
+  eq(R.weekendCapCounts(mk({ [M(6)]: row(BURCHETT, KHAN) }), KHAN, "2027-03").weekends, [], "...a backup there does not, as before");
+  // ...and so does the soft weekend-cap term of eligibility (Khan: at most 2 weekends a month)
+  // (a blocked result carries no soft at all, so every reading below states ok beside the term - Khan's Saturday and
+  // Sunday come as a pair, and a day he covers is the partner day)
+  const wcSoft = (r) => [r.ok, r.hard, r.soft.filter((s) => s.reason.indexOf("weekend-cap") === 0).map((s) => s.reason)];
+  const pair = (sat) => ({ [M(sat)]: row(KHAN), [M(sat + 1)]: row(KHAN) });
+  const twoLater = Object.assign({}, pair(13), pair(20));         // his weekends of 3/13 and 3/20
+  eq(wcSoft(ask(mk(twoLater), M(6), KHAN, { assume: [{ date: M(7), role: P }] })), [true, [], ["weekend-cap:2"]], "fixture: with two weekends held a third (Sat 3/6 + Sun 3/7) pays weekend-cap");
+  eq(wcSoft(ask(mk(Object.assign({}, twoLater, { [M(7)]: row(BURCHETT, null, KHAN) })), M(6), KHAN)), [true, [], []], "a Saturday beside the Sunday he COVERS adds no weekend: that weekend already counts through the covered day (and the covered Sunday is its pair)");
+  const coverWeekend = Object.assign({}, pair(6), pair(13), { [M(20)]: row(BURCHETT, null, KHAN), [M(21)]: row(BURCHETT, null, KHAN) });
+  eq(wcSoft(ask(mk(coverWeekend), M(20), KHAN, DC)), [true, [], ["weekend-cap:2"]], "a standing cover weekend, third of the month, takes the held reading: it is the weekend past the cap");
+  eq(wcSoft(ask(mk(coverWeekend), M(21), KHAN, DC)), [true, [], []], "...once per weekend - on its Saturday, not again on the Sunday");
+  // a cap that counts East days: the covered East primary-week day is ONE whole day, counted once (made-up data: Fierce
+  // with a soft 7 beside his hard 14; his East primary week 11/9 - 11/15 is seven days)
+  const srE = clone(SA.seedToSurgeonRules(seed)); srE[FIERCE].monthlyCap = { primary: 14, preferred: 7, countsEastDays: true };
+  const east = (rows) => makeCtx({ surgeonRules: srE, schedule: rows, timeOffRows: [] });
+  const N10 = "2026-11-10", N20 = "2026-11-20";
+  eq([east({}).per[FIERCE].capPreferred, east({}).per[FIERCE].countsEastDays, east({}).per[FIERCE].eastPrimaryDays.has(N10)], [7, true, true], "fixture: Fierce on a soft 7 that counts his East primary-week days; 11/10 is one");
+  const eCov = { [N10]: row(ACTON, null, FIERCE) };
+  eq(softCap(ask(east({ [N10]: row(ACTON) }), N10, FIERCE, DC)), [], "covering a day of his own East primary week adds nothing to the count: seven East days, exactly at 7");
+  eq(R.overSoftLimitMonths(east(eCov), eCov), [], "...the walk agrees: 6 other East days + the covered one, whole = 7");
+  const eCov2 = Object.assign({}, eCov, { [N20]: row(FIERCE) });
+  eq(R.overSoftLimitDays(east(eCov2), eCov2), [{ day: N20, id: FIERCE, month: "2026-11", count: 8, limit: 7 }], "...and a whole Silvis day after it is the 8th (no half in his month: no split mark)");
+}
+
+step("Prompt 43: a standing cover inside the notice, and a derived vacation over a covered day");
+{
+  const DC = { dayCover: true };
+  const TUE = "2026-12-15";                                       // 22 days after the tests' today (11/23): inside Khan's 56-day notice
+  const rows = { [TUE]: { primary: BURCHETT, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: KHAN, dayCoverStart: "07:00", dayCoverEnd: "17:00" } };
+  const standing = makeCtx({ schedule: rows, timeOffRows: [] });
+  const sres = R.eligibility(standing, TUE, P, KHAN, Object.assign({ allHard: true }, DC));
+  lacks(sres.hard, "hard-never-weekday", "a cover already on file is a fact as far as the notice goes (as a standing holder is)");
+  hasSoft(sres, "hard-never-beyond-notice:Tue", "...it reads the soft term");
+  blocked(R.eligibility(makeCtx({ schedule: rows, heldSchedule: {}, timeOffRows: [] }), TUE, P, KHAN, DC), "hard-never-weekday:Tue", "a NEW cover pick inside the notice is hard, like a new primary");
+  blocked(R.eligibility(makeCtx({ schedule: rows, heldSchedule: { [TUE]: { primary: KHAN, backup: null } }, timeOffRows: [] }), TUE, P, KHAN, DC), "hard-never-weekday:Tue", "...a standing PRIMARY of that day is not a standing cover");
+  // eastVacationConflicts lists the cover of a day inside his derived range - never with a trailing edge
+  const ev = makeCtx({ schedule: { "2027-01-11": { primary: BURCHETT, backup: null, dayCover: KHAN }, "2027-01-13": { primary: ACTON, backup: null, dayCover: KHAN }, "2027-01-14": { primary: null, backup: null, dayCover: KHAN } }, eastVacationRanges: EV_RANGES, eastVacationReviews: [awayRow] });
+  eq(R.eastVacationConflicts(ev), [{ day: "2027-01-13", role: "dayCover", surgeonId: KHAN, state: "away" }], "the covered day inside the range is listed as role dayCover; the day before is the primary's block only; a cover with no primary beside it is no cover");
+}
+
+step("Prompt 43: Generate keeps the primary of a day with a cover, carries the cover and never makes him that day's backup");
+{
+  const M = (n) => "2027-03-" + String(n).padStart(2, "0");
+  const base = () => ({ [M(3)]: { primary: BURCHETT, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: ACTON, dayCoverStart: "07:00", dayCoverEnd: "17:00" } });
+  const run = (sched, seedN, opts) => G.generate(makeCtx({ schedule: sched, timeOffRows: [], rangeStart: M(1), rangeEnd: M(14) }), M(1), M(14), Object.assign({ seed: seedN, bestOf: 2 }, opts || {}));
+  const seeds = [1, 2, 3, 4, 5, 6];
+  const outs = seeds.map((s) => run(base(), s));
+  eq(outs.map((o) => o.schedule[M(3)].primary), seeds.map(() => BURCHETT), "an UNLOCKED hand-set primary with a day cover is kept by every run (like a claimed day)");
+  eq(outs.map((o) => [o.schedule[M(3)].dayCover, o.schedule[M(3)].dayCoverStart, o.schedule[M(3)].dayCoverEnd, o.schedule[M(3)].primaryLocked, o.schedule[M(3)].source]), seeds.map(() => [ACTON, "07:00", "17:00", false, "manual"]), "...the cover and its hours ride out on the row, with the row's own lock flag and source");
+  ok(outs.every((o) => o.schedule[M(3)].backup !== ACTON), "...and the cover is never placed as that day's backup: " + JSON.stringify(outs.map((o) => o.schedule[M(3)].backup)));
+  ok(outs.every((o) => o.schedule[M(3)].backup), "...the backup of the day is filled from the others: " + JSON.stringify(outs.map((o) => o.schedule[M(3)].backup)));
+  ok(outs.every((o) => Object.keys(o.schedule).every((d) => d === M(3) || !("dayCover" in o.schedule[d]))), "no other output row carries a cover key");
+  eq(Object.keys(run({}, 1).schedule[M(3)]).sort(), ["backup", "backupLocked", "externalCover", "note", "primary", "primaryLocked", "source"], "a row without a cover goes out with its seven keys, as before");
+  // without the cover the same unlocked manual primary is regenerable (it does not stay Burchett's in every run)
+  const plain = () => ({ [M(3)]: { primary: BURCHETT, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null } });
+  eq(run(base(), 1).diagnostics.fixedSlots - run(plain(), 1).diagnostics.fixedSlots, 1, "the cover fixes exactly one more slot than the same row without it (the primary; its backup stays regenerable)");
+  // a kept primary that breaks a rule is listed as kept "day-cover" (Burchett on a day off his recurring list)
+  const o1 = run(base(), 1);
+  eq(o1.diagnostics.fixedViolations, [{ day: M(3), role: P, id: BURCHETT, source: "manual", kept: "day-cover", reasons: ["not-recurring-available"] }], "a rule conflict of that kept primary reads kept 'day-cover'");
+  ok(o1.diagnostics.warnings.indexOf("1 held slot(s) kept as facts, not as locks, break a rule - see fixedViolations: 1 on a day with a day cover, fixed in every mode") >= 0, "...and the summary warning says so in words: " + JSON.stringify(o1.diagnostics.warnings));
+  // fill-open-only: the primary still reads "day-cover" (fixed in every mode comes first); a rule-breaking BACKUP of the same
+  // day is kept by the mode, never by the cover (Sarkar outside her window) - and a plain Generate replaces that backup
+  const withB = () => { const s = base(); s[M(3)].backup = SARKAR; return s; };
+  eq(run(withB(), 1, { fillOpenOnly: true }).diagnostics.fixedViolations.filter((v) => v.day === M(3)).map((v) => [v.role, v.id, v.kept, v.reasons]), [[P, BURCHETT, "day-cover", ["not-recurring-available"]], [B, SARKAR, "fill-open-only", ["outside-window"]]], "fill-open-only: the primary is kept by the cover, the backup by the mode");
+  const reB = run(withB(), 1).schedule[M(3)];
+  ok(reB.backup && reB.backup !== SARKAR && reB.backup !== ACTON && reB.dayCover === ACTON, "a plain Generate regenerates the backup of a day with a cover (never to the cover): " + JSON.stringify(reB));
+  // the cover is the only surgeon left for that day's backup: the slot stays open, with the reason in words for him
+  const away = [KHAN, PHILIP, FIERCE, SARKAR].map((id) => ({ person_id: id, start_date: M(3), end_date: M(3) }));
+  const forced = G.generate(makeCtx({ schedule: base(), timeOffRows: away, rangeStart: M(1), rangeEnd: M(14) }), M(1), M(14), { seed: 1, bestOf: 2 });
+  eq([forced.schedule[M(3)].primary, forced.schedule[M(3)].backup, forced.schedule[M(3)].dayCover], [BURCHETT, null, ACTON], "with everyone else away the backup of the covered day stays OPEN - the cover is never its backup");
+  const unc = forced.diagnostics.uncovered.filter((u) => u.day === M(3) && u.role === B);
+  eq(unc.map((u) => [u.reasons[ACTON], u.reasons[BURCHETT]]), [[["holds-day-cover"], ["holds-other-role"]]], "...and the open slot says why: the cover holds-day-cover, the primary holds-other-role");
+  // the preview's tallies: the split day is half a primary day for each of the two (range row = genRunStats, month row =
+  // rules.talliesFor), restated here from the output rows - a weekend day too (Sat 3/6: Philip with Acton covering)
+  const two = () => Object.assign(base(), { [M(6)]: { primary: PHILIP, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: ACTON, dayCoverStart: "07:00", dayCoverEnd: "17:00" } });
+  const o2 = run(two(), 1), ids6 = [KHAN, BURCHETT, ACTON, PHILIP, FIERCE, SARKAR];
+  const restated = {}; ids6.forEach((id) => { restated[id] = { primary: 0, backup: 0, total: 0, weekendDays: 0 }; });
+  Object.keys(o2.schedule).forEach((d) => {
+    const e = o2.schedule[d], wk = ["Fri", "Sat", "Sun"].indexOf(R.rdWeekday(d)) >= 0, part = e.dayCover ? 0.5 : 1;
+    const add = (id, p, b) => { const t = restated[id]; if (!t) return; t.primary += p; t.backup += b; t.total += p + b; if (wk) t.weekendDays += p + b; };
+    if (e.primary) add(e.primary, part, 0);
+    if (e.dayCover) add(e.dayCover, 0.5, 0);
+    if (e.backup) add(e.backup, 0, 1);
+  });
+  const view = (t) => ({ primary: t.primary, backup: t.backup, total: t.total, weekendDays: t.weekendDays });
+  eq([o2.schedule[M(3)].dayCover, o2.schedule[M(6)].dayCover, o2.schedule[M(6)].primary], [ACTON, ACTON, PHILIP], "fixture: both covered days stand in the output");
+  ok(restated[ACTON].primary % 1 === 0 && restated[BURCHETT].primary % 1 === 0.5 && restated[PHILIP].weekendDays % 1 === 0.5, "fixture: Acton's two halves make a whole, Burchett and Philip end on a half: " + JSON.stringify(restated));
+  ids6.forEach((id) => {
+    eq(view(o2.diagnostics.tallies[id].range), restated[id], "range tallies of " + id + " count a split day half for its primary and half for its cover");
+    eq(view(o2.diagnostics.tallies[id].months["2027-03"]), restated[id], "...and the month row (rules.talliesFor) agrees for " + id);
+  });
+  // a cover key beside NO primary is no cover: the day is generated like any other and the stray key does not ride out
+  const stray = { [M(3)]: { primary: null, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: ACTON, dayCoverStart: "07:00", dayCoverEnd: "17:00" } };
+  const sOut = run(stray, 1);
+  eq([!!sOut.schedule[M(3)].primary, "dayCover" in sOut.schedule[M(3)], sOut.diagnostics.fixedSlots], [true, false, run({}, 1).diagnostics.fixedSlots], "a cover key without a primary fixes nothing, the primary is generated and no cover key goes out");
+  // the cover of a day of his own derived BACKUP week (Fierce, week of 11/9): the derived lock is not seeded on that day -
+  // listed as a yield to his own cover - and stands on the other six
+  const N = (n) => "2026-11-" + String(n).padStart(2, "0");
+  const dRows = { [N(10)]: { primary: ACTON, backup: null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: FIERCE, dayCoverStart: "07:00", dayCoverEnd: "17:00" } };
+  const dOut = G.generate(makeCtx({ schedule: dRows, timeOffRows: [] }), N(9), N(15), { seed: 1, bestOf: 2 });
+  eq([dOut.schedule[N(10)].primary, dOut.schedule[N(10)].dayCover, dOut.schedule[N(10)].backup === FIERCE], [ACTON, FIERCE, false], "the cover of a day of his own derived backup week is not made its backup");
+  eq(dOut.diagnostics.derivedYields, [{ day: N(10), role: B, derivedId: FIERCE, holderId: FIERCE, holderRole: "dayCover", holderSource: "manual" }], "...the day is listed as a yield to his own day cover");
+  ok(dOut.diagnostics.warnings.indexOf("derived lock skipped: " + N(10) + " backup derived " + FIERCE + " but he is the day cover that day") >= 0, "...with its warning in words");
+  eq([9, 11, 12, 13, 14, 15].map((n) => [dOut.schedule[N(n)].backup, dOut.schedule[N(n)].backupLocked]), [9, 11, 12, 13, 14, 15].map(() => [FIERCE, true]), "...and his derived backup lock stands on the other six days of the week");
+}
+
 const total = Date.now() - t0;
 const BUDGET_MS = process.env.SILVIS_RULES_BUDGET_MS ? Math.floor(+process.env.SILVIS_RULES_BUDGET_MS) : 5000;
 const budgetNote = "budget " + BUDGET_MS + " ms" + (process.env.SILVIS_RULES_BUDGET_MS ? " via SILVIS_RULES_BUDGET_MS" : "");
