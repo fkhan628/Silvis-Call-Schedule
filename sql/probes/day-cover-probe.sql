@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Silvis Call Schedule - day cover PROBE (2026-12-03, Faraz 12/3 - Prompt 43: one of the six takes the day part of a primary day, the
--- primary keeps the night; sql/migrations/2026-12-03-day-cover.sql, revision ad, REPORT-FIRST, NOT APPLIED). Proves the three columns'
+-- primary keeps the night; sql/migrations/2026-12-03-day-cover.sql, revision ad, REPORT-FIRST; APPLIED 2026-12-04 14:34:24Z). Proves the three columns'
 -- checks, the trigger schedule_days_day_cover_guard, the vacation trigger's day-cover refusal and the call pay guard's day-cover pass
 -- on the LIVE database WITHOUT PERSISTING ANYTHING.
 --
@@ -14,6 +14,11 @@
 --
 -- BEFORE the migration the first block raises 'PROBE_SETUP: schedule_days.day_cover_id is absent ...' (nothing else runs). AFTER it
 -- every case below must read as listed.
+-- As run: the migration was applied 2026-12-04 14:34:24Z (schema.sql revision ad) - by hand by Claude Code on Faraz's instruction in
+-- chat that day; Claude Code ran his apply script with --dry-run only and its steps 3-6 by hand, so its APPLY question was not used
+-- (his instruction stood in for it). The probe read PROBE_SETUP (schedule_days.day_cover_id is absent) before it and all 43 cases
+-- below as listed after it, leftovers 0 0 0 (the apply script's steps 2 and 5). This header was kept byte for byte as reviewed until
+-- the apply (the script pinned the file's sha256); the record step turned it APPLIED.
 --
 -- Fixtures: schedule_days rows on FAR-FUTURE days in 2031-03 and one PAST day, 2020-06-02 (a call-in is logged only for a day that
 -- has happened); no live day is touched - the setup refuses to run when schedule_days, time_off or call_pay_logs already hold

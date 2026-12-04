@@ -200,7 +200,7 @@
 -- APP for the office coordinator). Both save functions take the one advisory lock app_call_days:save. No other table, policy, trigger,
 -- function, row or anon surface changes. Letter u stays taken by the weekend pair claim; ab was the last applied before it
 -- (2026-10-26 03:50:31Z; independent - either apply order).
--- Revision 2026-12-03 ad (the day cover, sql/migrations/2026-12-03-day-cover.sql, report-first, NOT yet applied): Faraz 12/3 (Prompt 43) - one of the six takes
+-- Revision 2026-12-03 ad (the day cover, sql/migrations/2026-12-03-day-cover.sql, applied 2026-12-04 14:34:24Z after the pre-check and the probe): Faraz 12/3 (Prompt 43) - one of the six takes
 -- the DAY part of another surgeon's primary day and the primary keeps the rest of the 07:00 -> 07:00 shift; the day counts half to each
 -- (Totals, the monthly limits, call pay). schedule_days gains day_cover_id text, day_cover_start time, day_cover_end time (all null = no
 -- cover) and three checks: schedule_days_day_cover_shape (all three or none; 07:00 <= start < end, before midnight, whole minutes),
@@ -333,7 +333,7 @@ alter table public.schedule_days add constraint schedule_days_distinct_roles
 create index if not exists schedule_days_primary_idx on public.schedule_days(primary_id, day);
 create index if not exists schedule_days_backup_idx  on public.schedule_days(backup_id, day);
 
--- ---------- the day cover (Prompt 43, revision ad; sql/migrations/2026-12-03-day-cover.sql - report-first, NOT yet applied)
+-- ---------- the day cover (Prompt 43, revision ad; sql/migrations/2026-12-03-day-cover.sql - report-first; applied 2026-12-04 14:34:24Z)
 -- Faraz 12/3: one of the roster's surgeons takes the DAY part of another surgeon's primary day; the primary keeps the rest of the
 -- 07:00 -> 07:00 shift and the day counts half to each of the two. The cover is a fact of the day's row: day_cover_id (a roster id),
 -- day_cover_start and day_cover_end (the day's own clock: 07:00 <= start < end, before midnight) - all three null without one. Only the
@@ -408,7 +408,7 @@ create index if not exists time_off_person_idx on public.time_off(person_id, sta
 -- Rule (Faraz 9/21): a vacation cannot be taken over a day you are already published as primary or backup —
 -- find a switch (trade) first. Enforced HERE, not only in the client, so no code path can bypass it.
 -- The scheduler's override is to edit the schedule first (which is the honest fix), not to skip the check.
--- Revision ad (the day cover, sql/migrations/2026-12-03-day-cover.sql - report-first, NOT yet applied): a day the person COVERS blocks the vacation too
+-- Revision ad (the day cover, sql/migrations/2026-12-03-day-cover.sql - report-first; applied 2026-12-04 14:34:24Z): a day the person COVERS blocks the vacation too
 -- (listed as "(day cover)"; the scheduler changes a cover - it is not traded); the day before the range stays a primary-only block.
 create or replace function public.time_off_no_call_conflict() returns trigger
 language plpgsql as $$
@@ -2085,7 +2085,7 @@ revoke execute on function public.silvis_pay_enabled(text) from anon;
 grant execute on function public.silvis_pay_enabled(text) to authenticated;
 grant execute on function public.silvis_pay_enabled(text) to service_role;
 
--- revision ad (the day cover, sql/migrations/2026-12-03-day-cover.sql - report-first, NOT yet applied): PY002 also lets the day's COVER log a call-in -
+-- revision ad (the day cover, sql/migrations/2026-12-03-day-cover.sql - report-first; applied 2026-12-04 14:34:24Z): PY002 also lets the day's COVER log a call-in -
 -- he holds half the primary day and is paid half of it; every other line is the 2026-09-27 body.
 create or replace function public.call_pay_logs_guard() returns trigger
 language plpgsql security invoker set search_path = public as $$

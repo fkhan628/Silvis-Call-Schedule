@@ -211,7 +211,7 @@ A viewer (the office viewer, and every invited account until you link *and* prom
 A coordinator account is created like any other (invite from the dashboard), then given the role in Setup → Users with
 **no roster link**; the database refuses a linked coordinator (`user_profiles_coordinator_unlinked`).
 
-## The day cover (Prompt 43, 12/3 - from the build that ships it, once the database part is applied)
+## The day cover (Prompt 43, 12/3 - live since 12/4: build 2026.12.04a, the database part applied the same day)
 
 **What it is.** One of the six takes the **day part** of someone else's primary day - 7a-5p unless you change the hours - and
 the primary keeps the night. The day then counts half for each of them in Totals, in the monthly limits and in call pay.
@@ -221,8 +221,8 @@ Backup pick the surgeon; change the two times if the day part is not 7a-5p; Save
 primary and backup, and each name is checked the way a primary pick is - one who fails a rule that day (a vacation, an OR day,
 more days in a row than his own limit - a day he covers counts as a primary day of his run) is greyed in the list, named with
 the reason under it, and asks for the Override panel. To remove a
-cover pick "none" or press Clear. For a week, set each day. Until the database update (revision ad) the line is there but off,
-and says so.
+cover pick "none" or press Clear. For a week, set each day. The database update it needs (revision ad) ran on 2026-12-04; were it
+ever rolled back, the line would be there but off, and say so.
 
 **What changes it without you.** A cover belongs to the primary it was arranged with: when that day's primary changes - you
 pick another primary, or a trade or a give moves the day - the cover is removed and the app says so (the editor's line, the

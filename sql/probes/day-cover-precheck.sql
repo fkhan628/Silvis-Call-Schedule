@@ -1,9 +1,17 @@
 -- ============================================================================
--- Silvis Call Schedule - day cover PRE-CHECK (2026-12-03, revision ad; sql/migrations/2026-12-03-day-cover.sql, REPORT-FIRST, NOT
--- APPLIED). READ-ONLY: one SELECT, nothing is written, locked or changed. Run it BEFORE the apply and again right after it (Faraz's
+-- Silvis Call Schedule - day cover PRE-CHECK (2026-12-03, revision ad; sql/migrations/2026-12-03-day-cover.sql, REPORT-FIRST;
+-- APPLIED 2026-12-04 14:34:24Z). READ-ONLY: one SELECT, nothing is written, locked or changed. Run it BEFORE the apply and again right after it (Faraz's
 -- apply script, kept outside the repo, does both): row 1 is the gate, row 2 the bodies and row 3 the triggers the script compares,
 -- row 4 the facts for the record (never a stop before the apply; right after it covered must read 0) and row 5 must read 0 three
 -- times - before the apply and after every probe run.
+-- As run (2026-12-04, by Claude Code on Faraz's instruction in chat - before the apply through the apply script's --dry-run and once
+-- more by hand, after it by hand): before the apply row 1 read cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old and row 2 the two
+-- recorded bodies, exact and whitespace-normalised; right after it (applied 14:34:24Z) row 1 read cols=3 checks=3 guard_fn=yes
+-- guard_trg=yes vac_fn=new pay_fn=new and row 2 the migration file's three bodies (all six md5); row 3 schedule_days=(none) before and
+-- schedule_days=schedule_days_day_cover_guard_trg after, time_off's two triggers both times; row 4 the same both times - rows=203
+-- covered=0 covered_from_today=0 outside_cover=1 (its vacation and call-in counts stay in the apply log); row 5 0 0 0 before, after
+-- and after the probe - docs/SCHEMA-REVIEW.md "2026-12-03 - the day cover (revision ad)" quotes them. This header was kept byte for
+-- byte as reviewed until the apply (the apply script pinned its sha256); the record step turned it APPLIED.
 --
 --   supabase db query --linked --workdir <dir> -o json -f <abs>/sql/probes/day-cover-precheck.sql
 --

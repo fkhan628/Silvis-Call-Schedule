@@ -283,10 +283,12 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   the period cut, v3, the forecast and Khan's Setup entries first; the publish dialog's baseline set at 20:00:21Z, so its list is
   this publish's 177 changes). Faraz's own step: the dialog's Send (Settings > Office notifications > Publish and notify office -
   the office notice, the group's e-mail and the open-shifts note for the five open primaries).
-  Prompt 43 (the day cover, Faraz 12/3): the model, the rules, the page, the scripts and the tests are built; revision ad
-  (`sql/migrations/2026-12-03-day-cover.sql` - three nullable columns on `schedule_days`, three checks, one trigger, two functions
-  re-created) was prepared 12/3, report-first, NOT applied (`docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)").
-  Faraz's own steps: the apply (`apply-day-cover.sh`, kept outside the repo, `--dry-run` first) and the client push on his go - in
-  either order: the editor's Day cover line stays off and no write names a cover column until the rows it reads carry the three.
-  A second ship follows the apply (the calendar file and the subscribed calendars, the morning reminder, the weekly office digest -
-  until then they read a covered day as the primary's whole day). Readings to confirm: §8 item 33.
+  Prompt 43 (the day cover, Faraz 12/3): shipped 12/4 - the client on main `4dc864d` (pushed on Faraz's go, live as 2026.12.04a) and
+  revision ad (`sql/migrations/2026-12-03-day-cover.sql` - three nullable columns on `schedule_days`, three checks, one trigger, two
+  functions re-created) applied 2026-12-04 14:34:24Z - by hand by Claude Code on Faraz's instruction in chat that day ("you can do the
+  apply"): Claude Code ran his `apply-day-cover.sh` with `--dry-run` only and then ran the script's steps 3-6 by hand, so the script's
+  APPLY question was not used - it was never reached and the script was not changed; his instruction in chat stood in for it (recorded
+  in `docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)"). That go covered that one apply: every other live apply
+  stays Faraz's to run through its apply script. The scheduler sets covers in the day editor; the first cover saved is the proof of
+  the write path (no read proves it). A second ship follows (the calendar file and the subscribed calendars, the morning reminder, the
+  weekly office digest - until then they read a covered day as the primary's whole day). Readings to confirm: §8 item 33.
