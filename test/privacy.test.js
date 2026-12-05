@@ -238,6 +238,15 @@ function payKeyHits(value, where) {
   report("A6d dollar amounts in a tracked file", scan([{ label: "dollar amount", re: AMOUNT }]));
   ok(AMOUNT.test(String.fromCharCode(36) + "12") && !AMOUNT.test(String.fromCharCode(36) + "1 ") && !AMOUNT.test("a $$ body"), "A6d amount pattern self-check");
 }
+// (b2) added 12/4: no test pins a bare number between word boundaries (a regex literal of a backslash-b, two or more digits, a
+// backslash-b). A negative pin written that way names the very number it keeps out - pin a shape instead. The pattern is built
+// from a character code, and its self-check from pieces, so this file carries no such literal.
+{
+  const BS = String.fromCharCode(92);
+  const BARE = new RegExp(BS + BS + "b\\d{2,}" + BS + BS + "b");
+  report("A6d a bare-number regex in a test", scan([{ label: "bare-number regex", re: BARE }], { files: (f) => /^test\//.test(f) }));
+  ok(BARE.test("/" + BS + "b" + "42" + BS + "b/") && !BARE.test("/" + BS + "b" + "4" + BS + "b/") && !BARE.test("/" + BS + "bx" + BS + "b/") && !BARE.test(BS + "d{2,}"), "A6d bare-number pattern self-check");
+}
 // (c) the code's pay defaults are flags only - PAY_FLAG_DEFAULTS carries no number, the four rate columns no default
 {
   const H = require(path.join(ROOT, "helpers.js"));

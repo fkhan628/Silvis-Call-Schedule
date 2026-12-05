@@ -213,7 +213,7 @@
 -- involved). call_pay_logs_guard() RE-CREATED: PY002 also lets the day's cover log a call-in (every other line is the 2026-09-27 body).
 -- No policy, grant, index, row or other function changes: apply_trade and claim_open_slot are untouched (the guard answers for them).
 -- Letter u stays taken by the weekend pair claim; ac was the last applied before it (2026-11-18 03:04:10Z; independent - either order).
--- Revision 2026-12-04 ae (the day cover swap, sql/migrations/2026-12-04-day-cover-swap.sql, report-first, NOT yet applied): Faraz 12/4
+-- Revision 2026-12-04 ae (the day cover swap, sql/migrations/2026-12-04-day-cover-swap.sql, applied 2026-12-05 01:15:58Z after the pre-check): Faraz 12/4
 -- (Prompt 44) - a day cover MAY be the day's backup (the two trade places for the day part: in the cover's hours the primary backs him
 -- up), and the day cover is paid the stipend only. The check schedule_days_day_cover_backup DROPPED; schedule_days_day_cover_guard()
 -- RE-CREATED without its DAY_COVER_BACKUP refusal (its clear-on-primary-move is revision ad's, byte for byte); call_pay_logs_guard()
@@ -347,7 +347,7 @@ create index if not exists schedule_days_backup_idx  on public.schedule_days(bac
 -- It stands only beside a roster primary, is never the day's primary, and goes with the primary it was arranged for:
 -- schedule_days_day_cover_guard clears it when a write moves primary_id (unless the same write changes the cover itself), so apply_trade
 -- and claim_open_slot carry no word about it.
--- Revision ae (sql/migrations/2026-12-04-day-cover-swap.sql - report-first, NOT yet applied; Prompt 44, Faraz 12/4): the cover MAY be
+-- Revision ae (sql/migrations/2026-12-04-day-cover-swap.sql - report-first; applied 2026-12-05 01:15:58Z; Prompt 44, Faraz 12/4): the cover MAY be
 -- the day's backup - the two trade places for the day part (in the cover's hours the primary backs him up) - so the backup check and the
 -- guard's DAY_COVER_BACKUP refusal are gone.
 -- (1) the three columns: all null = no cover (every row today)
@@ -2090,7 +2090,7 @@ revoke execute on function public.silvis_pay_enabled(text) from anon;
 grant execute on function public.silvis_pay_enabled(text) to authenticated;
 grant execute on function public.silvis_pay_enabled(text) to service_role;
 
--- revision ae (sql/migrations/2026-12-04-day-cover-swap.sql - report-first, NOT yet applied; Prompt 44, Faraz 12/4): the 2026-09-27 body
+-- revision ae (sql/migrations/2026-12-04-day-cover-swap.sql - report-first; applied 2026-12-05 01:15:58Z; Prompt 44, Faraz 12/4): the 2026-09-27 body
 -- again, byte for byte - PY002 passes the day's primary only: a day cover is paid the stipend and logs no call-in.
 create or replace function public.call_pay_logs_guard() returns trigger
 language plpgsql security invoker set search_path = public as $$

@@ -1,6 +1,9 @@
 -- ============================================================================
 -- Silvis Call Schedule - day cover swap PRE-CHECK (2026-12-04, Faraz 12/4 - Prompt 44; sql/migrations/2026-12-04-day-cover-swap.sql,
--- revision ae, REPORT-FIRST, NOT APPLIED). Read-only: one row, run before the migration and again after it.
+-- revision ae, REPORT-FIRST; APPLIED 2026-12-05 01:15:58Z). Read-only: one row, run before the migration and again after it.
+-- As run (the evening of 12/4, by Claude Code through the Supabase connector on Faraz's go in chat): right before the migration the row
+-- read the before line below and right after it (applied 01:15:58Z) the after line, each to the byte - the md5s too, so the bodies the
+-- migration replaced were revision ad's and the ones it left are its own. The record step turned this header APPLIED.
 --
 --   before:  backup_check=yes guard_refuses_backup=yes pay_cover=yes swap_rows=0 cover_logs=0 guard_md5=f6637e818e9915fe13439917c940ea43 pay_md5=816d0f821c4c52537f1f7c4f487e1181
 --   after:   backup_check=no guard_refuses_backup=no pay_cover=no swap_rows=0 cover_logs=0 guard_md5=71ebac72d462f83ed953c1c57ef424d9 pay_md5=13f0229854235c27e4a8712beb0b9711
