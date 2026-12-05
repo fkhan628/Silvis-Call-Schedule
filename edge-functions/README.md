@@ -7,10 +7,10 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 
 | slug | source | caller | can it send mail? |
 |---|---|---|---|
-| `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role) | never |
-| `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC | yes - `publish`, live `digest`, `test` |
+| `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role); v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") prepared 2026-12-04, waiting for its deploy | never |
+| `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") prepared 2026-12-04, waiting for its deploy | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
-| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC |
+| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") prepared 2026-12-04, waiting for its deploy |
 | `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |
 
 These are deployed BY HAND with the Supabase CLI. A `git push` never deploys a
@@ -1248,6 +1248,167 @@ would have answered the first as a second dry run): the proof passed. Not observ
 Rollback: section 7 (the backup the script took is the deployed v7; with v7 back a body it cannot parse reads as `{}` again -
 section 5's lines keep their `Invoke-RestMethod` bodies either way; nothing else to undo).
 
+### 2026-12-04 - the day cover in the calendars, the reminder and the digest (calendar-sync v9, daily-reminder v13, office-notifications v9; Prompt 43, the second ship)
+
+*Status: PREPARED 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to start it 12/4), and
+built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go) - NOT deployed. `calendar-sync`
+v8 -> v9, `daily-reminder` v12 -> v13 and `office-notifications` v8 -> v9 go out together with Faraz's
+`deploy-day-cover-functions-r2.sh` (the 12/4 kit without `-r2` is superseded: it stages the version without the swap); the
+paragraphs below are the plan as prepared.*
+
+Why: since 2026-12-04 a day may carry a day cover - one of the roster's surgeons takes the day part of the primary's shift and the
+primary keeps the rest (Prompt 43; the app live as 2026.12.04a, the three columns `schedule_days.day_cover_id` / `day_cover_start`
+/ `day_cover_end` applied the same day as revision ad - `docs/SCHEMA-REVIEW.md`). The app shows it everywhere. These three
+functions read `schedule_days` with the columns they name, so each still reads a covered day as the primary's whole day: the
+subscribed calendars do not show the cover, he gets no reminder the evening before, and the office's weekly digest does not report
+a cover that was set, changed or removed.
+
+The change, one reading of a row for all three: the plain-JS `@dayCover` block (byte-identical in the three; inside `@icsCore` in
+`calendar-sync`) answers a row's cover as the app does - `dcOfRow(row)` is `helpers.js` `dayCoverOf(dayRowToAssignment(row))`,
+`dcHours` is `dayCoverHoursLabel` ("7a-5p"), `dcKeeps` is `dayCoverPrimaryHours` ("5p-7a"); `test/edge-functions.test.js` runs the
+block against those helpers over a table of rows. A cover stands only beside a roster primary and is never the day's primary;
+anything else reads as no cover. Since Prompt 44 (revision ae) a cover may be the day's backup - the swap - and `dcIsSwap(row)` is
+`dayCoverIsSwap`. Each function's schedule read names the three columns beside the ones it named.
+
+- `calendar-sync` (v8 -> v9). The cover's own feed gets an all-day event per run of days he covers with the same hours: "Silvis
+  Day cover 7a-5p", UID `silvis-<start>-cover@silvis-call`, its first line the day part - "07:00 -> 17:00 Mon (Central)", over
+  several days "07:00 -> 17:00 each day, Mon -> Wed (Central)" (the arrow is the feed's own). The group feed's run is the same
+  primary, backup AND cover (who and when), and its title names him: "P Fierce - D Acton 7a-5p - B Philip" (middle dots in the
+  feed). Every description of a run with a covered day carries, between its Primary and Backup lines, "Day cover: Acton 7a-5p
+  (Fierce keeps 5p-7a)" - the primary's own run (its title stays "Silvis Primary") and the backup's included; where the days of
+  a run differ the line lists them, "none" for a day without one. `?timed=1`: the cover gets a timed event for his hours ("Silvis
+  Day cover Call", UID `silvis-<day>-cover@silvis-call`, "Shift: 07:00 to 17:00 (Central)") and the day's other events the same
+  Day cover line; the primary's timed event keeps 07:00 -> 07:00. The app's own calendar file (`helpers.js` `buildICSEvents`)
+  writes the same events (`test/exports.test.js` compares the two, VEVENT for VEVENT).
+- `daily-reminder` (v12 -> v13), the hourly reminder only. On the eve of a covered day three people are reminded - the primary
+  and the backup first, in v12's order, then the day cover (role `cover` in the answer; phone tag
+  `silvis-reminder-<yyyymmdd>-cover`): the e-mails go one after another without a pause, so the two holders' go out before the
+  cover's, as they do today, and if the e-mail service refuses a burst the cover's is the first of the three at risk (the
+  followers' come after it; `docs/SILVIS-CALL-RULES.md` section 8 item 35 (e)). The cover is reminded like the two holders: at his own reminder hour, on his own `shift_reminders_email` /
+  `shift_reminders_push`, his followers with him; a follower of two of the day's three gets one reminder for each, as a follower
+  of the primary and the backup does today.
+  Every reminder of that day says who has which hours: "Tomorrow you are on Silvis PRIMARY call, 5p-7a; the day cover is Acton
+  (7a-5p) and the backup is Philip." / "Tomorrow you are the Silvis DAY COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup
+  is Philip." / the backup's "...; the primary is Fierce (5p-7a) and the day cover is Acton (7a-5p)." - a follower and a phone
+  read the same in one line. The words are the plain-JS `@reminderWords` block. The modes `open-shifts` and `offers` read no cover.
+- `office-notifications` (v8 -> v9), the digest. A cover set, changed (who or when) or removed since the last notice is a line of
+  its own between the day's Primary and Backup lines: "Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)"; so is a cover
+  set again, the same, beside a new primary (the database clears a cover with its primary), so the office reads who keeps the
+  night. The baseline keeps a covered day's cover as `d` ("s3|07:00|17:00") beside `p`, `b` and `x`, and stays version 2: a
+  baseline v8 wrote is a usable baseline whose days read as "no cover". The baseline a publish or a rebaseline writes carries the
+  covers too, so a cover a later publish notice lists is not reported again (a publish notice sent before the deploy wrote v8's
+  baseline: the first digest lists its covers once more). The publish mode's own list is unchanged: the app already sends a cover
+  change as an item this function prints (`helpers.js` `officePublishChange`).
+
+A SWAP day (Prompt 44, revision ae; `docs/SILVIS-CALL-RULES.md` section 8 items 34 and 35 (k)-(m)) - the day's cover is also its
+backup, and the two trade places for the day part: the primary backs the cover up in the cover's hours, the cover backs the
+primary up the rest of the shift. `calendar-sync`: every event keeps its title and times - the cover keeps both of his, the day
+cover's and the backup's - and every description's Backup line says who backs up the day part, "Backup: Philip (Fierce backs up
+7a-5p)" (the app's week rows' words); the group title names the backup of record ("P Fierce - D Philip 7a-5p - B Philip").
+`daily-reminder`: TWO people are reminded - the primary, then the cover ONCE, as the cover (the backup's entry is his: `on_call` 2,
+the tags `-primary` and `-cover`), each told who backs up when: "Tomorrow you are the Silvis DAY COVER, 7a-5p, and the BACKUP
+5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p." (subject "... you are the Silvis DAY COVER and BACKUP") and "Tomorrow
+you are on Silvis PRIMARY call, 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you up 5p-7a.";
+a follower and a phone read it in one shorter line that names what the primary keeps once (a notice's first line holds 180
+characters).
+`office-notifications`: the Day cover line names the swap - "Philip 7a-5p
+(Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)", the app's own words - and a swap that begins or ends with a change
+of backup prints that line too, beside its Backup line - but once v9 is deployed a swap a publish notice already announced is not
+reported again (the notice prints the cover and the backup without the swap's words, rules doc item 34 (j), and its baseline
+holds the swap; a notice sent before the deploy writes v8's baseline, so the first v9 digest lists the swap once more); the baseline needs nothing new (a swap is a cover whose id is the day's
+`b`). Revision ae was applied 2026-12-05 01:15:58Z and the week's two swaps (Mon 12/7, Tue 12/8)
+stand: until these three are deployed, the calendars, the reminder and the digest read those days as plain primary and backup
+days (v8, v12 and v8 read no cover). The swap
+changes nothing on a covered day that is no swap: `test/edge-functions.test.js`'s check "P43 swap (6)" holds a covered week that
+is no swap, on 16 schedules, to hashes of what the version reviewed on 12/4 (`c44df28`, before the swap) gives - every answer,
+e-mail, phone notice, log line, baseline and calendar (`P43S_CAPTURE=<a folder with its three files>` captures them again).
+
+A schedule without a cover - every day before 2026-12-04 - is read, written and worded by all three exactly as before: the same
+events and UIDs, the same two reminders with the same words and tags, the same digest lines and the same baseline shape (no `d`
+key at all). Once covers stand, a day without one is still reminded and reported as before; in the calendars a run without a
+covered day is written as before, and a run that holds one is drawn anew (below). No new secret, table, RPC or cron change; the
+crons' bodies are unchanged. `send-notification` (v13) and `east-feed-refresh` (v3) are not touched. `test/edge-functions.test.js`
+holds this to the byte: its check "P43 ship 2 (6)" holds the prepared versions, on 28 schedules without a cover, to hashes of what
+the deployed versions (main `bfbba01`'s files) give on the same schedules - every answer, e-mail, phone notice, log line, baseline
+and calendar (`P43_CAPTURE=<a folder with those three files>` captures the hashes again).
+
+What the first runs do, so that nothing surprises: a subscribed group calendar re-draws the days from the first covered day of a
+run (the pair's run splits there - new UIDs for its later parts, which a subscription handles as delete and add), and every
+description of a run that holds a covered day gains its Day cover line ("none" on the run's other days); the cover's calendar
+gains his events at its next refresh; the cover gets his first reminder the evening before his next covered day; and the first
+digest lists every cover that stands then, from today on, as "no day cover -> ..." - the baseline v8 wrote does not know them (a
+cover on a day already past is never listed), even a cover a publish notice sent before the deploy already announced.
+
+The order: revision ad first - applied 2026-12-04 14:34:24Z (`docs/SCHEMA-REVIEW.md`, "2026-12-03 - the day cover (revision
+ad)"). The three versions name its columns: without them every read is a 400 and each function answers 502 (a calendar keeps its
+last good copy, the reminder reminds nobody, the digest sends nothing and keeps its baseline, and the app's publish notice and a
+rebaseline - which read the schedule first too - send and write nothing) - never a run that silently leaves the covers out; the
+deploy script reads the columns first and stops if they are not there. Then the three in one run, any day, but not from :50 to
+:05 of any hour (the hourly reminder, the 13:00 UTC offers run, the Monday open-shifts run and the Monday digest all start at
+:00). The push to `main` comes first - it carries the app's own calendar file (a new app version), and the script runs from
+`main`: until the deploy the download shows the cover and the subscribed feed does not - both are valid calendars; after it the
+two write the same events.
+
+The deploy: `deploy-day-cover-functions-r2.sh` in the private apply-scripts folder (machine paths keep it out of this repo), run from
+a clean `main` that carries this change - `deploy-rest-retry.sh` cut down to these three functions. `--dry-run` first: it checks
+the CLI and the `supa-silvis` link, reads `functions list` (the three ACTIVE, `verify_jwt` false - the calendar apps and pg_cron
+send no JWT), reads the three cover columns once through the REST API with the public key (HTTP 200 - revision ad is there; 400 -
+stop), downloads the three live functions into a fresh backup folder and stops unless each is its deployed version byte for byte
+(CRLF-normalised: `calendar-sync` v8 `c11c4ff3d8eb...`, "2026-10-26 - the PGRST303 retry" above; `daily-reminder` v12
+`44039dc61c49...`, "2026-11-27 - the close summary as text"; `office-notifications` v8 `91a209cd55f5...`, "2026-11-28 - the body
+fails closed" - anything else was deployed outside these records: stop), and stages the three new files against the hashes it
+pins (`test/edge-functions.test.js` pins the same bytes, `DAY_COVER_PREPARED_SHA256`); nothing is deployed. The real run reads the
+clock, asks for DEPLOY in capital letters at the terminal, reads the clock again, deploys the three one at a time - `calendar-sync`,
+`office-notifications`, `daily-reminder`, each `--no-verify-jwt --use-api` - reads `functions list` again (each one version up,
+`verify_jwt` still false), downloads each again and compares it with the staged file, and checks that an unauthenticated GET of
+`calendar-sync` answers 200 with `BEGIN:VCALENDAR` and an unauthenticated POST to each of the other two answers 401. Then its PASTE
+THIS BACK block, for the record step.
+
+The proof after it (Faraz, the SQL editor - the secret is read from Vault, never typed; never a `curl.exe -d` body from PowerShell
+5.1): the reminder's dry run, then the digest's -
+```sql
+select net.http_post(
+  url := 'https://bzhsroegtagqhutbnsrp.supabase.co/functions/v1/daily-reminder',
+  headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',
+    coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')),
+  body := '{"dryRun":true}'::jsonb,
+  timeout_milliseconds := 60000);
+select net.http_post(
+  url := 'https://bzhsroegtagqhutbnsrp.supabase.co/functions/v1/office-notifications',
+  headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',
+    coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')),
+  body := '{"mode":"digest","dryRun":true}'::jsonb,
+  timeout_milliseconds := 60000);
+-- pg_net answers asynchronously: wait 20-30 s, then read the two dry runs' OWN answers (neither pattern matches a live run's)
+select status_code, created, content::jsonb->'date_tomorrow' as tomorrow, content::jsonb->'on_call' as on_call,
+       content::jsonb->'results' as results, content::jsonb->'push'->'tags' as tags
+from net._http_response where content::text like '{"date_tomorrow":"%","current_hour":%,"dry_run":true,%' order by created desc limit 1;
+select status_code, created, content::jsonb->'total_day_changes' as day_changes,
+       (content::jsonb->'sample'->>'html') like '%<li>Day cover: %' as has_day_cover_line
+from net._http_response where content::text like '{"mode":"digest","dryRun":true,%' order by created desc limit 1;
+```
+[The first: `200`, a `created` of a minute ago. On the eve of a covered day `results` holds an entry with `"role": "cover"` and
+`tags` one ending `-cover` (with the day's backup `on_call` is 3 and there are three tags; with the backup slot open, 2 and two;
+on the eve of a swap day 2 and two, `-primary` and `-cover` - the cover is the backup, reminded once);
+on the eve of a day without a cover it is v12's answer - `on_call` 2, the two roles, two tags (the proof of the new code is then
+`functions list` and the re-download; run the dry run again on the eve of a covered day to see the cover's entry). The second:
+`200`, a minute ago; while a cover stands that the last notice did not report, `day_changes` counts it and `has_day_cover_line` is
+true - only that proves v9: with other changes pending and no unreported cover, `day_changes` counts them and
+`has_day_cover_line` is false, which v8 answers too; on a quiet week both are empty (the answer is "No changes since last
+digest"). Nothing is sent or written by either. No row, or an old `created`: read `select status_code, timed_out, error_msg,
+created, content from net._http_response order by created desc limit 3;`.] The calendar, from PowerShell (a public feed - no
+secret): `curl.exe -s "https://bzhsroegtagqhutbnsrp.supabase.co/functions/v1/calendar-sync" | Select-String "SUMMARY:P .* D "`
+prints the group feed's title of every run that names a cover ("P Fierce - D Acton 7a-5p - B Philip"; Windows PowerShell may print
+each middle dot as two odd characters) once a cover stands in its window, and nothing before. It searches the titles, not the
+descriptions: the feed folds a long line at 75 bytes, so a search for "Day cover" can print half a line or miss it.
+`...calendar-sync?surgeon=<the cover's code>` then holds his `SUMMARY:Silvis Day cover <hours>` event.
+
+Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8). With them back the calendars, the
+reminder and the digest read a covered day as the primary's whole day again, as before this ship; a baseline v9 wrote carries
+`d` keys, which v8 does not read - and a baseline v8 writes while it is back (a digest, a publish notice, a rebaseline) has none,
+so after a later deploy of v9 the first digest lists the standing covers once more. And the other direction: a rollback of
+revision ad itself (its columns dropped) needs these three rolled back FIRST - v9 / v13 / v9 name the columns in their reads.
+
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
 Both jobs were created 2026-09-22, AFTER the secret was set and the functions
@@ -1421,6 +1582,9 @@ curl.exe -s "$URL/calendar-sync?surgeon=FAK&east=1" | Select-String "X-WR-CALNAM
 curl.exe -s "$URL/calendar-sync?surgeon=NF&east=1"  | Select-Object -First 8    # exactly like ?surgeon=NF (her East feature derives weeks, no busy-day role: the flag is ignored)
 curl.exe -s "$URL/calendar-sync?east=1"             | Select-Object -First 8    # exactly like the group feed (east=1 needs a single surgeon)
 curl.exe -s -i "$URL/calendar-sync?surgeon=ZZZ&east=1" | Select-Object -First 3 # 404 as without the flag
+# v9 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; once deployed):
+curl.exe -s "$URL/calendar-sync"                  | Select-String "SUMMARY:P .* D " | Select-Object -First 3 # SUMMARY:P Fierce . D Acton 7a-5p . B Philip (middle dots) - the pair's run names its cover once a cover stands in the window; nothing while none does (v8 never writes a D part). Search the titles: a description line is folded at 75 bytes, so "Day cover" can print half a line or nothing
+curl.exe -s "$URL/calendar-sync?surgeon=BDA"      | Select-String "SUMMARY:Silvis Day cover"              # the cover's own run(s), e.g. SUMMARY:Silvis Day cover 7a-5p (use the cover's code)
 ```
 Since v5 (all-day runs) expect one VEVENT per run of consecutive days inside today-60 .. today+400 (a run that
 started up to 14 days before the window is served whole): `DTSTART;VALUE=DATE:<first day>` / `DTEND;VALUE=DATE:<the day
@@ -1462,6 +1626,12 @@ Invoke-RestMethod -Method Post -Uri "$URL/office-notifications" -Headers @{ "x-c
 #   read - the mail then carries one "could not be read" line); on a quiet week the dryRun adds "sample_east_section" (the
 #   rendered mail body with the section + the combined-feed footer link calendar-sync?surgeon=FAK&east=1) so it can be proven
 #   without a diff. The send trigger is unchanged: a live digest still goes out only when the schedule / vacation diff is non-empty.
+#   v9 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; once deployed): a
+#   cover set, changed or removed since the last notice counts in "total_day_changes" and is a line of its own in the sample,
+#   between the day's Primary and Backup lines - <li>Day cover: ...no day cover... &rarr; ...Acton 7a-5p (Fierce keeps 5p-7a)...</li>;
+#   the first v9 digest lists every cover that stands then (the baseline v8 wrote does not know them); a SWAP (the cover is
+#   also the backup - Prompt 44) adds who backs up when to that line - ...Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up
+#   7a-5p, Philip the rest)... - and a swap begun or ended by a change of backup prints it beside the Backup line
 # publish is refused on the cron path (must be a scheduler session) - the status only
 try { (Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$URL/office-notifications" -Headers @{ "x-cron-secret" = $SECRET } -ContentType "application/json" -Body '{"mode":"publish"}').StatusCode } catch { [int]$_.Exception.Response.StatusCode }   # 403
 # v8 (section 3, "2026-11-28 - the body fails closed"): a key its mode does not take beside a good dry run -> 400, nothing read
@@ -1562,6 +1732,14 @@ Invoke-RestMethod -Method Post -Uri "$URL/daily-reminder" -Headers @{ "x-cron-se
 #               "followers":[{"follower":"<id8>","via":["s?"],"role":"backup","status":...}],"tags":["silvis-reminder-<yyyymmdd>-primary","silvis-reminder-<yyyymmdd>-backup"]}
 #   ("error":"push not configured" without the VAPID secrets; a live run's "push" is send-notification's shape - sent, failed, removed,
 #   skipped_no_device, skipped_pref_off, devices, error - plus the role on each results / followers entry and the tags)
+#   v13 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; once deployed): on
+#   the eve of a COVERED day "on_call" counts the cover (3 with the day's backup, 2 with the backup slot open) - "results" gains
+#   {"person_id":"s?","role":"cover",...} after the primary's and the backup's entries, a follower of the cover reads
+#   {"role":"cover"} and a sample like "Reminder: Dr. <Name> is the day cover at
+#   Silvis tomorrow (<weekday> <m/d>), 7a-5p - primary <Name> (5p-7a), backup <Name>", and "tags" gains
+#   "silvis-reminder-<yyyymmdd>-cover"; on the eve of a day without a cover the answer is v12's, to the letter; on the eve of a
+#   SWAP day (the cover is also the backup - Prompt 44) "on_call" is 2 - the primary's and the cover's entries, no backup entry -
+#   and "tags" the "-primary" and "-cover" ones
 # mode open-shifts dry run (Prompt 13 part 5c): reads schedule_days for today..today+30, composes the Monday notice, sends NOTHING, writes NO feed row
 Invoke-RestMethod -Method Post -Uri "$URL/daily-reminder" -Headers @{ "x-cron-secret" = $SECRET } -ContentType "application/json" -Body '{"mode":"open-shifts","dryRun":true}' | ConvertTo-Json -Depth 12 -Compress
 #   -> {"mode":"open-shifts","dry_run":true,"open":N,"through":"YYYY-MM-DD","published_through":"YYYY-MM-DD"|null,"window_end":"YYYY-MM-DD","sent":0,"failed":0,"skipped_pref_off":0,"skipped_no_email":0,"feed_row":"skipped_dry_run","results":[{"person_id":"s?","status":"dry_run_composed"}...]}
@@ -1742,6 +1920,21 @@ database change is involved; the client needs no rollback.
 Since 2026-11-28 17:54:16 UTC the live `office-notifications` is v8 (section 3's record): that deploy's backup is the workdir's
 `backup-office-body-20261128T175401Z` folder (the deployed v7, `fb37ea31885c...`), and the script's log
 (`deploy-office-body-20261128T175401Z.log`) holds its two rollback lines.
+
+The day cover in the calendars, the reminder and the digest (section 3, "2026-12-04 - the day cover in the calendars, the reminder
+and the digest"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - prepared, to be deployed together):
+`deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything, into
+`$env:USERPROFILE\projects\supa-silvis\backup-day-cover-functions-<UTC stamp>\<slug>\index.ts`, and prints the rollback lines of each
+function it deployed - copy that backup over the workdir's `supabase\functions\<slug>\index.ts`, then that function's deploy line
+(`--no-verify-jwt --use-api`). The backups are the deployed `calendar-sync` v8, `daily-reminder` v12 and `office-notifications` v8
+(the retry, the close summary as text and the fail-closed body all stay). With them back, the calendars, the reminder and the
+digest read a covered day as the primary's whole day again; a digest baseline v9 wrote carries `d` keys, which v8 does not read,
+and one v8 writes while it is back has none - after a later deploy of v9 the first digest lists the standing covers once more.
+No data and no database change is involved; the client needs no rollback. The other direction matters more: once these three are
+live, a rollback of revision ad (the header of `sql/migrations/2026-12-03-day-cover.sql` - its three columns dropped) is done
+only AFTER these three are rolled back, each to its backup - v9 / v13 / v9 name the columns in their reads, and without the
+columns every calendar request, every hourly reminder and every digest answers 502, and so do the app's publish notice and a
+rebaseline.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
 `select cron.unschedule('silvis-east-feed-daily');`. Then leave the function (it is gated and nothing else calls it)

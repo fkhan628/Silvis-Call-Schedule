@@ -12,7 +12,11 @@
 //   P43       the day cover (Prompt 43, 12/3): a "D <name> 7a-5p" line between P and B on a
 //             covered day of the share page and the printable month (legend / footer words
 //             and styles only then), the ER panel's "(Acton covers 7a-5p)", a page without a
-//             cover byte for byte as before, and the .ics builders unchanged (the second ship).
+//             cover byte for byte as before. The second ship (12/4): the .ics builders read
+//             the cover too - the cover's own "Silvis Day cover 7a-5p" runs, the group's
+//             "P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip", the "Day cover: ..." line of every
+//             description - the same VEVENTs as the calendar-sync feed, and a schedule without
+//             a cover gives the events it always gave.
 // Then (network) the ER panel for 2026-11-02..2026-12-13 from the LIVE Silvis
 // project (anon read of schedule_days + the roster in call_schedule_data),
 // saved to test/ui/out/er-panel-2026-11-02-to-12-13.html and printed as text.
@@ -661,8 +665,10 @@ const FEED = (() => {
   return new Function(CS_TS.slice(i + s.length, j) + "\nreturn { buildEvents: typeof buildEvents === 'function' ? buildEvents : null, buildTimedEvents: typeof buildTimedEvents === 'function' ? buildTimedEvents : null, generateICS };")();
 })();
 const FEED_ROSTER = { byId: Object.fromEntries(roster.map(r => [r.id, r])) };
-// the in-memory schedule as schedule_days rows (what the feed reads)
-const toRows = (sched) => Object.keys(sched).sort().map(d => ({ day: d, primary_id: sched[d].primary || null, backup_id: sched[d].backup || null, external_cover: sched[d].externalCover || null }));
+// the in-memory schedule as schedule_days rows (what the feed reads). Prompt 43, the second ship: the three day-cover
+// columns ride along RAW (whatever the assignment holds, null without one) - the feed reads a row through its own
+// '@dayCover' block, so "a cover that cannot stand" is judged on both sides, each by its own code
+const toRows = (sched) => Object.keys(sched).sort().map(d => ({ day: d, primary_id: sched[d].primary || null, backup_id: sched[d].backup || null, external_cover: sched[d].externalCover || null, day_cover_id: sched[d].dayCover || null, day_cover_start: sched[d].dayCoverStart || null, day_cover_end: sched[d].dayCoverEnd || null }));
 const veventsOf = (text) => { const t = text.replace(/DTSTAMP:\d{8}T\d{6}Z/g, "DTSTAMP:X"), i = t.indexOf("BEGIN:VEVENT"); return i < 0 ? "" : t.slice(i, t.lastIndexOf("END:VCALENDAR")); };
 
 // Fixture across both clock changes plus an ordinary January day.
@@ -1043,14 +1049,135 @@ check("P43 ER Call Panels: the TRAUMA column says who covers ('12/7-12/9 Fierce 
   assert.ok(H.buildErCallPanelsDocument(wk43, roster, "2026-12-07", "2026-12-13", { today: "2026-12-01" }).includes("12/11 Fierce (Sarkar covers 8a-4p)"), "the document carries the table");
   assert.strictEqual(H.buildErCallPanelsText(bare43, roster, "2026-12-07", "2026-12-13", { today: "2026-12-01" }), "MON/SUN DATES\tTRAUMA\tTRAUMA BACKUP\n12/7 - 12/13\t12/7-12/13 Fierce\t12/7-12/9 Philip; 12/10 Khan; 12/11-12/13 Philip", "no cover: one run, as before");
 });
-check("P43 calendar files: the .ics builders do not read the day cover yet (the second ship, with calendar-sync) - a covered week gives the same events as the week without one, for the primary, the cover and the group", () => {
-  const range = { start: "2026-12-07", end: "2026-12-13" };
-  for (const who of ["s5", "s3", "s6", "s4", null]) {
-    assert.deepStrictEqual(H.buildICSEvents(wk43, who, roster, range), H.buildICSEvents(bare43, who, roster, range), "events for " + (who || "the group"));
+/* ---- Prompt 43, the second ship (12/4): the calendar files read the day cover - together with the calendar-sync feed ----
+   pin moved deliberately 12/4: until this ship the .ics builders did not read a cover (the check that stood here said so). */
+const ics43 = (who, sched) => H.buildICSEvents(sched || wk43, who, roster, {});
+const brief43 = (evs) => evs.map(e => [e.uid, e.start, e.end, e.summary]);
+check("P43 ship 2 calendar files - the COVER has events of his own: the days he covers with the same hours are one all-day run 'Silvis Day cover 7a-5p' (UID silvis-<start>-cover@silvis-call, role 'cover'), its first line the day part itself; another surgeon's 8a-4p day is his own run with its own hours", () => {
+  const acton = ics43("s3"), sarkar = ics43("s6");
+  assert.deepStrictEqual(brief43(acton), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261210", "Silvis Day cover 7a-5p"]], "Acton: Mon-Wed, one bar");
+  assert.deepStrictEqual([acton[0].role, acton[0].surgeonId, acton[0].day, acton[0].last, acton[0].allDay], ["cover", "s3", "2026-12-07", "2026-12-09", true]);
+  assert.strictEqual(acton[0].desc, "07:00 \u2192 17:00 each day, Mon \u2192 Wed (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip");
+  assert.deepStrictEqual(brief43(sarkar), [["silvis-2026-12-11-cover@silvis-call", "20261211", "20261212", "Silvis Day cover 8a-4p"]], "Sarkar: Friday, the database's 08:00:00 read as 8a");
+  assert.strictEqual(sarkar[0].desc, "08:00 \u2192 16:00 Fri (Central)\nPrimary: Fierce\nDay cover: Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a)\nBackup: Philip", "one day: the hours and the weekday; the primary keeps both ends");
+  // the same hours on consecutive days merge; other hours, or a day off, start a new run
+  const two = Object.assign({}, wk43, { "2026-12-10": day("s5", "s1", COV43("s3", "07:00", "17:00")), "2026-12-11": day("s5", "s4", COV43("s3", "08:00", "16:00")) });
+  assert.deepStrictEqual(brief43(ics43("s3", two)), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261211", "Silvis Day cover 7a-5p"], ["silvis-2026-12-11-cover@silvis-call", "20261211", "20261212", "Silvis Day cover 8a-4p"]], "Mon-Thu 7a-5p is one run; Friday's other hours are a run of their own");
+  assert.strictEqual(ics43("s3", two)[0].desc, "07:00 \u2192 17:00 each day, Mon \u2192 Thu (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: 12/7-12/9 Philip, 12/10 Khan", "the four days: one line each for the primary and the cover, the backup with its days");
+});
+check("P43 ship 2 calendar files - every description of a run with a covered day carries 'Day cover: <name> <hours> (<primary> keeps <rest>)' between Primary and Backup - the PRIMARY's own run (its title unchanged, 'Silvis Primary'), the backup's and the cover's - with the days when they differ and 'none' for a day without one; a run with no covered day has no such line", () => {
+  const fierce = ics43("s5");
+  assert.deepStrictEqual(brief43(fierce), [["silvis-2026-12-07-primary@silvis-call", "20261207", "20261214", "Silvis Primary"]], "the primary's week is still ONE run, titled as always");
+  assert.strictEqual(fierce[0].desc, "07:00 Mon 12/7 \u2192 07:00 Mon 12/14 (Central)\nPrimary: Fierce\nDay cover: 12/7-12/9 Acton 7a-5p (Fierce keeps 5p-7a), 12/10 none, 12/11 Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a), 12/12-12/13 none\nBackup: 12/7-12/9 Philip, 12/10 Khan, 12/11-12/13 Philip");
+  const philip = ics43("s4");
+  assert.deepStrictEqual(philip.map(e => [e.summary, e.desc.split("\n")[2]]), [["Silvis Backup", "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)"], ["Silvis Backup", "Day cover: 12/11 Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a), 12/12-12/13 none"]], "the backup reads who has the day part too");
+  const khan = ics43("s1");
+  assert.deepStrictEqual(khan.map(e => e.desc), ["07:00 Thu \u2192 07:00 Fri (Central)\nPrimary: Fierce\nBackup: Khan"], "12/10 has no cover: Khan's backup day is written as it always was");
+  // the order of the lines: Primary, Day cover, Backup - the app's P, D, B
+  [fierce[0], philip[0], ics43("s3")[0]].forEach(e => { const l = e.desc.split("\n"); assert.deepStrictEqual([l[1].slice(0, 8), l[2].slice(0, 10), l[3].slice(0, 7)], ["Primary:", "Day cover:", "Backup:"], e.uid); });
+});
+check("P43 ship 2 calendar files - the GROUP file: a run is the same primary, backup AND cover (who and when), and its title names him - 'P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip'; a day without a cover keeps 'P Fierce \u00b7 B Khan'", () => {
+  const g = ics43(null);
+  assert.deepStrictEqual(brief43(g), [
+    ["silvis-2026-12-07-group@silvis-call", "20261207", "20261210", "P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip"],
+    ["silvis-2026-12-10-group@silvis-call", "20261210", "20261211", "P Fierce \u00b7 B Khan"],
+    ["silvis-2026-12-11-group@silvis-call", "20261211", "20261212", "P Fierce \u00b7 D Sarkar 8a-4p \u00b7 B Philip"],
+    ["silvis-2026-12-12-group@silvis-call", "20261212", "20261214", "P Fierce \u00b7 B Philip"],
+  ]);
+  assert.strictEqual(g[0].desc, "07:00 Mon \u2192 07:00 Thu (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip", "the group run keeps its 07:00 -> 07:00 line; the cover's line follows the primary's");
+  assert.strictEqual(g[3].desc, "07:00 Sat \u2192 07:00 Mon (Central)\nPrimary: Fierce\nBackup: Philip", "the weekend, nobody covering: as before");
+  assert.strictEqual(new Set(g.map(e => e.uid)).size, g.length, "one UID per run");
+  // the cover's hours changing splits the pair's run - the title carries them
+  const hrs = { "2026-12-07": day("s5", "s4", COV43("s3")), "2026-12-08": day("s5", "s4", COV43("s3", "07:00", "15:30")) };
+  assert.deepStrictEqual(brief43(ics43(null, hrs)).map(x => x[3]), ["P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip", "P Fierce \u00b7 D Acton 7a-3:30p \u00b7 B Philip"]);
+});
+check("P43 ship 2 calendar files - a long cover run names its dates like every run of 7+ days ('07:00 \u2192 17:00 each day, Mon 12/7 \u2192 Sun 12/13 (Central)' - first day to LAST day); six days keep the weekdays", () => {
+  const all7 = {}; Object.keys(wk43).forEach(d => { all7[d] = day("s5", "s4", COV43("s3")); });
+  assert.strictEqual(ics43("s3", all7)[0].desc.split("\n")[0], "07:00 \u2192 17:00 each day, Mon 12/7 \u2192 Sun 12/13 (Central)");
+  assert.deepStrictEqual(brief43(ics43("s3", all7)), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261214", "Silvis Day cover 7a-5p"]]);
+  const six = Object.assign({}, all7); delete six["2026-12-13"];
+  assert.strictEqual(ics43("s3", six)[0].desc.split("\n")[0], "07:00 \u2192 17:00 each day, Mon \u2192 Sat (Central)");
+});
+check("P43 ship 2 calendar files - a schedule WITHOUT a cover gives the events it always gave: null cover fields, and a cover that cannot stand (an open day, an outside cover, the primary himself), read exactly like the week nobody covers - no cover event, no Day cover line, no 'D' in a title", () => {
+  for (const who of [null].concat(roster.map(r => r.id))) {
+    const nulls = {}; Object.keys(bare43).forEach(d => { nulls[d] = Object.assign({}, bare43[d], { dayCover: null, dayCoverStart: null, dayCoverEnd: null }); });
+    assert.deepStrictEqual(ics43(who, nulls), ics43(who, bare43), "null cover fields: " + (who || "group"));
   }
-  assert.strictEqual(H.buildICSEvents(wk43, "s3", roster, range).length, 0, "the cover has no event of his own yet");
-  for (const f of ["buildICSEvents", "generateICS"]) assert.ok(typeof H[f] === "function" && !/dayCover/.test(H[f].toString()), f + " reads no day cover (Ship 2 changes it together with calendar-sync)");
-  for (const f of ["generateShareHTML", "buildPrintableCalendarHTML", "buildWeekRows"]) assert.ok(/dayCoverOf\(/.test(H[f].toString()), f + " reads the cover through dayCoverOf, the one reading");
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): the day's own backup as its cover is a SWAP that stands (the swap check
+  // below) - out of this list, which held it first ("2026-12-07": day("s5", "s4", COV43("s4")))
+  // review A (12/4 evening): a cover named as the backup that still cannot stand - beside an open day, beside an outside cover
+  const cannot = { "2026-12-08": day(null, "s4", COV43("s3")), "2026-12-09": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s3"))), "2026-12-10": day("s5", "s4", COV43("s5")), "2026-12-11": day(null, "s4", COV43("s4")), "2026-12-12": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s4"))) };
+  const plain = {}; Object.keys(cannot).forEach(d => { const a = Object.assign({}, cannot[d]); delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; plain[d] = a; });
+  for (const who of [null, "s3", "s4", "s5"]) assert.deepStrictEqual(ics43(who, cannot), ics43(who, plain), "a cover that cannot stand: " + (who || "group"));
+  assert.ok(!/Day cover|\u00b7 D /.test(JSON.stringify(ics43(null, cannot)) + JSON.stringify(ics43(null, bare43))), "no cover words anywhere");
+  // hours that are not a day part read as the default's (dayCoverOf's rule), on a cover that otherwise stands
+  assert.strictEqual(ics43("s3", { "2026-12-07": day("s5", "s4", COV43("s3", "05:00", "04:00")) })[0].summary, "Silvis Day cover 7a-5p");
+  // the fixtures every earlier check uses carry no cover: their events are pinned above, line for line
+  assert.ok(!/Day cover/.test(allIcs + khanIcs), "the Oct/Nov fixture: no cover words");
+});
+check("P43 ship 2 calendar files - the download and the calendar-sync feed agree, each reading what the app reads (review A, 12/4: the rows through dayRowToAssignment, as the app loads them): the same VEVENTs (DTSTAMP normalised) for the group and for every surgeon - a covered week, other hours, covers that cannot stand, a swap week (12/4 evening: the cover also the backup - Prompt 44), seven days, a week nobody covers, a different cover each day, the cover's run across a change of backup and across a change of primary, a row holding one of its two times - and both pass the strict reader; who covers is in the group run's key and the cover's run crosses a change of primary (pinned on both builders); the builders read the cover through dayCoverOf, the one reading", () => {
+  assert.ok(FEED.buildEvents, "calendar-sync's @icsCore block defines buildEvents");
+  const hrs = { "2026-12-07": day("s5", "s4", COV43("s3")), "2026-12-08": day("s5", "s4", COV43("s3", "07:00", "15:30")), "2026-12-09": day("s2", "s5", COV43("s6", "09:00", "18:00")) };
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): the day's own backup as its cover stands now - it moved from cannot (its
+  // first day, "2026-12-07": day("s5", "s4", COV43("s4"))) to the swap week: two swap days, a cover beside another backup, and
+  // a swap with other hours beside another backup
+  const cannot = { "2026-12-08": day(null, "s4", COV43("s3")), "2026-12-09": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s3"))), "2026-12-10": day("s5", "s4", COV43("s5")), "2026-12-11": day("s5", "s4", COV43("s3", "05:00", "04:00")), "2026-12-12": day(null, "s4", COV43("s4")), "2026-12-13": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s4"))) };
+  const swapWk = { "2026-12-07": day("s5", "s4", COV43("s4")), "2026-12-08": day("s5", "s4", COV43("s4")), "2026-12-09": day("s5", "s4", COV43("s3")), "2026-12-10": day("s5", "s1", COV43("s1", "08:00", "16:00")) };
+  const all7 = {}; Object.keys(wk43).forEach(d => { all7[d] = day("s5", "s4", COV43("s3")); });
+  // review A (12/4): a different cover on the next day with the same hours; the cover's run across a change of backup and across
+  // a change of primary; a row with one of its two times (the database's check forbids it - the app reads each time on its own)
+  const who = { "2026-12-07": day("s5", "s4", COV43("s3")), "2026-12-08": day("s5", "s4", COV43("s6")) };
+  const twoB = Object.assign({}, wk43, { "2026-12-10": day("s5", "s1", COV43("s3", "07:00", "17:00")), "2026-12-11": day("s5", "s4", COV43("s3", "08:00", "16:00")) });
+  const pchange = { "2026-12-07": day("s5", "s4", COV43("s3")), "2026-12-08": day("s2", "s4", COV43("s3")) };
+  const halfRows = [{ day: "2026-12-07", primary_id: "s5", backup_id: "s4", external_cover: null, day_cover_id: "s3", day_cover_start: null, day_cover_end: "18:00:00" }];
+  const viaRows = (rows) => Object.fromEntries(rows.map(r => [String(r.day).slice(0, 10), H.dayRowToAssignment(r)]));
+  let covered = 0;
+  [["wk43", toRows(wk43)], ["hours", toRows(hrs)], ["cannot", toRows(cannot)], ["swap", toRows(swapWk)], ["all7", toRows(all7)], ["bare43", toRows(bare43)], ["who", toRows(who)], ["twoB", toRows(twoB)], ["pchange", toRows(pchange)], ["half", halfRows]].forEach(([name, rows]) => {
+    [null].concat(roster.map(r => r.id)).forEach(id => {
+      const dl = H.generateICS(H.buildICSEvents(viaRows(rows), id, roster, {}), "x");
+      const fd = FEED.generateICS(FEED.buildEvents(rows, FEED_ROSTER, id), "x");
+      assert.strictEqual(veventsOf(dl), veventsOf(fd), `${name} ${id || "group"}: the download differs from the feed`);
+      ICS.validate(fd); ICS.validate(dl);
+      if (/Day cover/.test(dl)) covered++;
+    });
+  });
+  assert.ok(covered >= 20, "the comparison met covered files (" + covered + ")");
+  // the fixtures the checks above hand to buildICSEvents directly are what the app holds after reading their rows
+  for (const [name, sched] of [["wk43", wk43], ["hours", hrs], ["cannot", cannot], ["swap", swapWk], ["all7", all7], ["who", who], ["twoB", twoB], ["pchange", pchange]]) {
+    for (const id of [null, "s3", "s5"]) assert.deepStrictEqual(H.buildICSEvents(viaRows(toRows(sched)), id, roster, {}), H.buildICSEvents(sched, id, roster, {}), name + " " + (id || "group") + ": the fixture is what the app holds");
+  }
+  // who covers is in the group run's key: a different cover the next day, same hours, is a new run naming its own cover
+  const whoRuns = [["silvis-2026-12-07-group@silvis-call", "20261207", "20261208", "P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip"], ["silvis-2026-12-08-group@silvis-call", "20261208", "20261209", "P Fierce \u00b7 D Sarkar 7a-5p \u00b7 B Philip"]];
+  assert.deepStrictEqual(brief43(ics43(null, who)), whoRuns, "the download: two group runs");
+  assert.deepStrictEqual(brief43(FEED.buildEvents(toRows(who), FEED_ROSTER, null)), whoRuns, "the feed: the same two");
+  // the cover's own run crosses a change of primary, and of backup
+  const actonRun = [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261209", "Silvis Day cover 7a-5p"]];
+  assert.deepStrictEqual(brief43(ics43("s3", pchange)), actonRun, "the download: one run across the change of primary");
+  assert.deepStrictEqual(brief43(FEED.buildEvents(toRows(pchange), FEED_ROSTER, "s3")), actonRun, "the feed: the same run");
+  assert.strictEqual(ics43("s3", pchange)[0].desc, "07:00 \u2192 17:00 each day, Mon \u2192 Tue (Central)\nPrimary: 12/7 Fierce, 12/8 Burchett\nDay cover: 12/7 Acton 7a-5p (Fierce keeps 5p-7a), 12/8 Acton 7a-5p (Burchett keeps 5p-7a)\nBackup: Philip", "its description names each day's primary");
+  assert.deepStrictEqual(brief43(FEED.buildEvents(toRows(twoB), FEED_ROSTER, "s3")), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261211", "Silvis Day cover 7a-5p"], ["silvis-2026-12-11-cover@silvis-call", "20261211", "20261212", "Silvis Day cover 8a-4p"]], "the feed: Mon-Thu across the change of backup, then Friday's other hours");
+  assert.deepStrictEqual(brief43(ics43("s3", viaRows(halfRows))), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261208", "Silvis Day cover 7a-6p"]], "a row with one time: 07:00 for the missing start, on both sides");
+  const feedActon = FEED.buildEvents(toRows(wk43), FEED_ROSTER, "s3");
+  assert.deepStrictEqual(feedActon.map(e => [e.uid, e.start, e.end, e.summary]), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261210", "Silvis Day cover 7a-5p"]], "the feed's own answer for the cover");
+  for (const f of ["buildICSEvents", "generateShareHTML", "buildPrintableCalendarHTML", "buildWeekRows"]) assert.ok(/dayCoverOf\(/.test(H[f].toString()), f + " reads the cover through dayCoverOf, the one reading");
+  assert.ok(!/dayCover/.test(H.generateICS.toString()), "generateICS writes what it is given - it reads no cover");
+});
+check("P43 ship 2 calendar files - the feed's ?timed=1 file of covered days passes the strict reader (review A, 12/4): the cover's event is his hours in Central time on both sides of both clock changes - the late hours of the day before each change included (10/31 08:00-23:59 CDT ends 2026-11-01 04:59 UTC; 3/13 08:00-23:59 CST ends 2027-03-14 05:59 UTC) and the minutes kept; the primary's event still 07:00 to 07:00", () => {
+  const row = (d, p, b, s, e) => ({ day: d, primary_id: p, backup_id: b, external_cover: null, day_cover_id: "s3", day_cover_start: s, day_cover_end: e });
+  const rows = [row("2026-10-31", "s1", "s2", "08:00:00", "23:59:00"), row("2026-11-01", "s1", "s2", "07:00:00", "17:00:00"), row("2027-03-13", "s1", "s5", "08:00:00", "23:59:00"), row("2027-03-14", "s1", "s5", "07:30:00", "16:45:00")];
+  const timed = ICS.validate(FEED.generateICS(FEED.buildTimedEvents(rows, FEED_ROSTER, null), "Silvis Call - All"));
+  assert.strictEqual(timed.events.length, 12, "three events a day: the primary, the cover, the backup");
+  const byUid = Object.fromEntries(timed.events.map(e => [e.uid, e]));
+  const at = (uid) => [byUid[uid].start.utc.toISOString(), byUid[uid].end.utc.toISOString()];
+  assert.deepStrictEqual(at("silvis-2026-10-31-cover@silvis-call"), ["2026-10-31T13:00:00.000Z", "2026-11-01T04:59:00.000Z"], "10/31 08:00-23:59 CDT, the day before the fall-back");
+  assert.deepStrictEqual(at("silvis-2026-11-01-cover@silvis-call"), ["2026-11-01T13:00:00.000Z", "2026-11-01T23:00:00.000Z"], "11/1 07:00-17:00 CST");
+  assert.deepStrictEqual(at("silvis-2027-03-13-cover@silvis-call"), ["2027-03-13T14:00:00.000Z", "2027-03-14T05:59:00.000Z"], "3/13 08:00-23:59 CST, the day before the spring-forward");
+  assert.deepStrictEqual(at("silvis-2027-03-14-cover@silvis-call"), ["2027-03-14T12:30:00.000Z", "2027-03-14T21:45:00.000Z"], "3/14 07:30-16:45 CDT");
+  assert.deepStrictEqual(at("silvis-2026-10-31-primary@silvis-call"), ["2026-10-31T12:00:00.000Z", "2026-11-01T13:00:00.000Z"], "the primary's shift: 07:00 CDT to 07:00 CST");
+  for (const r of rows) {
+    const e = byUid["silvis-" + r.day + "-cover@silvis-call"], s = ICS.intlLocal(e.start.utc), en = ICS.intlLocal(e.end.utc);
+    assert.deepStrictEqual([s.ymd, s.hm, en.ymd, en.hm], [r.day, r.day_cover_start.slice(0, 5), r.day, r.day_cover_end.slice(0, 5)], "Central reads the row's hours back: " + r.day);
+  }
 });
 check("P43: the app hands the builders the schedule it shows - the cover rides in the same map, no extra argument (index-source.html)", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "index-source.html"), "utf8");

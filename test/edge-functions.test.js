@@ -78,6 +78,22 @@ const CLOSE_TEXT_DEPLOYED_SHA256 = "44039dc61c49a10deb8b0418c50ccc8da292a04e6551
 // afterwards - the same). The header keeps the as-deployed "prepared, NOT deployed" wording; that wording flips, with this pin, at
 // the next source change.
 const OFFICE_BODY_DEPLOYED_SHA256 = "91a209cd55f5adba017abddac7f84b4175be4fd67d5c4203733695508daa3da2";
+// 2026-12-04 (Prompt 43, the second ship - the day cover in the calendars, the reminder and the digest; README section 3,
+// "2026-12-04 - the day cover in the calendars, the reminder and the digest"): three sources changed, so none of them is its
+// deployed version any more - calendar-sync (RETRY_DEPLOYED_SHA256 above stays the record of the deployed v8's bytes),
+// daily-reminder (CLOSE_TEXT_DEPLOYED_SHA256 stays the record of the deployed v12's) and office-notifications
+// (OFFICE_BODY_DEPLOYED_SHA256 stays the record of the deployed v8's); the README quotes each, and the deploy script's backup
+// must equal it. Each header's last "prepared, NOT deployed" wording flipped to deployed, as the flip rule says, and each has
+// a new paragraph, THE DAY COVER - calendar-sync "v9 on base v8", daily-reminder "v13 on base v12", office-notifications "v9
+// on base v8" - prepared, NOT deployed. These are the PREPARED files, raw bytes: the files deploy-day-cover-functions-r2.sh
+// stages (its NEW hashes) - a source change moves a pin here and that script's hash together.
+// pins moved deliberately 12/4 evening (built again on top of Prompt 44, with the swap): the three files changed, and so did the
+// kit - deploy-day-cover-functions-r2.sh pins the same bytes. c44df28's (the 12/4 kit's) are SHIP2_REVIEWED_SHA256 below.
+const DAY_COVER_PREPARED_SHA256 = {
+  "calendar-sync": "ddca8fb4fc9c257166efc4b23e3ea077d1499e2ea474a39550c4a79ab0fd89be",
+  "daily-reminder": "125cbd9be65c352a9a057338417e062f71dfb0d75c03310f048c4c31b51d6749",
+  "office-notifications": "186bcd29e359a652341685040612b9bfc1cfa9402ae81b10b57ec02ce42e8e04",
+};
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -1323,7 +1339,12 @@ check("P20 F3 source pins - daily-reminder (reminder mode): after the surgeons' 
   assert.ok(/accounts: followers\.length, planned: plan\.length/.test(fb) && /sample: /.test(fb), "counts + a sample");
   assert.ok(/function buildFollowerReminder\(/.test(drSrc), "the follower's frame");
   const fr = drSrc.slice(drSrc.indexOf("function buildFollowerReminder("), drSrc.indexOf("return { subject, html };", drSrc.indexOf("function buildFollowerReminder(")));
-  assert.ok(fr.includes("const subject = `Call reminder - tomorrow (${opts.dayLabel}) Dr. ${opts.surgeonName} is Silvis ${opts.role.toUpperCase()}`;"), "review F3: the follower subject");
+  // pin moved deliberately 12/4 (Prompt 43, the second ship - the day cover): the line is the subject of a day WITHOUT a cover,
+  // now the second arm of a choice; a day with one reads reminderSubjectRole (a follower of the cover: "is the Silvis DAY COVER")
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): reminderSubjectRole takes the swap too - a follower of a swap day's cover
+  // reads "is the Silvis DAY COVER and BACKUP" (it read reminderSubjectRole(opts.role) before)
+  assert.ok(fr.includes("    : `Call reminder - tomorrow (${opts.dayLabel}) Dr. ${opts.surgeonName} is Silvis ${opts.role.toUpperCase()}`;") && fr.includes("  const subject = opts.split\n    ? `Call reminder - tomorrow (${opts.dayLabel}) Dr. ${opts.surgeonName} is ${reminderSubjectRole(opts.role, !!opts.swap)}`\n"), "review F3: the follower subject");
+  assert.ok(fr.includes("${opts.split ? `${escHtml(opts.line)}.` : `${escHtml(opts.line)} (07:00 to 07:00 next day).`}"), "a day without a cover keeps the 07:00 to 07:00 words after the line; a covered day's line carries every hour itself");
   assert.ok(fr.includes('${opts.name ? `Hi <strong>${escHtml(opts.name)}</strong>,` : "Hi,"}'), "review F3: the greeting falls back to 'Hi,'");
   assert.ok(/you receive this because you follow Dr\. \$\{escHtml\(opts\.surgeonName\)\}; to change the reminder hour or stop these reminders, use Notification settings under Settings in the app\./.test(fr), "P20 R2: the follower footer points at his own reminder switch and hour (Notification settings under Settings in the app)");
   assert.ok(!/ask the scheduler/.test(fr), "P20 R2: the follower frame no longer says to ask the scheduler (he has the switches)");
@@ -1364,14 +1385,22 @@ const F4_FOLLOWER = { id: "f4a0b1c2-follower", role: "viewer", person_id: null, 
 const F4_NAMES = { s1: "Khan", s2: "Burchett", s3: "Acton", s4: "Philip", s5: "Fierce", s6: "Sarkar" };
 // the handler's own reminder-mode lines (daily-reminder/index.ts, serve -> reminder mode), replayed; the source pins in
 // the check below keep the replay honest
+// 12/4 (Prompt 43, the second ship): the day in words and who is on call are the handler's own plain-JS blocks now ('@dayCover'
+// + '@reminderWords': reminderDay, reminderOnCall) - evaluated here, not replayed - and a covered day's line is
+// reminderFollowerSplitLine's. RW loads them once (null if the source lost a block: the check below fails on its own).
+const RW_API = "reminderDay, reminderOnCall, reminderSubjectRole, reminderSplitParts, reminderFollowerSplitLine, reminderSplitLine, rwWhen, dcOfRow, dcHours, dcKeeps, dcClock, dcMinutes, dcHourLabel";
+const RW = (() => {
+  try {
+    const a = drSrc.search(/^\/\/ @reminderWords-start[ \t]*$/m), b = drSrc.search(/^\/\/ @reminderWords-end[ \t]*$/m);
+    if (a < 0 || b < a) return null;
+    return new Function(blockOf(drSrc, "daily-reminder", "dayCover") + "\n" + drSrc.slice(a, b) + "\nreturn { " + RW_API + " };")();
+  } catch (e) { return null; }
+})();
 function f4DryRunFollowers(day, profiles, prefRows, hour, tomorrow) {
   const DEFAULT_REMINDER_HOUR = 17;
   const nameOf = (id) => (id ? (F4_NAMES[id] || id) : "OPEN");
-  const primaryLabel = day.primary_id ? nameOf(day.primary_id) : (day.external_cover ? `${day.external_cover} (external cover)` : "OPEN");
-  const backupLabel = nameOf(day.backup_id);
-  const onCall = [];
-  if (day.primary_id) onCall.push({ person_id: String(day.primary_id), role: "primary", otherLabel: backupLabel });
-  if (day.backup_id) onCall.push({ person_id: String(day.backup_id), role: "backup", otherLabel: primaryLabel });
+  const dayWords = RW.reminderDay(day, nameOf);
+  const onCall = RW.reminderOnCall(day, dayWords);
   if (onCall.length === 0) return { on_call: 0, followers: undefined };   // the handler answers before the follower branch
   const followers = FOL.followerIndex(profiles, prefRows);
   const plan = FOL.followerReminderPlan(followers, onCall, hour, DEFAULT_REMINDER_HOUR);
@@ -1380,8 +1409,8 @@ function f4DryRunFollowers(day, profiles, prefRows, hour, tomorrow) {
   let sample = null;
   const dayLabel = tomorrow;   // the handler's fmtDay(tomorrow); only the shape of the sample matters here
   for (const e of plan) {
-    const line = FOL.followerReminderLine(nameOf(e.surgeon), e.role, tomorrow, e.otherLabel);
-    const subject = `Call reminder - tomorrow (${dayLabel}) Dr. ${nameOf(e.surgeon)} is Silvis ${e.role.toUpperCase()}`;   // buildFollowerReminder's subject (pinned in the F3 check)
+    const line = dayWords.cover ? RW.reminderFollowerSplitLine(nameOf(e.surgeon), e.role, tomorrow, dayWords) : FOL.followerReminderLine(nameOf(e.surgeon), e.role, tomorrow, e.otherLabel);
+    const subject = dayWords.cover ? `Call reminder - tomorrow (${dayLabel}) Dr. ${nameOf(e.surgeon)} is ${RW.reminderSubjectRole(e.role, !!(dayWords.cover && dayWords.cover.swap))}` : `Call reminder - tomorrow (${dayLabel}) Dr. ${nameOf(e.surgeon)} is Silvis ${e.role.toUpperCase()}`;   // buildFollowerReminder's subject (pinned in the F3 check) - with the swap the handler passes (12/4 evening, Prompt 44)
     if (!sample) sample = { subject, line };
     if (e.status === "skipped_wrong_hour") { wrongHour++; results.push({ follower: e.follower, surgeon: e.surgeon, role: e.role, status: e.status, user_hour: e.user_hour }); continue; }
     if (e.status === "skipped_off") { off++; results.push({ follower: e.follower, surgeon: e.surgeon, role: e.role, status: e.status }); continue; }
@@ -1393,18 +1422,34 @@ function f4DryRunFollowers(day, profiles, prefRows, hour, tomorrow) {
 }
 check("P20 F4: daily-reminder dryRun fixture - ONE follower (viewer, follows s2 + s5) over a week of schedule_days rows: one reminder per followed surgeon on call tomorrow (both on the same day -> two, each worded for its surgeon), exactly one when only one is on, NONE on a day neither is on call (and none when nobody is), none at another hour or with his own switch off; dryRun sends nothing and the answer carries tags and counts, never an address", () => {
   if (!FOL) throw new Error("followers block did not load");
+  if (!RW) throw new Error("the @dayCover / @reminderWords blocks did not load");
   const h = drSrc.slice(drSrc.indexOf("serve(async (req) =>"));
   // the replay's onCall / labels / early return / dryRun branch are the handler's own lines
+  // pins moved deliberately 12/4 (Prompt 43, the second ship - the day cover): the handler takes the day in words and the
+  // on-call list from reminderDay / reminderOnCall (the plain-JS '@reminderWords' block, which the replay now RUNS), and the
+  // block's own lines - the primary first, then the day cover, then the backup; the two labels as before - are pinned there
   [
-    'if (day.primary_id) onCall.push({ person_id: String(day.primary_id), role: "primary", otherLabel: backupLabel });',
-    'if (day.backup_id) onCall.push({ person_id: String(day.backup_id), role: "backup", otherLabel: primaryLabel });',
-    ': (day.external_cover ? `${day.external_cover} (external cover)` : "OPEN");',
-    "const backupLabel = nameOf(day.backup_id);",
+    "const dayWords = reminderDay(day, nameOf);",
+    'const onCall: { person_id: string; role: "primary" | "backup" | "cover"; otherLabel: string }[] = reminderOnCall(day, dayWords) as any;',
     "if (onCall.length === 0) {",
     'const nameOf = (id: string | null): string => (id ? (names[id] || id) : "OPEN");',
-    "const line = followerReminderLine(nameOf(e.surgeon), e.role, tomorrow, e.otherLabel);",
+    "const line = dayWords.cover ? reminderFollowerSplitLine(nameOf(e.surgeon), e.role, tomorrow, dayWords) : followerReminderLine(nameOf(e.surgeon), e.role, tomorrow, e.otherLabel);",
     'if (dryRun) { fResults.push({ follower: e.follower, surgeon: e.surgeon, role: e.role, status: "dry_run_composed" }); continue; }',
   ].forEach((l) => assert.ok(h.includes(l), "the handler still reads: " + l));
+  {
+    const a = drSrc.search(/^\/\/ @reminderWords-start[ \t]*$/m), b = drSrc.search(/^\/\/ @reminderWords-end[ \t]*$/m), words = drSrc.slice(a, b);
+    [
+      'primary: r.primary_id ? nameOf(r.primary_id) : (r.external_cover ? r.external_cover + " (external cover)" : "OPEN"),',
+      "backup: nameOf(r.backup_id || null),",
+      'if (r.primary_id) out.push({ person_id: String(r.primary_id), role: "primary", otherLabel: day.backup });',
+      'if (day.cover) out.push({ person_id: String(day.cover.id), role: "cover", otherLabel: day.primary });',
+      // pin moved deliberately 12/4 evening (the swap, Prompt 44): on a swap day the backup is the cover, reminded once as the cover
+      // (it read "if (r.backup_id) out.push(..." before)
+      'if (r.backup_id && !swap) out.push({ person_id: String(r.backup_id), role: "backup", otherLabel: day.primary });',
+    ].forEach((l) => assert.ok(words.includes(l), "the '@reminderWords' block still reads: " + l));
+    // review B (12/4): the two holders first, in v12's order - their e-mails go out first and second on a covered day too
+    assert.ok(words.indexOf('role: "primary"') < words.indexOf('role: "backup"') && words.indexOf('role: "backup"') < words.indexOf('role: "cover"'), "primary, then the backup, then the day cover");
+  }
   // review F4: the follower's own hour / switch / address gates are the handler's lines too, each ahead of dryRun and
   // of the real send - so a handler that mails an opted-out follower (or mails him every hour) fails here
   assert.ok(drSrc.includes("const DEFAULT_REMINDER_HOUR = 17;"), "the handler's default reminder hour is still 17 (the replay's)");
@@ -4708,6 +4753,11 @@ function zFetch(w) {
         if (w.periods && table === "user_profiles" && q.get("person_id") === "not.is.null") return ok(w.profiles.filter((p) => p.person_id).map((p) => pick(p, sel)));
         if (w.periods && table === "user_profiles" && q.get("role") === "in.(scheduler,admin)") return ok(w.profiles.filter((p) => p.role === "scheduler" || p.role === "admin").map((p) => pick(p, sel)));
         if (w.periods && table === "notification_preferences" && sel === "person_id,schedule_updates_email") return ok(w.prefs.filter((p) => p.person_id).map((p) => pick(p, sel)));
+        // Prompt 43 ship 2 (12/4), both only in a world that asks: noCoverColumns = a database without revision ad - a read
+        // that names a day_cover column is PostgREST's 400 (42703); pickDay = the row as PostgREST serves it, the SELECTED
+        // columns only (so a read that does not name the cover columns sees no cover). Every older world is served as before.
+        if (table === "schedule_days" && w.noCoverColumns && /day_cover_/.test(sel || "")) return new Response('{"code":"42703","details":null,"hint":null,"message":"column schedule_days.day_cover_id does not exist"}', { status: 400 });
+        if (table === "schedule_days" && w.pickDay) return ok(w.day && q.get("day") === "eq." + w.day.day ? [pick(w.day, sel)] : []);
         if (table === "schedule_days") return ok(w.day && q.get("day") === "eq." + w.day.day ? [w.day] : []);
         if (table === "call_schedule_data") return ok([{ data: { roster: w.roster } }]);
         if (table === "notification_preferences" && sel === "*") { const l = ids(q.get("person_id")); return ok(l ? w.prefs.filter((p) => p.person_id && l.indexOf(p.person_id) >= 0) : w.prefs); }
@@ -4739,7 +4789,7 @@ function zFetch(w) {
       }
       throw new Error("the fake PostgREST does not serve " + method + " " + table + u.search);
     }
-    if (u.href === "https://api.resend.com/emails") { const b = JSON.parse(o.body); w.mails.push({ to: b.to[0], subject: b.subject }); return ok({ id: "mail" }, w.mailStatus); }
+    if (u.href === "https://api.resend.com/emails") { const b = JSON.parse(o.body); w.mails.push({ to: b.to[0], subject: b.subject }); if (Array.isArray(w.htmls)) w.htmls.push({ to: b.to[0], html: b.html }); return ok({ id: "mail" }, w.mailStatus); }
     if (/^https:\/\/fcm\.googleapis\.com\/fcm\/send\//.test(u.href)) {
       w.pushes.push({ endpoint: u.href, method, headers: o.headers, body: new Uint8Array(o.body), redirect: o.redirect });
       // a status, or (review 10/20) a list answered one request at a time - 201 once it runs out
@@ -5062,7 +5112,9 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   const fan = h.slice(iPush, iRet), fanCode = fan.replace(/\/\/[^\n]*/g, "");
   assert.ok(/\n    try \{\n[\s\S]*\n    \} catch \(e\) \{\n[\s\S]*pushOut = \{ \.\.\.pushEmpty\(why\), /.test(fan), "its own try / catch, a failure answered as push.error");
   assert.ok(!/_email\b|emailById|\bresults\b|followersOut/.test(fanCode), "the fan-out reads no e-mail flag, no address and nothing of the e-mail answer");
-  assert.ok(fanCode.includes("reminderPushPlan(onCall, tomorrow, names, prefsById, accountsById, pushFollowers, pushFollowerPlan, now.hour, DEFAULT_REMINDER_HOUR)"), "the plan: the same hour rule and default as the e-mail (D11)");
+  // pin moved deliberately 12/4 (Prompt 43, the second ship): the plan also takes the day in words (dayWords - reminderDay's
+  // answer), from which a covered day's third entry and lines come; the hour rule and the default are unchanged
+  assert.ok(fanCode.includes("reminderPushPlan(onCall, tomorrow, names, prefsById, accountsById, pushFollowers, pushFollowerPlan, now.hour, DEFAULT_REMINDER_HOUR, dayWords)"), "the plan: the same hour rule and default as the e-mail (D11)");
   assert.ok(fanCode.includes("await countPushDevices(") && fanCode.includes("await readPushSubscriptions(") && fanCode.indexOf("else if (dryRun)") < fanCode.indexOf("await readPushSubscriptions("), "dryRun counts, a live run reads the devices");
   assert.ok(/push: pushOut,\s*\}\);/.test(h.slice(iRet, iRet + 500)), "the answer carries push");
   assert.ok(h.includes("rest(`user_profiles?select=id,person_id,email&person_id=${inList}`)"), "the profiles read adds the account id");
@@ -5084,8 +5136,14 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   // kept deliberately 11/28 (the deploy's record step): v12 is deployed (2026-11-28 15:41:28 UTC), the header kept as deployed;
   // the source is the deployed v12 (CLOSE_TEXT_DEPLOYED_SHA256) - RETRY_DEPLOYED_SHA256 keeps v11's bytes as the record
   assert.ok(/^\/\/ TOKEN RACE RETRY \(2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz; edge-functions\/README\.md$/m.test(head), "the retry paragraph records v11 as deployed 2026-10-27 03:30:19 UTC (the flip at this source change)");
-  assert.ok(/^\/\/ THE CLOSE SUMMARY AS TEXT \(Prompt 38, Faraz 2026-11-27; v12 on base v11 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head), "the new paragraph: v12 on base v11 - prepared, NOT deployed");
-  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "edge-functions/daily-reminder/index.ts must stay byte-identical to the deployed v12 (the close summary as text, deployed 2026-11-28 15:41:28 UTC - the staged file and the re-download) until the next deploy - a source change needs a new deploy and record, and this pin moves with it");
+  // pins moved deliberately 12/4 (Prompt 43, the second ship - the day cover, the next source change): THE CLOSE SUMMARY AS TEXT
+  // paragraph records v12 as deployed (2026-11-28 15:41:28 UTC), as the flip rule said; THE DAY COVER paragraph is the pending v13
+  // on base v12; the source is the PREPARED v13 (DAY_COVER_PREPARED_SHA256) - CLOSE_TEXT_DEPLOYED_SHA256 keeps v12's bytes as the record
+  assert.ok(/^\/\/ THE CLOSE SUMMARY AS TEXT \(Prompt 38, Faraz 2026-11-27; v12 - deployed 2026-11-28 15:41:28 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && !/v12 on base v11 - prepared/.test(head), "the close summary's paragraph records v12 as deployed 2026-11-28 15:41:28 UTC (the flip at this source change)");
+  assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v13 on base v12 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v13 on base v12 - prepared, NOT deployed");
+  assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
+  assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "the source is no longer the deployed v12 (it carries the day cover)");
+  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_PREPARED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts is the PREPARED v13 (the day cover) - the file deploy-day-cover-functions-r2.sh stages; a source change moves this pin and that script's hash together");
   assert.ok(!/OneSignal push \(send-push/.test(head) && /shift_reminders_push/.test(head) && /VAPID_PUBLIC_KEY,\n\/\/ VAPID_PRIVATE_KEY, VAPID_SUBJECT/.test(head), "the header no longer says push was dropped; it names the switch and the three secrets");
   assert.ok(/^\/\/ Deploy: supabase functions deploy daily-reminder --workdir <linked dir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api$/m.test(head), "the deploy line");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(drSrc), "the source is ASCII");
@@ -5183,7 +5241,11 @@ check("revision z (4): edge-functions/README.md - section 3's 'Deploy record - p
     const jsonbOrder = keys.slice().sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
     assert.deepStrictEqual(jsonbOrder.slice(0, 3), ["tags", "error", "dry_run"], "jsonb prints tags, error, dry_run first");
     assert.ok(flat.includes("[`200` and `push` `{\"tags\": [\"silvis-reminder-<yyyymmdd>-primary\", \"silvis-reminder-<yyyymmdd>-backup\"], \"error\": null, \"dry_run\": true, ...}` - jsonb's own key order (shorter keys first, so `tags` and `error` print before `dry_run`), one tag per role on call tomorrow (`<yyyymmdd>` = the answer's `date_tomorrow` without its dashes; primary first; a day with one role filled has that role's tag alone)") && flat.includes("`\"error\": \"push not configured\"` (and no `tags`)") && !flat.includes("{\"dry_run\": true, ..., \"error\": null, ...}` with the two tags"), "step 4's bracket states the push object as the jsonb read prints it - tags, error, dry_run - one tag per role, and no tags when push is not configured");
-    assert.ok(drSrc.includes("if (day.primary_id) onCall.push({ person_id: String(day.primary_id), role: \"primary\"") && drSrc.includes("if (day.backup_id) onCall.push({ person_id: String(day.backup_id), role: \"backup\"") && drSrc.includes("out.tags.push(e.tag);") && drSrc.includes("pushOut = { ...pushEmpty(PUSH_NOT_CONFIGURED), ...(dryRun ? { dry_run: true } : {}) };"), "one entry per role on call, primary first, one tag each; push not configured carries pushEmpty's keys (no tags)");
+    // pin moved deliberately 12/4 (Prompt 43, the second ship): the on-call list is reminderOnCall's (the '@reminderWords' block) -
+    // the primary first, then the day cover when tomorrow has one, then the backup; one tag each
+    // pin moved deliberately 12/4 evening (the swap, Prompt 44): the backup's entry is skipped on a swap day - he is the cover's entry
+    // (it read "if (r.backup_id) out.push(..." before)
+    assert.ok(drSrc.includes("if (r.primary_id) out.push({ person_id: String(r.primary_id), role: \"primary\"") && drSrc.includes("if (r.backup_id && !swap) out.push({ person_id: String(r.backup_id), role: \"backup\"") && drSrc.includes("out.tags.push(e.tag);") && drSrc.includes("pushOut = { ...pushEmpty(PUSH_NOT_CONFIGURED), ...(dryRun ? { dry_run: true } : {}) };"), "one entry per role on call, primary first, one tag each; push not configured carries pushEmpty's keys (no tags)");
   }
   assert.ok(/Rollback/.test(rec) && flat.indexOf("redeploy the backed-up v9 FIRST") > 0 && flat.indexOf("redeploy the backed-up v9 FIRST") < flat.indexOf("then the SQL rollback"), "the rollback: the backup first, then the SQL (a missing key reads as on)");
   assert.ok(/tell the group/i.test(flat) && /D10/.test(rec), "D10's consequence: tell the group before the deploy");
@@ -5349,7 +5411,7 @@ check("10/26 retry: no PostgREST call of this project bypasses rest() - each fun
     assert.strictEqual(s.split("restFetchWithRetry(").length - 1, 2, n + ": restFetchWithRetry defined once, called once (by rest())");
   });
 });
-check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 11/11, daily-reminder 11/27 and office-notifications 11/28): the two untouched functions (calendar-sync v8 on v7, send-notification v13 on v12 - deployed 2026-10-27 03:30 UTC) keep the as-deployed 'prepared, NOT deployed' wording and are the deployed files RETRY_DEPLOYED_SHA256 pins (raw bytes); east-feed-refresh, daily-reminder and office-notifications (FLIPPED) record the retry as deployed and are their next version (NEXT: east-feed-refresh's deployed v3, daily-reminder's deployed v12, office-notifications' deployed v8)", () => {
+check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 11/11, daily-reminder 11/27, office-notifications 11/28 and calendar-sync 12/4): the one untouched function (send-notification v13 on v12 - deployed 2026-10-27 03:30 UTC) keeps the as-deployed 'prepared, NOT deployed' wording and is the deployed file RETRY_DEPLOYED_SHA256 pins (raw bytes); calendar-sync, east-feed-refresh, daily-reminder and office-notifications (FLIPPED) record the retry as deployed and are their next version (NEXT: east-feed-refresh's deployed v3; calendar-sync's prepared v9, daily-reminder's prepared v13 and office-notifications' prepared v9 - the day cover)", () => {
   const V = { "calendar-sync": [8, 7], "daily-reminder": [11, 10], "east-feed-refresh": [2, 1], "office-notifications": [7, 6], "send-notification": [13, 12] };
   // pin moved deliberately 11/11 (Prompt 34): east-feed-refresh met its next source change (the East week lists, v3 prepared), so
   // ITS header flipped to the deployed wording and its source was the prepared v3; the other four were untouched - still their
@@ -5361,8 +5423,13 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // pin moved deliberately 11/28 (the body fails closed): office-notifications met its next source change too (v8 prepared) - its
   // header flipped the same way (v7 deployed 2026-10-27 03:30:15 UTC, the deploy's third) and its source was the prepared v8; pin
   // kept deliberately 11/28 (the deploy's record step): that v8 is deployed (2026-11-28 17:54:16 UTC) - OFFICE_BODY_DEPLOYED_SHA256
-  const FLIPPED = { "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
-  const NEXT = { "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": CLOSE_TEXT_DEPLOYED_SHA256, "office-notifications": OFFICE_BODY_DEPLOYED_SHA256 };
+  // pins moved deliberately 12/4 (Prompt 43, the second ship - the day cover): calendar-sync met its next source change (v9
+  // prepared), so ITS header flipped the same way (v8 deployed 2026-10-27 03:30:11 UTC, the deploy's first) and its source is the
+  // prepared v9; daily-reminder and office-notifications changed again - each is its prepared day-cover version now (v13, v9),
+  // while CLOSE_TEXT_DEPLOYED_SHA256 / OFFICE_BODY_DEPLOYED_SHA256 keep the deployed v12 / v8 as the record. send-notification is
+  // the one function still untouched since the retry
+  const FLIPPED = { "calendar-sync": "TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz;", "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
+  const NEXT = { "calendar-sync": DAY_COVER_PREPARED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": DAY_COVER_PREPARED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_PREPARED_SHA256["office-notifications"] };
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5371,7 +5438,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - deployed 2026-11-30 18:43:25 UTC; daily-reminder v12, the close summary as text - deployed 2026-11-28 15:41:28 UTC; office-notifications v8, the body fails closed - deployed 2026-11-28 17:54:16 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - deployed 2026-11-30 18:43:25 UTC; calendar-sync v9, daily-reminder v13 and office-notifications v9, the day cover - prepared 2026-12-04, NOT deployed) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -5503,12 +5570,16 @@ function onFetch(w) {
       const usr = w.users[String(hdr("Authorization") || "").replace(/^Bearer\s+/i, "")];
       return usr ? out({ id: usr.id, email: usr.email }) : out({ code: 401, msg: "invalid JWT" }, 401);
     }
-    if (u.href === "https://api.resend.com/emails") { const b = JSON.parse(o.body); w.mails.push({ to: b.to[0], subject: b.subject }); return out({ id: "mail-" + w.mails.length }); }
+    if (u.href === "https://api.resend.com/emails") { const b = JSON.parse(o.body); w.mails.push({ to: b.to[0], subject: b.subject }); if (Array.isArray(w.htmls)) w.htmls.push({ to: b.to[0], html: b.html }); return out({ id: "mail-" + w.mails.length }); }
     if (u.origin === ON_URL && u.pathname.indexOf("/rest/v1/") === 0) {
       assert.ok(hdr("apikey") === ON_KEY && hdr("Authorization") === "Bearer " + ON_KEY, "every PostgREST call with the service role: " + u.pathname);
       const table = u.pathname.slice(9), q = u.searchParams;
       if (method === "GET" && table === "user_profiles") { const id = String(q.get("id") || "").replace(/^eq\./, ""); const usr = Object.values(w.users).find((x) => x.id === id); return out(usr ? [{ role: usr.role }] : []); }
       if (method === "GET" && table === "call_schedule_data") return out([{ data: { roster: w.roster, surgeonRules: {} } }]);
+      // Prompt 43 ship 2 (12/4), both only in a world that asks: noCoverColumns = a database without revision ad (a read naming
+      // a day_cover column is PostgREST's 400, 42703); pickDays = the rows as PostgREST serves them, the SELECTED columns only
+      if (method === "GET" && table === "schedule_days" && w.noCoverColumns && /day_cover_/.test(q.get("select") || "")) return new Response('{"code":"42703","details":null,"hint":null,"message":"column schedule_days.day_cover_id does not exist"}', { status: 400 });
+      if (method === "GET" && table === "schedule_days" && w.pickDays) return out(w.days.map((r) => Object.fromEntries(String(q.get("select")).split(",").map((c) => [c, r[c] === undefined ? null : r[c]]))));
       if (method === "GET" && table === "schedule_days") return out(w.days);
       if (method === "GET" && table === "time_off") return out(w.timeOff);
       if (method === "GET" && table === "office_notification_state") return out(w.baseline ? [{ snapshot: w.baseline, last_digest_at: "2026-11-23T11:00:05Z" }] : []);
@@ -5811,7 +5882,18 @@ check("11/28 (the body fails closed): edge-functions/README.md - section 3's '20
       assert.deepStrictEqual(leaked, [], "no East line of the digest in the proof's paragraph");
     }
   }
-  assert.ok(onSrc.slice(0, onSrc.indexOf("\nimport ")).includes("THE BODY FAILS CLOSED (2026-11-28; v8 on base v7 - prepared, NOT deployed;"), "the source header keeps its as-deployed wording (the flip rule: it flips at the next source change)");
+  // pin moved deliberately 12/4 (Prompt 43, the second ship - the day cover, the next source change): the header records v8 as
+  // deployed, as the flip rule said, and THE DAY COVER paragraph is the pending v9 on base v8; the source is the PREPARED v9
+  // (DAY_COVER_PREPARED_SHA256) - OFFICE_BODY_DEPLOYED_SHA256 keeps the deployed v8's bytes as the record. The README's observed
+  // paragraph above keeps its own sentence about the header as it was written on 11/28 (a record of that day)
+  {
+    const head = onSrc.slice(0, onSrc.indexOf("\nimport "));
+    assert.ok(head.includes("THE BODY FAILS CLOSED (2026-11-28; v8 - deployed 2026-11-28 17:54:16 UTC by Faraz;") && !head.includes("v8 on base v7 - prepared"), "the source header records v8 as deployed 2026-11-28 17:54:16 UTC (the flip at this source change)");
+    assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v9 on base v8 - prepared, NOT deployed");
+    assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
+    assert.notStrictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_BODY_DEPLOYED_SHA256, "the source is no longer the deployed v8 (it carries the day cover)");
+    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), DAY_COVER_PREPARED_SHA256["office-notifications"], "edge-functions/office-notifications/index.ts is the PREPARED v9 (the day cover) - the file deploy-day-cover-functions-r2.sh stages");
+  }
   [
     "v7 reads its body with `req.json()` and a `{}` fallback, and a missing or non-string `mode` as `digest`",
     "`{mode:digest,dryRun:true}`", "`{}`, `{\"mode\":1}` and a typo of `dryRun`",
@@ -5917,6 +5999,1295 @@ acheck("Prompt 39 record: v8's pg_net proof - the first body's 400 content the R
   assert.ok(r2.status === 200 && cut > 0 && dry[1] === r2.text.slice(0, cut + 9) && w2.mails.length === 0 && w2.states.length === 0, "the recorded opening is v8's quiet-week dry run up to and including its sent:0 - nothing past it, nothing left out: " + r2.text.slice(0, 160));
   assert.ok(zLike(likes[0], e400[1]) && !zLike(likes[1], e400[1]) && zLike(likes[1], dry[1]) && !zLike(likes[0], dry[1]), "each recorded answer matches its own read-back pattern, not the other's");
 });
+
+/* P43-SHIP2-SECTION-BEGIN */
+/* =====================================================================
+   Prompt 43, the second ship (Faraz 12/3; prepared 12/4) - the day cover in the calendars, the reminder and the digest.
+   Ship 1 (live as 2026.12.04a; revision ad applied 2026-12-04) put the cover in the app. Until this ship the three functions
+   that read schedule_days with explicit columns - calendar-sync (v8), daily-reminder (v12) and office-notifications (v8) -
+   read a covered day as the primary's whole day. Prepared here, NOT deployed:
+     calendar-sync v9         the cover's own events, the group's "P x - D y 7a-5p - B z" title, a "Day cover: ..." line in
+                              every description of a run with a covered day (the all-day default and ?timed=1)
+     daily-reminder v13       the cover is reminded like the two holders; every reminder of a covered day says who has which
+                              hours (the e-mail, a follower's line, the phone notice)
+     office-notifications v9  the digest reports a cover set / changed / removed on a line of its own; the baseline keeps it
+   One reading of a row for all three: the plain-JS '@dayCover' mirror block, pinned here to helpers.js dayCoverOf. A day
+   WITHOUT a cover is read, written and worded as before in all three: the older checks above still pass on their fixtures
+   (rows without the three columns), and the checks here add rows that carry them as nulls and compare.
+   ===================================================================== */
+const DCV_ARROW = String.fromCharCode(0x2192), DCV_DOT = String.fromCharCode(0xb7);
+const DCV_FNS = { "calendar-sync": csSrc, "daily-reminder": drSrc, "office-notifications": onSrc };
+const dcvAt = (src, marker) => src.search(new RegExp("^" + esc(marker) + "[ \\t]*$", "m"));
+let DCV = null;
+check("P43 ship 2 (1): calendar-sync, daily-reminder and office-notifications carry ONE identical plain-JS '@dayCover' mirror block (no type annotation, no I/O) defining dcClock, dcMinutes, dcHourLabel, dcOfRow, dcHours and dcKeeps; calendar-sync's copy sits inside its '@icsCore' block (the feed's tests evaluate that block alone); send-notification and east-feed-refresh carry none", () => {
+  const blocks = Object.entries(DCV_FNS).map(([n, s]) => [n, blockOf(s, n, "dayCover")]);
+  blocks.forEach(([n, b]) => plainJs(b, n + " @dayCover"));
+  identical(blocks, "dayCover");
+  Object.entries(DCV_FNS).forEach(([n, s]) => assert.strictEqual(s.split("\n").filter((l) => l.trim() === "// @dayCover-mirror-start").length, 1, n + ": the block exists once"));
+  const code = blocks[0][1].replace(/\/\/[^\n]*/g, "");
+  assert.ok(!/\bfetch\(|\bDeno\.|\brest\(|\bconsole\./.test(code), "no I/O inside the block");
+  const iCore = dcvAt(csSrc, "// @icsCore-mirror-start"), jCore = dcvAt(csSrc, "// @icsCore-mirror-end"), iDc = dcvAt(csSrc, "// @dayCover-mirror-start"), jDc = dcvAt(csSrc, "// @dayCover-mirror-end");
+  assert.ok(iCore > 0 && iDc > iCore && jDc > iDc && jCore > jDc, "calendar-sync: '@dayCover' sits inside '@icsCore'");
+  [["send-notification", snSrc], ["east-feed-refresh", erSrc]].forEach(([n, s]) => assert.ok(!/@dayCover|day_cover_/.test(s), n + " reads no day cover (it is not in this ship)"));
+  DCV = new Function(blocks[0][1] + "\nreturn { dcClock, dcMinutes, dcHourLabel, dcOfRow, dcHours, dcKeeps, DC_DEFAULT_START, DC_DEFAULT_END, DC_SHIFT_START_MIN };")();
+  ["dcClock", "dcMinutes", "dcHourLabel", "dcOfRow", "dcHours", "dcKeeps"].forEach((k) => assert.strictEqual(typeof DCV[k], "function", k + " is a function"));
+});
+check("P43 ship 2 (1): the block reads a row as the app does - over a table of rows (a cover that stands; the database's HH:MM:SS; hours that are not a day part; one time that cannot be read; the cover as the day's backup (since Prompt 44 a swap that stands), as its primary, beside an open day, beside an outside cover; no cover; null / empty / non-string values) dcOfRow(row) deep-equals helpers.js dayCoverOf(dayRowToAssignment(row)); dcHours equals dayCoverHoursLabel and dcKeeps dayCoverPrimaryHours for every pair of times, dcHourLabel equals appHourLabel for every minute; the defaults are the app's", () => {
+  if (!DCV) throw new Error("the @dayCover block did not load");
+  const R = (p, b, x, id, s, e) => ({ day: "2026-12-07", primary_id: p, backup_id: b, external_cover: x, day_cover_id: id, day_cover_start: s, day_cover_end: e });
+  const rows = [
+    R("s5", "s4", null, "s3", "07:00:00", "17:00:00"), R("s5", "s4", null, "s3", "07:00", "17:00"), R("s5", "s4", null, "s6", "08:00:00", "16:00:00"), R("s5", null, null, "s3", "09:30:00", "23:59:00"),
+    R("s5", "s4", null, "s3", "05:00:00", "12:00:00"), R("s5", "s4", null, "s3", "17:00:00", "07:00:00"), R("s5", "s4", null, "s3", "12:00:00", "12:00:00"),
+    R("s5", "s4", null, "s3", "garbage", "18:00:00"), R("s5", "s4", null, "s3", "09:00:00", null), R("s5", "s4", null, "s3", null, null), R("s5", "s4", null, "s3", "24:00:00", "25:00:00"), R("s5", "s4", null, "s3", " 08:00 ", "16:00:00.000"),
+    R("s5", "s4", null, "s4", "07:00:00", "17:00:00"), R("s5", "s4", null, "s5", "07:00:00", "17:00:00"), R(null, "s4", null, "s3", "07:00:00", "17:00:00"), R(null, "s4", "Atwell", "s3", "07:00:00", "17:00:00"),
+    R("s5", "s4", null, null, null, null), R("s5", "s4", null, "", "07:00:00", "17:00:00"), R("s5", "s4", null, 7, "07:00:00", "17:00:00"), R("s5", "s4", "Atwell", "s3", "07:00:00", "17:00:00"),
+    { day: "2026-12-07", primary_id: "s5", backup_id: "s4", external_cover: null },
+  ];
+  let stand = 0;
+  rows.forEach((r) => { const want = H20.dayCoverOf(H20.dayRowToAssignment(r)); assert.deepStrictEqual(DCV.dcOfRow(r), want, JSON.stringify(r)); if (want) stand++; });
+  assert.ok(stand >= 10 && stand <= rows.length - 6, "the table holds covers that stand and covers that do not (" + stand + " of " + rows.length + ")");
+  assert.deepStrictEqual(DCV.dcOfRow(rows[0]), { id: "s3", start: "07:00", end: "17:00" }, "the plain case, in words");
+  assert.deepStrictEqual(DCV.dcOfRow(rows[7]), { id: "s3", start: "07:00", end: "18:00" }, "one unreadable time is the default's, the other stands (the app's dayRowToAssignment)");
+  assert.deepStrictEqual(DCV.dcOfRow(rows[4]), { id: "s3", start: "07:00", end: "17:00" }, "two times that are not a day part read as the default's");
+  [null, undefined, "x", 5, []].forEach((v) => assert.strictEqual(DCV.dcOfRow(v), H20.dayCoverOf(H20.dayRowToAssignment(v)), "not a row: " + JSON.stringify(v)));
+  const times = ["07:00", "07:00:00", "08:00", "09:30", "12:00", "15:30", "17:00", "17:00:00", "23:59", "00:00", "05:00", "24:00", "garbage", null, "", " 08:00 ", 7];
+  let n = 0;
+  times.forEach((s) => times.forEach((e) => {
+    assert.strictEqual(DCV.dcHours(s, e), H20.dayCoverHoursLabel(s, e), "hours " + JSON.stringify([s, e]));
+    assert.strictEqual(DCV.dcKeeps(s, e), H20.dayCoverPrimaryHours(s, e), "keeps " + JSON.stringify([s, e]));
+    n++;
+  }));
+  assert.ok(n === times.length * times.length && DCV.dcHours("07:00", "17:00") === "7a-5p" && DCV.dcKeeps("07:00", "17:00") === "5p-7a" && DCV.dcKeeps("08:00:00", "16:00:00") === "7a-8a and 4p-7a" && DCV.dcHours("09:30", "15:30") === "9:30a-3:30p", "the labels in words");
+  for (let m = 0; m < 1440; m++) assert.strictEqual(DCV.dcHourLabel(m), H20.appHourLabel(m), "minute " + m);
+  [-60, 1440, 1500, "x", null, 420.9].forEach((m) => assert.strictEqual(DCV.dcHourLabel(m), H20.appHourLabel(m), "an odd minute value: " + JSON.stringify(m)));
+  assert.deepStrictEqual({ start: DCV.DC_DEFAULT_START, end: DCV.DC_DEFAULT_END }, H20.dayCoverDefaults({}), "the default hours are the app's");
+  assert.strictEqual(DCV.DC_SHIFT_START_MIN, 420, "the shift starts at 07:00");
+});
+
+/* ---- calendar-sync v9 ---- */
+const DCV_ROSTER_LIST = [["s1", "Khan", "FAK"], ["s2", "Burchett", "MAB"], ["s3", "Acton", "BDA"], ["s4", "Philip", "AFP"], ["s5", "Fierce", "NF"], ["s6", "Sarkar", "SRK"]].map(([id, name, code]) => ({ id, name, code }));
+const DCV_ROSTER = { byId: Object.fromEntries(DCV_ROSTER_LIST.map((r) => [r.id, r])) };
+// a schedule_days row as PostgREST serves it since revision ad: the three cover columns always there, null without a cover
+const dcvRow = (day, p, b, c, s, e, x) => ({ day, primary_id: p || null, backup_id: b || null, external_cover: x || null, day_cover_id: c || null, day_cover_start: c ? (s || "07:00:00") : null, day_cover_end: c ? (e || "17:00:00") : null });
+// Fierce primary Mon 12/7 - Sun 12/13 (Philip backup, Khan on 12/10); Acton covers Mon-Wed 7a-5p, Sarkar Fri 8a-4p
+const DCV_WEEK = [dcvRow("2026-12-07", "s5", "s4", "s3"), dcvRow("2026-12-08", "s5", "s4", "s3"), dcvRow("2026-12-09", "s5", "s4", "s3"), dcvRow("2026-12-10", "s5", "s1"), dcvRow("2026-12-11", "s5", "s4", "s6", "08:00:00", "16:00:00"), dcvRow("2026-12-12", "s5", "s4"), dcvRow("2026-12-13", "s5", "s4")];
+const dcvBrief = (evs) => evs.map((e) => [e.uid, e.start, e.end, e.summary]);
+let CSX = null;
+check("P43 ship 2 (2) calendar-sync, the all-day default: the COVER's own feed is a run of the days he covers with the same hours - 'Silvis Day cover 7a-5p', UID silvis-<start>-cover@silvis-call, its first line the day part ('07:00 -> 17:00 each day, Mon -> Wed (Central)'; one day '08:00 -> 16:00 Fri (Central)'); the group's run is the same primary, backup AND cover, titled 'P Fierce - D Acton 7a-5p - B Philip'; the primary's run keeps its title and its description names the split day by day; the backup's too; a day without a cover is written as in v8", () => {
+  CSX = new Function(blockOf(csSrc, "calendar-sync", "icsCore") + "\nreturn { buildEvents, buildTimedEvents, generateICS, coverTimesLine, icsDate };")();
+  const ev = (who) => CSX.buildEvents(DCV_WEEK, DCV_ROSTER, who);
+  assert.deepStrictEqual(ev("s3"), [{ uid: "silvis-2026-12-07-cover@silvis-call", allDay: true, start: "20261207", end: "20261210", summary: "Silvis Day cover 7a-5p",
+    desc: "07:00 " + DCV_ARROW + " 17:00 each day, Mon " + DCV_ARROW + " Wed (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip" }], "Acton: one bar Mon-Wed");
+  assert.deepStrictEqual(ev("s6"), [{ uid: "silvis-2026-12-11-cover@silvis-call", allDay: true, start: "20261211", end: "20261212", summary: "Silvis Day cover 8a-4p",
+    desc: "08:00 " + DCV_ARROW + " 16:00 Fri (Central)\nPrimary: Fierce\nDay cover: Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a)\nBackup: Philip" }], "Sarkar: Friday 8a-4p");
+  assert.deepStrictEqual(dcvBrief(ev(null)), [
+    ["silvis-2026-12-07-group@silvis-call", "20261207", "20261210", "P Fierce " + DCV_DOT + " D Acton 7a-5p " + DCV_DOT + " B Philip"],
+    ["silvis-2026-12-10-group@silvis-call", "20261210", "20261211", "P Fierce " + DCV_DOT + " B Khan"],
+    ["silvis-2026-12-11-group@silvis-call", "20261211", "20261212", "P Fierce " + DCV_DOT + " D Sarkar 8a-4p " + DCV_DOT + " B Philip"],
+    ["silvis-2026-12-12-group@silvis-call", "20261212", "20261214", "P Fierce " + DCV_DOT + " B Philip"],
+  ], "the group: the cover (who and when) is part of the run and of the title");
+  assert.strictEqual(ev(null)[0].desc, "07:00 Mon " + DCV_ARROW + " 07:00 Thu (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip");
+  assert.strictEqual(ev(null)[1].desc, "07:00 Thu " + DCV_ARROW + " 07:00 Fri (Central)\nPrimary: Fierce\nBackup: Khan", "12/10, nobody covering: v8's three lines");
+  const fierce = ev("s5");
+  assert.deepStrictEqual(dcvBrief(fierce), [["silvis-2026-12-07-primary@silvis-call", "20261207", "20261214", "Silvis Primary"]], "the primary's week is ONE run, titled as always");
+  assert.strictEqual(fierce[0].desc, "07:00 Mon 12/7 " + DCV_ARROW + " 07:00 Mon 12/14 (Central)\nPrimary: Fierce\nDay cover: 12/7-12/9 Acton 7a-5p (Fierce keeps 5p-7a), 12/10 none, 12/11 Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a), 12/12-12/13 none\nBackup: 12/7-12/9 Philip, 12/10 Khan, 12/11-12/13 Philip");
+  assert.deepStrictEqual(ev("s4").map((e) => [e.summary, e.start, e.end, e.desc.split("\n")[2]]), [["Silvis Backup", "20261207", "20261210", "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)"], ["Silvis Backup", "20261211", "20261214", "Day cover: 12/11 Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a), 12/12-12/13 none"]], "the backup reads who has the day part");
+  assert.deepStrictEqual(ev("s1").map((e) => e.desc), ["07:00 Thu " + DCV_ARROW + " 07:00 Fri (Central)\nPrimary: Fierce\nBackup: Khan"], "Khan's 12/10 backup day: v8's words");
+  assert.deepStrictEqual(ev("s2"), [], "Burchett holds nothing that week");
+  // hours: the same on consecutive days merge, other hours start a new run (the title carries them); 7+ days name their dates
+  const hrs = [dcvRow("2026-12-07", "s5", "s4", "s3"), dcvRow("2026-12-08", "s5", "s4", "s3"), dcvRow("2026-12-09", "s5", "s4", "s3", "07:00:00", "15:30:00")];
+  assert.deepStrictEqual(dcvBrief(CSX.buildEvents(hrs, DCV_ROSTER, "s3")), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261209", "Silvis Day cover 7a-5p"], ["silvis-2026-12-09-cover@silvis-call", "20261209", "20261210", "Silvis Day cover 7a-3:30p"]]);
+  assert.deepStrictEqual(dcvBrief(CSX.buildEvents(hrs, DCV_ROSTER, null)).map((x) => x[3]), ["P Fierce " + DCV_DOT + " D Acton 7a-5p " + DCV_DOT + " B Philip", "P Fierce " + DCV_DOT + " D Acton 7a-3:30p " + DCV_DOT + " B Philip"]);
+  const all7 = DCV_WEEK.map((r) => dcvRow(r.day, "s5", "s4", "s3"));
+  assert.strictEqual(CSX.buildEvents(all7, DCV_ROSTER, "s3")[0].desc.split("\n")[0], "07:00 " + DCV_ARROW + " 17:00 each day, Mon 12/7 " + DCV_ARROW + " Sun 12/13 (Central)", "seven days: dated, first day to LAST day");
+  assert.strictEqual(CSX.coverTimesLine("2026-12-07", "2026-12-12", "07:00", "17:00"), "07:00 " + DCV_ARROW + " 17:00 each day, Mon " + DCV_ARROW + " Sat (Central)", "six days: weekdays only");
+  // the app's own builder agrees, event for event (test/exports.test.js compares the files; this compares the answers)
+  const sched = Object.fromEntries(DCV_WEEK.map((r) => [r.day, H20.dayRowToAssignment(r)]));
+  [null, "s1", "s2", "s3", "s4", "s5", "s6"].forEach((id) => assert.deepStrictEqual(ev(id).map((e) => [e.uid, e.start, e.end, e.summary, e.desc]), H20.buildICSEvents(sched, id, DCV_ROSTER_LIST, {}).map((e) => [e.uid, e.start, e.end, e.summary, e.desc]), "the feed and helpers.js buildICSEvents agree for " + (id || "the group")));
+});
+check("P43 ship 2 (2) calendar-sync, ?timed=1: on a covered day the cover gets a timed event for his hours between the primary's and the backup's - 'Silvis Day cover Call[ - <Name>]', UID silvis-<day>-cover@silvis-call, 'Shift: 07:00 to 17:00 (Central)', its two stamps on the day's own date (CST and CDT, minutes kept) - and all three descriptions carry the Day cover line after Primary; the primary's event keeps 07:00 -> 07:00; a day without a cover is v8's two events", () => {
+  if (!CSX) throw new Error("icsCore did not load");
+  const t = CSX.buildTimedEvents([DCV_WEEK[0], DCV_WEEK[3]], DCV_ROSTER, null);
+  assert.deepStrictEqual(t, [
+    { uid: "silvis-2026-12-07-primary@silvis-call", allDay: false, start: "20261207T130000Z", end: "20261208T130000Z", summary: "Silvis Primary Call - Fierce", desc: "Primary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip\nShift: 07:00 to 07:00 next day (Central)" },
+    { uid: "silvis-2026-12-07-cover@silvis-call", allDay: false, start: "20261207T130000Z", end: "20261207T230000Z", summary: "Silvis Day cover Call - Acton", desc: "Primary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip\nShift: 07:00 to 17:00 (Central)" },
+    { uid: "silvis-2026-12-07-backup@silvis-call", allDay: false, start: "20261207T130000Z", end: "20261208T130000Z", summary: "Silvis Backup Call - Philip", desc: "Primary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip\nShift: 07:00 to 07:00 next day (Central)" },
+    { uid: "silvis-2026-12-10-primary@silvis-call", allDay: false, start: "20261210T130000Z", end: "20261211T130000Z", summary: "Silvis Primary Call - Fierce", desc: "Primary: Fierce\nBackup: Khan\nShift: 07:00 to 07:00 next day (Central)" },
+    { uid: "silvis-2026-12-10-backup@silvis-call", allDay: false, start: "20261210T130000Z", end: "20261211T130000Z", summary: "Silvis Backup Call - Khan", desc: "Primary: Fierce\nBackup: Khan\nShift: 07:00 to 07:00 next day (Central)" },
+  ]);
+  assert.deepStrictEqual(CSX.buildTimedEvents(DCV_WEEK, DCV_ROSTER, "s3").map((e) => [e.uid, e.start, e.end, e.summary]), [
+    ["silvis-2026-12-07-cover@silvis-call", "20261207T130000Z", "20261207T230000Z", "Silvis Day cover Call"],
+    ["silvis-2026-12-08-cover@silvis-call", "20261208T130000Z", "20261208T230000Z", "Silvis Day cover Call"],
+    ["silvis-2026-12-09-cover@silvis-call", "20261209T130000Z", "20261209T230000Z", "Silvis Day cover Call"],
+  ], "the cover's own feed: his three days, no name in the title");
+  assert.deepStrictEqual(CSX.buildTimedEvents(DCV_WEEK, DCV_ROSTER, "s6").map((e) => [e.uid, e.start, e.end, e.desc.split("\n")[3]]), [["silvis-2026-12-11-cover@silvis-call", "20261211T140000Z", "20261211T220000Z", "Shift: 08:00 to 16:00 (Central)"]], "8a-4p CST is 14:00Z to 22:00Z");
+  const july = CSX.buildTimedEvents([dcvRow("2026-07-15", "s5", "s4", "s3", "08:30:00", "15:30:00")], DCV_ROSTER, "s3");
+  assert.deepStrictEqual(july.map((e) => [e.start, e.end]), [["20260715T133000Z", "20260715T203000Z"]], "daylight time: 08:30 CDT is 13:30Z, 15:30 CDT 20:30Z - the minutes kept");
+  // the two clock changes: both stamps of a cover lie after the 02:00 switch on the day's own date
+  assert.deepStrictEqual(CSX.buildTimedEvents([dcvRow("2026-11-01", "s5", "s4", "s3")], DCV_ROSTER, "s3").map((e) => [e.start, e.end]), [["20261101T130000Z", "20261101T230000Z"]], "the fall-back Sunday: 07:00 and 17:00 are both CST");
+  assert.deepStrictEqual(CSX.buildTimedEvents([dcvRow("2027-03-14", "s5", "s4", "s3")], DCV_ROSTER, "s3").map((e) => [e.start, e.end]), [["20270314T120000Z", "20270314T220000Z"]], "the spring-forward Sunday: both CDT");
+  const ics = CSX.generateICS(CSX.buildTimedEvents([DCV_WEEK[0]], DCV_ROSTER, "s3"), "Silvis Call - Acton").replace(/\r\n[ \t]/g, "");
+  assert.ok(ics.includes("UID:silvis-2026-12-07-cover@silvis-call\r\n") && ics.includes("\r\nDTSTART:20261207T130000Z\r\nDTEND:20261207T230000Z\r\nSUMMARY:Silvis Day cover Call\r\n"), "the cover's VEVENT: " + ics);
+});
+check("P43 ship 2 (2) calendar-sync: a row WITHOUT a cover gives the events it always gave - the older fixtures with the three columns added as nulls, and rows whose cover cannot stand (the primary himself, beside an open day or an outside cover), build exactly what the same rows build without the columns, for the group and for every surgeon, in both formats", () => {
+  if (!CSX) throw new Error("icsCore did not load");
+  const bare = (r) => ({ day: r.day, primary_id: r.primary_id, backup_id: r.backup_id, external_cover: r.external_cover });
+  const nulls = (r) => Object.assign({}, bare(r), { day_cover_id: null, day_cover_start: null, day_cover_end: null });
+  const groupRows = [row("2026-10-09", "s2", "s3"), row("2026-10-10", "s2", "s3"), row("2026-10-11", "s2", "s4"), row("2026-10-13", null, null), row("2026-10-14", null, "s1", "Lee"), row("2026-10-16", "s1", null), row("2026-10-19", null, null, "Lee")];
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): the day's own backup as its cover is a SWAP that stands (the swap checks
+  // below) - out of this list, which held it first (dcvRow("2026-12-07", "s5", "s4", "s4"))
+  // review A (12/4 evening): a cover named as the backup that still cannot stand - beside an open day, beside an outside cover
+  const cannot = [dcvRow("2026-12-08", "s5", "s4", "s5"), dcvRow("2026-12-09", null, "s4", "s3"), dcvRow("2026-12-10", null, "s4", "s3", null, null, "Atwell"), dcvRow("2026-12-11", null, "s4", "s4"), dcvRow("2026-12-12", null, "s4", "s4", null, null, "Atwell")];
+  let n = 0;
+  [["BLOCK_ROWS", BLOCK_ROWS, nulls], ["SILVIS_ROWS", SILVIS_ROWS, nulls], ["the group fixture", groupRows, nulls], ["covers that cannot stand", cannot, (r) => r], ["the covered week, covers taken out", DCV_WEEK, nulls]].forEach(([name, rows, withCols]) => {
+    [null, "s1", "s2", "s3", "s4", "s5"].forEach((id) => {
+      assert.deepStrictEqual(CSX.buildEvents(rows.map(withCols), DCV_ROSTER, id), CSX.buildEvents(rows.map(bare), DCV_ROSTER, id), name + ", all-day, " + (id || "group"));
+      assert.deepStrictEqual(CSX.buildTimedEvents(rows.map(withCols), DCV_ROSTER, id), CSX.buildTimedEvents(rows.map(bare), DCV_ROSTER, id), name + ", timed, " + (id || "group"));
+      n++;
+    });
+  });
+  assert.strictEqual(n, 30);
+  const text = JSON.stringify(CSX.buildEvents(cannot, DCV_ROSTER, null).concat(CSX.buildTimedEvents(cannot, DCV_ROSTER, null)));
+  assert.ok(!/Day cover|-cover@| D Acton/.test(text), "a cover that cannot stand leaves no word and no event");
+  // and v8's own captured output still stands: the ?timed=1 group feed of the 9/25 fixture (TIMED_V4_GROUP_SHA256, checked above)
+});
+// the REAL calendar-sync handler, types stripped, against a fake PostgREST: the read's select and the feed end to end
+const CS_URL = "https://fake-calendar.supabase.test";
+let CS_JS = null;
+function csHandlerJs() {
+  if (CS_JS) return CS_JS;
+  const { stripTypeScriptTypes } = require("node:module");
+  assert.strictEqual((csSrc.match(/^import /mg) || []).length, 0, "calendar-sync has no import (Deno.serve)");
+  const orig = process.emitWarning;
+  process.emitWarning = function (w, ...rest) { const t = typeof rest[0] === "string" ? rest[0] : rest[0] && rest[0].type; if (t === "ExperimentalWarning") return; return orig.call(process, w, ...rest); };
+  try { CS_JS = stripTypeScriptTypes(csSrc); } finally { process.emitWarning = orig; }
+  return CS_JS;
+}
+const CS_SELECT = "day,primary_id,backup_id,external_cover,day_cover_id,day_cover_start,day_cover_end";
+async function csGet(w, query, nowIso) {
+  let handler = null;
+  const logs = [];
+  const say = (...a) => logs.push(a.join(" "));
+  const env = { SUPABASE_URL: CS_URL, SUPABASE_SERVICE_ROLE_KEY: "service-role-key-for-tests" };
+  const Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
+  const fetchFake = async (url) => {
+    const u = new URL(String(url));
+    w.calls.push(u.pathname.replace(/^\/rest\/v1\//, "") + decodeURIComponent(u.search));
+    const out = (x, status) => new Response(JSON.stringify(x), { status: status || 200, headers: { "Content-Type": "application/json" } });
+    if (u.origin === CS_URL && u.pathname === "/rest/v1/call_schedule_data") return out([{ data: { roster: DCV_ROSTER_LIST, surgeonRules: {} } }]);
+    if (u.origin === CS_URL && u.pathname === "/rest/v1/schedule_days") {
+      const sel = u.searchParams.get("select") || "";
+      if (w.noCoverColumns && /day_cover_/.test(sel)) return out({ code: "42703", details: null, hint: null, message: "column schedule_days.day_cover_id does not exist" }, 400);
+      return out(w.days.map((r) => Object.fromEntries(sel.split(",").map((c) => [c, r[c] === undefined ? null : r[c]]))));
+    }
+    throw new Error("the fake does not serve " + u.href);
+  };
+  new Function("Deno", "fetch", "console", "Date", csHandlerJs())(Deno, fetchFake, { log: say, warn: say, error: say, info: say }, erFakeDate(nowIso || "2026-12-04T18:00:00Z"));
+  assert.strictEqual(typeof handler, "function", "the handler registered with Deno.serve");
+  const res = await handler({ method: "GET", url: CS_URL + "/functions/v1/calendar-sync" + (query || ""), headers: new Headers() });
+  return { status: res.status, type: res.headers.get("Content-Type"), text: await res.text(), logs };
+}
+acheck("P43 ship 2 (2) the REAL calendar-sync handler: its ONE schedule read names the three cover columns (select=" + CS_SELECT + "), and the feed it serves from rows picked by that select carries the cover - the cover's own feed 'Silvis Day cover 7a-5p', the group's title with the D part (the middle dot as UTF-8), ?timed=1 the cover's timed event; a database WITHOUT the columns (the read a 400) is a 502 with no calendar - a subscription keeps its last good copy, never a feed that silently drops the covers", async () => {
+  const mk = (over) => Object.assign({ days: DCV_WEEK.map((r) => Object.assign({}, r)), calls: [] }, over || {});
+  const w1 = mk(), r1 = await csGet(w1, "?surgeon=BDA");
+  assert.strictEqual(r1.status, 200, r1.text.slice(0, 200));
+  assert.ok(/^text\/calendar/.test(r1.type) && r1.text.startsWith("BEGIN:VCALENDAR\r\n"), "a calendar");
+  const reads = w1.calls.filter((c) => c.startsWith("schedule_days"));
+  assert.strictEqual(reads.length, 1, "one schedule read: " + JSON.stringify(w1.calls));
+  assert.ok(reads[0].startsWith("schedule_days?select=" + CS_SELECT + "&day=gte."), "the read names the three cover columns: " + reads[0]);
+  const u1 = r1.text.replace(/\r\n[ \t]/g, "");
+  assert.ok(u1.includes("UID:silvis-2026-12-07-cover@silvis-call\r\n") && u1.includes("\r\nDTSTART;VALUE=DATE:20261207\r\nDTEND;VALUE=DATE:20261210\r\nSUMMARY:Silvis Day cover 7a-5p\r\n"), "Acton's cover run: " + u1.slice(0, 600));
+  assert.strictEqual((u1.match(/BEGIN:VEVENT/g) || []).length, 1, "his one event");
+  const rg = await csGet(mk(), "");
+  assert.ok(rg.status === 200 && rg.text.replace(/\r\n[ \t]/g, "").includes("SUMMARY:P Fierce " + DCV_DOT + " D Acton 7a-5p " + DCV_DOT + " B Philip\r\n"), "the group feed names the cover in the title");
+  const rt = await csGet(mk(), "?surgeon=BDA&timed=1");
+  assert.ok(rt.status === 200 && rt.text.replace(/\r\n[ \t]/g, "").includes("\r\nDTSTART:20261207T130000Z\r\nDTEND:20261207T230000Z\r\nSUMMARY:Silvis Day cover Call\r\n"), "?timed=1: the cover's timed event");
+  // a week nobody covers: the feed of the same rows with null columns - no cover word at all
+  const rb = await csGet(mk({ days: DCV_WEEK.map((r) => Object.assign({}, r, { day_cover_id: null, day_cover_start: null, day_cover_end: null })) }), "");
+  assert.ok(rb.status === 200 && !/Day cover| D Acton|-cover@/.test(rb.text.replace(/\r\n[ \t]/g, "")), "no cover in the rows: no cover in the feed");
+  // revision ad not applied (or rolled back): the read is a 400 - a 502, never a feed without the covers
+  const w4 = mk({ noCoverColumns: true }), r4 = await csGet(w4, "?surgeon=NF");
+  assert.strictEqual(r4.status, 502, r4.text.slice(0, 200));
+  assert.ok(/^application\/json/.test(r4.type) && !/BEGIN:VCALENDAR/.test(r4.text) && /schedule_days read failed: HTTP 400/.test(r4.text) && /"upstream_status":400/.test(r4.text), "a JSON error naming the read: " + r4.text.slice(0, 240));
+  assert.strictEqual(w4.calls.filter((c) => c.startsWith("schedule_days")).length, 1, "the refused read is not sent again without the columns");
+});
+check("P43 ship 2 (2) calendar-sync source pins: the handler's read is the one line with the seven columns; DayRow carries the three; the header records v8 as deployed (the flip) and names v9 on base v8 - prepared, NOT deployed - with the README record; the feed still reads no note and writes nothing; the file is ASCII", () => {
+  assert.strictEqual(csSrc.split("schedule_days?select=").length - 1, 1, "one schedule read");
+  assert.ok(csSrc.includes("`schedule_days?select=" + CS_SELECT + "&day=gte.${readFrom}&day=lte.${to}&order=day.asc`,"), "the read's columns");
+  assert.ok(/interface DayRow \{[^}]*day_cover_id: string \| null;[^}]*day_cover_start: string \| null;[^}]*day_cover_end: string \| null;[^}]*\}/.test(csSrc), "DayRow names the three columns");
+  const head = csSrc.slice(0, csSrc.indexOf("\nconst SUPABASE_URL"));
+  assert.ok(/^\/\/ TOKEN RACE RETRY \(2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && !/v8 on base v7 - prepared/.test(head), "the retry paragraph records v8 as deployed 2026-10-27 03:30:11 UTC (the flip at this source change)");
+  assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v9 on base v8 - prepared, NOT deployed");
+  assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
+  assert.notStrictEqual(sha256Of("edge-functions/calendar-sync/index.ts"), RETRY_DEPLOYED_SHA256["calendar-sync"], "the source is no longer the deployed v8 (it carries the day cover)");
+  assert.strictEqual(sha256Of("edge-functions/calendar-sync/index.ts"), DAY_COVER_PREPARED_SHA256["calendar-sync"], "edge-functions/calendar-sync/index.ts is the PREPARED v9 - the file deploy-day-cover-functions-r2.sh stages");
+  assert.ok(!/external_cover,note|,note&/.test(csSrc) && !/method:\s*"(POST|PATCH|DELETE|PUT)"/.test(csSrc), "still no note read and no write");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(csSrc), "the source is ASCII");
+});
+
+/* ---- daily-reminder v13 ---- */
+const DCV_NAMES = { s1: "Khan", s2: "Burchett", s3: "Acton", s4: "Philip", s5: "Fierce", s6: "Sarkar" };
+const dcvName = (id) => (id ? (DCV_NAMES[id] || id) : "OPEN");
+const DCV_MON = "2026-12-07";
+const DCV_DAY_ROW = { day: DCV_MON, primary_id: "s5", backup_id: "s4", external_cover: null, note: null, day_cover_id: "s3", day_cover_start: "07:00:00", day_cover_end: "17:00:00" };
+const DCV_FRI_ROW = { day: "2026-12-11", primary_id: "s5", backup_id: "s4", external_cover: null, note: null, day_cover_id: "s6", day_cover_start: "08:00:00", day_cover_end: "16:00:00" };
+const DCV_BARE_ROW = { day: "2026-12-10", primary_id: "s5", backup_id: "s1", external_cover: null, note: null, day_cover_id: null, day_cover_start: null, day_cover_end: null };
+let RP2 = null;
+check("P43 ship 2 (3) daily-reminder: the plain-JS '@reminderWords' block (no type annotation, no I/O, no e-mail flag, no address) evaluates beside '@dayCover' and defines reminderDay, reminderOnCall, reminderSubjectRole, reminderSplitParts, reminderFollowerSplitLine and reminderSplitLine; reminderDay puts tomorrow in words (the two labels as v12's, the cover from dcOfRow) and reminderOnCall lists who is reminded - the primary and the backup first, in v12's order, then the day cover; a day without a cover is v12's two entries", () => {
+  if (!RW) throw new Error("the @dayCover / @reminderWords blocks did not load");
+  const b = zBlock(drSrc, "daily-reminder", "reminderWords");
+  plainJs(b, "daily-reminder @reminderWords");
+  const code = b.replace(/\/\/[^\n]*/g, "");
+  assert.ok(!/\bfetch\(|\bDeno\.|\brest\(|\bconsole\./.test(code), "no I/O inside the block - the handler does it");
+  assert.ok(!/_email|_push|reminder_hour/.test(code), "the words never read a switch or an hour");
+  assert.ok(dcvAt(drSrc, "// @dayCover-mirror-end") < dcvAt(drSrc, "// @reminderWords-start") && dcvAt(drSrc, "// @reminderWords-end") < dcvAt(drSrc, "// @reminderPush-start"), "'@dayCover', then '@reminderWords', then '@reminderPush'");
+  const day = RW.reminderDay(DCV_DAY_ROW, dcvName);
+  assert.deepStrictEqual(day, { primary: "Fierce", backup: "Philip", cover: { id: "s3", name: "Acton", hours: "7a-5p", keeps: "5p-7a" } });
+  assert.deepStrictEqual(RW.reminderOnCall(DCV_DAY_ROW, day), [{ person_id: "s5", role: "primary", otherLabel: "Philip" }, { person_id: "s4", role: "backup", otherLabel: "Fierce" }, { person_id: "s3", role: "cover", otherLabel: "Fierce" }], "primary, backup, then the cover");
+  assert.deepStrictEqual(RW.reminderDay(DCV_FRI_ROW, dcvName).cover, { id: "s6", name: "Sarkar", hours: "8a-4p", keeps: "7a-8a and 4p-7a" });
+  // a day without a cover: v12's labels and v12's two entries, whatever shape the row has
+  const bare = RW.reminderDay(DCV_BARE_ROW, dcvName);
+  assert.deepStrictEqual(bare, { primary: "Fierce", backup: "Khan", cover: null });
+  assert.deepStrictEqual(RW.reminderOnCall(DCV_BARE_ROW, bare), [{ person_id: "s5", role: "primary", otherLabel: "Khan" }, { person_id: "s1", role: "backup", otherLabel: "Fierce" }]);
+  const old = { day: "2026-10-11", primary_id: null, backup_id: "s5", external_cover: "Dr. Outside" };
+  assert.deepStrictEqual(RW.reminderDay(old, dcvName), { primary: "Dr. Outside (external cover)", backup: "Fierce", cover: null }, "an outside primary: v12's label; a row without the columns: no cover");
+  assert.deepStrictEqual(RW.reminderOnCall(old, RW.reminderDay(old, dcvName)), [{ person_id: "s5", role: "backup", otherLabel: "Dr. Outside (external cover)" }]);
+  assert.deepStrictEqual(RW.reminderOnCall({ primary_id: null, backup_id: null }, RW.reminderDay({ primary_id: null, backup_id: null }, dcvName)), [], "nobody on call: nobody reminded");
+  // a cover that cannot stand is nobody's reminder (dcOfRow): an open day
+  const asBackup = Object.assign({}, DCV_DAY_ROW, { day_cover_id: "s4" }), openDay = Object.assign({}, DCV_DAY_ROW, { primary_id: null });
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): the day's own backup as its cover is a SWAP - the cover stands, marked
+  // swap, and the backup is reminded ONCE, as the cover (it read ["primary", "backup"] - no cover - before)
+  const swapDay = RW.reminderDay(asBackup, dcvName);
+  assert.deepStrictEqual(swapDay.cover, { id: "s4", name: "Philip", hours: "7a-5p", keeps: "5p-7a", swap: true }, "a swap day's cover carries swap: true");
+  assert.ok(!("swap" in day.cover), "a cover that is no swap carries no swap key (the answer keeps its shape)");
+  assert.deepStrictEqual(RW.reminderOnCall(asBackup, swapDay), [{ person_id: "s5", role: "primary", otherLabel: "Philip" }, { person_id: "s4", role: "cover", otherLabel: "Fierce" }], "a swap day: the primary, then the cover once - no backup entry");
+  assert.deepStrictEqual(RW.reminderOnCall(openDay, RW.reminderDay(openDay, dcvName)).map((o) => o.role), ["backup"]);
+  assert.deepStrictEqual([RW.reminderSubjectRole("primary"), RW.reminderSubjectRole("backup"), RW.reminderSubjectRole("cover")], ["Silvis PRIMARY", "Silvis BACKUP", "the Silvis DAY COVER"]);
+  assert.deepStrictEqual([RW.reminderSubjectRole("primary", true), RW.reminderSubjectRole("cover", true), RW.reminderSubjectRole("cover", false)], ["Silvis PRIMARY", "the Silvis DAY COVER and BACKUP", "the Silvis DAY COVER"], "the swap reaches the cover's subject only");
+  assert.strictEqual(RW.rwWhen("2026-12-07"), "Mon 12/7");
+});
+check("P43 ship 2 (3) daily-reminder: the words of a covered day - each of the three reads who has which hours, in the e-mail's sentence (reminderSplitParts: the role bold in the accent colour, the names bold), a follower's line (reminderFollowerSplitLine) and the phone line (reminderSplitLine, at most 180 characters); a cover that starts after the handoff gives the primary both ends ('7a-8a and 4p-7a')", () => {
+  if (!RW) throw new Error("the @dayCover / @reminderWords blocks did not load");
+  const day = RW.reminderDay(DCV_DAY_ROW, dcvName), fri = RW.reminderDay(DCV_FRI_ROW, dcvName);
+  const say = (parts) => parts.map((p) => p[0]).join("");
+  assert.strictEqual(say(RW.reminderSplitParts("primary", day)), "Tomorrow you are on Silvis PRIMARY call, 5p-7a; the day cover is Acton (7a-5p) and the backup is Philip.");
+  assert.strictEqual(say(RW.reminderSplitParts("cover", day)), "Tomorrow you are the Silvis DAY COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip.");
+  assert.strictEqual(say(RW.reminderSplitParts("backup", day)), "Tomorrow you are on Silvis BACKUP call (07:00 to 07:00 next day); the primary is Fierce (5p-7a) and the day cover is Acton (7a-5p).");
+  assert.strictEqual(say(RW.reminderSplitParts("primary", fri)), "Tomorrow you are on Silvis PRIMARY call, 7a-8a and 4p-7a; the day cover is Sarkar (8a-4p) and the backup is Philip.");
+  ["primary", "cover", "backup"].forEach((role) => {
+    const parts = RW.reminderSplitParts(role, day);
+    assert.deepStrictEqual(parts.filter((p) => p[1] === 2).map((p) => p[0]), [role === "cover" ? "Silvis DAY COVER" : "Silvis " + role.toUpperCase() + " call"], role + ": the role is the one accent part");
+    assert.strictEqual(parts.filter((p) => p[1] === 1).length, 2, role + ": the two other names are bold");
+    assert.ok(parts.every((p) => typeof p[0] === "string" && [0, 1, 2].indexOf(p[1]) >= 0), role + ": text + weight");
+  });
+  assert.strictEqual(RW.reminderFollowerSplitLine("Fierce", "primary", DCV_MON, day), "Reminder: Dr. Fierce is on primary call at Silvis tomorrow (Mon 12/7), 5p-7a - day cover Acton (7a-5p), backup Philip");
+  assert.strictEqual(RW.reminderFollowerSplitLine("Acton", "cover", DCV_MON, day), "Reminder: Dr. Acton is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p - primary Fierce (5p-7a), backup Philip");
+  assert.strictEqual(RW.reminderFollowerSplitLine("Philip", "backup", DCV_MON, day), "Reminder: Dr. Philip is on backup call at Silvis tomorrow (Mon 12/7), 07:00 to 07:00 - primary Fierce (5p-7a), day cover Acton (7a-5p)");
+  assert.strictEqual(RW.reminderSplitLine("primary", DCV_MON, day), "Tomorrow (Mon 12/7) you are on Silvis primary call, 5p-7a - day cover Acton (7a-5p), backup Philip.");
+  assert.strictEqual(RW.reminderSplitLine("cover", DCV_MON, day), "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p - primary Fierce (5p-7a), backup Philip.");
+  assert.strictEqual(RW.reminderSplitLine("backup", DCV_MON, day), "Tomorrow (Mon 12/7) you are on Silvis backup call, 07:00 to 07:00 - primary Fierce (5p-7a), day cover Acton (7a-5p).");
+  ["primary", "cover", "backup"].forEach((role) => [day, fri].forEach((d) => assert.ok(Array.from(RW.reminderSplitLine(role, "2026-12-11", d)).length <= 180 && Array.from(RW.reminderFollowerSplitLine("Burchett", role, "2026-12-11", d)).length <= 180, role + ": the phone lines fit the 180-character body")));
+  // nobody is "he" or "she" in any of them
+  const all = ["primary", "cover", "backup"].map((r) => say(RW.reminderSplitParts(r, day)) + " " + RW.reminderFollowerSplitLine("X", r, DCV_MON, day) + " " + RW.reminderSplitLine(r, DCV_MON, day)).join(" ");
+  assert.ok(!/\b(he|she|his|her|him)\b/i.test(all), "no pronoun in the reminder's words");
+});
+check("P43 ship 2 (3) daily-reminder: reminderPushPlan with the day in words - a covered day is THREE entries (primary, backup, cover), each with its own tag (silvis-reminder-<yyyymmdd>-cover fits sw.js's rule) and the split day's lines; the cover is pushed at HIS hour on HIS shift_reminders_push, his followers at theirs; a day without a cover - or a call without the day - plans exactly what v12 planned, and a 'cover' entry without a cover in the day is no entry", () => {
+  RP2 = new Function(blockOf(drSrc, "daily-reminder", "logRedact") + blockOf(drSrc, "daily-reminder", "followers") + blockOf(drSrc, "daily-reminder", "dayCover") + zBlock(drSrc, "daily-reminder", "reminderWords") + zBlock(drSrc, "daily-reminder", "pushPlan") + zBlock(drSrc, "daily-reminder", "reminderPush") +
+    "\nreturn { reminderPushPlan, reminderPushPayload, reminderPushTag, reminderDay, reminderOnCall, followerIndex, followerReminderPlan };")();
+  const day = RP2.reminderDay(DCV_DAY_ROW, dcvName), on = RP2.reminderOnCall(DCV_DAY_ROW, day);
+  const A = { a3: p30Id("a3a3a3a3"), a5: p30Id("a5a5a5a5"), a4: p30Id("a4a4a4a4") }, F = { fa: p30Id("faaaaaaa"), fb: p30Id("fbbbbbbb") };
+  const profiles = [{ id: F.fa, role: "viewer", person_id: null, email: "fa@example.org", display_name: null, follows: ["s3"] }, { id: F.fb, role: "coordinator", person_id: null, email: "fb@example.org", display_name: null, follows: ["s5", "s3"] }];
+  const followers = RP2.followerIndex(profiles, [{ person_id: null, profile_id: F.fb, reminder_hour_central: 20 }]);
+  const plan = (hour, prefs) => RP2.reminderPushPlan(on, DCV_MON, DCV_NAMES, prefs || {}, { s3: [A.a3], s5: [A.a5], s4: [A.a4] }, followers, RP2.followerReminderPlan(followers, on, hour, 17), hour, 17, day);
+  const p17 = plan(17);
+  assert.deepStrictEqual(p17.map((e) => [e.role, e.surgeon, e.tag]), [["primary", "s5", "silvis-reminder-20261207-primary"], ["backup", "s4", "silvis-reminder-20261207-backup"], ["cover", "s3", "silvis-reminder-20261207-cover"]]);
+  assert.ok(p17.every((e) => P30_SW_TAG.test(e.tag)) && new Set(p17.map((e) => e.tag)).size === 3, "three tags, each fits sw.js's rule");
+  assert.deepStrictEqual(p17.map((e) => e.line), ["primary", "backup", "cover"].map((r) => RW.reminderSplitLine(r, DCV_MON, day)), "the split day's phone lines");
+  assert.deepStrictEqual(p17.map((e) => e.followerLine), [["Fierce", "primary"], ["Philip", "backup"], ["Acton", "cover"]].map(([n, r]) => RW.reminderFollowerSplitLine(n, r, DCV_MON, day)), "the split day's follower lines");
+  assert.deepStrictEqual(p17.map(zTk), [["person:s5"], ["person:s4"], ["person:s3", "follower:faaaaaaa"]], "17:00: the three persons, and the cover's follower at his (default) hour - fb's hour is 20");
+  assert.deepStrictEqual(plan(20).map(zTk), [["follower:fbbbbbbb"], [], ["follower:fbbbbbbb"]], "20:00: fb follows the primary AND the cover - one notice per role");
+  const off = plan(17, { s3: { person_id: "s3", shift_reminders_push: false } });
+  assert.deepStrictEqual([zTk(off[2]), zSk(off[2])], [["follower:faaaaaaa"], ["person:s3"]], "the cover's own switch off: he is skipped, his follower is not");
+  assert.deepStrictEqual(plan(9, { s3: { person_id: "s3", reminder_hour_central: 9 } }).map(zTk), [[], [], ["person:s3"]], "the cover's own hour");
+  const pay = RP2.reminderPushPayload(p17[2], p17[2].targets[0]), fpay = RP2.reminderPushPayload(p17[2], p17[2].targets[1]);
+  assert.deepStrictEqual(pay, { v: 1, title: "Silvis Call", body: "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p - primary Fierce (5p-7a), backup Philip.", tag: "silvis-reminder-20261207-cover", tab: "myschedule" });
+  assert.deepStrictEqual(fpay, { v: 1, title: "Silvis Call (following Dr. Acton)", body: "Reminder: Dr. Acton is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p - primary Fierce (5p-7a), backup Philip", tag: "silvis-reminder-20261207-cover", tab: "myschedule" });
+  // a day without a cover: with the day in words, with a cover-less day, and without the tenth argument - the same plan
+  const bare = RP2.reminderDay(DCV_BARE_ROW, dcvName), onB = RP2.reminderOnCall(DCV_BARE_ROW, bare);
+  const nine = RP2.reminderPushPlan(onB, "2026-12-10", DCV_NAMES, {}, { s5: [A.a5] }, [], [], 17, 17);
+  assert.deepStrictEqual(RP2.reminderPushPlan(onB, "2026-12-10", DCV_NAMES, {}, { s5: [A.a5] }, [], [], 17, 17, bare), nine, "a cover-less day in words changes nothing");
+  assert.deepStrictEqual(nine.map((e) => [e.role, e.tag, e.line]), [["primary", "silvis-reminder-20261210-primary", "Tomorrow (Thu 12/10) you are on Silvis primary call, 07:00 to 07:00 - backup Khan."], ["backup", "silvis-reminder-20261210-backup", "Tomorrow (Thu 12/10) you are on Silvis backup call, 07:00 to 07:00 - primary Fierce."]], "v12's two entries, tags and words");
+  if (RP) assert.deepStrictEqual(RP.reminderPushPlan(Z_ON, Z_DAY, Z_NAMES, {}, {}, [], [], 17, 17), RP2.reminderPushPlan(Z_ON, Z_DAY, Z_NAMES, {}, {}, [], [], 17, 17, { primary: "Burchett", backup: "Khan", cover: null }), "the older fixture: the same plan with and without the day");
+  assert.deepStrictEqual(RP2.reminderPushPlan([{ person_id: "s3", role: "cover", otherLabel: "Fierce" }], DCV_MON, DCV_NAMES, {}, {}, [], [], 17, 17), [], "a cover entry with no day: no entry");
+  assert.deepStrictEqual(RP2.reminderPushPlan([{ person_id: "s3", role: "cover", otherLabel: "Fierce" }], DCV_MON, DCV_NAMES, {}, {}, [], [], 17, 17, bare), [], "a cover entry beside a cover-less day: no entry");
+  assert.deepStrictEqual([RP2.reminderPushTag(DCV_MON, "primary"), RP2.reminderPushTag(DCV_MON, "cover"), RP2.reminderPushTag(DCV_MON, "backup"), RP2.reminderPushTag(DCV_MON, "night")], ["silvis-reminder-20261207-primary", "silvis-reminder-20261207-cover", "silvis-reminder-20261207-backup", "silvis-reminder-20261207-primary"]);
+});
+// Sun 12/6 17:00 CST (the default reminder hour) - tomorrow is Mon 12/7, Fierce primary, Acton the day cover 7a-5p, Philip backup
+const DCV_AT17 = "2026-12-06T23:00:00Z";
+const DCV_Z = { a5: p30Id("c5c5c5c5"), a3: p30Id("c3c3c3c3"), a4: p30Id("c4c4c4c4"), fa: p30Id("faf0f0f0"), fb: p30Id("fbf0f0f0") };
+const dcvZWorld = (over) => zWorld(Object.assign({
+  day: Object.assign({}, DCV_DAY_ROW),
+  profiles: [
+    { id: DCV_Z.a5, role: "surgeon", person_id: "s5", email: "s5@example.org", display_name: null, follows: [] },
+    { id: DCV_Z.a3, role: "surgeon", person_id: "s3", email: "s3@example.org", display_name: null, follows: [] },
+    { id: DCV_Z.a4, role: "surgeon", person_id: "s4", email: "s4@example.org", display_name: null, follows: [] },
+    { id: DCV_Z.fa, role: "viewer", person_id: null, email: "fa@example.org", display_name: "Follower A", follows: ["s3"] },
+    { id: DCV_Z.fb, role: "coordinator", person_id: null, email: "fb@example.org", display_name: null, follows: ["s5", "s3"] },
+  ],
+  prefs: [], pickDay: true, htmls: [],
+}, over || {}));
+const dcvText = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+acheck("P43 ship 2 (3) the REAL daily-reminder handler at 17:00 Central on the eve of a covered day: its one schedule read names the three cover columns, THREE people are reminded - the primary and the backup first, in v12's order, then the day cover - each e-mail saying who has which hours (the cover's subject 'you are the Silvis DAY COVER'), a follower of the cover reads the cover's line (no '07:00 to 07:00' tail), the phones get three tags and the cover's device his own words; the answer names role 'cover'; no address, no words in the answer's push part or a log", async () => {
+  const { env } = await zEnv();
+  const w = dcvZWorld();
+  const keys = await zDevices(w, [[DCV_Z.a3, "c-s3"], [DCV_Z.fa, "c-fa"]]);
+  const r = await zCall(zHandler(env, w, DCV_AT17), {});
+  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.ok(w.calls.some((c) => c === "GET " + Z_URL + "/rest/v1/schedule_days?select=day,primary_id,backup_id,external_cover,note,day_cover_id,day_cover_start,day_cover_end&day=eq." + DCV_MON), "the read names the three cover columns: " + w.calls.filter((c) => /schedule_days/.test(c)).join(" | "));
+  assert.deepStrictEqual([r.body.date_tomorrow, r.body.on_call, r.body.sent, r.body.failed], [DCV_MON, 3, 3, 0]);
+  assert.deepStrictEqual(r.body.results, [{ person_id: "s5", role: "primary", status: "sent" }, { person_id: "s4", role: "backup", status: "sent" }, { person_id: "s3", role: "cover", status: "sent" }]);
+  assert.deepStrictEqual(w.mails, [
+    { to: "s5@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) you are Silvis PRIMARY" },
+    { to: "s4@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) you are Silvis BACKUP" },
+    { to: "s3@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) you are the Silvis DAY COVER" },
+    { to: "fa@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Acton is the Silvis DAY COVER" },
+    { to: "fb@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Fierce is Silvis PRIMARY" },
+    { to: "fb@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Acton is the Silvis DAY COVER" },
+  ], "the two holders' e-mails first and second, as in v12; the cover's third; then the followers'");
+  const body = w.htmls.map((m) => dcvText(m.html));
+  assert.ok(body[0].includes("Hi Fierce , Tomorrow you are on Silvis PRIMARY call , 5p-7a; the day cover is Acton (7a-5p) and the backup is Philip ."), "the primary's e-mail: " + body[0].slice(0, 300));
+  assert.ok(body[2].includes("Hi Acton , Tomorrow you are the Silvis DAY COVER , 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip ."), "the cover's e-mail: " + body[2].slice(0, 300));
+  assert.ok(body[1].includes("Hi Philip , Tomorrow you are on Silvis BACKUP call (07:00 to 07:00 next day); the primary is Fierce (5p-7a) and the day cover is Acton (7a-5p)."), "the backup's e-mail: " + body[1].slice(0, 300));
+  assert.ok(w.htmls[2].html.includes("<strong style=\"color:#1a6fa8;\">Silvis DAY COVER</strong>") && w.htmls[2].html.includes("<strong>Fierce</strong>") && w.htmls[2].html.includes("<strong>Philip</strong>"), "the role in the accent colour, the names bold");
+  assert.ok(body[3].includes("Hi Follower A , Reminder: Dr. Acton is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p - primary Fierce (5p-7a), backup Philip.") && !/07:00 to 07:00 next day/.test(body[3]), "a follower of the cover: the line, and no 07:00 to 07:00 tail: " + body[3].slice(0, 300));
+  assert.ok(body[4].includes("Reminder: Dr. Fierce is on primary call at Silvis tomorrow (Mon 12/7), 5p-7a - day cover Acton (7a-5p), backup Philip."), "a follower of the primary: " + body[4].slice(0, 300));
+  assert.ok(w.htmls.every((m) => !/\b(he|she|his|her|him) keeps\b|, who keeps/.test(m.html)), "no pronoun for anybody");
+  assert.deepStrictEqual(r.body.followers.results, [{ follower: "faf0f0f0", surgeon: "s3", role: "cover", status: "sent" }, { follower: "fbf0f0f0", surgeon: "s5", role: "primary", status: "sent" }, { follower: "fbf0f0f0", surgeon: "s3", role: "cover", status: "sent" }]);
+  assert.deepStrictEqual(r.body.followers.sample, { subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Acton is the Silvis DAY COVER", line: "Reminder: Dr. Acton is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p - primary Fierce (5p-7a), backup Philip" });
+  assert.deepStrictEqual(r.body.push.tags, ["silvis-reminder-20261207-primary", "silvis-reminder-20261207-backup", "silvis-reminder-20261207-cover"]);
+  assert.deepStrictEqual(r.body.push.results, [{ person_id: "s5", role: "primary", status: "skipped_no_device" }, { person_id: "s4", role: "backup", status: "skipped_no_device" }, { person_id: "s3", role: "cover", status: "sent" }]);
+  assert.deepStrictEqual(await zDecoded(w, keys, "c-s3"), [{ v: 1, title: "Silvis Call", body: "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p - primary Fierce (5p-7a), backup Philip.", tag: "silvis-reminder-20261207-cover", tab: "myschedule" }], "the cover's phone");
+  assert.deepStrictEqual(await zDecoded(w, keys, "c-fa"), [{ v: 1, title: "Silvis Call (following Dr. Acton)", body: "Reminder: Dr. Acton is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p - primary Fierce (5p-7a), backup Philip", tag: "silvis-reminder-20261207-cover", tab: "myschedule" }], "his follower's phone");
+  p30NoSecrets(w, r, keys);
+  assert.ok(!/Tomorrow \(|Reminder: Dr\.|day cover,/.test(JSON.stringify(r.body.push) + w.logs.join("\n")), "the words never reach the answer's push part or a log line");
+  assert.ok(w.logs.some((l) => l === "[daily-reminder] tomorrow on-call: s5=primary, s4=backup, s3=cover"), "the on-call log line: " + w.logs.filter((l) => /on-call/.test(l)).join(" | "));
+  assert.ok(!/@example\.org/.test(r.text), "no address in the answer");
+});
+acheck("P43 ship 2 (3) the REAL daily-reminder handler: the dry run of a covered day composes all three and sends nothing (results role 'cover', the push plan's three tags); a name is escaped in the e-mail; a database WITHOUT the cover columns (the read a 400) answers 502 and reminds nobody - never a reminder that silently leaves the cover out; and a day without a cover is reminded exactly as a row without the three columns is (the same answer, the same mails, word for word)", async () => {
+  const { env } = await zEnv();
+  // the dry run
+  const w1 = dcvZWorld();
+  await zDevices(w1, [[DCV_Z.a3, "d-s3"]]);
+  const r1 = await zCall(zHandler(env, w1, DCV_AT17), { dryRun: true });
+  assert.strictEqual(r1.status, 200, r1.text.slice(0, 300));
+  assert.deepStrictEqual(r1.body.results, [{ person_id: "s5", role: "primary", status: "dry_run_composed" }, { person_id: "s4", role: "backup", status: "dry_run_composed" }, { person_id: "s3", role: "cover", status: "dry_run_composed" }]);
+  assert.deepStrictEqual([r1.body.push.dry_run, r1.body.push.tags, r1.body.push.composed], [true, ["silvis-reminder-20261207-primary", "silvis-reminder-20261207-backup", "silvis-reminder-20261207-cover"], 1]);
+  assert.deepStrictEqual([w1.mails.length, w1.pushes.length, w1.patches.length, w1.deletes.length], [0, 0, 0, 0], "nothing sent, nothing written");
+  assert.ok(zLike(ZR_DRY_LIKE, r1.text), "the dry run's answer still matches the README's read-back pattern: " + r1.text.slice(0, 80));
+  // a name is data: escaped in the cover's e-mail and in the primary's (which names him)
+  const w2 = dcvZWorld({ roster: Object.entries(Object.assign({}, DCV_NAMES, { s3: "A<b>&Co" })).map(([id, name]) => ({ id, name, code: "X" })) });
+  const r2 = await zCall(zHandler(env, w2, DCV_AT17), {});
+  assert.strictEqual(r2.status, 200, r2.text.slice(0, 300));
+  assert.ok(w2.htmls[0].html.includes("the day cover is <strong>A&lt;b&gt;&amp;Co</strong> (7a-5p)") && w2.htmls[2].html.includes("Hi <strong>A&lt;b&gt;&amp;Co</strong>") && w2.htmls.every((m) => !m.html.includes("A<b>&Co")), "escaped in the e-mails");
+  // revision ad not applied (or rolled back): the read is a 400 - a 502, nobody reminded
+  const w3 = dcvZWorld({ noCoverColumns: true });
+  const r3 = await zCall(zHandler(env, w3, DCV_AT17), {});
+  assert.strictEqual(r3.status, 502, r3.text.slice(0, 300));
+  assert.ok(/schedule_days GET failed: HTTP 400/.test(r3.body.error) && r3.body.upstream_status === 400, "the answer names the refused read: " + r3.text.slice(0, 240));
+  assert.deepStrictEqual([w3.mails.length, w3.pushes.length], [0, 0], "nobody reminded");
+  assert.strictEqual(w3.calls.filter((c) => /schedule_days/.test(c)).length, 1, "the refused read is not sent again without the columns");
+  // a day without a cover: the row with null columns (picked by the select) and the same row without the columns - the same run
+  const bareDay = { day: DCV_MON, primary_id: "s5", backup_id: "s4", external_cover: null, note: "harness note" };
+  const wA = dcvZWorld({ day: Object.assign({}, bareDay, { day_cover_id: null, day_cover_start: null, day_cover_end: null }) });
+  const wB = dcvZWorld({ day: Object.assign({}, bareDay), pickDay: false });
+  const rA = await zCall(zHandler(env, wA, DCV_AT17), {}), rB = await zCall(zHandler(env, wB, DCV_AT17), {});
+  assert.strictEqual(rA.status, 200, rA.text.slice(0, 300));
+  assert.strictEqual(rA.text, rB.text, "the same answer");
+  assert.deepStrictEqual(wA.mails, wB.mails, "the same mails");
+  assert.deepStrictEqual(wA.htmls, wB.htmls, "word for word");
+  assert.deepStrictEqual(wA.mails.map((m) => m.subject), ["Call reminder - tomorrow (Monday, Dec 7) you are Silvis PRIMARY", "Call reminder - tomorrow (Monday, Dec 7) you are Silvis BACKUP", "Call reminder - tomorrow (Monday, Dec 7) Dr. Fierce is Silvis PRIMARY"], "v12's three mails: the two holders and fb, who follows the primary");
+  assert.ok(dcvText(wA.htmls[0].html).includes("Tomorrow you are on Silvis PRIMARY call (07:00 to 07:00 next day); the backup is Philip .") && dcvText(wA.htmls[2].html).includes("Reminder: Dr. Fierce is on primary call at Silvis tomorrow (Mon 12/7), backup Philip (07:00 to 07:00 next day)."), "v12's words");
+  assert.deepStrictEqual(rA.body.push.tags, ["silvis-reminder-20261207-primary", "silvis-reminder-20261207-backup"], "v12's two tags");
+});
+// review B (12/4): the cover's own settings row - his hour and his e-mail switch - read for him and nobody else
+acheck("P43 ship 2 (3) the REAL daily-reminder handler: the cover's OWN settings are his - with his e-mail at 20:00 and switched off, at 17:00 his e-mail is skipped_wrong_hour (the holders' and the followers' go at theirs) and his phone waits; at 20:00 his e-mail is skipped_off while his phone is pushed (push on), and the holders are skipped_wrong_hour; a cover with no account is skipped_no_email and skipped_no_device", async () => {
+  const { env } = await zEnv();
+  const AT20 = "2026-12-07T02:00:00Z";   // Sun 12/6 20:00 CST
+  const mk = () => dcvZWorld({ prefs: [{ person_id: "s3", reminder_hour_central: 20, shift_reminders_email: false }] });
+  const w1 = mk();
+  await zDevices(w1, [[DCV_Z.a3, "own-s3"]]);
+  const r1 = await zCall(zHandler(env, w1, DCV_AT17), {});
+  assert.strictEqual(r1.status, 200, r1.text.slice(0, 300));
+  assert.deepStrictEqual(r1.body.results, [{ person_id: "s5", role: "primary", status: "sent" }, { person_id: "s4", role: "backup", status: "sent" }, { person_id: "s3", role: "cover", status: "skipped_wrong_hour", user_hour: 20 }], "17:00: his own hour");
+  assert.deepStrictEqual(w1.mails.map((m) => m.to), ["s5@example.org", "s4@example.org", "fa@example.org", "fb@example.org", "fb@example.org"], "17:00: the holders' e-mails and the followers' (their own hour) - never the cover's");
+  assert.strictEqual(w1.pushes.length, 0, "17:00: his phone waits for his hour");
+  const w2 = mk();
+  const k2 = await zDevices(w2, [[DCV_Z.a3, "own-s3"]]);
+  const r2 = await zCall(zHandler(env, w2, AT20), {});
+  assert.strictEqual(r2.status, 200, r2.text.slice(0, 300));
+  assert.deepStrictEqual(r2.body.results, [{ person_id: "s5", role: "primary", status: "skipped_wrong_hour", user_hour: 17 }, { person_id: "s4", role: "backup", status: "skipped_wrong_hour", user_hour: 17 }, { person_id: "s3", role: "cover", status: "skipped_off" }], "20:00: his e-mail is off");
+  assert.deepStrictEqual(w2.mails, [], "20:00: no e-mail at all");
+  assert.deepStrictEqual(await zDecoded(w2, k2, "own-s3"), [{ v: 1, title: "Silvis Call", body: "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p - primary Fierce (5p-7a), backup Philip.", tag: "silvis-reminder-20261207-cover", tab: "myschedule" }], "20:00: his phone, at his hour, his push switch on");
+  const w3 = dcvZWorld();
+  w3.profiles = w3.profiles.filter((p) => p.person_id !== "s3");
+  const r3 = await zCall(zHandler(env, w3, DCV_AT17), {});
+  assert.strictEqual(r3.status, 200, r3.text.slice(0, 300));
+  assert.deepStrictEqual([r3.body.results[2], r3.body.push.results.find((x) => x.role === "cover")], [{ person_id: "s3", role: "cover", status: "skipped_no_email" }, { person_id: "s3", role: "cover", status: "skipped_no_device" }], "no account: no address, no device");
+  assert.deepStrictEqual(w3.mails.slice(0, 2).map((m) => m.to), ["s5@example.org", "s4@example.org"], "the holders are reminded as before");
+});
+// review B (12/4): one device in two or three roles of a covered day - each later role reads the device rows as the one before
+// left them (reminderPushRefresh after every role, the cover's included)
+acheck("P43 ship 2 (3) the REAL daily-reminder handler: one device in two or three roles of a covered day - a follower of the backup and the cover, and one of all three: a 410 device is sent to once and removed once (the later roles find no device); a device failing in every role counts on from the row the role before wrote (3 -> 4 -> 5; 2 -> 3 -> 4 -> 5)", async () => {
+  const { env } = await zEnv();
+  const fc = { id: p30Id("fcf0f0f0"), role: "viewer", person_id: null, email: "fc@example.org", display_name: null, follows: ["s4", "s3"] };
+  const fd = { id: p30Id("fdf0f0f0"), role: "viewer", person_id: null, email: "fd@example.org", display_name: null, follows: ["s5", "s4", "s3"] };
+  const cases = [
+    ["two-410", fc, 410, 0, (w, r, ep) => {
+      assert.strictEqual(w.pushes.filter((p) => p.endpoint === ep).length, 1, "one request to the gone device, never a second");
+      assert.strictEqual(w.deletes.length, 1, "one DELETE");
+      assert.strictEqual(r.body.push.removed, 1, "removed 1 (not 2)");
+      assert.deepStrictEqual(r.body.push.followers.filter((f) => f.follower === "fcf0f0f0"), [{ follower: "fcf0f0f0", via: ["s4"], role: "backup", status: "gone" }, { follower: "fcf0f0f0", via: ["s3"], role: "cover", status: "skipped_no_device" }], "the cover's role finds no device");
+    }],
+    ["two-500", fc, [500, 500], 3, (w, r, ep) => {
+      assert.strictEqual(w.pushes.filter((p) => p.endpoint === ep).length, 2, "one request per role");
+      assert.deepStrictEqual(w.patches.map((p) => p.body.fail_count), [4, 5], "3 -> 4 -> 5 (not 4 twice)");
+    }],
+    ["three-410", fd, 410, 0, (w, r, ep) => {
+      assert.strictEqual(w.pushes.filter((p) => p.endpoint === ep).length, 1, "one request");
+      assert.strictEqual(w.deletes.length, 1, "one DELETE");
+      assert.deepStrictEqual(r.body.push.followers.filter((f) => f.follower === "fdf0f0f0").map((f) => [f.role, f.status]), [["primary", "gone"], ["backup", "skipped_no_device"], ["cover", "skipped_no_device"]], "the later roles find no device");
+    }],
+    ["three-500", fd, [500, 500, 500], 2, (w, r, ep) => {
+      assert.strictEqual(w.pushes.filter((p) => p.endpoint === ep).length, 3, "one request per role");
+      assert.deepStrictEqual(w.patches.map((p) => p.body.fail_count), [3, 4, 5], "2 -> 3 -> 4 -> 5");
+    }],
+  ];
+  for (const [label, f, st, fail, judge] of cases) {
+    const w = dcvZWorld();
+    w.profiles.push(Object.assign({}, f));
+    await zDevices(w, [[f.id, "tri-" + label, st, fail]]);
+    const r = await zCall(zHandler(env, w, DCV_AT17), {});
+    assert.strictEqual(r.status, 200, label + ": " + r.text.slice(0, 200));
+    judge(w, r, p30Fcm("tri-" + label));
+  }
+});
+check("P43 ship 2 (3) daily-reminder source pins: the reminder's read is the one line with the eight columns; the modes open-shifts and offers read no cover; buildReminder keeps v12's sentence, byte for byte, as the arm of a day without a cover; '@followers', '@webPush', '@pushPlan' and the device glue are still send-notification's (send-notification itself is untouched: the deployed v13)", () => {
+  assert.ok(drSrc.includes("rest(`schedule_days?select=day,primary_id,backup_id,external_cover,note,day_cover_id,day_cover_start,day_cover_end&day=eq.${tomorrow}`),"), "the reminder's read");
+  assert.strictEqual(drSrc.split("day_cover_id,day_cover_start,day_cover_end").length - 1, 1, "one read names the cover columns");
+  ["async function runOpenShifts(", "async function runOffers("].forEach((fn) => { const at = drSrc.indexOf(fn), body = drSrc.slice(at, drSrc.indexOf("\n}\n", at)); assert.ok(at > 0 && !/day_cover|dcOfRow|reminderDay/.test(body), fn + " reads no cover"); });
+  const br = drSrc.slice(drSrc.indexOf("function buildReminder("), drSrc.indexOf("// Prompt 20 F3: the day-before reminder worded for a FOLLOWER"));
+  assert.ok(br.includes("    : `Tomorrow you are on <strong style=\"color:#1a6fa8;\">Silvis ${ROLE} call</strong> (07:00 to 07:00 next day);\n          the ${otherRole} is <strong>${escHtml(opts.otherLabel)}</strong>.`;"), "v12's sentence, kept whole for a day without a cover");
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): reminderSubjectRole takes the swap too (it read reminderSubjectRole(opts.role))
+  assert.ok(br.includes("    : `Call reminder - tomorrow (${opts.dayLabel}) you are Silvis ${ROLE}`;") && br.includes("    ? `Call reminder - tomorrow (${opts.dayLabel}) you are ${reminderSubjectRole(opts.role, !!opts.day.cover.swap)}`"), "v12's subject for a day without a cover; the split day's from reminderSubjectRole");
+  assert.ok(br.includes("          Hi <strong>${escHtml(opts.name)}</strong>,<br><br>\n          ${sentence}\n        </p>"), "the sentence stands where v12's did");
+  assert.ok(br.includes("reminderSplitParts(opts.role, opts.day).map((p: any) => p[1] === 2 ? `<strong style=\"color:#1a6fa8;\">${escHtml(p[0])}</strong>` : p[1] === 1 ? `<strong>${escHtml(p[0])}</strong>` : escHtml(p[0])).join(\"\")"), "every part of the split sentence is escaped");
+  ["followers", "logRedact", "restRetry"].forEach((tag) => assert.strictEqual(blockOf(drSrc, "daily-reminder", tag), blockOf(snSrc, "send-notification", tag), "@" + tag + " is still send-notification's, byte for byte"));
+  ["webPush", "pushPlan"].forEach((tag) => assert.strictEqual(zBlock(drSrc, "daily-reminder", tag), zBlock(snSrc, "send-notification", tag), "@" + tag + " is still send-notification's, byte for byte"));
+  assert.strictEqual(sha256Of("edge-functions/send-notification/index.ts"), RETRY_DEPLOYED_SHA256["send-notification"], "send-notification is untouched: the deployed v13");
+  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_DEPLOYED_SHA256, "east-feed-refresh is untouched: the deployed v3");
+});
+
+/* ---- office-notifications v9 ---- */
+const dcvOnDays = (covers) => [
+  { day: "2026-12-01", primary_id: "s2", backup_id: "s3", external_cover: null, day_cover_id: null, day_cover_start: null, day_cover_end: null },
+  { day: "2026-12-02", primary_id: "s4", backup_id: "s1", external_cover: null, day_cover_id: null, day_cover_start: null, day_cover_end: null },
+].concat(covers);
+const dcvOnBase = (days) => ({ v: 2, days: Object.assign({ "2026-12-01": { p: "s2", b: "s3", x: null }, "2026-12-02": { p: "s4", b: "s1", x: null } }, days), vacations: { s3: [["2026-12-20", "2026-12-27"]] }, vacSource: "time_off", window: { from: "2026-11-23", to: "2027-12-28" }, captured_at: "2026-11-23T11:00:04.000Z" });
+const dcvCov = (day, c, s, e, p, b) => ({ day, primary_id: p || "s5", backup_id: b === undefined ? "s4" : b, external_cover: null, day_cover_id: c, day_cover_start: c ? (s || "07:00:00") : null, day_cover_end: c ? (e || "17:00:00") : null });
+const DCV_LI = (from, to) => "<li>Day cover: <span style=\"color:#a05010;\">" + from + "</span> &rarr; <span style=\"color:#1a8040;\">" + to + "</span></li>";
+acheck("P43 ship 2 (4) the REAL office-notifications handler: the digest reports a day cover set since the last notice on a line of its own - 'Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)' - against a baseline v8 wrote (no cover in it: still a usable baseline, never a silent first run); the dry run composes it and writes nothing; the live digest mails it and writes a baseline whose covered days carry d ('s3|07:00|17:00') while every other day is { p, b, x } exactly as v8 wrote it; the next digest over that baseline has nothing to report", async () => {
+  const covers = [dcvCov("2026-12-07", "s3"), dcvCov("2026-12-08", "s3"), dcvCov("2026-12-11", "s6", "08:00:00", "16:00:00")];
+  const base = dcvOnBase({ "2026-12-07": { p: "s5", b: "s4", x: null }, "2026-12-08": { p: "s5", b: "s4", x: null }, "2026-12-11": { p: "s5", b: "s4", x: null } });
+  const mk = (over) => onWorld(Object.assign({ days: dcvOnDays(covers), baseline: JSON.parse(JSON.stringify(base)), pickDays: true, htmls: [] }, over || {}));
+  const w1 = mk(), r1 = await onCall(w1, { mode: "digest", dryRun: true });
+  assert.strictEqual(r1.status, 200, r1.text.slice(0, 300));
+  assert.ok(r1.body.dryRun === true && r1.body.would_send === 2 && r1.body.total_day_changes === 3 && !r1.body.first_run, "a usable baseline, three changes: " + r1.text.slice(0, 200));
+  assert.deepStrictEqual(r1.body.affected_surgeons, ["Acton", "Fierce", "Sarkar"], "the covers and the primary whose hours changed");
+  const html = r1.body.sample.html;
+  assert.ok(html.includes("<strong>Mon Dec 7</strong><ul style=\"margin:2px 0 0;padding-left:16px;\">" + DCV_LI("no day cover", "Acton 7a-5p (Fierce keeps 5p-7a)") + "</ul>"), "Monday's line: " + html.slice(html.indexOf("Mon Dec 7") - 20, html.indexOf("Mon Dec 7") + 400));
+  assert.ok(html.includes("<strong>Fri Dec 11</strong><ul style=\"margin:2px 0 0;padding-left:16px;\">" + DCV_LI("no day cover", "Sarkar 8a-4p (Fierce keeps 7a-8a and 4p-7a)") + "</ul>"), "Friday's line");
+  assert.deepStrictEqual([w1.mails.length, w1.states.length], [0, 0], "a dry run sends and writes nothing");
+  const w2 = mk(), r2 = await onCall(w2, { mode: "digest" });
+  assert.strictEqual(r2.status, 200, r2.text.slice(0, 300));
+  assert.deepStrictEqual([r2.body.sent, r2.body.failed, r2.body.snapshot_updated, w2.mails.length, w2.states.length], [2, 0, true, 2, 1]);
+  assert.ok(w2.htmls.every((m) => m.html.includes(DCV_LI("no day cover", "Acton 7a-5p (Fierce keeps 5p-7a)"))), "the mail carries the line");
+  const snap = w2.states[0].snapshot;
+  assert.strictEqual(snap.v, 2, "the baseline's version is still 2");
+  assert.deepStrictEqual(snap.days, {
+    "2026-12-01": { p: "s2", b: "s3", x: null }, "2026-12-02": { p: "s4", b: "s1", x: null },
+    "2026-12-07": { p: "s5", b: "s4", x: null, d: "s3|07:00|17:00" }, "2026-12-08": { p: "s5", b: "s4", x: null, d: "s3|07:00|17:00" }, "2026-12-11": { p: "s5", b: "s4", x: null, d: "s6|08:00|16:00" },
+  }, "d only on a covered day; every other day exactly { p, b, x }");
+  assert.ok(Object.values(snap.days).filter((d) => !d.d).every((d) => JSON.stringify(Object.keys(d)) === "[\"p\",\"b\",\"x\"]"), "a day without a cover carries no d key at all");
+  const w3 = mk({ baseline: snap }), r3 = await onCall(w3, { mode: "digest" });
+  assert.ok(r3.status === 200 && r3.body.message === "No changes since last digest" && r3.body.sent === 0 && w3.mails.length === 0, "the same covers over the new baseline: nothing to report - " + r3.text.slice(0, 160));
+});
+acheck("P43 ship 2 (4) the REAL office-notifications handler: a cover CHANGED (the hours, or who), REMOVED, and removed with the day's primary (the database clears a cover when the primary changes - the lines stand Primary, Day cover, Backup, the old side naming the old primary); a cover whose id is not in the roster is excluded and counted, never printed; the day's own backup as its cover is a swap that stands (12/4 evening, Prompt 44 - its line names who backs up when); rebaseline and publish write the covers into the baseline, and the publish mail prints the app's own cover item as it is", async () => {
+  const run = async (days, baseDays, body, opts) => { const w = onWorld({ days: dcvOnDays(days), baseline: dcvOnBase(baseDays), pickDays: true, htmls: [] }); const r = await onCall(w, body || { mode: "digest", dryRun: true }, opts); return { w, r, html: r.body && r.body.sample ? r.body.sample.html : "" }; };
+  const B = (d, p, b) => ({ p: p || "s5", b: b === undefined ? "s4" : b, x: null, d });
+  const hours = await run([dcvCov("2026-12-07", "s3", "08:00:00", "16:00:00")], { "2026-12-07": B("s3|07:00|17:00") });
+  assert.ok(hours.html.includes(DCV_LI("Acton 7a-5p (Fierce keeps 5p-7a)", "Acton 8a-4p (Fierce keeps 7a-8a and 4p-7a)")) && hours.r.body.total_day_changes === 1, "the hours changed: " + hours.r.text.slice(0, 200));
+  const who = await run([dcvCov("2026-12-07", "s6")], { "2026-12-07": B("s3|07:00|17:00") });
+  assert.ok(who.html.includes(DCV_LI("Acton 7a-5p (Fierce keeps 5p-7a)", "Sarkar 7a-5p (Fierce keeps 5p-7a)")), "another surgeon covers");
+  assert.deepStrictEqual(who.r.body.affected_surgeons, ["Acton", "Sarkar", "Fierce"]);
+  const gone = await run([dcvCov("2026-12-07", null)], { "2026-12-07": B("s3|07:00|17:00") });
+  assert.ok(gone.html.includes(DCV_LI("Acton 7a-5p (Fierce keeps 5p-7a)", "no day cover")), "the cover removed");
+  const moved = await run([dcvCov("2026-12-07", null, null, null, "s2", "s1")], { "2026-12-07": B("s3|07:00|17:00") });
+  const li = (role, from, to) => "<li>" + role + ": <span style=\"color:#a05010;\">" + from + "</span> &rarr; <span style=\"color:#1a8040;\">" + to + "</span></li>";
+  assert.ok(moved.html.includes(li("Primary", "Fierce", "Burchett") + DCV_LI("Acton 7a-5p (Fierce keeps 5p-7a)", "no day cover") + li("Backup", "Philip", "Khan")), "the primary changed and the cover went with it: Primary, Day cover, Backup - " + moved.html.slice(moved.html.indexOf("Mon Dec 7"), moved.html.indexOf("Mon Dec 7") + 600));
+  assert.strictEqual(moved.r.body.total_day_changes, 3);
+  const same = await run([dcvCov("2026-12-07", "s3")], { "2026-12-07": B("s3|07:00|17:00") });
+  assert.ok(same.r.body.message === "No changes since last digest", "the same cover: no change");
+  // review C (12/4): the same cover set again beside a NEW primary (the database clears a cover with its primary, so this took a
+  // second write): its line says who keeps the night now - Primary, then Day cover, then nothing for the unchanged backup
+  const reset = await run([dcvCov("2026-12-07", "s3", null, null, "s2")], { "2026-12-07": B("s3|07:00|17:00") });
+  assert.ok(reset.html.includes(li("Primary", "Fierce", "Burchett") + DCV_LI("Acton 7a-5p (Fierce keeps 5p-7a)", "Acton 7a-5p (Burchett keeps 5p-7a)") + "</ul>") && reset.r.body.total_day_changes === 2, "the cover set again beside a new primary: " + reset.html.slice(reset.html.indexOf("Mon Dec 7"), reset.html.indexOf("Mon Dec 7") + 600));
+  assert.deepStrictEqual(reset.r.body.affected_surgeons, ["Fierce", "Burchett", "Acton"], "both primaries and the cover");
+  // review C (12/4): a cover change dropped because the primary who keeps the rest beside it is off the roster says so in its
+  // log line - "keeps" names that primary on each side that has a cover (null on a side without one)
+  const offP = await run([dcvCov("2026-12-08", "s3", null, null, "s9")], { "2026-12-08": B(undefined) });
+  assert.ok(offP.r.body.excluded.day_changes_dropped === 2 && !/s9|Acton/.test(offP.html), "the primary's change and the cover's both dropped: " + offP.r.text.slice(0, 200));
+  assert.ok(offP.w.logs.includes("[digest] EXCLUDED dayCover change on 2026-12-08 with id outside the roster (old=null new=s3 keeps old=null new=s9)"), "the log names the off-roster primary who keeps the rest: " + offP.w.logs.filter((l) => /EXCLUDED/.test(l)).join(" | "));
+  // an id outside the roster: excluded and counted - never a raw id in the office's inbox
+  const odd = await run([dcvCov("2026-12-07", "s99"), dcvCov("2026-12-08", "s3")], { "2026-12-07": B(undefined), "2026-12-08": B(undefined) });
+  assert.ok(odd.r.body.total_day_changes === 1 && odd.r.body.excluded.day_changes_dropped === 1 && !/s99/.test(odd.html) && odd.html.includes(DCV_LI("no day cover", "Acton 7a-5p (Fierce keeps 5p-7a)")), "the stray cover is dropped, the good one printed: " + odd.r.text.slice(0, 240));
+  // a baseline value that is not the cover's shape is read as no cover, never guessed at
+  const junk = await run([dcvCov("2026-12-07", "s3")], { "2026-12-07": B("s3 seven to five") });
+  assert.ok(junk.html.includes(DCV_LI("no day cover", "Acton 7a-5p (Fierce keeps 5p-7a)")), "a malformed d reads as no cover");
+  // pin moved deliberately 12/4 evening (the swap, Prompt 44): the day's own backup as its cover is a SWAP that stands - reported on the
+  // Day cover line with who backs up when, the backup unchanged (it read "No changes since last digest" - no cover - before)
+  const asSwap = await run([dcvCov("2026-12-07", "s4")], { "2026-12-07": B(undefined) });
+  assert.ok(asSwap.html.includes(DCV_LI("no day cover", "Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)")) && asSwap.r.body.total_day_changes === 1, "the day's backup as its cover is a swap: " + asSwap.r.text.slice(0, 240));
+  // rebaseline (the cron path) writes the covers
+  const rb = await run([dcvCov("2026-12-07", "s3")], { "2026-12-07": B(undefined) }, { mode: "rebaseline" });
+  assert.ok(rb.r.status === 200 && rb.w.mails.length === 0 && rb.w.states.length === 1 && rb.w.states[0].snapshot.days["2026-12-07"].d === "s3|07:00|17:00", "rebaseline keeps the cover: " + rb.r.text.slice(0, 160));
+  // publish (a scheduler session): the app's own cover item printed as it stands, and the baseline it writes carries the cover -
+  // so the next digest does not report it again
+  const nameOf = (id) => DCV_NAMES[id] || id;
+  const before = H20.dayRowToAssignment({ day: "2026-12-07", primary_id: "s5", backup_id: "s4" }), after = H20.dayRowToAssignment(dcvCov("2026-12-07", "s3"));
+  const diff = H20.diffScheduleDays({ "2026-12-07": before }, { "2026-12-07": after });
+  assert.deepStrictEqual(diff.map((c) => c.role), ["dayCover"], "the app's diff: one day cover change");
+  const item = H20.officePublishChange(diff[0], nameOf, before, after);
+  const pub = await run([dcvCov("2026-12-07", "s3")], { "2026-12-07": B(undefined) }, { mode: "publish", period_label: "Dec 7 - Dec 13", changes: [item], change_lines: [H20.formatDayChange(diff[0], nameOf)], groups: H20.describePublishDiff(diff, nameOf) }, { jwt: "jwt-scheduler" });
+  assert.strictEqual(pub.r.status, 200, pub.r.text.slice(0, 300));
+  assert.deepStrictEqual([pub.r.body.changes_rendered, pub.r.body.changes_dropped, pub.r.body.sent, pub.w.states.length], [1, 0, 2, 1]);
+  assert.ok(pub.w.htmls[0].html.includes(li("Primary", "no day cover", "Acton 7a-5p (day cover), then Fierce")), "the publish mail prints the app's item: " + pub.w.htmls[0].html.slice(pub.w.htmls[0].html.indexOf("Changes in this publish"), pub.w.htmls[0].html.indexOf("Changes in this publish") + 500));
+  assert.strictEqual(pub.w.states[0].snapshot.days["2026-12-07"].d, "s3|07:00|17:00", "the baseline the publish writes carries the cover");
+  const after2 = onWorld({ days: dcvOnDays([dcvCov("2026-12-07", "s3")]), baseline: pub.w.states[0].snapshot, pickDays: true });
+  assert.strictEqual((await onCall(after2, { mode: "digest", dryRun: true })).body.message, "No changes since last digest", "the digest after that publish does not report the cover again");
+});
+acheck("P43 ship 2 (4) the REAL office-notifications handler: its schedule read names the three cover columns (rows picked by the select carry the cover into the digest); a database WITHOUT them (the read a 400) answers 502 - nothing sent and the baseline untouched, never a digest that silently leaves the covers out; a schedule without a cover is diffed and stored exactly as before", async () => {
+  const days = dcvOnDays([dcvCov("2026-12-07", "s3")]), base = dcvOnBase({ "2026-12-07": { p: "s5", b: "s4", x: null } });
+  const w0 = onWorld({ days, baseline: JSON.parse(JSON.stringify(base)), noCoverColumns: true });
+  const r0 = await onCall(w0, { mode: "digest" });
+  assert.strictEqual(r0.status, 502, r0.text.slice(0, 300));
+  assert.ok(/schedule_days read failed|schedule_days GET failed|HTTP 400/.test(r0.body.error) && r0.body.upstream_status === 400, "the answer names the refused read: " + r0.text.slice(0, 240));
+  assert.deepStrictEqual([w0.mails.length, w0.states.length], [0, 0], "nothing sent, the baseline untouched");
+  assert.strictEqual(w0.calls.filter((c) => c === "GET schedule_days").length, 1, "the refused read is not sent again without the columns");
+  assert.ok(onSrc.includes("rest(`schedule_days?select=day,primary_id,backup_id,external_cover,day_cover_id,day_cover_start,day_cover_end&day=gte.${from}&day=lte.${to}&order=day.asc`),") && onSrc.split("day_cover_id,day_cover_start,day_cover_end").length - 1 === 1, "the one read with the seven columns");
+  // rows WITHOUT the columns (the fake's older shape) are no covers: nothing to report against the same baseline
+  const w1 = onWorld({ days: days.map((r) => ({ day: r.day, primary_id: r.primary_id, backup_id: r.backup_id, external_cover: r.external_cover })), baseline: JSON.parse(JSON.stringify(base)) });
+  assert.strictEqual((await onCall(w1, { mode: "digest", dryRun: true })).body.message, "No changes since last digest");
+  // the older world (Tue 12/1 Khan -> Burchett) with the three columns as nulls: the digest and the baseline v8's
+  const w2 = onWorld({ days: onWorld().days.map((r) => Object.assign({}, r, { day_cover_id: null, day_cover_start: null, day_cover_end: null })), pickDays: true, htmls: [] });
+  const w3 = onWorld({ htmls: [] });
+  const r2 = await onCall(w2, { mode: "digest" }), r3 = await onCall(w3, { mode: "digest" });
+  assert.strictEqual(r2.text, r3.text, "the same answer with and without the null columns");
+  assert.deepStrictEqual(w2.htmls, w3.htmls, "the same mails");
+  const strip = (s) => Object.assign({}, s, { captured_at: "x" });
+  assert.deepStrictEqual(strip(w2.states[0].snapshot), strip(w3.states[0].snapshot), "the same baseline");
+  assert.deepStrictEqual(w2.states[0].snapshot.days, { "2026-12-01": { p: "s2", b: "s3", x: null }, "2026-12-02": { p: "s4", b: "s1", x: null } }, "v8's day shape, to the key");
+  assert.ok(!/Day cover|day cover/.test(w2.htmls[0].html), "no cover word in a digest without one");
+  assert.ok(/return \{ v: 2, days, vacations, vacSource: "time_off", window: \{ from, to \}, captured_at: new Date\(\)\.toISOString\(\) \};/.test(onSrc), "buildCurrent still writes v: 2");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(onSrc), "the source is ASCII");
+});
+
+/* ---- the record: README section 3 (PREPARED, NOT deployed), its rows, sections 5 and 7, and the docs ---- */
+const DCV_SEC = String.fromCharCode(0xa7);
+const DCV_TITLE = "2026-12-04 - the day cover in the calendars, the reminder and the digest";
+function dcvRecord() {
+  const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
+  const i = s3.indexOf("### " + DCV_TITLE + " (calendar-sync v9, daily-reminder v13, office-notifications v9; Prompt 43, the second ship)"), j = s3.indexOf("\n### ", i + 10);
+  assert.ok(i > 0, "section 3 has the record");
+  return { s3, rec: s3.slice(i, j < 0 ? undefined : j) };
+}
+check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "' is the LAST record and reads PREPARED, NOT deployed (the three version steps, the script): why; the change per function (the shared '@dayCover' reading; the cover's events and the Day cover line; the third reminder and its words; the digest's line, the baseline's d and its version 2); a day without a cover unchanged; what the first runs do; the order (revision ad first, applied; not from :50 to :05; the client's calendar file either side); the deploy script and what it checks (the three deployed versions' bytes, the columns read first, DEPLOY, --no-verify-jwt --use-api, the live checks); the proof (pg_net, the Vault secret, both dry runs' own answers) and the rollback, both ways; ASCII, no machine path", () => {
+  const { s3, rec } = dcvRecord(), flat = rec.replace(/\s+/g, " ");
+  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.lastIndexOf("\n### ") === s3.indexOf("\n### " + DCV_TITLE), "the record follows the v8 record and is the last of section 3");
+  // pin moved deliberately 12/4 evening (built again on top of Prompt 44): the status names the second branch (it read "...his go to
+  // start it 12/4) - NOT deployed." before)
+  assert.ok(flat.includes("*Status: PREPARED 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to start it 12/4), and built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go) - NOT deployed. `calendar-sync` v8 -> v9, `daily-reminder` v12 -> v13 and `office-notifications` v8 -> v9 go out together with Faraz's `deploy-day-cover-functions-r2.sh` (the 12/4 kit without `-r2` is superseded: it stages the version without the swap); the paragraphs below are the plan as prepared.*") && !/Status: DEPLOYED/.test(flat) && !/\*\*Observed\*\*/.test(rec), "Status: PREPARED, NOT deployed - and no observed paragraph yet");
+  [
+    "the app live as 2026.12.04a, the three columns `schedule_days.day_cover_id` / `day_cover_start` / `day_cover_end` applied the same day as revision ad",
+    "each still reads a covered day as the primary's whole day",
+    "the plain-JS `@dayCover` block (byte-identical in the three; inside `@icsCore` in `calendar-sync`)",
+    "`dcOfRow(row)` is `helpers.js` `dayCoverOf(dayRowToAssignment(row))`, `dcHours` is `dayCoverHoursLabel` (\"7a-5p\"), `dcKeeps` is `dayCoverPrimaryHours` (\"5p-7a\")",
+    // pin moved deliberately 12/4 evening (the swap, Prompt 44): a cover may be the day's backup (it read "...never the day's primary or
+    // its backup; anything else reads as no cover." before)
+    "A cover stands only beside a roster primary and is never the day's primary; anything else reads as no cover. Since Prompt 44 (revision ae) a cover may be the day's backup - the swap - and `dcIsSwap(row)` is `dayCoverIsSwap`.",
+    "A SWAP day (Prompt 44, revision ae; `docs/SILVIS-CALL-RULES.md` section 8 items 34 and 35 (k)-(m)) - the day's cover is also its backup, and the two trade places for the day part",
+    "every description's Backup line says who backs up the day part, \"Backup: Philip (Fierce backs up 7a-5p)\" (the app's week rows' words); the group title names the backup of record (\"P Fierce - D Philip 7a-5p - B Philip\").",
+    "`daily-reminder`: TWO people are reminded - the primary, then the cover ONCE, as the cover (the backup's entry is his: `on_call` 2, the tags `-primary` and `-cover`)",
+    "\"Tomorrow you are the Silvis DAY COVER, 7a-5p, and the BACKUP 5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p.\" (subject \"... you are the Silvis DAY COVER and BACKUP\")",
+    "\"Tomorrow you are on Silvis PRIMARY call, 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you up 5p-7a.\"",
+    "`office-notifications`: the Day cover line names the swap - \"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", the app's own words - and a swap that begins or ends with a change of backup prints that line too, beside its Backup line",
+    // pin moved deliberately 12/4 evening (revision ae applied - record step 82cb9de): it read "Until revision ae is applied the
+    // database refuses a cover that is the backup, so no swap reaches the three."
+    "Revision ae was applied 2026-12-05 01:15:58Z and the week's two swaps (Mon 12/7, Tue 12/8) stand: until these three are deployed, the calendars, the reminder and the digest read those days as plain primary and backup days (v8, v12 and v8 read no cover).",
+    "on the eve of a swap day 2 and two, `-primary` and `-cover` - the cover is the backup, reminded once",
+    "- `calendar-sync` (v8 -> v9). The cover's own feed gets an all-day event per run of days he covers with the same hours: \"Silvis Day cover 7a-5p\", UID `silvis-<start>-cover@silvis-call`",
+    "its title names him: \"P Fierce - D Acton 7a-5p - B Philip\" (middle dots in the feed)",
+    "\"Day cover: Acton 7a-5p (Fierce keeps 5p-7a)\" - the primary's own run (its title stays \"Silvis Primary\") and the backup's included",
+    "`?timed=1`: the cover gets a timed event for his hours (\"Silvis Day cover Call\", UID `silvis-<day>-cover@silvis-call`, \"Shift: 07:00 to 17:00 (Central)\")",
+    "the primary's timed event keeps 07:00 -> 07:00",
+    "(`test/exports.test.js` compares the two, VEVENT for VEVENT)",
+    "- `daily-reminder` (v12 -> v13), the hourly reminder only. On the eve of a covered day three people are reminded - the primary and the backup first, in v12's order, then the day cover (role `cover` in the answer; phone tag `silvis-reminder-<yyyymmdd>-cover`): the e-mails go one after another without a pause, so the two holders' go out before the cover's, as they do today, and if the e-mail service refuses a burst the cover's is the first of the three at risk (the followers' come after it; `docs/SILVIS-CALL-RULES.md` section 8 item 35 (e)).",
+    "a follower of two of the day's three gets one reminder for each, as a follower of the primary and the backup does today",
+    "at his own reminder hour, on his own `shift_reminders_email` / `shift_reminders_push`, his followers with him",
+    "\"Tomorrow you are on Silvis PRIMARY call, 5p-7a; the day cover is Acton (7a-5p) and the backup is Philip.\"",
+    "\"Tomorrow you are the Silvis DAY COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip.\"",
+    "The modes `open-shifts` and `offers` read no cover.",
+    "- `office-notifications` (v8 -> v9), the digest. A cover set, changed (who or when) or removed since the last notice is a line of its own between the day's Primary and Backup lines: \"Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)\"; so is a cover set again, the same, beside a new primary (the database clears a cover with its primary), so the office reads who keeps the night.",
+    "(a publish notice sent before the deploy wrote v8's baseline: the first digest lists its covers once more)",
+    "keeps a covered day's cover as `d` (\"s3|07:00|17:00\") beside `p`, `b` and `x`, and stays version 2: a baseline v8 wrote is a usable baseline",
+    "The publish mode's own list is unchanged: the app already sends a cover change as an item this function prints (`helpers.js` `officePublishChange`).",
+    "A schedule without a cover - every day before 2026-12-04 - is read, written and worded by all three exactly as before",
+    "Once covers stand, a day without one is still reminded and reported as before; in the calendars a run without a covered day is written as before, and a run that holds one is drawn anew (below).",
+    "No new secret, table, RPC or cron change; the crons' bodies are unchanged. `send-notification` (v13) and `east-feed-refresh` (v3) are not touched.",
+    "the first digest lists every cover that stands then, from today on, as \"no day cover -> ...\"",
+    "every description of a run that holds a covered day gains its Day cover line (\"none\" on the run's other days)",
+    "even a cover a publish notice sent before the deploy already announced",
+    "The order: revision ad first - applied 2026-12-04 14:34:24Z",
+    "without them every read is a 400 and each function answers 502 (a calendar keeps its last good copy, the reminder reminds nobody, the digest sends nothing and keeps its baseline, and the app's publish notice and a rebaseline - which read the schedule first too - send and write nothing)",
+    "not from :50 to :05 of any hour",
+    "The push to `main` comes first - it carries the app's own calendar file (a new app version), and the script runs from `main`",
+    "The deploy: `deploy-day-cover-functions-r2.sh` in the private apply-scripts folder (machine paths keep it out of this repo), run from a clean `main` that carries this change",
+    "reads the three cover columns once through the REST API with the public key (HTTP 200 - revision ad is there; 400 - stop)",
+    "`calendar-sync` v8 `" + RETRY_DEPLOYED_SHA256["calendar-sync"].slice(0, 12) + "...`", "`daily-reminder` v12 `" + CLOSE_TEXT_DEPLOYED_SHA256.slice(0, 12) + "...`", "`office-notifications` v8 `" + OFFICE_BODY_DEPLOYED_SHA256.slice(0, 12) + "...`",
+    "(`test/edge-functions.test.js` pins the same bytes, `DAY_COVER_PREPARED_SHA256`)",
+    "asks for DEPLOY in capital letters at the terminal",
+    "deploys the three one at a time - `calendar-sync`, `office-notifications`, `daily-reminder`, each `--no-verify-jwt --use-api`",
+    "an unauthenticated GET of `calendar-sync` answers 200 with `BEGIN:VCALENDAR` and an unauthenticated POST to each of the other two answers 401",
+    "vault.decrypted_secrets where name = 'silvis_cron_secret'", "never a `curl.exe -d` body from PowerShell 5.1",
+    "Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8)",
+    "a rollback of revision ad itself (its columns dropped) needs these three rolled back FIRST - v9 / v13 / v9 name the columns in their reads",
+    "and a baseline v8 writes while it is back (a digest, a publish notice, a rebaseline) has none, so after a later deploy of v9 the first digest lists the standing covers once more",
+    "with the day's backup `on_call` is 3 and there are three tags; with the backup slot open, 2 and two",
+    "only that proves v9: with other changes pending and no unreported cover, `day_changes` counts them and `has_day_cover_line` is false, which v8 answers too",
+    "| Select-String \"SUMMARY:P .* D \"` prints the group feed's title of every run that names a cover",
+    "the feed folds a long line at 75 bytes, so a search for \"Day cover\" can print half a line or miss it",
+  ].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 110)));
+  // the proof's two bodies and their read-backs: each pattern matches its own dry run and never a live run of the same function
+  const sql = rec.slice(rec.indexOf("```sql\n") + 7, rec.indexOf("\n```", rec.indexOf("```sql\n")));
+  assert.deepStrictEqual(Array.from(sql.matchAll(/body := '([^']*)'::jsonb/g)).map((m) => m[1]), ["{\"dryRun\":true}", "{\"mode\":\"digest\",\"dryRun\":true}"], "the two dry-run bodies, the reminder's then the digest's");
+  assert.deepStrictEqual(Array.from(sql.matchAll(/functions\/v1\/([a-z-]+)',/g)).map((m) => m[1]), ["daily-reminder", "office-notifications"], "posted to the two gated functions");
+  const likes = Array.from(sql.matchAll(/content::text like '([^']*)'/g)).map((m) => m[1]);
+  assert.deepStrictEqual(likes, [ZR_DRY_LIKE, "{\"mode\":\"digest\",\"dryRun\":true,%"], "the read-backs' patterns: the reminder's dry run (the README's own pattern since revision z) and the digest's");
+  assert.ok(sql.includes("content::jsonb->'push'->'tags' as tags") && sql.includes("(content::jsonb->'sample'->>'html') like '%<li>Day cover: %' as has_day_cover_line"), "the read-backs show the tags and whether the digest's sample carries a Day cover line - a boolean, never the digest's text");
+  assert.ok(!/east|Davenport/i.test(sql), "the proof prints nothing of the digest's East section");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII");
+  assert.ok(!/[A-Za-z]:\\+Users\\/i.test(rec) && !/[A-Za-z]:\/+Users\//i.test(rec), "no machine path in the record");
+  assert.ok(!/@[A-Za-z0-9.-]+\.[a-z]{2,}/.test(rec.replace(/@silvis-call/g, "")), "no address in the record");
+});
+acheck("P43 ship 2 (5): the proof's read-back patterns meet the REAL handlers' answers - the reminder's dry run on the eve of a covered day (on_call 3, a 'cover' result, the third tag) matches the README's pattern and a live run does not; the digest's dry run with a cover to report matches its pattern, its sample holds the '<li>Day cover: ' the read-back looks for, and a live digest does not match", async () => {
+  const { rec } = dcvRecord();
+  const sql = rec.slice(rec.indexOf("```sql\n") + 7, rec.indexOf("\n```", rec.indexOf("```sql\n")));
+  const likes = Array.from(sql.matchAll(/content::text like '([^']*)'/g)).map((m) => m[1]);
+  const { env } = await zEnv();
+  const wd = dcvZWorld(), rd = await zCall(zHandler(env, wd, DCV_AT17), "{\"dryRun\": true}");
+  assert.ok(rd.status === 200 && zLike(likes[0], rd.text) && !zLike(likes[1], rd.text), "the reminder's dry run matches its pattern only: " + rd.text.slice(0, 90));
+  assert.deepStrictEqual([rd.body.on_call, rd.body.results.map((x) => x.role), rd.body.push.tags.length], [3, ["primary", "backup", "cover"], 3], "what the read-back shows on the eve of a covered day");
+  const wl = dcvZWorld(), rl = await zCall(zHandler(env, wl, DCV_AT17), "{}");
+  assert.ok(rl.status === 200 && !zLike(likes[0], rl.text), "a live hourly run never matches the dry run's pattern");
+  const days = dcvOnDays([dcvCov("2026-12-07", "s3")]), base = dcvOnBase({ "2026-12-07": { p: "s5", b: "s4", x: null } });
+  const wo = onWorld({ days, baseline: JSON.parse(JSON.stringify(base)), pickDays: true }), ro = await onCall(wo, "{\"mode\": \"digest\", \"dryRun\": true}");
+  assert.ok(ro.status === 200 && zLike(likes[1], ro.text) && !zLike(likes[0], ro.text), "the digest's dry run matches its pattern only: " + ro.text.slice(0, 90));
+  assert.ok(ro.body.total_day_changes === 1 && zLike("%<li>Day cover: %", ro.body.sample.html), "day_changes 1 and has_day_cover_line true");
+  const wq = onWorld({ days, baseline: JSON.parse(JSON.stringify(base)), pickDays: true }), rq = await onCall(wq, "{\"mode\": \"digest\"}");
+  assert.ok(rq.status === 200 && !zLike(likes[1], rq.text) && wq.mails.length === 2, "a live digest never matches the dry run's pattern");
+});
+check("P43 ship 2 (5): edge-functions/README.md - the three slug rows name the prepared version beside the deployed ones (calendar-sync v8 deployed and v9; office-notifications v8 deployed and v9; daily-reminder v12 deployed and v13), each pointing at the record; section 5 shows what the three answer once deployed (the group feed's Day cover lines and the title's D part, the reminder's third entry and tag, the digest's line); section 7 has the rollback of the three and the order against a rollback of revision ad", () => {
+  const rowOf = (slug) => readme.split("\n").find((l) => l.startsWith("| `" + slug + "` |")) || "";
+  const ptr = "section 3's \"" + DCV_TITLE + "\") prepared 2026-12-04, waiting for its deploy";
+  assert.ok(rowOf("calendar-sync").includes("v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - " + ptr), "the calendar-sync row");
+  assert.ok(rowOf("office-notifications").includes("deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - " + ptr), "the office-notifications row");
+  assert.ok(rowOf("daily-reminder").includes("deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - " + ptr), "the daily-reminder row");
+  ["send-notification", "east-feed-refresh"].forEach((s) => assert.ok(!/day cover/i.test(rowOf(s)), "the " + s + " row names no day cover (not in this ship)"));
+  const s5 = readme.slice(readme.indexOf("## 5. Verification"), readme.indexOf("## 6."));
+  const cal = s5.slice(s5.indexOf("### calendar-sync (unauthenticated GET)"), s5.indexOf("### office-notifications"));
+  assert.ok(cal.includes("# v9 (the day cover - section 3, \"" + DCV_TITLE + "\"; once deployed):") && !cal.includes("| Select-String \"Day cover\"") && cal.includes("| Select-String \"SUMMARY:P .* D \"") && cal.includes("Search the titles: a description line is folded at 75 bytes") && cal.includes("| Select-String \"SUMMARY:Silvis Day cover\""), "section 5, calendar-sync: the two v9 lines - the titles, never a search of the folded descriptions");
+  const off = s5.slice(s5.indexOf("### office-notifications"), s5.indexOf("### send-notification"));
+  assert.ok(off.includes("#   v9 (the day cover - section 3, \"" + DCV_TITLE + "\"; once deployed): a") && off.includes("<li>Day cover: ...no day cover... &rarr; ...Acton 7a-5p (Fierce keeps 5p-7a)...</li>") && off.includes("the first v9 digest lists every cover that stands then"), "section 5, office-notifications: the digest's Day cover line");
+  const rem = s5.slice(s5.indexOf("### daily-reminder"));
+  assert.ok(rem.includes("#   v13 (the day cover - section 3, \"" + DCV_TITLE + "\"; once deployed): on") && rem.includes("{\"person_id\":\"s?\",\"role\":\"cover\",...} after the primary's and the backup's entries") && rem.includes("\"on_call\" counts the cover (3 with the day's backup, 2 with the backup slot open)") && rem.includes("\"silvis-reminder-<yyyymmdd>-cover\"") && rem.includes("on the eve of a day without a cover the answer is v12's, to the letter"), "section 5, daily-reminder: the third entry and tag");
+  const s7 = readme.slice(readme.indexOf("## 7.")), s7f = s7.replace(/\s+/g, " ");
+  assert.ok(s7f.includes("The day cover in the calendars, the reminder and the digest (section 3, \"" + DCV_TITLE + "\"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - prepared, to be deployed together): `deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything") && s7.includes("backup-day-cover-functions-<UTC stamp>\\<slug>\\index.ts") && s7f.includes("The backups are the deployed `calendar-sync` v8, `daily-reminder` v12 and `office-notifications` v8"), "section 7: the rollback of the three");
+  assert.ok(s7f.includes("a rollback of revision ad (the header of `sql/migrations/2026-12-03-day-cover.sql` - its three columns dropped) is done only AFTER these three are rolled back") && s7f.includes("without the columns every calendar request, every hourly reminder and every digest answers 502, and so do the app's publish notice and a rebaseline"), "section 7: these three go back BEFORE revision ad ever would");
+  assert.ok(s7f.includes("a digest baseline v9 wrote carries `d` keys, which v8 does not read, and one v8 writes while it is back has none - after a later deploy of v9 the first digest lists the standing covers once more"), "section 7: the covers listed once more after a rollback and a later deploy");
+});
+// CLAUDE.md, the build guide and the rules doc say the second ship is BUILT and not live - windowed around each mention, as the
+// record steps' sweeps are, and turned round: at this step no mention there may say it is deployed, live or shipped. The record
+// step (after Faraz's push and deploy) flips this check with the docs.
+check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc (section 8 item 35, thirteen readings to confirm) name the second ship as built 12/4, built again that evening with the swap, and not live - the three versions, the swap, the shared reading, the script, Faraz's two steps; the build guide states what the daily East refresh reads and what the Davenport app's copy holds; and no mention of the second ship's versions or its script in CLAUDE.md or the docs says deployed, live or shipped", () => {
+  const flatOf = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
+  const cm = flatOf("CLAUDE.md"), guide = flatOf("docs/SILVIS-BUILD-GUIDE.md"), rules = flatOf("docs/SILVIS-CALL-RULES.md");
+  // pins moved deliberately 12/4 evening (built again on top of Prompt 44, with the swap): the status names both branches and the swap
+  // has its sentence; the readings are item 35 (they read "built 12/4 on branch `p43-ship2` - nothing of it pushed or deployed."
+  // and "item 34" before - Prompt 44 took item 34)
+  assert.ok(cm.includes("On a swap day (Prompt 44 - the cover is also the backup) the calendars' Backup line says who backs up the day part, the cover is reminded once for both parts, and the digest's Day cover line names the swap."), "CLAUDE.md's swap sentence");
+  assert.ok(cm.includes("Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch `p43-ship2` (pushed 12/4 evening, CI green) and built again that evening on top of Prompt 44, with the swap, on branch `p43-ship2-swap` (Faraz's go) - nothing of it on main or deployed.") && cm.includes("`calendar-sync` v9 (the cover's own \"Silvis Day cover 7a-5p\" events, the group title's D part, a \"Day cover: ...\" line in each description), `daily-reminder` v13 (the cover is reminded like a holder - his own hour, his own switches, his followers - and every reminder of a covered day says who has which hours) and `office-notifications` v9 (the digest's Day cover lines; the baseline keeps the cover and stays version 2)") && cm.includes("Faraz's own steps: the go for main (the calendar file - a new app version) and `deploy-day-cover-functions-r2.sh` for the three functions (the 12/4 kit without `-r2` is superseded), then its proof (`edge-functions/README.md` " + DCV_SEC + "3, \"" + DCV_TITLE + "\"; build guide " + DCV_SEC + "28.7). Readings to confirm: " + DCV_SEC + "8 item 35."), "CLAUDE.md's second-ship lines");
+  assert.ok(cm.includes("until then they read a covered day as the primary's whole day"), "CLAUDE.md still says what the calendars, the reminder and the digest read until then");
+  const g7 = guide.slice(guide.indexOf("### 28.7 The second ship: the calendars, the reminder and the digest (12/4)"));
+  assert.ok(g7.length > 500 && g7.includes("*Status: built 2026-12-04 on branch `p43-ship2` (Faraz's go to start it that day), and built again that evening on top of Prompt 44 (section 29 - the swap) on branch `p43-ship2-swap` (his go). None of it is out yet: the calendar file goes out with a push to `main`, the three functions with Faraz's `deploy-day-cover-functions-r2.sh` - `edge-functions/README.md` section 3, \"" + DCV_TITLE + "\", has the plan, the order, the proof and the rollback.*"), "the build guide's 28.7 and its status");
+  // pin moved deliberately 12/4 evening (revision ae applied - record step 82cb9de): its last string read "Until revision ae is
+  // applied the database refuses a swap, so none reaches them"
+  ["**One reading of a row, shared.**", "`@dayCover` (`dcOfRow`, `dcHours`, `dcKeeps`)", "**The calendars** (`helpers.buildICSEvents` and `calendar-sync`'s `@icsCore`, changed together", "\"Silvis Day cover 7a-5p\" (UID `silvis-<start>-cover@silvis-call`)", "**The reminder** (`daily-reminder`, the hourly mode).", "there is no separate switch", "so `send-notification` is not redeployed", "**The digest** (`office-notifications`).", "stays version 2", "A cover set again, the same, beside a new primary (the database clears a cover with its primary) has its line too, so the office reads who keeps the night.", "even one a publish notice sent before the deploy announced", "**A schedule without a cover is untouched** in all four", "a run that holds one is drawn anew (its group bar splits at the covered day, its descriptions gain the Day cover line)", "A follower of two of the day's three gets one reminder for each", "**Not changed, and why.**", "**Rolling back.**", "the database part is rolled back only after them - they name its columns", "**A swap day** (section 29 - the cover is also the day's backup, and the two trade places for the day part; built 12/4 evening on top of Prompt 44).", "(`dcIsSwap` is `dayCoverIsSwap`)", "\"Backup: Philip (Fierce backs up 7a-5p)\", the week rows' words; the group title names the backup of record.", "The reminder reminds two people: the primary, then the cover ONCE, as the cover", "\"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", `dayCoverSwapText`'s words", "Revision ae is applied (2026-12-05 01:15:58Z) and the week's two swaps (Mon 12/7, Tue 12/8) stand: until these versions are deployed, the calendars, the reminder and the digest read those days as plain primary and backup days."].forEach((s) => assert.ok(g7.includes(s), "28.7 says: " + s));
+  assert.ok(guide.includes("It READS `schedule_days` in one place: when a refresh meets a new or changed East vacation range it counts the published days the person holds inside it - primary and backup - for the warning in its audit row (and the day before the range when he holds a trailing-edge role there - the primary by default). A day he only COVERS is not in that count (the app's own warning lists it - `eastVacationConflicts`, 28.3)."), "28.5: what the daily East refresh reads, and what it does not count");
+  assert.ok(g7.includes("The Davenport app's copy of the Silvis schedule holds the primary and the backup only (28.5): the day the East-code surgeon covers at Silvis is not in it, so Davenport's own generator and its \"My call\" card do not see him busy that day - its rule against a Davenport call over his Silvis primary day (`silvisBusy`, hard) does not stop one over his cover hours, since a day he only covers is neither a primary nor a backup day there. A change in the Davenport app, not here."), "28.7: what the Davenport app's copy holds");
+  // what the East refresh statement rests on: its one schedule read and its held-day test, as the source has them
+  assert.ok(erSrc.includes("rest(`schedule_days?select=day,primary_id,backup_id&day=gte.${span.from}&day=lte.${span.to}&order=day.asc`)") && erSrc.split("schedule_days?select=").length - 1 === 1 && erSrc.includes("if (r && (r.primary_id === n.person_id || r.backup_id === n.person_id)) out[d] = true;"), "east-feed-refresh: one schedule read (primary and backup), the held-day test on those two");
+  assert.ok(erSrc.includes("const roles = trailingRoles && typeof trailingRoles.indexOf === \"function\" ? trailingRoles : [\"primary\"];") && erSrc.includes("if (rb && ((roles.indexOf(\"primary\") >= 0 && rb.primary_id === n.person_id) || (roles.indexOf(\"backup\") >= 0 && rb.backup_id === n.person_id))) out[before] = true;"), "east-feed-refresh: the day before the range for a trailing-edge role (the primary by default) - as 28.5 says");
+  // pins moved deliberately 12/4 evening (built again on top of Prompt 44, which took item 34): the second ship's readings are item 35,
+  // after the swap's item 34 - thirteen, (k)-(m) the swap's (they read item 34, (a)-(j), ten, "built 12/4; live ..." before)
+  const i35 = rules.indexOf(" 35. **The day cover in the calendars, the reminder and the digest (Faraz 12/3, Prompt 43 part D - the second ship)");
+  assert.ok(i35 > rules.indexOf(" 34. **The day cover swap and the cover's pay (Faraz 12/4, Prompt 44)") && rules.indexOf(" 34. **The day cover swap and the cover's pay (Faraz 12/4, Prompt 44)") > rules.indexOf(" 33. **The day cover (Faraz 12/3, Prompt 43)"), "the rules doc's item 35 follows item 34 (the swap), which follows item 33");
+  const item35 = rules.slice(i35);
+  assert.strictEqual(Array.from(item35.matchAll(/ \(([a-z])\) \*\*/g)).map((m) => m[1]).join(""), "abcdefghijklm", "item 35's readings are lettered (a)-(m), in order");
+  assert.strictEqual(Array.from(item35.matchAll(/\*\*confirm\*\*/g)).length, 13, "thirteen readings to confirm");
+  ["(k) **A swap day in the calendars** (item 34 - the cover is also the backup):", "\"Backup: Philip (Fierce backs up 7a-5p)\" (the week rows' words)", "(l) **A swap day's reminders:** two people, not three - the primary, then the cover ONCE, as the cover:", "(subject \"... you are the Silvis DAY COVER and BACKUP\", one phone notice, his followers one each)", "(m) **A swap in the digest:** the Day cover line names it - \"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", the app's own words", "and a swap day as the primary's whole day and the backup's whole day (item 34 h)"].forEach((s) => assert.ok(item35.includes(s), "item 35 says: " + s));
+  ["built 12/4, built again 12/4 evening on top of item 34 (the swap); live with its push and its deploy; readings taken, confirm.**", "**Not live until** the calendar file goes out with a push to main and Faraz runs the functions' deploy script.", "(a) **The cover's calendar event is an all-day bar with the hours in its title,**", "(b) **The group calendar names the cover in the title**", "(c) **The primary's own event keeps its title**", "(d) **The backup reads the cover too,**", "(e) **The cover is reminded like a holder:**", "there is no separate switch for cover reminders", "(f) **The reminder's words**", "(g) **The digest**", "(h) **Two wordings reach the office:**", "(i) **In the timed form the primary's event stays 07:00 to 07:00**", "(j) **Left as they are:**"].forEach((s) => assert.ok(item35.includes(s), "item 35 says: " + s));
+  // no doc says the second ship is out
+  const docs = ["CLAUDE.md"].concat(fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => "docs/" + f));
+  const NAMES = /calendar-sync`? v9|daily-reminder`? v13|office-notifications`? v9|deploy-day-cover-functions|second ship/g;
+  const OUT = /\bdeployed 2026-12|DEPLOYED|is live|are live|went live|live since|shipped 12\/[5-9]|shipped 12\/1\d/;
+  const hits = [];
+  let seen = 0;
+  docs.forEach((rel) => {
+    const t = flatOf(rel);
+    for (const m of t.matchAll(NAMES)) {
+      seen++;
+      const w = t.slice(Math.max(0, m.index - 160), m.index + 200);
+      if (OUT.test(w)) hits.push(rel + ": ..." + w.slice(0, 200) + "...");
+    }
+  });
+  assert.ok(seen >= 8, "the sweep met the second ship's mentions (" + seen + ")");
+  assert.deepStrictEqual(hits, [], "no mention of the second ship in CLAUDE.md or the docs says it is deployed or live");
+});
+
+/* ---- a schedule without a cover, against the DEPLOYED versions ----
+   Every hash below was captured on 2026-12-04 by this very check - the same worlds, the same fakes, the same clocks - run on
+   the DEPLOYED sources (calendar-sync v8, daily-reminder v12, office-notifications v8: main bfbba01's files):
+     P43_CAPTURE=<a folder holding them as <slug>/index.ts> node test/edge-functions.test.js
+   prints the list instead of comparing, and refuses a file that is not the deployed version by its sha256. The prepared versions
+   must give the same bytes for a schedule that holds no cover: every answer, every e-mail (address, subject, HTML), every phone
+   notice (decrypted), the device bookkeeping, every log line, every baseline written and every calendar served. Left out, because
+   it differs on purpose: the schedule read's own select (it names the three cover columns - checked above); the rows are served
+   as PostgREST serves them, the selected columns only. A hash is the first 16 hex digits of the sha256 of the run's JSON. */
+const DCV_UNCHANGED = {
+  reminder: {
+    "live at 17:00": "2356d86f8bb6503e",
+    "dry at 17:00": "3c69219128be09be",
+    "live at 20:00": "359a8755088df065",
+    "dry at 20:00": "c55c5a2cb8a49ad1",
+    "an outside primary": "ababd48131eb91bd",
+    "no backup, a note": "7b3d3e3e262c4a27",
+    "an open day": "85612d1de79d6f58",
+    "no row": "7d5c86b71803f966",
+    "live at 17:00 with phones": "a0342ce5d067cc7a",
+    "dry at 17:00 with phones": "be773d1212e0ca0e",
+    "live at 20:00 with phones": "0ec3438ad0c70fa3",
+  },
+  digest: {
+    "a change, live": "4c194a15cde777bc",
+    "a change, dry": "5caa2d3156b1b0c2",
+    "a quiet week, live": "193c2bbd509acb48",
+    "a quiet week, dry": "0fcd5bc61cad756b",
+    "the rebaseline": "15045f154670c72b",
+    "a first run, live": "47747e00117ad1f0",
+    "a first run, dry": "d0db99e2a917dd81",
+    "a publish": "96e3a54fba45cd64",
+    "an outside primary, an open slot, a vacation; live": "fc7cda6a0cf1ae17",
+    "an outside primary, an open slot, a vacation; dry": "2637afab8dfe2eeb",
+  },
+  calendar: {
+    "the group": "0274dcb48ff0a1c1",
+    "?surgeon=NF": "30b1322413052ae3",
+    "?surgeon=AFP": "193ca508b1aa1a70",
+    "?surgeon=FAK": "faf15c8507fe28aa",
+    "?surgeon=FAK&timed=1": "7cf9dd1c3ee29d6c",
+    "?timed=1": "c79a1aa0ae40526b",
+    "?surgeon=ZZZ": "71833b03af0ac0d7",
+  },
+};
+acheck("P43 ship 2 (6) a schedule WITHOUT a cover is answered, mailed, pushed, logged, stored and served byte for byte as the DEPLOYED versions do it (calendar-sync v8, daily-reminder v12, office-notifications v8 - each hash captured from those sources by this same check, P43_CAPTURE): the hourly reminder live and dry, at its hour and at another, with phones and without, behind an outside primary, without a backup, on an open day and with no row; the digest with a change live and dry, on a quiet week live and dry, the rebaseline, a first run live and dry, a publish, and a week with an outside primary, an open slot and a vacation; the calendar for the group, three surgeons, the timed form and an unknown code", async () => {
+  const crypto = require("crypto");
+  const h16 = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+  const CAP = process.env.P43_CAPTURE || "";
+  const saved = { z: Z_JS, on: onJsCache.v8, cs: CS_JS };
+  const got = { reminder: {}, digest: {}, calendar: {} };
+  try {
+    if (CAP) {
+      const { stripTypeScriptTypes } = require("node:module");
+      const want = { "calendar-sync": RETRY_DEPLOYED_SHA256["calendar-sync"], "daily-reminder": CLOSE_TEXT_DEPLOYED_SHA256, "office-notifications": OFFICE_BODY_DEPLOYED_SHA256 };
+      const src = {};
+      for (const slug of Object.keys(want)) {
+        const buf = fs.readFileSync(path.join(CAP, slug, "index.ts"));
+        assert.strictEqual(crypto.createHash("sha256").update(buf).digest("hex"), want[slug], "P43_CAPTURE: " + slug + "/index.ts is not the deployed version");
+        src[slug] = buf.toString("utf8");
+      }
+      const imp = /^import \{ serve \} from "https:\/\/deno\.land\/std@[0-9.]+\/http\/server\.ts";$/m;
+      Z_JS = stripTypeScriptTypes(src["daily-reminder"].replace(imp, ""));
+      onJsCache.v8 = stripTypeScriptTypes(src["office-notifications"].replace(imp, ""));
+      CS_JS = stripTypeScriptTypes(src["calendar-sync"]);
+    }
+    // the reminder. Tomorrow is Wed 10/21 (Z_DAY): Burchett primary, Khan backup in the plain world
+    {
+      const { env } = await zEnv();
+      const AT20 = "2026-10-21T01:00:00Z";   // Tue 10/20 20:00 CDT - f3's hour
+      const PHONES = [[Z_A.a1, "u-s1"], [Z_A.a2, "u-s2"], [Z_A.a5, "u-s2b", 410], [Z_F.f1, "u-f1", 500, 2], [Z_F.f2, "u-f2"], [Z_F.f3, "u-f3"], [Z_F.f4, "u-f4"]];
+      const runs = [
+        ["live at 17:00", {}, Z_AT17, {}, null],
+        ["dry at 17:00", {}, Z_AT17, { dryRun: true }, null],
+        ["live at 20:00", {}, AT20, {}, null],
+        ["dry at 20:00", {}, AT20, { dryRun: true }, null],
+        ["an outside primary", { day: { day: Z_DAY, primary_id: null, backup_id: "s1", external_cover: "Dr. Outside", note: null } }, Z_AT17, {}, null],
+        ["no backup, a note", { day: { day: Z_DAY, primary_id: "s2", backup_id: null, external_cover: null, note: "a <note> & more" } }, Z_AT17, {}, null],
+        ["an open day", { day: { day: Z_DAY, primary_id: null, backup_id: null, external_cover: null, note: null } }, Z_AT17, {}, null],
+        ["no row", { day: null }, Z_AT17, {}, null],
+        ["live at 17:00 with phones", {}, Z_AT17, {}, PHONES],
+        ["dry at 17:00 with phones", {}, Z_AT17, { dryRun: true }, PHONES],
+        ["live at 20:00 with phones", {}, AT20, {}, PHONES],
+      ];
+      for (const [label, over, at, body, phones] of runs) {
+        const w = zWorld(Object.assign({ htmls: [], pickDay: true }, over));
+        const keys = phones ? await zDevices(w, phones) : {};
+        const r = await zCall(zHandler(env, w, at), body);
+        const notices = [];
+        for (const p of w.pushes) notices.push({ to: p.endpoint, notice: JSON.parse(Buffer.from((await p30Decrypt(p.body, keys[p.endpoint])).plain.slice(0, -1)).toString("utf8")) });
+        notices.sort((a, b) => (a.to + a.notice.tag < b.to + b.notice.tag ? -1 : 1));
+        const devices = w.subs.map((s) => { const c = Object.assign({}, s); delete c.p256dh; delete c.auth; return c; });
+        // the sends run side by side, so the ORDER of the bookkeeping writes (and of the ids inside one) and of the push log
+        // lines follows the clock: each list is sorted here - what is written and logged is compared, not which send came back
+        // first
+        const byText = (a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
+        const patches = w.patches.map((p) => ({ ids: p.ids.slice().sort(), body: p.body })).sort(byText), deletes = w.deletes.map((l) => l.slice().sort()).sort(byText);
+        if (label === "live at 17:00") assert.ok(r.status === 200 && w.mails.length >= 2 && w.htmls.length === w.mails.length, "the plain world mails: " + r.text.slice(0, 160));
+        if (label === "live at 17:00 with phones") assert.ok(notices.length === 5 && w.deletes.length === 1, "the phones' world pushes: " + notices.length + " notices, " + w.deletes.length + " delete");
+        if (label.indexOf("dry") === 0) assert.ok(w.mails.length === 0 && w.pushes.length === 0, "a dry run sends nothing");
+        got.reminder[label] = h16({ status: r.status, text: r.text, mails: w.mails, htmls: w.htmls, notices, patches, deletes, devices, logs: w.logs.slice().sort() });
+      }
+    }
+    // the digest. Today (Central) is Mon 11/30; the plain world has one change since the last digest (12/1's primary)
+    {
+      const quiet = [{ day: "2026-12-01", primary_id: "s1", backup_id: "s3", external_cover: null }, { day: "2026-12-02", primary_id: "s4", backup_id: "s1", external_cover: null }];
+      // 12/1 an outside primary; 12/2 both the primary and the backup changed (the order of a day's lines); 12/5 a day the
+      // baseline does not hold
+      const mixed = { days: [{ day: "2026-12-01", primary_id: null, backup_id: "s3", external_cover: "Atwell" }, { day: "2026-12-02", primary_id: "s6", backup_id: null, external_cover: null }, { day: "2026-12-05", primary_id: "s6", backup_id: "s2", external_cover: null }],
+        timeOff: [{ person_id: "s3", start_date: "2026-12-20", end_date: "2026-12-27" }, { person_id: "s1", start_date: "2026-12-10", end_date: "2026-12-12" }] };
+      const changes = [{ day: "2026-12-01", role: "primary", from: "s1", to: "s2" }, { day: "2026-12-02", role: "backup", from: "s1", to: null }, { day: "2026-12-03", role: "primary", from: "OPEN", to: "Dr. Outside (external cover)" }];
+      const lines = ["12/1 P Khan -> Burchett", "12/2 B Khan -> OPEN", "12/3 P OPEN -> Dr. Outside (external cover)"];
+      const runs = [
+        ["a change, live", {}, { mode: "digest" }, {}],
+        ["a change, dry", {}, { mode: "digest", dryRun: true }, {}],
+        ["a quiet week, live", { days: quiet }, { mode: "digest" }, {}],
+        ["a quiet week, dry", { days: quiet }, { mode: "digest", dryRun: true }, {}],
+        ["the rebaseline", {}, { mode: "rebaseline" }, {}],
+        ["a first run, live", { baseline: null }, { mode: "digest" }, {}],
+        ["a first run, dry", { baseline: null }, { mode: "digest", dryRun: true }, {}],
+        ["a publish", {}, { mode: "publish", period_label: "Dec 1 - Dec 3", changes, change_lines: lines, groups: [{ key: "2026-12", label: "December 2026", lines }] }, { jwt: "jwt-scheduler" }],
+        ["an outside primary, an open slot, a vacation; live", mixed, { mode: "digest" }, {}],
+        ["an outside primary, an open slot, a vacation; dry", mixed, { mode: "digest", dryRun: true }, {}],
+      ];
+      for (const [label, over, body, opts] of runs) {
+        const w = onWorld(Object.assign({ htmls: [], pickDays: true }, over));
+        const r = await onCall(w, body, opts);
+        if (label === "a change, live") assert.ok(r.status === 200 && w.mails.length === 2 && w.states.length === 1, "the plain world mails both contacts and writes the baseline: " + r.text.slice(0, 160));
+        if (label === "a publish") assert.ok(r.status === 200 && w.mails.length === 2 && r.body.changes_rendered === 3, "the publish mails: " + r.text.slice(0, 160));
+        if (label.indexOf(", dry") > 0) assert.ok(w.mails.length === 0 && w.states.length === 0, "a dry run sends and writes nothing");
+        got.digest[label] = h16({ status: r.status, text: r.text, mails: w.mails, htmls: w.htmls, states: w.states, logs: w.logs });
+      }
+    }
+    // the calendar. The clock is fixed, so DTSTAMP is too
+    {
+      const days = [row("2026-12-01", "s2", "s3"), row("2026-12-02", "s2", "s3"), row("2026-12-03", "s2", "s4"), row("2026-12-04", null, null), row("2026-12-05", null, "s1", "Lee"), row("2026-12-06", "s1", null),
+        row("2026-12-07", "s5", "s4"), row("2026-12-08", "s5", "s4"), row("2026-12-09", "s5", "s4"), row("2026-12-10", "s5", "s1"), row("2026-12-11", "s5", "s4"), row("2026-12-12", "s5", "s4"), row("2026-12-13", "s5", "s4"), row("2026-12-14", "s5", "s4")];
+      let all = "";
+      for (const q of ["", "?surgeon=NF", "?surgeon=AFP", "?surgeon=FAK", "?surgeon=FAK&timed=1", "?timed=1", "?surgeon=ZZZ"]) {
+        const r = await csGet({ days: days.map((d) => Object.assign({}, d)), calls: [] }, q, "2026-12-04T18:00:00Z");
+        if (q === "") assert.ok(r.status === 200 && /BEGIN:VEVENT/.test(r.text), "the group calendar is served");
+        if (q === "?surgeon=ZZZ") assert.strictEqual(r.status, 404, "an unknown code");
+        all += r.text;
+        got.calendar[q || "the group"] = h16({ status: r.status, type: r.type, text: r.text, logs: r.logs });
+      }
+      assert.ok(!/Day cover|-cover@/.test(all), "no cover in the rows, no cover word in a calendar");
+    }
+  } finally { Z_JS = saved.z; onJsCache.v8 = saved.on; CS_JS = saved.cs; }
+  if (CAP) { console.log("P43_CAPTURE " + JSON.stringify(got)); return; }
+  assert.deepStrictEqual(got, DCV_UNCHANGED, "a schedule without a cover: a prepared version's output differs from its deployed version's (each hash captured from the deployed source)");
+});
+// the docs say what check (6) holds, and how many schedules it runs - the number is the check's own
+check("P43 ship 2 (6) the docs: edge-functions/README.md section 3 (the record) and the build guide's 28.7 say that a schedule without a cover is held to hashes of the deployed versions' output, byte for byte, by check (6), on its 28 schedules", () => {
+  const n = Object.values(DCV_UNCHANGED).reduce((k, g) => k + Object.keys(g).length, 0);
+  assert.strictEqual(n, 28, "check (6) runs 28 schedules without a cover - the docs say 28");
+  const flat = (s) => s.replace(/\s+/g, " ");
+  const guide = flat(fs.readFileSync(path.join(ROOT, "docs/SILVIS-BUILD-GUIDE.md"), "utf8"));
+  const g7 = guide.slice(guide.indexOf("### 28.7 The second ship: the calendars, the reminder and the digest (12/4)"));
+  assert.ok(g7.includes("One more (\"P43 ship 2 (6)\") holds the prepared versions, on " + n + " schedules without a cover, to hashes of what the deployed versions (main `bfbba01`'s files) give on the same schedules: the same answers, e-mails, phone notices, log lines, baselines and calendars, byte for byte."), "28.7 names the check");
+  const rd = flat(readme);
+  const at = rd.indexOf("### " + DCV_TITLE);
+  assert.ok(at > 0, "the README's section 3 record");
+  assert.ok(rd.slice(at).includes("`test/edge-functions.test.js` holds this to the byte: its check \"P43 ship 2 (6)\" holds the prepared versions, on " + n + " schedules without a cover, to hashes of what the deployed versions (main `bfbba01`'s files) give on the same schedules - every answer, e-mail, phone notice, log line, baseline and calendar (`P43_CAPTURE=<a folder with those three files>` captures the hashes again)."), "the README record names the check");
+});
+/* P43-SHIP2-SECTION-END */
+/* P43-SWAP-SECTION-BEGIN */
+/* =====================================================================
+   Prompt 43's second ship, built again on top of Prompt 44 (Faraz, 12/4 evening: teach it the swap before main). The swap -
+   revision ae: a day's cover may also be its backup, and the two trade places for the day part (the primary backs the cover up
+   in the cover's hours, the cover backs the primary up the rest of the shift). helpers.js dayCoverOf reads such a cover since
+   Prompt 44, and the shared '@dayCover' block now reads it the same way (dcOfRow) and says it is a swap (dcIsSwap, pinned to
+   dayCoverIsSwap). The three functions say who backs up when: every calendar Backup line, ONE reminder for the cover who is
+   also the backup, the digest's Day cover line. Check "P43 swap (6)" holds a covered week that is NO swap to hashes of what
+   c44df28 - the version reviewed on 12/4 - gives on it: the swap changed nothing else.
+   ===================================================================== */
+const DCS_ROW = (day, p, b, c, s, e) => ({ day, primary_id: p, backup_id: b, external_cover: null, note: null, day_cover_id: c, day_cover_start: c ? (s || "07:00:00") : null, day_cover_end: c ? (e || "17:00:00") : null });
+const DCS_SWAP = DCS_ROW("2026-12-07", "s5", "s4", "s4");   // Fierce primary, Philip the day cover AND the backup
+const DCS_KHAN = DCS_ROW("2026-12-10", "s5", "s1", "s1", "08:00:00", "16:00:00");   // a swap with other hours
+const DCS_WEEK = [DCS_SWAP, DCS_ROW("2026-12-08", "s5", "s4", "s4"), DCS_ROW("2026-12-09", "s5", "s4", "s3"), DCS_KHAN];
+let DCS = null;
+check("P43 swap (1): the '@dayCover' block's dcIsSwap answers what helpers.js dayCoverIsSwap(dayRowToAssignment(row)) answers, and dcOfRow what dayCoverOf answers - over swaps (the plain one, other hours, hours that read as the default's, a cover with no times) and rows that are none (a cover beside another backup or beside none, the primary himself, an open day, an outside cover, no cover, a row without the columns); the three copies stay one block", () => {
+  const blocks = Object.entries(DCV_FNS).map(([n, s]) => [n, blockOf(s, n, "dayCover")]);
+  identical(blocks, "dayCover");
+  DCS = new Function(blocks[0][1] + "\nreturn { dcOfRow, dcIsSwap };")();
+  assert.strictEqual(typeof DCS.dcIsSwap, "function", "the block defines dcIsSwap");
+  assert.strictEqual(typeof H20.dayCoverIsSwap, "function", "helpers.js exports dayCoverIsSwap (Prompt 44)");
+  const rows = [
+    DCS_SWAP, DCS_KHAN, DCS_ROW("2026-12-07", "s5", "s4", "s4", "05:00:00", "04:00:00"), DCS_ROW("2026-12-07", "s5", "s4", "s4", "garbage", "17:00:00"),
+    { day: "2026-12-07", primary_id: "s5", backup_id: "s4", day_cover_id: "s4" },
+    DCS_ROW("2026-12-07", "s5", "s4", "s3"), DCS_ROW("2026-12-07", "s5", null, "s3"), DCS_ROW("2026-12-07", "s5", "s4", "s5"), DCS_ROW("2026-12-07", null, "s4", "s4"),
+    Object.assign(DCS_ROW("2026-12-07", null, "s4", "s4"), { external_cover: "Atwell" }), DCS_ROW("2026-12-07", "s5", "s4", null), { day: "2026-12-07", primary_id: "s5", backup_id: "s4", external_cover: null },
+  ];
+  let swaps = 0;
+  rows.forEach((r) => {
+    const a = H20.dayRowToAssignment(r);
+    assert.deepStrictEqual(DCS.dcOfRow(r), H20.dayCoverOf(a), "dcOfRow " + JSON.stringify(r));
+    assert.strictEqual(DCS.dcIsSwap(r), H20.dayCoverIsSwap(a), "dcIsSwap " + JSON.stringify(r));
+    if (DCS.dcIsSwap(r)) swaps++;
+  });
+  assert.strictEqual(swaps, 5, "the table's first five rows are swaps, the other seven are not");
+  assert.deepStrictEqual(DCS.dcOfRow(DCS_SWAP), { id: "s4", start: "07:00", end: "17:00" }, "the swap's cover stands");
+  assert.ok(DCS.dcIsSwap(DCS_SWAP) && !DCS.dcIsSwap(DCS_ROW("2026-12-07", "s5", "s4", "s3")) && !DCS.dcIsSwap(null) && !DCS.dcIsSwap({}) && !DCS.dcIsSwap("x"), "in words");
+});
+check("P43 swap (2) calendar-sync: on a swap day every event keeps its title and times - the group's run is the same primary, backup and cover and names the backup of record; the swap's cover keeps both of his runs, the day cover's and the backup's; every Backup line says who backs up the day part, 'Philip (Fierce backs up 7a-5p)' (the app's week rows' words; with other hours 'Khan (Fierce backs up 8a-4p)'); a covered day that is no swap keeps its Backup line; ?timed=1 the same words with the times unchanged, the swap's cover's own timed feed both events; a covered day with an OPEN backup reads OPEN and no swap words; the app's download writes the same events, and the words are the week rows' own", () => {
+  if (!CSX) throw new Error("icsCore did not load");
+  const D = DCV_DOT, A = DCV_ARROW;
+  const brief = (evs) => evs.map((e) => [e.uid, e.start, e.end, e.summary]);
+  const group = CSX.buildEvents(DCS_WEEK, DCV_ROSTER, null);
+  assert.deepStrictEqual(brief(group), [
+    ["silvis-2026-12-07-group@silvis-call", "20261207", "20261209", "P Fierce " + D + " D Philip 7a-5p " + D + " B Philip"],
+    ["silvis-2026-12-09-group@silvis-call", "20261209", "20261210", "P Fierce " + D + " D Acton 7a-5p " + D + " B Philip"],
+    ["silvis-2026-12-10-group@silvis-call", "20261210", "20261211", "P Fierce " + D + " D Khan 8a-4p " + D + " B Khan"],
+  ], "the group: a run per primary, backup and cover; the title names the backup of record");
+  assert.strictEqual(group[0].desc, "07:00 Mon " + A + " 07:00 Wed (Central)\nPrimary: Fierce\nDay cover: Philip 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip (Fierce backs up 7a-5p)", "the swap's run");
+  assert.strictEqual(group[1].desc, "07:00 Wed " + A + " 07:00 Thu (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip", "a covered day that is no swap: its Backup line as before");
+  assert.strictEqual(group[2].desc, "07:00 Thu " + A + " 07:00 Fri (Central)\nPrimary: Fierce\nDay cover: Khan 8a-4p (Fierce keeps 7a-8a and 4p-7a)\nBackup: Khan (Fierce backs up 8a-4p)", "a swap with other hours");
+  const philip = CSX.buildEvents(DCS_WEEK, DCV_ROSTER, "s4");
+  assert.deepStrictEqual(brief(philip), [["silvis-2026-12-07-cover@silvis-call", "20261207", "20261209", "Silvis Day cover 7a-5p"], ["silvis-2026-12-07-backup@silvis-call", "20261207", "20261210", "Silvis Backup"]], "the swap's cover keeps both runs, the day cover's and the backup's - his backup run goes on into a day that is no swap");
+  assert.strictEqual(philip[0].desc, "07:00 " + A + " 17:00 each day, Mon " + A + " Tue (Central)\nPrimary: Fierce\nDay cover: Philip 7a-5p (Fierce keeps 5p-7a)\nBackup: Philip (Fierce backs up 7a-5p)");
+  assert.strictEqual(philip[1].desc, "07:00 Mon " + A + " 07:00 Thu (Central)\nPrimary: Fierce\nDay cover: 12/7-12/8 Philip 7a-5p (Fierce keeps 5p-7a), 12/9 Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: 12/7-12/8 Philip (Fierce backs up 7a-5p), 12/9 Philip");
+  const fierce = CSX.buildEvents(DCS_WEEK, DCV_ROSTER, "s5");
+  assert.deepStrictEqual(brief(fierce), [["silvis-2026-12-07-primary@silvis-call", "20261207", "20261211", "Silvis Primary"]], "the primary's run keeps its title");
+  assert.ok(fierce[0].desc.endsWith("\nBackup: 12/7-12/8 Philip (Fierce backs up 7a-5p), 12/9 Philip, 12/10 Khan (Fierce backs up 8a-4p)"), "the primary reads the days he backs up the day part: " + fierce[0].desc);
+  assert.deepStrictEqual(brief(CSX.buildEvents(DCS_WEEK, DCV_ROSTER, "s1")), [["silvis-2026-12-10-cover@silvis-call", "20261210", "20261211", "Silvis Day cover 8a-4p"], ["silvis-2026-12-10-backup@silvis-call", "20261210", "20261211", "Silvis Backup"]]);
+  // ?timed=1: the same words; every event keeps its times - the backup's 07:00 to 07:00 beside the cover's hours
+  const timed = CSX.buildTimedEvents([DCS_SWAP, DCS_KHAN], DCV_ROSTER, null);
+  assert.deepStrictEqual(timed.map((e) => [e.uid, e.start, e.end, e.summary]), [
+    ["silvis-2026-12-07-primary@silvis-call", "20261207T130000Z", "20261208T130000Z", "Silvis Primary Call - Fierce"],
+    ["silvis-2026-12-07-cover@silvis-call", "20261207T130000Z", "20261207T230000Z", "Silvis Day cover Call - Philip"],
+    ["silvis-2026-12-07-backup@silvis-call", "20261207T130000Z", "20261208T130000Z", "Silvis Backup Call - Philip"],
+    ["silvis-2026-12-10-primary@silvis-call", "20261210T130000Z", "20261211T130000Z", "Silvis Primary Call - Fierce"],
+    ["silvis-2026-12-10-cover@silvis-call", "20261210T140000Z", "20261210T220000Z", "Silvis Day cover Call - Khan"],
+    ["silvis-2026-12-10-backup@silvis-call", "20261210T130000Z", "20261211T130000Z", "Silvis Backup Call - Khan"],
+  ]);
+  timed.forEach((e) => assert.ok(e.desc.split("\n").includes(e.uid.indexOf("2026-12-07") > 0 ? "Backup: Philip (Fierce backs up 7a-5p)" : "Backup: Khan (Fierce backs up 8a-4p)"), e.uid + ": " + e.desc));
+  assert.ok(CSX.buildTimedEvents(DCV_WEEK.slice(0, 1), DCV_ROSTER, null).every((e) => e.desc.split("\n").includes("Backup: Philip")), "a covered day that is no swap: the timed Backup line as before");
+  // the app's download writes the same (test/exports.test.js compares whole files over more weeks, the swap week among them)
+  const viaRows = Object.fromEntries(DCS_WEEK.map((r) => [r.day, H20.dayRowToAssignment(r)]));
+  for (const id of [null, "s1", "s3", "s4", "s5"]) assert.deepStrictEqual(H20.buildICSEvents(viaRows, id, DCV_ROSTER_LIST, {}).map((e) => [e.uid, e.start, e.end, e.summary, e.desc]), CSX.buildEvents(DCS_WEEK, DCV_ROSTER, id).map((e) => [e.uid, e.start, e.end, e.summary, e.desc]), "the download: " + (id || "group"));
+  // review A (12/4 evening): the swap's cover's own ?timed=1 feed keeps both of his events, overlapping - the day cover's hours
+  // and the backup's 07:00 to 07:00 (rules doc item 35 (k))
+  assert.deepStrictEqual(CSX.buildTimedEvents([DCS_SWAP], DCV_ROSTER, "s4").map((e) => [e.uid, e.start, e.end, e.summary]), [
+    ["silvis-2026-12-07-cover@silvis-call", "20261207T130000Z", "20261207T230000Z", "Silvis Day cover Call"],
+    ["silvis-2026-12-07-backup@silvis-call", "20261207T130000Z", "20261208T130000Z", "Silvis Backup Call"],
+  ], "the swap's cover, ?timed=1: both events");
+  // review A: a covered day whose backup slot is OPEN is no swap - its title and its Backup line read OPEN, with no swap words, in
+  // the feed (both forms) and in the download
+  const open = [DCS_ROW("2026-12-14", "s5", null, "s3")];
+  const openG = CSX.buildEvents(open, DCV_ROSTER, null);
+  assert.deepStrictEqual(openG.map((e) => [e.summary, e.desc]), [["P Fierce " + D + " D Acton 7a-5p " + D + " B OPEN", "07:00 Mon " + A + " 07:00 Tue (Central)\nPrimary: Fierce\nDay cover: Acton 7a-5p (Fierce keeps 5p-7a)\nBackup: OPEN"]], "a cover beside an open backup");
+  assert.deepStrictEqual(H20.buildICSEvents(Object.fromEntries(open.map((r) => [r.day, H20.dayRowToAssignment(r)])), null, DCV_ROSTER_LIST, {}).map((e) => [e.summary, e.desc]), openG.map((e) => [e.summary, e.desc]), "the download: the same");
+  assert.ok(CSX.buildTimedEvents(open, DCV_ROSTER, null).every((e) => e.desc.split("\n").includes("Backup: OPEN")), "the timed form: Backup: OPEN");
+  // the swap words are the app's own: the week rows of the same week (helpers.js buildWeekRows) carry the same "(Fierce backs up
+  // 7a-5p)" beside the backup
+  const bTexts = H20.buildWeekRows(viaRows, DCV_ROSTER_LIST, "2026-12-07", "2026-12-13", { today: "2026-12-01" }).flatMap((w) => w.backup.map((e) => e.text));
+  assert.ok(bTexts.includes("12/7-12/8 Philip (Fierce backs up 7a-5p)") && bTexts.includes("12/9 Philip") && bTexts.includes("12/10 Khan (Fierce backs up 8a-4p)"), "the week rows: " + JSON.stringify(bTexts));
+});
+// review A (12/4 evening): a swap whose cover - the backup too - is off the roster adds no lookup of its id: each form logs it
+// exactly as often as on the same day without the cover (the timed form looks a backup up twice a day - for the description
+// and for the backup's own event - as it did long before the swap), and the feed prints the raw id with the swap words
+acheck("P43 swap (2) the REAL calendar-sync handler: a swap whose cover - the backup too - is off the roster adds no lookup: each form logs the id as often as the same days without the cover (all-day once a day, ?timed=1 twice, as before the swap), and prints the raw id with the swap words", async () => {
+  const LINE = "[calendar-sync] id \"s9\" not in roster - rendered as-is";
+  const swapDays = [DCS_ROW("2026-12-07", "s5", "s9", "s9"), DCS_ROW("2026-12-08", "s5", "s9", "s9")];
+  const plainDays = swapDays.map((r) => Object.assign({}, r, { day_cover_id: null, day_cover_start: null, day_cover_end: null }));
+  for (const [q, perDay] of [["", 1], ["?timed=1", 2]]) {
+    const sw = await csGet({ days: swapDays.map((d) => Object.assign({}, d)), calls: [] }, q, "2026-12-04T18:00:00Z");
+    const pl = await csGet({ days: plainDays.map((d) => Object.assign({}, d)), calls: [] }, q, "2026-12-04T18:00:00Z");
+    assert.ok(sw.status === 200 && pl.status === 200, sw.text.slice(0, 200));
+    const count = (r) => r.logs.filter((l) => l === LINE).length;
+    assert.ok(count(sw) === count(pl) && count(sw) === 2 * perDay, (q || "all-day") + ": the swap " + count(sw) + ", the same days without the cover " + count(pl) + " - " + JSON.stringify(sw.logs));
+    assert.ok(/Backup: s9 \(Fierce backs up 7a-5p\)/.test(sw.text.replace(/\r\n[ \t]/g, "")), (q || "all-day") + ": the raw id with the swap words");
+  }
+});
+check("P43 swap (3) daily-reminder words: on a swap day reminderOnCall lists TWO - the primary, then the cover once (no backup entry: he is the backup); each sentence says who backs up when - the cover 'the Silvis DAY COVER, 7a-5p, and the BACKUP 5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p.', the primary '..., 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you up 5p-7a.' - a follower and a phone in one shorter line that names what the primary keeps once (every form within a notice's 180 characters, for every roster pair and cover hours with minutes), the cover's subject 'the Silvis DAY COVER and BACKUP'; other hours read their own; the push plan has two entries, tagged -primary and -cover; a covered day that is no swap keeps its words", () => {
+  if (!RW) throw new Error("the @dayCover / @reminderWords blocks did not load");
+  if (!RP2) throw new Error("the reminder's push block did not load");
+  const day = RW.reminderDay(DCS_SWAP, dcvName);
+  assert.deepStrictEqual(day, { primary: "Fierce", backup: "Philip", cover: { id: "s4", name: "Philip", hours: "7a-5p", keeps: "5p-7a", swap: true } });
+  assert.deepStrictEqual(RW.reminderOnCall(DCS_SWAP, day), [{ person_id: "s5", role: "primary", otherLabel: "Philip" }, { person_id: "s4", role: "cover", otherLabel: "Fierce" }], "two entries: the primary, then the cover");
+  const join = (parts) => parts.map((p) => p[0]).join("");
+  const heavy = (parts) => parts.filter((p) => p[1] > 0).map((p) => p[0] + "/" + p[1]);
+  const cov = RW.reminderSplitParts("cover", day), pri = RW.reminderSplitParts("primary", day);
+  assert.strictEqual(join(cov), "Tomorrow you are the Silvis DAY COVER, 7a-5p, and the BACKUP 5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p.");
+  assert.deepStrictEqual(heavy(cov), ["Silvis DAY COVER/2", "BACKUP/2", "Fierce/1"], "both of his roles in the accent colour, the primary's name bold");
+  assert.strictEqual(join(pri), "Tomorrow you are on Silvis PRIMARY call, 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you up 5p-7a.");
+  assert.deepStrictEqual(heavy(pri), ["Silvis PRIMARY call/2", "Philip/1"]);
+  assert.strictEqual(RW.reminderFollowerSplitLine("Philip", "cover", "2026-12-07", day), "Reminder: Dr. Philip is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p, and the backup 5p-7a - primary Fierce, who backs up 7a-5p");
+  assert.strictEqual(RW.reminderFollowerSplitLine("Fierce", "primary", "2026-12-07", day), "Reminder: Dr. Fierce is on primary call at Silvis tomorrow (Mon 12/7), 5p-7a, and backs up day cover Philip, 7a-5p - Philip backs up the rest");
+  assert.strictEqual(RW.reminderSplitLine("cover", "2026-12-07", day), "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p, and the backup 5p-7a - primary Fierce backs you up 7a-5p.");
+  assert.strictEqual(RW.reminderSplitLine("primary", "2026-12-07", day), "Tomorrow (Mon 12/7) you are on Silvis primary call, 5p-7a, and back up day cover Philip, 7a-5p - Philip backs you up the rest.");
+  assert.deepStrictEqual([RW.reminderSubjectRole("cover", true), RW.reminderSubjectRole("primary", true)], ["the Silvis DAY COVER and BACKUP", "Silvis PRIMARY"]);
+  [cov, pri].forEach((p) => assert.ok(!/\b(he|she|his|her|him)\b/.test(join(p)), "no pronoun: " + join(p)));
+  // other hours: the cover's own, and what the primary keeps
+  const k = RW.reminderDay(DCS_KHAN, dcvName);
+  assert.strictEqual(join(RW.reminderSplitParts("cover", k)), "Tomorrow you are the Silvis DAY COVER, 8a-4p, and the BACKUP 7a-8a and 4p-7a; the primary is Fierce (7a-8a and 4p-7a) and backs you up 8a-4p.");
+  // review B (12/4 evening): every one-line form fits the notice's 180-character first line - over every ordered pair of the
+  // roster and cover hours with minutes (what the primary keeps said once: said twice beside the rest, the lines ran to 203)
+  const TIMES = [["07:00:00", "17:00:00"], ["07:30:00", "17:30:00"], ["08:30:00", "16:30:00"], ["07:15:00", "17:45:00"], ["09:30:00", "21:30:00"], ["12:30:00", "13:15:00"], ["10:30:00", "23:45:00"], ["10:00:00", "23:00:00"]];
+  let longest = 0, swept = 0;
+  Object.keys(DCV_NAMES).forEach((p) => Object.keys(DCV_NAMES).forEach((cv) => {
+    if (p === cv) return;
+    TIMES.forEach(([s, e]) => {
+      const r = DCS_ROW("2026-12-30", p, cv, cv, s, e), w = RW.reminderDay(r, dcvName);
+      assert.ok(w.cover && w.cover.swap, "a swap: " + JSON.stringify(r));
+      [RW.reminderSplitLine("cover", r.day, w), RW.reminderSplitLine("primary", r.day, w), RW.reminderFollowerSplitLine(dcvName(cv), "cover", r.day, w), RW.reminderFollowerSplitLine(dcvName(p), "primary", r.day, w)].forEach((l) => { swept++; longest = Math.max(longest, l.length); assert.ok(l.length <= 180, l.length + " characters: " + l); });
+    });
+  }));
+  assert.ok(swept === 30 * TIMES.length * 4 && longest > 140, "the sweep met " + swept + " lines, the longest " + longest + " characters");
+  // a covered day that is no swap keeps its words (check (3) pins them all)
+  assert.strictEqual(join(RW.reminderSplitParts("cover", RW.reminderDay(DCV_DAY_ROW, dcvName))), "Tomorrow you are the Silvis DAY COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip.");
+  // the push plan: two entries, two tags, each person's own line
+  const plan = RP2.reminderPushPlan(RW.reminderOnCall(DCS_SWAP, day), "2026-12-07", DCV_NAMES, {}, {}, [], [], 17, 17, day);
+  assert.deepStrictEqual(plan.map((e) => [e.role, e.surgeon, e.tag, e.line]), [["primary", "s5", "silvis-reminder-20261207-primary", RW.reminderSplitLine("primary", "2026-12-07", day)], ["cover", "s4", "silvis-reminder-20261207-cover", RW.reminderSplitLine("cover", "2026-12-07", day)]]);
+});
+const DCS_PROFILES = [
+  { id: DCV_Z.a5, role: "surgeon", person_id: "s5", email: "s5@example.org", display_name: null, follows: [] },
+  { id: DCV_Z.a3, role: "surgeon", person_id: "s3", email: "s3@example.org", display_name: null, follows: [] },
+  { id: DCV_Z.a4, role: "surgeon", person_id: "s4", email: "s4@example.org", display_name: null, follows: [] },
+  { id: DCV_Z.fa, role: "viewer", person_id: null, email: "fa@example.org", display_name: "Follower A", follows: ["s4"] },
+  { id: DCV_Z.fb, role: "coordinator", person_id: null, email: "fb@example.org", display_name: null, follows: ["s5", "s4"] },
+];
+acheck("P43 swap (3) the REAL daily-reminder handler at 17:00 Central on the eve of a swap day: TWO are reminded (on_call 2) - the primary, then the cover once, as the cover, whose subject reads 'the Silvis DAY COVER and BACKUP'; each e-mail says who backs up when; a follower of the cover gets one reminder, the cover's line and subject; the phones two tags, the cover's device his own words; the dry run composes the same two; the on-call log line names two", async () => {
+  const { env } = await zEnv();
+  const w = dcvZWorld({ day: Object.assign({}, DCS_SWAP), profiles: DCS_PROFILES });
+  const keys = await zDevices(w, [[DCV_Z.a4, "s-s4"], [DCV_Z.fa, "s-fa"]]);
+  const r = await zCall(zHandler(env, w, DCV_AT17), {});
+  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.deepStrictEqual([r.body.date_tomorrow, r.body.on_call, r.body.sent, r.body.failed], [DCV_MON, 2, 2, 0]);
+  assert.deepStrictEqual(r.body.results, [{ person_id: "s5", role: "primary", status: "sent" }, { person_id: "s4", role: "cover", status: "sent" }]);
+  assert.deepStrictEqual(w.mails, [
+    { to: "s5@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) you are Silvis PRIMARY" },
+    { to: "s4@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) you are the Silvis DAY COVER and BACKUP" },
+    { to: "fa@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Philip is the Silvis DAY COVER and BACKUP" },
+    { to: "fb@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Fierce is Silvis PRIMARY" },
+    { to: "fb@example.org", subject: "Call reminder - tomorrow (Monday, Dec 7) Dr. Philip is the Silvis DAY COVER and BACKUP" },
+  ], "the primary's e-mail, then the cover's - one for him - then the followers', one per followed surgeon");
+  const body = w.htmls.map((m) => dcvText(m.html));
+  assert.ok(body[0].includes("Hi Fierce , Tomorrow you are on Silvis PRIMARY call , 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you up 5p-7a."), "the primary's e-mail: " + body[0].slice(0, 300));
+  assert.ok(body[1].includes("Hi Philip , Tomorrow you are the Silvis DAY COVER , 7a-5p, and the BACKUP 5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p."), "the cover's e-mail: " + body[1].slice(0, 300));
+  assert.ok(w.htmls[1].html.includes("<strong style=\"color:#1a6fa8;\">Silvis DAY COVER</strong>") && w.htmls[1].html.includes("<strong style=\"color:#1a6fa8;\">BACKUP</strong>"), "both of his roles in the accent colour");
+  assert.ok(body[2].includes("Hi Follower A , Reminder: Dr. Philip is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p, and the backup 5p-7a - primary Fierce, who backs up 7a-5p.") && !/07:00 to 07:00 next day/.test(body[2]), "a follower of the cover: " + body[2].slice(0, 300));
+  assert.ok(body[3].includes("Reminder: Dr. Fierce is on primary call at Silvis tomorrow (Mon 12/7), 5p-7a, and backs up day cover Philip, 7a-5p - Philip backs up the rest."), "a follower of the primary: " + body[3].slice(0, 300));
+  assert.deepStrictEqual(r.body.followers.results, [{ follower: "faf0f0f0", surgeon: "s4", role: "cover", status: "sent" }, { follower: "fbf0f0f0", surgeon: "s5", role: "primary", status: "sent" }, { follower: "fbf0f0f0", surgeon: "s4", role: "cover", status: "sent" }]);
+  assert.deepStrictEqual(r.body.push.tags, ["silvis-reminder-20261207-primary", "silvis-reminder-20261207-cover"]);
+  assert.deepStrictEqual(r.body.push.results, [{ person_id: "s5", role: "primary", status: "skipped_no_device" }, { person_id: "s4", role: "cover", status: "sent" }]);
+  assert.deepStrictEqual(await zDecoded(w, keys, "s-s4"), [{ v: 1, title: "Silvis Call", body: "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p, and the backup 5p-7a - primary Fierce backs you up 7a-5p.", tag: "silvis-reminder-20261207-cover", tab: "myschedule" }], "the cover's phone: one notice");
+  assert.deepStrictEqual(await zDecoded(w, keys, "s-fa"), [{ v: 1, title: "Silvis Call (following Dr. Philip)", body: "Reminder: Dr. Philip is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p, and the backup 5p-7a - primary Fierce, who backs up 7a-5p", tag: "silvis-reminder-20261207-cover", tab: "myschedule" }], "his follower's phone: one notice");
+  p30NoSecrets(w, r, keys);
+  assert.ok(w.logs.some((l) => l === "[daily-reminder] tomorrow on-call: s5=primary, s4=cover"), "the on-call log line: " + w.logs.filter((l) => /on-call/.test(l)).join(" | "));
+  assert.ok(!/@example\.org/.test(r.text), "no address in the answer");
+  // the dry run: the same two composed, nothing sent
+  const w2 = dcvZWorld({ day: Object.assign({}, DCS_SWAP), profiles: DCS_PROFILES });
+  const r2 = await zCall(zHandler(env, w2, DCV_AT17), { dryRun: true });
+  assert.ok(r2.status === 200 && r2.body.on_call === 2 && w2.mails.length === 0 && w2.pushes.length === 0, "the dry run sends nothing: " + r2.text.slice(0, 200));
+  assert.deepStrictEqual(r2.body.results, [{ person_id: "s5", role: "primary", status: "dry_run_composed" }, { person_id: "s4", role: "cover", status: "dry_run_composed" }]);
+  assert.deepStrictEqual(r2.body.push.tags, ["silvis-reminder-20261207-primary", "silvis-reminder-20261207-cover"]);
+});
+acheck("P43 swap (4) the REAL office-notifications handler: a swap is named on its Day cover line in the app's own words - 'Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)' - when it is set at once (the cover set on the backup on file), begun by a change of backup (beside its Backup line), ended by a change of backup (the cover stays) and when its hours change; an unchanged swap is no change; the baseline stores d as before (a swap is a cover whose id is the day's b); the affected surgeons; a swap removed with a change of primary, set beside a change of backup, off the roster (dropped and logged); the words are helpers.js dayCoverSwapText's", async () => {
+  const run = async (days, baseDays, body) => { const w = onWorld({ days: dcvOnDays(days), baseline: dcvOnBase(baseDays), pickDays: true, htmls: [] }); const r = await onCall(w, body || { mode: "digest", dryRun: true }); return { w, r, html: r.body && r.body.sample ? r.body.sample.html : "" }; };
+  const B = (d, p, b) => ({ p: p || "s5", b: b === undefined ? "s4" : b, x: null, d });
+  const li = (role, from, to) => "<li>" + role + ": <span style=\"color:#a05010;\">" + from + "</span> &rarr; <span style=\"color:#1a8040;\">" + to + "</span></li>";
+  const SW = "Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)", PLAIN = "Philip 7a-5p (Fierce keeps 5p-7a)";
+  const set = await run([dcvCov("2026-12-07", "s4")], { "2026-12-07": B(undefined) });
+  assert.ok(set.html.includes(DCV_LI("no day cover", SW)) && !set.html.includes("<li>Backup:") && set.r.body.total_day_changes === 1, "set at once on the backup on file: " + set.r.text.slice(0, 240));
+  assert.deepStrictEqual(set.r.body.affected_surgeons, ["Philip", "Fierce"], "the cover and the primary who backs up his part");
+  const begun = await run([dcvCov("2026-12-07", "s4")], { "2026-12-07": B("s4|07:00|17:00", "s5", "s1") });
+  assert.ok(begun.html.includes(DCV_LI(PLAIN, SW) + li("Backup", "Khan", "Philip")) && begun.r.body.total_day_changes === 2, "begun by a change of backup - the Day cover line, then the Backup line: " + begun.html.slice(begun.html.indexOf("Mon Dec 7"), begun.html.indexOf("Mon Dec 7") + 600));
+  const ended = await run([dcvCov("2026-12-07", "s4", null, null, "s5", "s1")], { "2026-12-07": B("s4|07:00|17:00") });
+  assert.ok(ended.html.includes(DCV_LI(SW, PLAIN) + li("Backup", "Philip", "Khan")) && ended.r.body.total_day_changes === 2, "ended by a change of backup, the cover kept: " + ended.html.slice(ended.html.indexOf("Mon Dec 7"), ended.html.indexOf("Mon Dec 7") + 600));
+  const hrs = await run([dcvCov("2026-12-07", "s4", "08:00:00", "16:00:00")], { "2026-12-07": B("s4|07:00|17:00") });
+  assert.ok(hrs.html.includes(DCV_LI(SW, "Philip 8a-4p (Fierce keeps 7a-8a and 4p-7a; Fierce backs up 8a-4p, Philip the rest)")) && hrs.r.body.total_day_changes === 1, "its hours changed: " + hrs.r.text.slice(0, 240));
+  const same = await run([dcvCov("2026-12-07", "s4")], { "2026-12-07": B("s4|07:00|17:00") });
+  assert.strictEqual(same.r.body.message, "No changes since last digest", "an unchanged swap is no change");
+  const live = await run([dcvCov("2026-12-07", "s4")], { "2026-12-07": B(undefined) }, { mode: "digest" });
+  assert.ok(live.r.status === 200 && live.w.mails.length === 2 && live.w.states.length === 1, "the live digest mails and writes its baseline: " + live.r.text.slice(0, 200));
+  assert.deepStrictEqual(live.w.states[0].snapshot.days["2026-12-07"], { p: "s5", b: "s4", x: null, d: "s4|07:00|17:00" }, "the baseline: d as before - the swap is the cover whose id is the day's b");
+  // a covered day that is no swap reads its line as before (check (4) pins the rest)
+  const plain = await run([dcvCov("2026-12-07", "s3")], { "2026-12-07": B(undefined) });
+  assert.ok(plain.html.includes(DCV_LI("no day cover", "Acton 7a-5p (Fierce keeps 5p-7a)")) && !/backs up/.test(plain.html), "no swap: no swap words");
+  // review C (12/4 evening): who is affected; a swap removed with a change of primary, set at once beside a change of backup, off
+  // the roster; and the words are the app's own (helpers.js dayCoverSwapText)
+  assert.deepStrictEqual([begun.r.body.affected_surgeons, ended.r.body.affected_surgeons, hrs.r.body.affected_surgeons], [["Philip", "Fierce", "Khan"], ["Philip", "Fierce", "Khan"], ["Philip", "Fierce"]], "begun, ended, its hours changed");
+  const withP = await run([dcvCov("2026-12-07", null, null, null, "s2", "s4")], { "2026-12-07": B("s4|07:00|17:00") });
+  assert.ok(withP.html.includes(li("Primary", "Fierce", "Burchett") + DCV_LI(SW, "no day cover") + "</ul>") && withP.r.body.total_day_changes === 2, "removed with a change of primary - Primary and Day cover lines, no Backup line (the backup stays): " + withP.html.slice(withP.html.indexOf("Mon Dec 7"), withP.html.indexOf("Mon Dec 7") + 600));
+  const withB = await run([dcvCov("2026-12-07", "s4")], { "2026-12-07": B(undefined, "s5", "s1") });
+  assert.ok(withB.html.includes(DCV_LI("no day cover", SW) + li("Backup", "Khan", "Philip")) && withB.r.body.total_day_changes === 2, "set at once beside a change of backup: " + withB.html.slice(withB.html.indexOf("Mon Dec 7"), withB.html.indexOf("Mon Dec 7") + 600));
+  const off = await run([dcvCov("2026-12-07", "s99", null, null, "s5", "s99"), dcvCov("2026-12-08", "s3")], { "2026-12-07": B(undefined, "s5", "s99"), "2026-12-08": B(undefined) });
+  assert.ok(off.r.body.total_day_changes === 1 && off.r.body.excluded.day_changes_dropped === 1 && !/s99/.test(off.html) && off.html.includes(DCV_LI("no day cover", "Acton 7a-5p (Fierce keeps 5p-7a)")), "a swap off the roster is dropped and counted, never printed: " + off.r.text.slice(0, 240));
+  assert.ok(off.w.logs.includes("[digest] EXCLUDED dayCover change on 2026-12-07 with id outside the roster (old=null new=s99 keeps old=null new=s5)"), "its log line: " + off.w.logs.filter((l) => /EXCLUDED/.test(l)).join(" | "));
+  const appWords = H20.dayCoverSwapText({ primary: "s5", backup: "s4", dayCover: "s4", dayCoverStart: "07:00", dayCoverEnd: "17:00" }, dcvName);
+  assert.ok(appWords === "Fierce backs up 7a-5p, Philip the rest" && set.html.includes("; " + appWords + ")"), "the digest prints the app's own words: " + appWords);
+});
+// Check (6) of the swap: a covered week that is NO swap is answered, mailed, pushed, logged, stored and served byte for byte as
+// c44df28 - the second ship as reviewed on 12/4, before the swap - does it. Each hash is captured from c44df28's three files by
+// this same check with P43S_CAPTURE=<a folder holding them as <slug>/index.ts> (their sha256 is checked first).
+const SHIP2_REVIEWED_SHA256 = {
+  "calendar-sync": "bb8dfff9c7eb8ff000b4ef26174f87185cde373225dd491f661667039d17af79",
+  "daily-reminder": "f937709771e3942c89e05277242f6b46e0ca86300622cca9dd80e3a372c65bf8",
+  "office-notifications": "7f5051cd18a771eb9af02eb13e356e0139dea9547de1843d59148a1c555beae1",
+};
+const DCS_SAME = {
+  reminder: {
+    "covered, live at 17:00 with phones": "78142b2c79595548",
+    "covered, dry at 17:00": "d1c98f84e786a52a",
+    "covered at other hours, no backup": "9eb875ea1f11a706",
+    "covered, at 20:00": "a3c534f72334494d",
+  },
+  digest: {
+    "covers set, dry": "a76ed5a2c649cb85",
+    "covers set, live": "0f956bad891e7681",
+    "a cover changed and one removed with its primary": "2f7d3e364860db85",
+    "the rebaseline": "4398f15103b81558",
+  },
+  calendar: {
+    "the group": "63d4521919b66f3e",
+    "?surgeon=BDA": "0611f967eb4b6ca6",
+    "?surgeon=AFP": "d5cdfd6f94c68871",
+    "?surgeon=NF": "8644b648b2b883f4",
+    "?surgeon=SRK": "dd64c25d4c201d18",
+    "?surgeon=FAK": "2adc54b4590e7fa1",
+    "?timed=1": "ae44bfe93116393a",
+    "?surgeon=BDA&timed=1": "1884ea6938149458",
+  },
+};
+acheck("P43 swap (6) a covered week that is NO swap is answered, mailed, pushed, logged, stored and served byte for byte as c44df28 - the second ship reviewed on 12/4, before the swap - does it (each hash captured from c44df28's three files by this same check, P43S_CAPTURE): the reminder live and dry, at other hours without a backup, at another hour; the digest of covers set (dry and live), of a cover changed and one removed with its primary, the rebaseline; the calendar for the group, the covers (one of them a one-day cover), the backup, the primary, a surgeon with a plain backup day and the timed forms", async () => {
+  const crypto = require("crypto");
+  const h16 = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
+  const CAP = process.env.P43S_CAPTURE || "";
+  const saved = { z: Z_JS, on: onJsCache.v8, cs: CS_JS };
+  const got = { reminder: {}, digest: {}, calendar: {} };
+  try {
+    if (CAP) {
+      const { stripTypeScriptTypes } = require("node:module");
+      const src = {};
+      for (const slug of Object.keys(SHIP2_REVIEWED_SHA256)) {
+        const buf = fs.readFileSync(path.join(CAP, slug, "index.ts"));
+        assert.strictEqual(crypto.createHash("sha256").update(buf).digest("hex"), SHIP2_REVIEWED_SHA256[slug], "P43S_CAPTURE: " + slug + "/index.ts is not c44df28's");
+        src[slug] = buf.toString("utf8");
+      }
+      const imp = /^import \{ serve \} from "https:\/\/deno\.land\/std@[0-9.]+\/http\/server\.ts";$/m;
+      Z_JS = stripTypeScriptTypes(src["daily-reminder"].replace(imp, ""));
+      onJsCache.v8 = stripTypeScriptTypes(src["office-notifications"].replace(imp, ""));
+      CS_JS = stripTypeScriptTypes(src["calendar-sync"]);
+    }
+    // the reminder - tomorrow is Mon 12/7: Fierce primary, Acton the day cover 7a-5p, Philip backup
+    {
+      const { env } = await zEnv();
+      const PHONES = [[DCV_Z.a3, "q-s3"], [DCV_Z.a4, "q-s4"], [DCV_Z.fa, "q-fa"], [DCV_Z.fb, "q-fb"]];
+      const runs = [
+        ["covered, live at 17:00 with phones", {}, DCV_AT17, {}, PHONES],
+        ["covered, dry at 17:00", {}, DCV_AT17, { dryRun: true }, null],
+        ["covered at other hours, no backup", { day: Object.assign({}, DCV_FRI_ROW, { day: DCV_MON, backup_id: null }) }, DCV_AT17, {}, null],
+        ["covered, at 20:00", {}, "2026-12-07T02:00:00Z", {}, null],
+      ];
+      for (const [label, over, at, body, phones] of runs) {
+        const w = dcvZWorld(over);
+        const keys = phones ? await zDevices(w, phones) : {};
+        const r = await zCall(zHandler(env, w, at), body);
+        const notices = [];
+        for (const p of w.pushes) notices.push({ to: p.endpoint, notice: JSON.parse(Buffer.from((await p30Decrypt(p.body, keys[p.endpoint])).plain.slice(0, -1)).toString("utf8")) });
+        notices.sort((a, b) => (a.to + a.notice.tag < b.to + b.notice.tag ? -1 : 1));
+        const devices = w.subs.map((s) => { const c = Object.assign({}, s); delete c.p256dh; delete c.auth; return c; });
+        const byText = (a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
+        const patches = w.patches.map((p) => ({ ids: p.ids.slice().sort(), body: p.body })).sort(byText), deletes = w.deletes.map((l) => l.slice().sort()).sort(byText);
+        if (label === "covered, live at 17:00 with phones") assert.ok(r.status === 200 && r.body.on_call === 3 && w.mails.length >= 3 && notices.length >= 3, "the covered world reminds three and pushes: " + r.text.slice(0, 160));
+        got.reminder[label] = h16({ status: r.status, text: r.text, mails: w.mails, htmls: w.htmls, notices, patches, deletes, devices, logs: w.logs.slice().sort() });
+      }
+    }
+    // the digest - today (Central) is Mon 11/30; covers set against a baseline v8 wrote, a cover changed and one removed
+    {
+      const covers = [dcvCov("2026-12-07", "s3"), dcvCov("2026-12-08", "s3"), dcvCov("2026-12-11", "s6", "08:00:00", "16:00:00")];
+      const base0 = dcvOnBase({ "2026-12-07": { p: "s5", b: "s4", x: null }, "2026-12-08": { p: "s5", b: "s4", x: null }, "2026-12-11": { p: "s5", b: "s4", x: null } });
+      const base1 = dcvOnBase({ "2026-12-07": { p: "s5", b: "s4", x: null, d: "s3|07:00|17:00" }, "2026-12-08": { p: "s5", b: "s4", x: null, d: "s3|07:00|17:00" } });
+      const runs = [
+        ["covers set, dry", covers, base0, { mode: "digest", dryRun: true }],
+        ["covers set, live", covers, base0, { mode: "digest" }],
+        ["a cover changed and one removed with its primary", [dcvCov("2026-12-07", "s6"), dcvCov("2026-12-08", null, null, null, "s2", "s1")], base1, { mode: "digest" }],
+        ["the rebaseline", covers, base0, { mode: "rebaseline" }],
+      ];
+      for (const [label, days, base, body] of runs) {
+        const w = onWorld({ days: dcvOnDays(days.map((d) => Object.assign({}, d))), baseline: JSON.parse(JSON.stringify(base)), pickDays: true, htmls: [] });
+        const r = await onCall(w, body);
+        if (label === "covers set, live") assert.ok(r.status === 200 && w.mails.length === 2 && w.states.length === 1 && /Day cover: /.test(w.htmls.map((m) => m.html).join("")), "the covers are mailed: " + r.text.slice(0, 160));
+        got.digest[label] = h16({ status: r.status, text: r.text, mails: w.mails, htmls: w.htmls, states: w.states, logs: w.logs });
+      }
+    }
+    // the calendar - the covered week of check (2); the clock is fixed, so DTSTAMP is too
+    {
+      let all = "";
+      for (const q of ["", "?surgeon=BDA", "?surgeon=AFP", "?surgeon=NF", "?surgeon=SRK", "?surgeon=FAK", "?timed=1", "?surgeon=BDA&timed=1"]) {
+        const r = await csGet({ days: DCV_WEEK.map((d) => Object.assign({}, d)), calls: [] }, q, "2026-12-04T18:00:00Z");
+        assert.ok(r.status === 200 && /BEGIN:VEVENT/.test(r.text), "served: " + (q || "the group"));
+        all += r.text;
+        got.calendar[q || "the group"] = h16({ status: r.status, type: r.type, text: r.text, logs: r.logs });
+      }
+      assert.ok(/Day cover/.test(all) && !/backs up/.test(all), "the covered week carries covers and no swap words");
+    }
+  } finally { Z_JS = saved.z; onJsCache.v8 = saved.on; CS_JS = saved.cs; }
+  if (CAP) { console.log("P43S_CAPTURE " + JSON.stringify(got)); return; }
+  assert.deepStrictEqual(got, DCS_SAME, "a covered week that is no swap: the version on this branch differs from c44df28's (each hash captured from c44df28's source)");
+});
+// the docs say what check (6) of the swap holds, and on how many schedules - the number is the check's own
+check("P43 swap (6) the docs: edge-functions/README.md section 3 (the record) and the build guide's 28.7 say that a covered week that is no swap is held to hashes of c44df28's output, byte for byte, by check \"P43 swap (6)\", on its 16 schedules", () => {
+  const n = Object.values(DCS_SAME).reduce((k, g) => k + Object.keys(g).length, 0);
+  assert.strictEqual(n, 16, "check (6) of the swap runs 16 schedules - the docs say 16");
+  assert.ok(!/__HASH__/.test(JSON.stringify(DCS_SAME)), "every hash is filled");
+  const flat = (s) => s.replace(/\s+/g, " ");
+  const guide = flat(fs.readFileSync(path.join(ROOT, "docs/SILVIS-BUILD-GUIDE.md"), "utf8"));
+  const g7 = guide.slice(guide.indexOf("### 28.7 The second ship: the calendars, the reminder and the digest (12/4)"), guide.indexOf("## 29. The day cover swap and the cover's pay (Faraz 12/4; Prompt 44)"));
+  assert.ok(g7.includes("A covered day that is no swap is untouched by it: \"P43 swap (6)\" holds a covered week that is no swap, on " + n + " schedules, to hashes of what the version reviewed on 12/4 (`c44df28`) gives, byte for byte."), "28.7 names the check");
+  const rd = flat(readme);
+  const at = rd.indexOf("### " + DCV_TITLE);
+  assert.ok(at > 0 && rd.slice(at).includes("`test/edge-functions.test.js`'s check \"P43 swap (6)\" holds a covered week that is no swap, on " + n + " schedules, to hashes of what the version reviewed on 12/4 (`c44df28`, before the swap) gives - every answer, e-mail, phone notice, log line, baseline and calendar (`P43S_CAPTURE=<a folder with its three files>` captures them again)."), "the README record names the check");
+});
+/* P43-SWAP-SECTION-END */
 
 (async () => {
   for (const [name, fn] of ASYNC) {

@@ -1842,7 +1842,8 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     B lines and names the swap in its hover text only. **confirm** (g) **Vacations** are unchanged: a vacation over a
     swap day is refused for both - the cover as the day's backup. **confirm** (h) **Not yet - the second ship of 12/3:**
     the calendar file and the subscribed calendars, the morning reminder and the weekly office digest read a swap day as
-    the primary's whole day and the backup's whole day, and name neither the cover nor the swap. **confirm** (i) **The
+    the primary's whole day and the backup's whole day, and name neither the cover nor the swap - until
+    the second ship is out (item 35; its readings (k)-(m) name the swap). **confirm** (i) **The
     "My call - Silvis + Davenport" card** moves half of a covered primary day to the cover as before; it does not split a
     swap day's backup day (the backup of record keeps it whole there), so on such a day the card and Totals differ by half
     a backup day for each. **confirm** (j) **Older builds:** a page still on a build before this one reads a swap day as a
@@ -1857,3 +1858,65 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     was raised: Claude Code's raise was refused by its session's permission check, so it is still Faraz's step, and until it
     is done no page of his on an older build may write 12/7 or 12/8 (`docs/SCHEMA-REVIEW.md` "2026-12-04 - the day cover swap
     (revision ae)").*
+35. **The day cover in the calendars, the reminder and the digest (Faraz 12/3, Prompt 43 part D - the second ship) — built 12/4,
+    built again 12/4 evening on top of item 34 (the swap); live with its push and its deploy; readings taken, confirm.** Faraz 12/3
+    (the prompt's part D): the cover gets
+    "Silvis Day cover 7a-5p" events and the primary's description names the split; the cover gets tomorrow's
+    reminder and the primary's says the split; the digest's day changes carry D lines. Faraz, 12/4 evening: teach it the swap
+    (item 34) before main. Until this ship a covered
+    day reads as the primary's whole day in the calendar file, the subscribed calendars, the morning reminder and
+    the weekly office digest (item 33 j), and a swap day as the primary's whole day and the backup's whole day (item
+    34 h). What was built (build guide 28.7; `edge-functions/README.md` section 3,
+    "2026-12-04 - the day cover in the calendars, the reminder and the digest"): the app's calendar file and three
+    functions - `calendar-sync`, `daily-reminder`, `office-notifications` - read a row's cover through one shared
+    reading, and a schedule without a cover is written exactly as before (a calendar run that holds a covered day
+    is drawn anew). **Not live until** the calendar file goes
+    out with a push to main and Faraz runs the functions' deploy script. Readings taken, each data or one
+    function to change: (a) **The cover's calendar event is an all-day bar with the hours in its title,** like
+    every other event of the feed since 9/25 - "Silvis Day cover 7a-5p", one bar per run of days he covers with
+    the same hours - not a block drawn from 7 to 5 on the day. The hours stand in the title and in the first line
+    of the description; the feed's `?timed=1` form draws the block. **confirm** (b) **The group calendar names
+    the cover in the title** - "P Fierce · D Acton 7a-5p · B Philip" - and a bar ends where the cover or his hours
+    change, so the office sees who has the day part without opening the event. **confirm** (c) **The primary's
+    own event keeps its title** ("Silvis Primary", one bar for his run): the split is in the description, day by
+    day - "Day cover: 12/7-12/9 Acton 7a-5p (Fierce keeps 5p-7a), 12/10 none". **confirm** (d) **The backup reads
+    the cover too,** in his calendar's description and in his reminder - he backs up whoever has the hour.
+    **confirm** (e) **The cover is reminded like a holder:** the evening before, at his own reminder hour, on the
+    same two switches as his call reminders (e-mail, phone) - there is no separate switch for cover reminders -
+    and anyone who follows him gets the cover's reminder; a follower of two of the day's three gets one for each,
+    as a follower of the primary and the backup does today. His e-mail goes after the two holders', whose go as
+    today: the hourly run sends them one after another without a pause, so if the e-mail service refuses a burst
+    (12/1) the cover's is the first of the three at risk (the followers' come after it); the other order would
+    protect him - he works the day - and put the backup's at risk instead (one line to change; the pending fix
+    for the refusals would end it). **confirm** (f) **The reminder's words** give each
+    one's hours in the app's short form: "Tomorrow you are on Silvis PRIMARY call, 5p-7a; the day cover is Acton
+    (7a-5p) and the backup is Philip." On a covered day the primary's reminder no longer says "07:00 to 07:00";
+    the backup's still does (his shift is whole). **confirm** (g) **The digest** reports a cover set, changed or
+    removed on a line of its own, "Day cover: no day cover → Acton 7a-5p (Fierce keeps 5p-7a)" - a cover set
+    again, the same, beside a new primary has its line too, so the office reads who keeps the night - and the first
+    digest after the deploy lists every cover that stands then, from that day on - once, including covers set
+    before the deploy and covers a publish notice sent before it announced. **confirm** (h) **Two wordings reach the office:** the publish notice says "Acton 7a-5p
+    (day cover), then Fierce" (ship 1; under its Primary line, because the function as deployed prints primary
+    and backup items only) and the digest says "(Fierce keeps 5p-7a)". Either could be made the other's. For a swap only the digest
+    names who backs up the day part (m).
+    **confirm** (i) **In the timed form the primary's event stays 07:00 to 07:00** - the shift is his - with the
+    Day cover line in its description; only the cover's event carries his hours. **confirm** (j) **Left as they
+    are:** the daily East refresh counts the published days its person holds inside a new East vacation range
+    (primary and backup) for one warning and does not count a day he only covers - the app's own warning lists
+    it; and the Davenport app's copy of the Silvis schedule holds the primary and the backup only, so a Silvis day
+    the East-code surgeon covers is not seen there (item 33 k). Each would be a change of its own. **confirm** (k) **A
+    swap day in the calendars** (item 34 - the cover is also the backup): every event keeps its title and times - the
+    cover keeps both of his bars, the day cover's and the backup's (Mine shows one row, "Day cover 7a-5p + backup") - and
+    every description's Backup line says who backs up the day part, "Backup: Philip (Fierce backs up 7a-5p)" (the week
+    rows' words); the group title names the backup of record ("P Fierce · D Philip 7a-5p · B Philip"). In the timed form (`?timed=1`) the cover's two events overlap - the day cover's hours and the
+    backup's 07:00 to 07:00 - and the primary's 07:00 to 07:00 event runs over the hours the primary backs up. **confirm**
+    (l) **A swap day's reminders:** two people, not three - the primary, then the cover ONCE, as the cover: "Tomorrow
+    you are the Silvis DAY COVER, 7a-5p, and the BACKUP 5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p."
+    (subject "... you are the Silvis DAY COVER and BACKUP", one phone notice, his followers one each) and "Tomorrow you
+    are on Silvis PRIMARY call, 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you
+    up 5p-7a." **confirm** (m) **A swap in the digest:** the Day cover line names it - "Philip 7a-5p (Fierce keeps
+    5p-7a; Fierce backs up 7a-5p, Philip the rest)", the app's own words - and a swap that begins or ends with a change
+    of backup prints that line too, beside its Backup line, so the office reads who backs up the day part. Once this ship
+    is deployed, a swap a publish notice already announced is not reported again: the notice prints the cover and
+    the backup without the swap's words (item 34 j), and the baseline it writes holds the swap; a notice sent before
+    the deploy writes v8's baseline, so the first digest lists the swap once more (as (g) says for covers). **confirm**

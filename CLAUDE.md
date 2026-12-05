@@ -309,3 +309,17 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   stays Faraz's. His own step, not done yet: raise `min_version` to 2026.12.04b and reload the app on his other devices - until
   then no page of his on an older build may write 12/7 or 12/8 (an older build reads a swap day as uncovered, and its writes of that
   day outside the day editor remove the cover). Readings to confirm: §8 item 34.
+  Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch
+  `p43-ship2` (pushed 12/4 evening, CI green) and built again that evening on top of Prompt 44, with the swap, on branch
+  `p43-ship2-swap` (Faraz's go) - nothing of it on main or deployed. The app's calendar file (`helpers.js` `buildICSEvents`) reads the cover through
+  `helpers.dayCoverOf`, and three functions through one shared plain-JS block, `@dayCover`, pinned to it: `calendar-sync` v9 (the cover's own
+  "Silvis Day cover 7a-5p" events, the group title's D part, a "Day cover: ..." line in each description), `daily-reminder` v13 (the
+  cover is reminded like a holder - his own hour, his own switches, his followers - and every reminder of a covered day says who has
+  which hours) and `office-notifications` v9 (the digest's Day cover lines; the baseline keeps the cover and stays version 2). A
+  schedule without a cover is read, written and worded as before. On a swap day (Prompt 44 - the cover is also the backup) the
+  calendars' Backup line says who backs up the day part, the cover is reminded once for both parts, and the digest's Day cover line
+  names the swap. Revision ae is applied and the week's two swaps (12/7, 12/8) stand: until these versions are deployed, the
+  calendars, the reminder and the digest read those days as plain primary and backup days. The three name the cover columns in their reads, so they go out only after
+  the database part (done) and come back out before it ever would. Faraz's own steps: the go for main (the calendar file - a new
+  app version) and `deploy-day-cover-functions-r2.sh` for the three functions (the 12/4 kit without `-r2` is superseded), then its proof (`edge-functions/README.md` §3,
+  "2026-12-04 - the day cover in the calendars, the reminder and the digest"; build guide §28.7). Readings to confirm: §8 item 35.

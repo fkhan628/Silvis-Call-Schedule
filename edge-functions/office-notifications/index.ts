@@ -66,7 +66,8 @@
 // are UPSERTs, so a missing row can never turn into a silent 0-row PATCH.
 // Baseline shape: { v: 2, days: { "YYYY-MM-DD": { p, b, x } }, vacations:
 // { person_id: [[start, end], ...] }, vacSource: "time_off", window: { from,
-// to }, captured_at }   (p = primary_id, b = backup_id, x = external_cover)
+// to }, captured_at }   (p = primary_id, b = backup_id, x = external_cover;
+// since v9 a day with a day cover also carries d = "<id>|<HH:MM>|<HH:MM>")
 //
 // AUTH (tightened vs Davenport, which accepted any caller behind the gateway):
 //   - x-cron-secret equal to CRON_SECRET  -> modes digest, rebaseline (pg_cron)
@@ -91,13 +92,33 @@
 // PostgREST answers 401 PGRST303 ("JWT issued at future" - the platform's token race) - the @restRetry block
 // above rest(); every other answer as before.
 //
-// THE BODY FAILS CLOSED (2026-11-28; v8 on base v7 - prepared, NOT deployed; edge-functions/README.md section 3
+// THE BODY FAILS CLOSED (2026-11-28; v8 - deployed 2026-11-28 17:54:16 UTC by Faraz; edge-functions/README.md section 3
 // "2026-11-28 - the body fails closed"): the body is read as TEXT (officeBody, above the handler - the rule of
 // east-feed-refresh's refreshBody and daily-reminder's reminderBody). A request is a JSON object with a string mode and
 // that mode's keys only; anything else is a 400 before any read of the schedule, the baseline or the contacts and before
 // any send. v7 read a body it could not parse as {} - a curl.exe -d body from Windows PowerShell 5.1 arrives without its
 // inner quotes - and {} (or a mode that is not a string) as mode digest: the LIVE digest e-mail to every office contact.
 // The weekly cron's {"mode":"digest"} and the app's publish and digest bodies pass.
+//
+// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions/README.md
+// section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"): the digest reports a day cover set,
+// changed (who or when) or removed since the last notice, on a line of its own between the day's Primary and Backup lines -
+// "Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)" - and a cover set again, the same, beside a new primary
+// (the database clears a cover with its primary), so the office reads who keeps the night. A SWAP (Prompt 44, revision ae - the
+// cover is also the day's backup; the two trade places for the day part) is named on that line - "Philip 7a-5p (Fierce keeps
+// 5p-7a; Fierce backs up 7a-5p, Philip the rest)" - and a swap that begins or ends with a change of backup prints the line too
+// (beside the Backup line); the baseline needs nothing new: a swap is a cover whose id is the day's b. The current schedule's read
+// names the three cover columns (schedule_days.day_cover_id / day_cover_start / day_cover_end, revision ad), each row read
+// through the plain-JS '@dayCover' block (byte-identical in calendar-sync and daily-reminder; pinned to helpers.js
+// dayCoverOf by test/edge-functions.test.js),
+// and the baseline keeps a covered day's cover as d ("s3|07:00|17:00") beside p, b and x. A day without a cover is stored and
+// compared exactly as in v8, and a baseline v8 wrote stays usable: its days read as "no cover", so the first v9 digest
+// reports the covers that stand then (from today on) and nothing else differs - even a cover a publish notice sent before the
+// deploy announced. The baseline a publish or a rebaseline writes carries the covers too, so a cover a later publish notice
+// lists is not reported again. The publish mode's own list is
+// unchanged - the app sends a cover change as an item this function already prints (helpers.js officePublishChange). The
+// read names the three columns, so this version needs revision ad in the database (applied 2026-12-04): without them the
+// read is a 400 and the run answers 502 with the baseline untouched - never a digest that silently leaves the covers out.
 //
 // Deploy: supabase functions deploy office-notifications --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt
 
@@ -303,6 +324,64 @@ async function cronSecretMatches(given, expected) {
   return bytesEqualConstantTime(g, e);
 }
 // @cronSecret-mirror-end
+
+// ---------------------------------------------------------------------------
+// The day cover (Prompt 43, the second ship - 12/4): how a schedule_days row's three cover columns are read. Plain
+// JavaScript between the markers, byte-identical in calendar-sync (inside its '@icsCore'), daily-reminder and
+// office-notifications (here): test/edge-functions.test.js extracts the three copies, checks they match, evaluates the
+// block and pins it to the app's own reading - dcOfRow(row) answers what helpers.js dayCoverOf(dayRowToAssignment(row))
+// answers, dcIsSwap what dayCoverIsSwap does, dcHours what dayCoverHoursLabel does, dcKeeps what dayCoverPrimaryHours
+// does. A cover stands only beside a ROSTER primary and is never the day's primary - anything else reads as no cover;
+// since Prompt 44 it may be the day's backup, the swap (dcIsSwap); a time that cannot be
+// read is the default's, and two times that are not a day part (07:00 or later, ending after it starts) read as the
+// default 07:00 - 17:00. The database's own checks (revision ad) refuse every such row, so this is a backstop.
+// ---------------------------------------------------------------------------
+// @dayCover-mirror-start
+const DC_DEFAULT_START = "07:00";
+const DC_DEFAULT_END = "17:00";
+const DC_SHIFT_START_MIN = 420;
+// "07:00" and the database's "07:00:00" -> "07:00"; anything else -> null
+function dcClock(v) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(typeof v === "string" ? v.trim() : "");
+  return m ? m[1] + ":" + m[2] : null;
+}
+function dcMinutes(v) {
+  const c = dcClock(v);
+  return c ? Number(c.slice(0, 2)) * 60 + Number(c.slice(3)) : null;
+}
+// 420 -> "7a", 1020 -> "5p", 810 -> "1:30p", 0 -> "12a"
+function dcHourLabel(min) {
+  const m = ((Math.floor(Number(min) || 0) % 1440) + 1440) % 1440, h = Math.floor(m / 60), mm = m % 60;
+  return (h % 12 === 0 ? 12 : h % 12) + (mm ? ":" + String(mm).padStart(2, "0") : "") + (h < 12 ? "a" : "p");
+}
+// row: { primary_id, backup_id, day_cover_id, day_cover_start, day_cover_end } -> { id, start, end } ("HH:MM") or null
+function dcOfRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const id = typeof row.day_cover_id === "string" && row.day_cover_id ? row.day_cover_id : null;
+  if (!id || typeof row.primary_id !== "string" || !row.primary_id || id === row.primary_id) return null;
+  const s = dcClock(row.day_cover_start) || DC_DEFAULT_START, e = dcClock(row.day_cover_end) || DC_DEFAULT_END;
+  const ok = dcMinutes(s) >= DC_SHIFT_START_MIN && dcMinutes(e) > dcMinutes(s);
+  return { id: id, start: ok ? s : DC_DEFAULT_START, end: ok ? e : DC_DEFAULT_END };
+}
+// the swap (Prompt 44): the day's cover is also its backup - the two trade places for the day part (inside the cover's
+// hours the primary backs the cover up, the rest of the shift the cover backs the primary up)
+function dcIsSwap(row) {
+  const c = dcOfRow(row);
+  return !!c && row.backup_id === c.id;
+}
+// "7a-5p" (a plain hyphen); "" when either time cannot be read
+function dcHours(start, end) {
+  const s = dcMinutes(start), e = dcMinutes(end);
+  return s === null || e === null ? "" : dcHourLabel(s) + "-" + dcHourLabel(e);
+}
+// what the primary keeps of the 07:00 -> 07:00 shift: "5p-7a"; "7a-9a and 5p-7a" when the cover starts after the handoff
+function dcKeeps(start, end) {
+  const s = dcMinutes(start), e = dcMinutes(end);
+  if (s === null || e === null || s < DC_SHIFT_START_MIN || e <= s) return "";
+  const night = dcHourLabel(e) + "-" + dcHourLabel(DC_SHIFT_START_MIN);
+  return s > DC_SHIFT_START_MIN ? dcHourLabel(DC_SHIFT_START_MIN) + "-" + dcHourLabel(s) + " and " + night : night;
+}
+// @dayCover-mirror-end
 
 // ---------------------------------------------------------------------------
 // East (Davenport) calendar derivation - Item D, 2026-09-24. Plain JavaScript
@@ -643,7 +722,11 @@ async function authorize(req: Request): Promise<Caller | null> {
 // ---------------------------------------------------------------------------
 // Baseline / current state
 // ---------------------------------------------------------------------------
-interface DaySnap { p: string | null; b: string | null; x: string | null }
+// d (v9, the day cover): "s3|07:00|17:00" - who covers the day part and when (dcOfRow's answer as one comparable value).
+// The key is there ONLY on a day with a cover: a day without one is { p, b, x } exactly as v8 wrote it, and a baseline v8
+// wrote reads as "no cover anywhere" - so the first digest after the deploy lists the covers that stand then. The version
+// stays 2 (no code reads it); a baseline either version wrote is read by the other.
+interface DaySnap { p: string | null; b: string | null; x: string | null; d?: string | null }
 interface Snapshot {
   v: number;
   days: Record<string, DaySnap>;
@@ -656,14 +739,18 @@ interface Snapshot {
 async function buildCurrent(today: string): Promise<Snapshot> {
   const from = today;
   const to = addDays(today, WINDOW_DAYS);
+  // v9: the three day-cover columns ride in the same read (revision ad). A database without them answers 400, which
+  // rest() throws - a 502 from the handler, never a digest (or a baseline) that silently leaves the covers out.
   const [dayRows, toRows] = await Promise.all([
-    rest(`schedule_days?select=day,primary_id,backup_id,external_cover&day=gte.${from}&day=lte.${to}&order=day.asc`),
+    rest(`schedule_days?select=day,primary_id,backup_id,external_cover,day_cover_id,day_cover_start,day_cover_end&day=gte.${from}&day=lte.${to}&order=day.asc`),
     rest(`time_off?select=person_id,start_date,end_date&end_date=gte.${from}&order=start_date.asc`),
   ]);
   const days: Record<string, DaySnap> = {};
   for (const r of (Array.isArray(dayRows) ? dayRows : [])) {
     const day = String(r.day).slice(0, 10);
     days[day] = { p: r.primary_id || null, b: r.backup_id || null, x: r.external_cover || null };
+    const c = dcOfRow(r);
+    if (c) days[day].d = c.id + "|" + c.start + "|" + c.end;
   }
   const vacations: Record<string, [string, string][]> = {};
   for (const r of (Array.isArray(toRows) ? toRows : [])) {
@@ -703,9 +790,21 @@ async function writeState(fields: Record<string, unknown>): Promise<boolean> {
 // ---------------------------------------------------------------------------
 // Diff: current vs baseline, keyed by day + role
 // ---------------------------------------------------------------------------
-type Role = "primary" | "backup";
-interface DayChange { day: string; role: Role; oldId: string | null; newId: string | null; oldExt: string | null; newExt: string | null }
+// "dayCover" (v9): the day's cover was set, changed (who or when) or removed since the baseline. oldId / newId are the
+// two covers; cover carries each side's hours ("7a-5p"), what that side's primary keeps ("5p-7a") and who he is.
+type Role = "primary" | "dayCover" | "backup";
+// swap: true on a SWAP side only (Prompt 44 - the cover is also that side's backup)
+interface CoverSide { hours: string; keeps: string; primaryId: string | null; swap?: boolean }
+interface DayChange { day: string; role: Role; oldId: string | null; newId: string | null; oldExt: string | null; newExt: string | null; cover?: { old: CoverSide | null; now: CoverSide | null } }
 interface VacationChange { personId: string; type: "added" | "removed"; range: [string, string] }
+
+// A snapshot day's cover (DaySnap.d, "s3|07:00|17:00") read back: { id, start, end } - or null for a day without one, a
+// baseline written before v9, or a value that is not that shape (never guessed at).
+function snapCover(d: unknown): { id: string; start: string; end: string } | null {
+  if (typeof d !== "string") return null;
+  const m = /^([^|]+)\|(\d{2}:\d{2})\|(\d{2}:\d{2})$/.exec(d);
+  return m && dcHours(m[2], m[3]) ? { id: m[1], start: m[2], end: m[3] } : null;
+}
 
 function diffSnapshots(current: Snapshot, baseline: any, roster: Roster) {
   const { from, to } = current.window;
@@ -718,27 +817,44 @@ function diffSnapshots(current: Snapshot, baseline: any, roster: Roster) {
   // Positive roster filter (Davenport ROSTER RULE): a slot id that does not
   // resolve in the roster is corrupt/stale data - excluded and error-logged,
   // never rendered as a raw database id in somebody's inbox.
+  // v9: a day cover change also names the primary who keeps the rest of the shift on each side that has a cover - his
+  // id is held to the same rule (and he is among the affected: his hours changed).
   const ok = (id: string | null) => !id || roster.ids.has(id);
   const push = (c: DayChange) => {
-    if (ok(c.oldId) && ok(c.newId)) {
+    const kept = [c.cover && c.cover.old ? c.cover.old.primaryId : null, c.cover && c.cover.now ? c.cover.now.primaryId : null];
+    if (ok(c.oldId) && ok(c.newId) && ok(kept[0]) && ok(kept[1])) {
       if (c.oldId) affected.add(c.oldId);
       if (c.newId) affected.add(c.newId);
+      for (const id of kept) if (id) affected.add(id);
       dayChanges.push(c);
     } else {
       dayChangesDropped++;
-      console.error(`[digest] EXCLUDED ${c.role} change on ${c.day} with id outside the roster (old=${c.oldId} new=${c.newId})`);
+      console.error(`[digest] EXCLUDED ${c.role} change on ${c.day} with id outside the roster (old=${c.oldId} new=${c.newId}${c.role === "dayCover" ? ` keeps old=${kept[0]} new=${kept[1]}` : ""})`);
     }
   };
 
   const baseDays: Record<string, DaySnap> = (baseline?.days && typeof baseline.days === "object") ? baseline.days : {};
   const allDays = new Set([...Object.keys(current.days), ...Object.keys(baseDays)]);
   const EMPTY: DaySnap = { p: null, b: null, x: null };
+  // the swap (Prompt 44): the side's cover is also its backup - the two trade places for the day part
+  const swapOf = (cv: { id: string } | null, snap: DaySnap): boolean => !!cv && (snap.b || null) === cv.id;
+  const side = (cv: { id: string; start: string; end: string } | null, snap: DaySnap): CoverSide | null =>
+    cv ? Object.assign({ hours: dcHours(cv.start, cv.end), keeps: dcKeeps(cv.start, cv.end), primaryId: snap.p || null }, swapOf(cv, snap) ? { swap: true } : {}) : null;
   for (const day of Array.from(allDays).sort()) {
     if (day < from || day > to) continue; // rolled out of (or not yet in) the window
     const c = current.days[day] || EMPTY;
     const s = baseDays[day] || EMPTY;
     if ((c.p || null) !== (s.p || null) || (c.x || null) !== (s.x || null)) {
       push({ day, role: "primary", oldId: s.p || null, newId: c.p || null, oldExt: s.x || null, newExt: c.x || null });
+    }
+    // v9: the day cover, between the primary and the backup (the app's order - P, D, B). Compared on who AND when - and, on
+    // a day with a cover on either side, on the primary who keeps the rest: a cover set again, the same, beside a new primary
+    // (the database clears a cover with its primary) prints its line too, so the office reads who keeps the night now. And on
+    // the swap (Prompt 44): a swap that begins or ends - a cover set as the backup, or a backup changed to or from the cover -
+    // prints the line too, so the office reads who backs up the day part.
+    const cc = snapCover(c.d), sc = snapCover(s.d);
+    if ((cc ? cc.id + "|" + cc.start + "|" + cc.end + "|" + (c.p || "") + (swapOf(cc, c) ? "|swap" : "") : "") !== (sc ? sc.id + "|" + sc.start + "|" + sc.end + "|" + (s.p || "") + (swapOf(sc, s) ? "|swap" : "") : "")) {
+      push({ day, role: "dayCover", oldId: sc ? sc.id : null, newId: cc ? cc.id : null, oldExt: null, newExt: null, cover: { old: side(sc, s), now: side(cc, c) } });
     }
     if ((c.b || null) !== (s.b || null)) {
       push({ day, role: "backup", oldId: s.b || null, newId: c.b || null, oldExt: null, newExt: null });
@@ -804,10 +920,21 @@ function renderDayChangesHtml(changes: DayChange[], roster: Roster): string {
   const shown = days.slice(0, MAX_RENDERED_DAYS);
   let html = `<p style="margin:0 0 6px;font-size:13px;font-weight:600;color:#2c3e50;">Call schedule changes</p>`;
   html += `<ul style="margin:0 0 10px;padding-left:18px;font-size:13px;color:#3a4a58;line-height:1.6;">`;
+  // v9: a day's lines stand primary, day cover, backup. A day cover line says who covers, when, and what the primary
+  // keeps on each side - "Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)" - the calendars' own words.
+  const rank = (r: Role) => (r === "primary" ? 0 : r === "dayCover" ? 1 : 2);
+  // a SWAP side (Prompt 44) adds who backs up when, the app's words (helpers.js dayCoverSwapText):
+  // "Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)"
+  const coverSide = (id: string | null, s: CoverSide | null | undefined): string =>
+    id && s ? `${label(id, null)} ${escHtml(s.hours)} (${label(s.primaryId, null)} keeps ${escHtml(s.keeps)}${s.swap ? `; ${label(s.primaryId, null)} backs up ${escHtml(s.hours)}, ${label(id, null)} the rest` : ""})` : "no day cover";
   for (const day of shown) {
-    const items = byDay[day].sort((a, b) => (a.role === "primary" ? 0 : 1) - (b.role === "primary" ? 0 : 1));
+    const items = byDay[day].sort((a, b) => rank(a.role) - rank(b.role));
     html += `<li style="margin-bottom:4px;"><strong>${fmtDay(day)}</strong><ul style="margin:2px 0 0;padding-left:16px;">`;
     for (const c of items) {
+      if (c.role === "dayCover") {
+        html += `<li>Day cover: <span style="color:#a05010;">${coverSide(c.oldId, c.cover && c.cover.old)}</span> &rarr; <span style="color:#1a8040;">${coverSide(c.newId, c.cover && c.cover.now)}</span></li>`;
+        continue;
+      }
       html += `<li>${c.role === "primary" ? "Primary" : "Backup"}: <span style="color:#a05010;">${label(c.oldId, c.oldExt)}</span> &rarr; <span style="color:#1a8040;">${label(c.newId, c.newExt)}</span></li>`;
     }
     html += `</ul></li>`;

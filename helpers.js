@@ -2064,9 +2064,24 @@ function icsHolderLine(label, days) {
 // its days when it changes inside the run). The day's internal note never
 // reaches a calendar (Faraz 9/25). from/to (YYYY-MM-DD, inclusive, optional)
 // filter the days before the runs are merged. Each event: { uid, allDay: true,
-// day (first), last, role ('primary' | 'backup' | 'group'), surgeonId (null for
-// the group), start, end, summary, desc }; sorted by first day, primary before
-// backup on a shared first day.
+// day (first), last, role ('primary' | 'cover' | 'backup' | 'group'), surgeonId
+// (null for the group), start, end, summary, desc }; sorted by first day,
+// primary before backup on a shared first day.
+// THE DAY COVER (Prompt 43, the second ship - 12/4; dayCoverOf is the one reading,
+// and the calendar-sync feed writes the same events):
+//   surgeonId given: the days that surgeon COVERS, with the same hours, are a run
+//     of their own - "Silvis Day cover 7a-5p", UID silvis-<start>-cover@silvis-call,
+//     its first line the day part itself ("07:00 \u2192 17:00 Mon (Central)"; over
+//     several days "07:00 \u2192 17:00 each day, Mon \u2192 Wed (Central)");
+//   the group: a run is the same primary, backup AND cover (who and when), titled
+//     "P Fierce \u00b7 D Acton 7a-5p \u00b7 B Philip";
+//   every description of a run with a covered day carries, between Primary and
+//     Backup, "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)" - with the days when
+//     they differ, "none" for a day without one. A run without a covered day is
+//     written exactly as before.
+//   a SWAP day (Prompt 44 - the cover is also the day's backup): the cover keeps
+//     both events, the day cover's and the backup's, and every Backup line says
+//     who backs up the day part - "Backup: Philip (Fierce backs up 7a-5p)".
 function buildICSEvents(schedule, surgeonId, roster, range) {
   const sched = schedule || {};
   const r = range || {};
@@ -2080,36 +2095,59 @@ function buildICSEvents(schedule, surgeonId, roster, range) {
     if (r.to && day > r.to) return;
     const a = sched[day];
     if (!a) return;
+    const c = dayCoverOf(a);
+    const primaryName = a.primary ? nameOf(a.primary) : (a.externalCover ? `${a.externalCover} (external cover)` : "OPEN");
+    const coverHours = c ? dayCoverHoursLabel(c.start, c.end) : "";
     days.push({
       day, primaryId: a.primary || null, backupId: a.backup || null,
       primaryKey: a.primary ? "id:" + a.primary : (a.externalCover ? "ext:" + a.externalCover : ""),
-      primaryName: a.primary ? nameOf(a.primary) : (a.externalCover ? `${a.externalCover} (external cover)` : "OPEN"),
+      primaryName,
       backupName: nameOf(a.backup || null),
+      // the Backup line's name: on a SWAP day (Prompt 44 - dayCoverIsSwap) who backs up the day part too, "Philip (Fierce backs
+      // up 7a-5p)" - the week rows' words; every other day the backup's name (the calendar-sync feed writes the same)
+      backupText: dayCoverIsSwap(a) ? `${nameOf(a.backup || null)} (${primaryName} backs up ${coverHours})` : nameOf(a.backup || null),
+      coverId: c ? c.id : null, coverKey: c ? c.id + "|" + c.start + "|" + c.end : "",
+      coverTimes: c ? c.start + "|" + c.end : "", coverStart: c ? c.start : "", coverEnd: c ? c.end : "",
+      coverName: c ? nameOf(c.id) : "", coverHours,
+      coverText: c ? `${nameOf(c.id)} ${coverHours} (${primaryName} keeps ${dayCoverPrimaryHours(c.start, c.end)})` : "none",
     });
   });
-  const pairKey = (d) => d.primaryKey + "|" + (d.backupId || "");
+  const pairKey = (d) => d.primaryKey + "|" + (d.backupId || "") + "|" + d.coverKey;
+  const holderOf = (d, role) => role === "primary" ? d.primaryId : role === "cover" ? d.coverId : d.backupId;
   const runs = [], current = {};
   days.forEach(d => {
     const keys = only
-      ? ["primary", "backup"].filter(role => (role === "primary" ? d.primaryId : d.backupId) === only)
+      ? ["primary", "cover", "backup"].filter(role => holderOf(d, role) === only)
       : ((d.primaryId || d.backupId) ? ["group"] : []);
     keys.forEach(key => {
       const cur = current[key];
-      if (cur && cur.last === icsAddDays(d.day, -1) && (key !== "group" || cur.pair === pairKey(d))) { cur.last = d.day; cur.days.push(d); }
-      else { const run = { key, first: d.day, last: d.day, pair: pairKey(d), days: [d] }; runs.push(run); current[key] = run; }
+      const same = key === "group" ? cur && cur.pair === pairKey(d) : key === "cover" ? cur && cur.times === d.coverTimes : true;
+      if (cur && cur.last === icsAddDays(d.day, -1) && same) { cur.last = d.day; cur.days.push(d); }
+      else { const run = { key, first: d.day, last: d.day, pair: pairKey(d), times: d.coverTimes, days: [d] }; runs.push(run); current[key] = run; }
     });
   });
-  return runs.map(run => ({
-    uid: `silvis-${run.first}-${run.key}@${ICS_UID_DOMAIN}`, allDay: true,
-    day: run.first, last: run.last, role: run.key, surgeonId: only,
-    start: run.first.replace(/-/g, ""), end: icsAddDays(run.last, 1).replace(/-/g, ""),
-    summary: only ? `Silvis ${ICS_ROLE_LABEL[run.key]}` : `P ${run.days[0].primaryName} \u00b7 B ${run.days[0].backupName}`,
-    desc: [
-      `07:00 ${icsRunAt(run, run.first)} \u2192 07:00 ${icsRunAt(run, icsAddDays(run.last, 1))} (Central)`,
+  return runs.map(run => {
+    const first = run.days[0];
+    const lines = [
+      run.key === "cover"
+        ? (run.first === run.last
+          ? `${first.coverStart} \u2192 ${first.coverEnd} ${icsWeekday(run.first)} (Central)`
+          : `${first.coverStart} \u2192 ${first.coverEnd} each day, ${icsRunAt(run, run.first)} \u2192 ${icsRunAt(run, run.last)} (Central)`)
+        : `07:00 ${icsRunAt(run, run.first)} \u2192 07:00 ${icsRunAt(run, icsAddDays(run.last, 1))} (Central)`,
       icsHolderLine("Primary", run.days.map(x => ({ day: x.day, name: x.primaryName }))),
-      icsHolderLine("Backup", run.days.map(x => ({ day: x.day, name: x.backupName }))),
-    ].join("\n"),
-  }));
+    ];
+    if (run.days.some(x => x.coverId)) lines.push(icsHolderLine("Day cover", run.days.map(x => ({ day: x.day, name: x.coverText }))));
+    lines.push(icsHolderLine("Backup", run.days.map(x => ({ day: x.day, name: x.backupText }))));
+    return {
+      uid: `silvis-${run.first}-${run.key}@${ICS_UID_DOMAIN}`, allDay: true,
+      day: run.first, last: run.last, role: run.key, surgeonId: only,
+      start: run.first.replace(/-/g, ""), end: icsAddDays(run.last, 1).replace(/-/g, ""),
+      summary: only
+        ? (run.key === "cover" ? `Silvis Day cover ${first.coverHours}` : `Silvis ${ICS_ROLE_LABEL[run.key]}`)
+        : `P ${first.primaryName}${first.coverId ? ` \u00b7 D ${first.coverName} ${first.coverHours}` : ""} \u00b7 B ${first.backupName}`,
+      desc: lines.join("\n"),
+    };
+  });
 }
 
 // File names: per surgeon "silvis-call-<lastname>.ics", group "silvis-call-all.ics".

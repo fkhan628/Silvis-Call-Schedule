@@ -12,12 +12,16 @@
 //   2. Works out "now" in America/Chicago (DST-aware): the current hour and
 //      TOMORROW's calendar date.
 //   3. Reads tomorrow's schedule_days row (primary_id, backup_id,
-//      external_cover, note).
+//      external_cover, note; since v13 the three day_cover_* columns too -
+//      THE DAY COVER, below).
 //   4. For each filled role whose person has reminder_hour_central equal to
 //      the current Central hour (null -> DEFAULT_REMINDER_HOUR) and
 //      shift_reminders_email not false: emails
 //        "Tomorrow you are on Silvis PRIMARY/BACKUP call (07:00 -> 07:00);
 //         the other role is <name>".
+//      Since v13 the day cover too, after the two holders, and every
+//      reminder of a covered day in the split words (THE DAY COVER, below);
+//      on a swap day the backup is the cover, reminded once as the cover.
 //      The address comes from user_profiles.email joined on person_id
 //      (notification_preferences has no email column at Silvis).
 //   5. Prompt 20 F3 (revision o): every FOLLOWER (a viewer / coordinator
@@ -51,9 +55,10 @@
 //      primary call, 07:00 to 07:00 - backup Khan.", a follower the e-mail's
 //      followerReminderLine under "Silvis Call (following Dr. X)". 404 / 410
 //      deletes the device row; any other failure bumps fail_count /
-//      last_error_at (never deleted, never retried); a device in both roles
-//      (a follower of both surgeons) is read by the second role as the first
-//      left it - a 404 / 410 row is not sent to again. The answer gains `push`
+//      last_error_at (never deleted, never retried); a device in more than
+//      one role (a follower of two of tomorrow's people) is read by each
+//      later role as the one before left it - a 404 / 410 row is not sent to
+//      again. The answer gains `push`
 //      (counts, roster ids, follower tags and the notification tags - never
 //      an endpoint, a key or the words); push.error says why it did not run
 //      (`push not configured` without the VAPID secrets, `push_subscriptions
@@ -67,7 +72,7 @@
 // PostgREST answers 401 PGRST303 ("JWT issued at future" - the platform's token race) - the @restRetry block
 // above rest(); every other answer as before.
 //
-// THE CLOSE SUMMARY AS TEXT (Prompt 38, Faraz 2026-11-27; v12 on base v11 - prepared, NOT deployed; edge-functions/README.md
+// THE CLOSE SUMMARY AS TEXT (Prompt 38, Faraz 2026-11-27; v12 - deployed 2026-11-28 15:41:28 UTC by Faraz; edge-functions/README.md
 // section 3 "2026-11-27 - the close summary as text"): the offers close's period.close audit row carries a TEXT summary -
 // offersClosedLine(words), the close e-mail's own words (offersClosedText's lead and sections) in one line - and the three
 // roster-id lists under rollcall_summary; the run's answer the same. v11 wrote the lists as an OBJECT summary, which the
@@ -76,6 +81,27 @@
 // 11/28 - reminderBody): only an object with mode / dryRun is a request; text that does not parse (a curl.exe -d body from
 // Windows PowerShell 5.1 arrives without its inner quotes), an unknown key or a non-object is a 400 before any read, never
 // the live hourly reminder v11 ran on such a body. The crons' bodies ({}, {"mode":"offers"}, {"mode":"open-shifts"}) pass.
+//
+// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v13 on base v12 - prepared, NOT deployed; edge-functions/README.md
+// section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"): tomorrow's row may name a day cover
+// (schedule_days.day_cover_id / day_cover_start / day_cover_end, revision ad - one of the roster's surgeons takes the DAY part
+// of the primary's shift, the primary keeps the rest). The hourly reminder then has a THIRD person on call: the cover is
+// reminded like the two holders - at his own reminder hour, on his own shift_reminders_email / shift_reminders_push, his
+// followers with him (role "cover" in the answer, tag silvis-reminder-<yyyymmdd>-cover), after the two holders, who keep
+// v12's order - and every reminder of that day says
+// who has which hours: "Tomorrow you are on Silvis PRIMARY call, 5p-7a; the day cover is Acton (7a-5p) and the backup is
+// Philip." / "Tomorrow you are the Silvis DAY COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip." / the
+// backup's "...; the primary is Fierce (5p-7a) and the day cover is Acton (7a-5p)." A SWAP day (Prompt 44, revision ae - the
+// cover is also the day's backup; the two trade places for the day part) reminds TWO people: the cover once, as the cover, in
+// words that name both parts ("Tomorrow you are the Silvis DAY COVER, 7a-5p, and the BACKUP 5p-7a; the primary is Fierce
+// (5p-7a) and backs you up 7a-5p." - subject "... the Silvis DAY COVER and BACKUP", one phone notice tagged -cover), and the
+// primary ("..., 5p-7a, and back up the day cover 7a-5p; the day cover is Philip (7a-5p) and backs you up 5p-7a."). The row is read through the plain-JS
+// '@dayCover' block (byte-identical in calendar-sync and office-notifications; pinned to helpers.js dayCoverOf by
+// test/edge-functions.test.js) and worded by the '@reminderWords' block. A day without a cover - every day before revision
+// ad - is reminded exactly as in v12: the same two people, the same words, the same tags. The modes open-shifts and offers do
+// not read a cover (an open slot is a missing primary or backup). The read names the three columns, so this version needs
+// revision ad in the database (applied 2026-12-04): without them the read is a 400 and the run answers 502 - never a
+// reminder that silently leaves the cover out.
 //
 // Dropped from Davenport on purpose: OneSignal (send-push does not exist in
 // the Silvis project - the reminder's phone push is Silvis's own Web Push, 6.
@@ -455,6 +481,164 @@ async function cronSecretMatches(given, expected) {
   return bytesEqualConstantTime(g, e);
 }
 // @cronSecret-mirror-end
+
+// ---------------------------------------------------------------------------
+// The day cover (Prompt 43, the second ship - 12/4): how a schedule_days row's three cover columns are read. Plain
+// JavaScript between the markers, byte-identical in calendar-sync (inside its '@icsCore'), daily-reminder (here) and
+// office-notifications: test/edge-functions.test.js extracts the three copies, checks they match, evaluates the block
+// and pins it to the app's own reading - dcOfRow(row) answers what helpers.js dayCoverOf(dayRowToAssignment(row))
+// answers, dcIsSwap what dayCoverIsSwap does, dcHours what dayCoverHoursLabel does, dcKeeps what dayCoverPrimaryHours
+// does. A cover stands only beside a ROSTER primary and is never the day's primary - anything else reads as no cover;
+// since Prompt 44 it may be the day's backup, the swap (dcIsSwap); a time that cannot be
+// read is the default's, and two times that are not a day part (07:00 or later, ending after it starts) read as the
+// default 07:00 - 17:00. The database's own checks (revision ad) refuse every such row, so this is a backstop.
+// ---------------------------------------------------------------------------
+// @dayCover-mirror-start
+const DC_DEFAULT_START = "07:00";
+const DC_DEFAULT_END = "17:00";
+const DC_SHIFT_START_MIN = 420;
+// "07:00" and the database's "07:00:00" -> "07:00"; anything else -> null
+function dcClock(v) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(typeof v === "string" ? v.trim() : "");
+  return m ? m[1] + ":" + m[2] : null;
+}
+function dcMinutes(v) {
+  const c = dcClock(v);
+  return c ? Number(c.slice(0, 2)) * 60 + Number(c.slice(3)) : null;
+}
+// 420 -> "7a", 1020 -> "5p", 810 -> "1:30p", 0 -> "12a"
+function dcHourLabel(min) {
+  const m = ((Math.floor(Number(min) || 0) % 1440) + 1440) % 1440, h = Math.floor(m / 60), mm = m % 60;
+  return (h % 12 === 0 ? 12 : h % 12) + (mm ? ":" + String(mm).padStart(2, "0") : "") + (h < 12 ? "a" : "p");
+}
+// row: { primary_id, backup_id, day_cover_id, day_cover_start, day_cover_end } -> { id, start, end } ("HH:MM") or null
+function dcOfRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const id = typeof row.day_cover_id === "string" && row.day_cover_id ? row.day_cover_id : null;
+  if (!id || typeof row.primary_id !== "string" || !row.primary_id || id === row.primary_id) return null;
+  const s = dcClock(row.day_cover_start) || DC_DEFAULT_START, e = dcClock(row.day_cover_end) || DC_DEFAULT_END;
+  const ok = dcMinutes(s) >= DC_SHIFT_START_MIN && dcMinutes(e) > dcMinutes(s);
+  return { id: id, start: ok ? s : DC_DEFAULT_START, end: ok ? e : DC_DEFAULT_END };
+}
+// the swap (Prompt 44): the day's cover is also its backup - the two trade places for the day part (inside the cover's
+// hours the primary backs the cover up, the rest of the shift the cover backs the primary up)
+function dcIsSwap(row) {
+  const c = dcOfRow(row);
+  return !!c && row.backup_id === c.id;
+}
+// "7a-5p" (a plain hyphen); "" when either time cannot be read
+function dcHours(start, end) {
+  const s = dcMinutes(start), e = dcMinutes(end);
+  return s === null || e === null ? "" : dcHourLabel(s) + "-" + dcHourLabel(e);
+}
+// what the primary keeps of the 07:00 -> 07:00 shift: "5p-7a"; "7a-9a and 5p-7a" when the cover starts after the handoff
+function dcKeeps(start, end) {
+  const s = dcMinutes(start), e = dcMinutes(end);
+  if (s === null || e === null || s < DC_SHIFT_START_MIN || e <= s) return "";
+  const night = dcHourLabel(e) + "-" + dcHourLabel(DC_SHIFT_START_MIN);
+  return s > DC_SHIFT_START_MIN ? dcHourLabel(DC_SHIFT_START_MIN) + "-" + dcHourLabel(s) + " and " + night : night;
+}
+// @dayCover-mirror-end
+
+// ---------------------------------------------------------------------------
+// The reminder's words for a day with a day cover (Prompt 43, the second ship - 12/4; v13). Plain JavaScript between the
+// markers (test/edge-functions.test.js lifts it beside '@dayCover' and runs it). Tomorrow's row names up to THREE people
+// on call: the primary, the day cover (his hours of the primary's shift) and the backup. reminderDay puts the day in
+// words once; reminderOnCall is the handler's list - primary, backup, then the cover - so the cover is reminded like the
+// two holders: at HIS reminder hour, on HIS switches, with his followers. On a day WITHOUT a cover
+// nothing here writes a word: the e-mail, a follower's line and the phone notice are v12's, byte for byte. On a day WITH
+// one, every reminder says who has which hours:
+//   the primary   "Tomorrow you are on Silvis PRIMARY call, 5p-7a; the day cover is Acton (7a-5p) and the backup is Philip."
+//   the cover     "Tomorrow you are the Silvis DAY COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip."
+//   the backup    "Tomorrow you are on Silvis BACKUP call (07:00 to 07:00 next day); the primary is Fierce (5p-7a) and
+//                  the day cover is Acton (7a-5p)."
+// and a follower / a phone the same in one line (reminderFollowerSplitLine / reminderSplitLine). On a SWAP day (Prompt 44 -
+// the cover is also the backup) two are reminded, each told who backs up when:
+//   the primary   "Tomorrow you are on Silvis PRIMARY call, 5p-7a, and back up the day cover 7a-5p; the day cover is Philip
+//                  (7a-5p) and backs you up 5p-7a."
+//   the cover     "Tomorrow you are the Silvis DAY COVER, 7a-5p, and the BACKUP 5p-7a; the primary is Fierce (5p-7a) and
+//                  backs you up 7a-5p."
+// and a follower / a phone in one shorter line that names what the primary keeps once - a notice's first line holds 180
+// characters, and "7a-10:30a and 11:45p-7a" said twice beside the rest would not fit; every one-line form fits.
+// Names only - no address, no hour of anybody's switch.
+// ---------------------------------------------------------------------------
+// @reminderWords-start
+const RW_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// "2026-12-07" -> "Mon 12/7"
+function rwWhen(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ""));
+  return m ? RW_DOW[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()] + " " + Number(m[2]) + "/" + Number(m[3]) : String(ymd || "?");
+}
+// reminderDay(row, nameOf) -> tomorrow in words: { primary, backup, cover } - primary / backup as v12's two labels (the
+// name, "<name> (external cover)" or "OPEN"); cover null, or { id, name, hours "7a-5p", keeps "5p-7a" } (dcOfRow), with
+// swap: true on a SWAP day only (Prompt 44, dcIsSwap - the cover is also the day's backup)
+function reminderDay(row, nameOf) {
+  const r = row && typeof row === "object" ? row : {};
+  const c = dcOfRow(r);
+  const cover = c ? Object.assign({ id: c.id, name: nameOf(c.id), hours: dcHours(c.start, c.end), keeps: dcKeeps(c.start, c.end) }, dcIsSwap(r) ? { swap: true } : {}) : null;
+  return {
+    primary: r.primary_id ? nameOf(r.primary_id) : (r.external_cover ? r.external_cover + " (external cover)" : "OPEN"),
+    backup: nameOf(r.backup_id || null),
+    cover: cover,
+  };
+}
+// reminderOnCall(row, day) -> [{ person_id, role, otherLabel }]: who is reminded, in the order primary, backup, cover - the
+// two holders first, in v12's order, so that on a covered day their e-mails go out before the cover's, as today (the sends go
+// one after another, without a pause: a refusal at the e-mail service's rate falls on a later send). otherLabel is v12's "the
+// other role" for the two holders; the cover's is the primary (his lines are built from `day`). On a SWAP day the backup IS
+// the cover: he is reminded ONCE, as the cover, and his words name both parts - two entries, the primary's and the cover's.
+function reminderOnCall(row, day) {
+  const r = row && typeof row === "object" ? row : {};
+  const out = [];
+  const swap = !!(day.cover && day.cover.swap);
+  if (r.primary_id) out.push({ person_id: String(r.primary_id), role: "primary", otherLabel: day.backup });
+  if (r.backup_id && !swap) out.push({ person_id: String(r.backup_id), role: "backup", otherLabel: day.primary });
+  if (day.cover) out.push({ person_id: String(day.cover.id), role: "cover", otherLabel: day.primary });
+  return out;
+}
+// the subject's last words: "you are Silvis PRIMARY" / "you are the Silvis DAY COVER" / on a swap day "you are the Silvis
+// DAY COVER and BACKUP"
+function reminderSubjectRole(role, swap) {
+  return role === "cover" ? "the Silvis DAY COVER" + (swap ? " and BACKUP" : "") : "Silvis " + String(role).toUpperCase();
+}
+// The person's e-mail sentence on a day with a cover, in parts [text, weight]: 0 plain, 1 bold, 2 bold in the accent
+// colour. The handler escapes every part. A SWAP day names who backs up when: the cover is the backup the rest of the shift
+// and the primary backs the cover up in the cover's hours.
+function reminderSplitParts(role, day) {
+  const c = day.cover;
+  if (c.swap && role === "cover") return [["Tomorrow you are the ", 0], ["Silvis DAY COVER", 2], [", " + c.hours + ", and the ", 0], ["BACKUP", 2], [" " + c.keeps + "; the primary is ", 0], [day.primary, 1], [" (" + c.keeps + ") and backs you up " + c.hours + ".", 0]];
+  if (c.swap && role === "primary") return [["Tomorrow you are on ", 0], ["Silvis PRIMARY call", 2], [", " + c.keeps + ", and back up the day cover " + c.hours + "; the day cover is ", 0], [c.name, 1], [" (" + c.hours + ") and backs you up " + c.keeps + ".", 0]];
+  if (role === "cover") return [["Tomorrow you are the ", 0], ["Silvis DAY COVER", 2], [", " + c.hours + "; the primary is ", 0], [day.primary, 1], [" (" + c.keeps + ") and the backup is ", 0], [day.backup, 1], [".", 0]];
+  if (role === "primary") return [["Tomorrow you are on ", 0], ["Silvis PRIMARY call", 2], [", " + c.keeps + "; the day cover is ", 0], [c.name, 1], [" (" + c.hours + ") and the backup is ", 0], [day.backup, 1], [".", 0]];
+  return [["Tomorrow you are on ", 0], ["Silvis BACKUP call", 2], [" (07:00 to 07:00 next day); the primary is ", 0], [day.primary, 1], [" (" + c.keeps + ") and the day cover is ", 0], [c.name, 1], [" (" + c.hours + ").", 0]];
+}
+// A follower's line on a day with a cover (a day without one keeps followerReminderLine):
+// "Reminder: Dr. Acton is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p - primary Fierce (5p-7a), backup Philip"
+// a SWAP day names what the primary keeps once: "Reminder: Dr. Philip is the day cover at Silvis tomorrow (Mon 12/7), 7a-5p, and
+// the backup 5p-7a - primary Fierce, who backs up 7a-5p" / "Reminder: Dr. Fierce is on primary call at Silvis tomorrow (Mon
+// 12/7), 5p-7a, and backs up day cover Philip, 7a-5p - Philip backs up the rest"
+function reminderFollowerSplitLine(surgeonName, role, ymd, day) {
+  const c = day.cover, when = rwWhen(ymd);
+  if (c.swap && role === "cover") return "Reminder: Dr. " + surgeonName + " is the day cover at Silvis tomorrow (" + when + "), " + c.hours + ", and the backup " + c.keeps + " - primary " + day.primary + ", who backs up " + c.hours;
+  if (c.swap && role === "primary") return "Reminder: Dr. " + surgeonName + " is on primary call at Silvis tomorrow (" + when + "), " + c.keeps + ", and backs up day cover " + c.name + ", " + c.hours + " - " + c.name + " backs up the rest";
+  if (role === "cover") return "Reminder: Dr. " + surgeonName + " is the day cover at Silvis tomorrow (" + when + "), " + c.hours + " - primary " + day.primary + " (" + c.keeps + "), backup " + day.backup;
+  if (role === "primary") return "Reminder: Dr. " + surgeonName + " is on primary call at Silvis tomorrow (" + when + "), " + c.keeps + " - day cover " + c.name + " (" + c.hours + "), backup " + day.backup;
+  return "Reminder: Dr. " + surgeonName + " is on backup call at Silvis tomorrow (" + when + "), 07:00 to 07:00 - primary " + day.primary + " (" + c.keeps + "), day cover " + c.name + " (" + c.hours + ")";
+}
+// The person's phone line on a day with a cover (a day without one keeps reminderPushLine):
+// "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p - primary Fierce (5p-7a), backup Philip."
+// a SWAP day names what the primary keeps once: "Tomorrow (Mon 12/7) you are the Silvis day cover, 7a-5p, and the backup 5p-7a - primary
+// Fierce backs you up 7a-5p." / "Tomorrow (Mon 12/7) you are on Silvis primary call, 5p-7a, and back up day cover Philip,
+// 7a-5p - Philip backs you up the rest."
+function reminderSplitLine(role, ymd, day) {
+  const c = day.cover, when = rwWhen(ymd);
+  if (c.swap && role === "cover") return "Tomorrow (" + when + ") you are the Silvis day cover, " + c.hours + ", and the backup " + c.keeps + " - primary " + day.primary + " backs you up " + c.hours + ".";
+  if (c.swap && role === "primary") return "Tomorrow (" + when + ") you are on Silvis primary call, " + c.keeps + ", and back up day cover " + c.name + ", " + c.hours + " - " + c.name + " backs you up the rest.";
+  if (role === "cover") return "Tomorrow (" + when + ") you are the Silvis day cover, " + c.hours + " - primary " + day.primary + " (" + c.keeps + "), backup " + day.backup + ".";
+  if (role === "primary") return "Tomorrow (" + when + ") you are on Silvis primary call, " + c.keeps + " - day cover " + c.name + " (" + c.hours + "), backup " + day.backup + ".";
+  return "Tomorrow (" + when + ") you are on Silvis backup call, 07:00 to 07:00 - primary " + day.primary + " (" + c.keeps + "), day cover " + c.name + " (" + c.hours + ").";
+}
+// @reminderWords-end
 
 // ---------------------------------------------------------------------------
 // Phone push (revision z, Faraz 10/20 - the day-before reminder on the phone). send-notification's two plain-JavaScript
@@ -944,7 +1128,8 @@ async function countPushDevices(profileIds: string[]): Promise<Record<string, nu
 // tomorrow when HIS reminder hour (else the default) is now, and every follower of that surgeon whose OWN hour is now -
 // whatever either's e-mail switch or address. The switch: shift_reminders_push only (pushTargets: an explicit false is
 // skipped_pref_off; a missing row or key is on). The answer: roster ids, follower tags and notification tags - never an
-// endpoint, a key or the words.
+// endpoint, a key or the words. v13 (the day cover): on a day with a cover the plan has a third entry, the cover's, and
+// its lines come from the '@reminderWords' block above (reminderSplitLine, reminderFollowerSplitLine).
 // ---------------------------------------------------------------------------
 // @reminderPush-start
 const REMINDER_PUSH_PREF = "shift_reminders_push";
@@ -961,24 +1146,28 @@ function reminderPushLine(role, ymd, otherLabel) {
   const other = role === "primary" ? "backup" : "primary";
   return "Tomorrow (" + reminderPushWhen(ymd) + ") you are on Silvis " + role + " call, 07:00 to 07:00 - " + other + " " + otherLabel + ".";
 }
-// one tag per day and role: tomorrow's primary and backup notices never replace each other (a follower of both surgeons
-// keeps both); always matches sw.js's /^silvis-[a-z0-9-]{1,60}$/
+// one tag per day and role: tomorrow's primary, day cover and backup notices never replace each other (a follower of
+// two of the surgeons keeps both); always matches sw.js's /^silvis-[a-z0-9-]{1,60}$/
 function reminderPushTag(ymd, role) {
-  return "silvis-reminder-" + String(ymd || "").replace(/[^0-9]/g, "").slice(0, 8) + "-" + (role === "backup" ? "backup" : "primary");
+  return "silvis-reminder-" + String(ymd || "").replace(/[^0-9]/g, "").slice(0, 8) + "-" + (role === "backup" ? "backup" : role === "cover" ? "cover" : "primary");
 }
 // The plan: one entry per role on call tomorrow (onCall: the handler's [{ person_id, role, otherLabel }]; names: roster id
 // -> name; prefsById: the person_id-keyed prefs rows; accountsById: roster id -> his user_profiles ids; followers:
 // followerIndex's list; followerPlan: the e-mail's followerReminderPlan entries, whose user_hour is the follower's own).
 // -> [{ role, surgeon, tag, line, followerLine, targets, skipped }] (targets / skipped: pushTargets' answer)
-function reminderPushPlan(onCall, ymd, names, prefsById, accountsById, followers, followerPlan, hour, defaultHour) {
+// v13 (the day cover): `day` is reminderDay's answer for tomorrow. With a cover in it the role "cover" is an entry like the
+// two holders', and every line is the split day's (reminderSplitLine / reminderFollowerSplitLine); without one - or
+// without `day` - the plan is v12's, word for word, and a "cover" entry is skipped.
+function reminderPushPlan(onCall, ymd, names, prefsById, accountsById, followers, followerPlan, hour, defaultHour, day) {
   const nm = names && typeof names === "object" ? names : {};
   const prefs = prefsById && typeof prefsById === "object" ? prefsById : {};
   const accounts = accountsById && typeof accountsById === "object" ? accountsById : {};
   const index = Array.isArray(followers) ? followers : [];
   const fplan = Array.isArray(followerPlan) ? followerPlan : [];
+  const split = !!(day && typeof day === "object" && day.cover);
   const out = [];
   (Array.isArray(onCall) ? onCall : []).forEach(function (o) {
-    if (!o || o.person_id == null || String(o.person_id) === "" || (o.role !== "primary" && o.role !== "backup")) return;
+    if (!o || o.person_id == null || String(o.person_id) === "" || (o.role !== "primary" && o.role !== "backup" && !(o.role === "cover" && split))) return;
     const pid = String(o.person_id);
     const surgeonName = nm[pid] || pid;
     const own = Object.prototype.hasOwnProperty.call(prefs, pid) ? prefs[pid] : null;
@@ -991,8 +1180,10 @@ function reminderPushPlan(onCall, ymd, names, prefsById, accountsById, followers
       fols.push({ id: e.id, tag: e.follower, via: [pid], prefs: f && f.prefs ? f.prefs : null, followedNames: [surgeonName] });
     });
     const t = pushTargets(audience, fols, REMINDER_PUSH_PREF);
-    out.push({ role: o.role, surgeon: pid, tag: reminderPushTag(ymd, o.role), line: reminderPushLine(o.role, ymd, o.otherLabel),
-      followerLine: followerReminderLine(surgeonName, o.role, ymd, o.otherLabel), targets: t.targets, skipped: t.skipped });
+    out.push({ role: o.role, surgeon: pid, tag: reminderPushTag(ymd, o.role),
+      line: split ? reminderSplitLine(o.role, ymd, day) : reminderPushLine(o.role, ymd, o.otherLabel),
+      followerLine: split ? reminderFollowerSplitLine(surgeonName, o.role, ymd, day) : followerReminderLine(surgeonName, o.role, ymd, o.otherLabel),
+      targets: t.targets, skipped: t.skipped });
   });
   return out;
 }
@@ -1046,8 +1237,8 @@ function reminderPushDryRun(entries, countsByProfile) {
   return out;
 }
 // After one role's sends and bookkeeping: the device rows the next role reads (review 10/20). The handler reads the devices
-// once for both roles, and one device can be in both - a follower of both of tomorrow's surgeons, or the person on call who
-// follows the other - so the next role reads them as this role left them: a 404 / 410 row is dropped (deleted - never POSTed
+// once for every role (two, or three on a covered day), and one device can be in more than one - a follower of two of
+// tomorrow's people - so the next role reads them as this role left them: a 404 / 410 row is dropped (deleted - never POSTed
 // again), a sent row reads fail_count 0, a failed row the count just written (a second failure counts on from it). A new map;
 // a row this role did not touch stays as read.
 function reminderPushRefresh(subsByProfile, delivered) {
@@ -1091,12 +1282,22 @@ async function sendEmail(to: string, subject: string, html: string, logKey: stri
 // ---------------------------------------------------------------------------
 // Email
 // ---------------------------------------------------------------------------
+// v13 (the day cover): `day` is reminderDay's answer for tomorrow. With a cover in it the sentence is the split day's
+// (reminderSplitParts - who has which hours, for the primary, the cover and the backup alike) and the cover has a subject
+// of his own; without one the subject and the sentence are v12's, byte for byte.
 function buildReminder(opts: {
-  name: string; role: "primary" | "backup"; dayLabel: string; otherLabel: string; note: string | null;
+  name: string; role: "primary" | "backup" | "cover"; dayLabel: string; otherLabel: string; note: string | null; day?: any;
 }): { subject: string; html: string } {
   const ROLE = opts.role.toUpperCase();
   const otherRole = opts.role === "primary" ? "backup" : "primary";
-  const subject = `Call reminder - tomorrow (${opts.dayLabel}) you are Silvis ${ROLE}`;
+  const split = !!(opts.day && opts.day.cover);
+  const subject = split
+    ? `Call reminder - tomorrow (${opts.dayLabel}) you are ${reminderSubjectRole(opts.role, !!opts.day.cover.swap)}`
+    : `Call reminder - tomorrow (${opts.dayLabel}) you are Silvis ${ROLE}`;
+  const sentence = split
+    ? reminderSplitParts(opts.role, opts.day).map((p: any) => p[1] === 2 ? `<strong style="color:#1a6fa8;">${escHtml(p[0])}</strong>` : p[1] === 1 ? `<strong>${escHtml(p[0])}</strong>` : escHtml(p[0])).join("")
+    : `Tomorrow you are on <strong style="color:#1a6fa8;">Silvis ${ROLE} call</strong> (07:00 to 07:00 next day);
+          the ${otherRole} is <strong>${escHtml(opts.otherLabel)}</strong>.`;
   const html = `
     <div style="font-family:'Outfit',Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;">
       <div style="background:linear-gradient(135deg,#1a6fa8,#2488c8);color:#fff;padding:14px 20px;border-radius:10px 10px 0 0;">
@@ -1106,8 +1307,7 @@ function buildReminder(opts: {
       <div style="background:#fff;border:1px solid #e0e4ea;border-top:none;padding:20px;border-radius:0 0 10px 10px;">
         <p style="font-size:15px;color:#2c3e50;line-height:1.6;margin:0 0 12px;">
           Hi <strong>${escHtml(opts.name)}</strong>,<br><br>
-          Tomorrow you are on <strong style="color:#1a6fa8;">Silvis ${ROLE} call</strong> (07:00 to 07:00 next day);
-          the ${otherRole} is <strong>${escHtml(opts.otherLabel)}</strong>.
+          ${sentence}
         </p>
         ${opts.note ? `<p style="font-size:13px;color:#5a6a78;line-height:1.6;margin:0 0 12px;padding:10px 14px;background:#f4f6f8;border-radius:8px;">Note: ${escHtml(opts.note)}</p>` : ""}
         <a href="${APP_URL}" style="display:inline-block;margin-top:8px;background:linear-gradient(135deg,#1a6fa8,#2488c8);color:#fff;padding:10px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">
@@ -1123,10 +1323,15 @@ function buildReminder(opts: {
 
 // Prompt 20 F3: the day-before reminder worded for a FOLLOWER (a third party). line = followerReminderLine(...), e.g.
 // "Reminder: Dr. Burchett is on primary call at Silvis tomorrow (Fri 10/9), backup Khan".
+// v13 (the day cover): split = tomorrow has a day cover. Then the line is reminderFollowerSplitLine's - it carries every
+// hour itself, so the "(07:00 to 07:00 next day)" after it is left out - and a follower of the cover reads "is the Silvis
+// DAY COVER" in the subject. Without a cover: v12's subject and sentence, byte for byte.
 function buildFollowerReminder(opts: {
-  name: string | null; surgeonName: string; role: "primary" | "backup"; line: string; dayLabel: string; note: string | null;
+  name: string | null; surgeonName: string; role: "primary" | "backup" | "cover"; line: string; dayLabel: string; note: string | null; split?: boolean; swap?: boolean;
 }): { subject: string; html: string } {
-  const subject = `Call reminder - tomorrow (${opts.dayLabel}) Dr. ${opts.surgeonName} is Silvis ${opts.role.toUpperCase()}`;
+  const subject = opts.split
+    ? `Call reminder - tomorrow (${opts.dayLabel}) Dr. ${opts.surgeonName} is ${reminderSubjectRole(opts.role, !!opts.swap)}`
+    : `Call reminder - tomorrow (${opts.dayLabel}) Dr. ${opts.surgeonName} is Silvis ${opts.role.toUpperCase()}`;
   const html = `
     <div style="font-family:'Outfit',Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;">
       <div style="background:linear-gradient(135deg,#1a6fa8,#2488c8);color:#fff;padding:14px 20px;border-radius:10px 10px 0 0;">
@@ -1136,7 +1341,7 @@ function buildFollowerReminder(opts: {
       <div style="background:#fff;border:1px solid #e0e4ea;border-top:none;padding:20px;border-radius:0 0 10px 10px;">
         <p style="font-size:15px;color:#2c3e50;line-height:1.6;margin:0 0 12px;">
           ${opts.name ? `Hi <strong>${escHtml(opts.name)}</strong>,` : "Hi,"}<br><br>
-          ${escHtml(opts.line)} (07:00 to 07:00 next day).
+          ${opts.split ? `${escHtml(opts.line)}.` : `${escHtml(opts.line)} (07:00 to 07:00 next day).`}
         </p>
         ${opts.note ? `<p style="font-size:13px;color:#5a6a78;line-height:1.6;margin:0 0 12px;padding:10px 14px;background:#f4f6f8;border-radius:8px;">Note: ${escHtml(opts.note)}</p>` : ""}
         <a href="${APP_URL}" style="display:inline-block;margin-top:8px;background:linear-gradient(135deg,#1a6fa8,#2488c8);color:#fff;padding:10px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">
@@ -2037,8 +2242,10 @@ serve(async (req) => {
     const tomorrow = addDays(now.ymd, 1);
     console.log(`[daily-reminder] central=${now.ymd} ${now.weekday} ${pad(now.hour)}:00 tomorrow=${tomorrow} dryRun=${dryRun}`);
 
+    // v13: the three day-cover columns ride in the same read (revision ad). A database without them answers 400, which
+    // rest() throws - a 502 below, never a reminder that silently leaves the cover out.
     const [rows, names] = await Promise.all([
-      rest(`schedule_days?select=day,primary_id,backup_id,external_cover,note&day=eq.${tomorrow}`),
+      rest(`schedule_days?select=day,primary_id,backup_id,external_cover,note,day_cover_id,day_cover_start,day_cover_end&day=eq.${tomorrow}`),
       loadRosterNames(),
     ]);
     const day = Array.isArray(rows) ? rows[0] : null;
@@ -2048,14 +2255,10 @@ serve(async (req) => {
     }
 
     const nameOf = (id: string | null): string => (id ? (names[id] || id) : "OPEN");
-    const primaryLabel = day.primary_id
-      ? nameOf(day.primary_id)
-      : (day.external_cover ? `${day.external_cover} (external cover)` : "OPEN");
-    const backupLabel = nameOf(day.backup_id);
-
-    const onCall: { person_id: string; role: "primary" | "backup"; otherLabel: string }[] = [];
-    if (day.primary_id) onCall.push({ person_id: String(day.primary_id), role: "primary", otherLabel: backupLabel });
-    if (day.backup_id) onCall.push({ person_id: String(day.backup_id), role: "backup", otherLabel: primaryLabel });
+    // tomorrow in words (reminderDay: the two labels as before, and the day cover when the row names one) and who is
+    // reminded (reminderOnCall: primary, backup, then the cover - the cover like the two holders)
+    const dayWords = reminderDay(day, nameOf);
+    const onCall: { person_id: string; role: "primary" | "backup" | "cover"; otherLabel: string }[] = reminderOnCall(day, dayWords) as any;
     console.log(`[daily-reminder] tomorrow on-call: ${onCall.map((o) => `${o.person_id}=${o.role}`).join(", ") || "(none)"}`);
 
     if (onCall.length === 0) {
@@ -2108,7 +2311,7 @@ serve(async (req) => {
         continue;
       }
       const { subject, html } = buildReminder({
-        name: nameOf(o.person_id), role: o.role, dayLabel, otherLabel: o.otherLabel, note: day.note || null,
+        name: nameOf(o.person_id), role: o.role, dayLabel, otherLabel: o.otherLabel, note: day.note || null, day: dayWords,
       });
       if (dryRun) {
         results.push({ person_id: o.person_id, role: o.role, status: "dry_run_composed" });
@@ -2142,8 +2345,9 @@ serve(async (req) => {
       let fSent = 0, fFailed = 0, fWrongHour = 0, fOff = 0, fNoEmail = 0;
       let sample: { subject: string; line: string } | null = null;
       for (const e of plan) {
-        const line = followerReminderLine(nameOf(e.surgeon), e.role, tomorrow, e.otherLabel);
-        const { subject, html } = buildFollowerReminder({ name: e.name, surgeonName: nameOf(e.surgeon), role: e.role, line, dayLabel, note: day.note || null });
+        // v13: on a day with a cover the line says who has which hours (reminderFollowerSplitLine); else v12's line
+        const line = dayWords.cover ? reminderFollowerSplitLine(nameOf(e.surgeon), e.role, tomorrow, dayWords) : followerReminderLine(nameOf(e.surgeon), e.role, tomorrow, e.otherLabel);
+        const { subject, html } = buildFollowerReminder({ name: e.name, surgeonName: nameOf(e.surgeon), role: e.role, line, dayLabel, note: day.note || null, split: !!dayWords.cover, swap: !!(dayWords.cover && dayWords.cover.swap) });
         if (!sample) sample = { subject, line };
         if (e.status === "skipped_wrong_hour") { fWrongHour++; fResults.push({ follower: e.follower, surgeon: e.surgeon, role: e.role, status: e.status, user_hour: e.user_hour }); continue; }
         if (e.status === "skipped_off") { fOff++; fResults.push({ follower: e.follower, surgeon: e.surgeon, role: e.role, status: e.status }); continue; }
@@ -2176,7 +2380,7 @@ serve(async (req) => {
     // hour (the usual hourly tick) reads and imports nothing.
     let pushOut: any;
     try {
-      const entries = reminderPushPlan(onCall, tomorrow, names, prefsById, accountsById, pushFollowers, pushFollowerPlan, now.hour, DEFAULT_REMINDER_HOUR);
+      const entries = reminderPushPlan(onCall, tomorrow, names, prefsById, accountsById, pushFollowers, pushFollowerPlan, now.hour, DEFAULT_REMINDER_HOUR, dayWords);
       const targets = entries.flatMap((e: any) => e.targets);
       if (!targets.length && !dryRun) {
         pushOut = reminderPushMerge(entries.map((e: any) => ({ entry: e, summary: pushSummary({ recipients: [], devices: { sent: 0, failed: 0, removed: 0 } }, e.skipped, true) })));

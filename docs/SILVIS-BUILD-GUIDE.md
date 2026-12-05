@@ -4131,9 +4131,14 @@ Three things a reader of the client must know:
 - **The calendar file and the subscribed calendars, the morning reminder and the weekly office digest** read a covered day as
   the primary's whole day and do not name the cover. They are the second ship, after the database apply: the client's calendar
   export (`buildICSEvents`) and the `calendar-sync` function change together, then `daily-reminder` and the digest of
-  `office-notifications`; each is a deploy of Faraz's.
+  `office-notifications`; each is a deploy of Faraz's. The second ship was built on 12/4 - section 28.7 has what it does and
+  where it stands; until its push and its deploy the sentence above holds.
 - **The daily East refresh** needs no change: it reads the Davenport project's tables and writes this project's East cache,
-  never `schedule_days`.
+  never `schedule_days`. It READS `schedule_days` in one place: when a refresh meets a new or changed East vacation range it
+  counts the published days the person holds inside it - primary and backup - for the warning in its audit row (and the day
+  before the range when he holds a trailing-edge role there - the primary by default). A day he only
+  COVERS is not in that count (the app's own warning lists it - `eastVacationConflicts`, 28.3). Left as it is in both ships
+  (28.7 says what a change would be).
 - **The Davenport app** keeps its own copy of the Silvis schedule (day, primary code, backup code). A split day reads there as
   the primary's whole day, a Silvis day the East-code surgeon only covers is not in that copy, and its "My call" card counts
   accordingly - a change in the Davenport app if wanted; none was made.
@@ -4164,6 +4169,73 @@ Three things a reader of the client must know:
   do the apply"), the script's `--dry-run` (14:31 UTC, steps 1-2, nothing applied) and its steps 3-6 by hand - the script was not run
   past its dry run, so its `APPLY` question was not used and his instruction stood in for it; applied 14:34:24 UTC, each step as
   listed; then the record step.*
+
+### 28.7 The second ship: the calendars, the reminder and the digest (12/4)
+
+*Status: built 2026-12-04 on branch `p43-ship2` (Faraz's go to start it that day), and built again that evening on top of Prompt 44
+(section 29 - the swap) on branch `p43-ship2-swap` (his go). None of it is out yet: the calendar file goes
+out with a push to `main`, the three functions with Faraz's `deploy-day-cover-functions-r2.sh` - `edge-functions/README.md` section 3,
+"2026-12-04 - the day cover in the calendars, the reminder and the digest", has the plan, the order, the proof and the rollback.*
+
+Ship 1 put the cover in the app. Three server functions read `schedule_days` with the columns they name, and the app's own
+calendar file was left alone so that it kept matching the subscribed feed; all four read a covered day as the primary's whole
+day. The second ship makes them read the cover.
+
+- **One reading of a row, shared.** `calendar-sync`, `daily-reminder` and `office-notifications` each carry the same plain-JS
+  block, `@dayCover` (`dcOfRow`, `dcHours`, `dcKeeps`): a row's cover as `helpers.dayCoverOf(dayRowToAssignment(row))` reads it,
+  the hours as `dayCoverHoursLabel` ("7a-5p") and what the primary keeps as `dayCoverPrimaryHours` ("5p-7a").
+  `test/edge-functions.test.js` checks the three copies are identical and runs the block against those helpers. Each function's
+  schedule read names the three cover columns; a database without them answers 400 and the function 502 - never a run that
+  leaves the covers out without saying so.
+- **The calendars** (`helpers.buildICSEvents` and `calendar-sync`'s `@icsCore`, changed together - `test/exports.test.js`
+  compares the two files event for event). The cover has events of his own: the days he covers with the same hours are one
+  all-day run, "Silvis Day cover 7a-5p" (UID `silvis-<start>-cover@silvis-call`), whose first line is the day part. The group
+  calendar's run is the same primary, backup AND cover, and its title names him: "P Fierce - D Acton 7a-5p - B Philip" (middle
+  dots). Every description of a run with a covered day carries "Day cover: Acton 7a-5p (Fierce keeps 5p-7a)" between its
+  Primary and Backup lines - the primary's own run (still titled "Silvis Primary") and the backup's too. `?timed=1` gives the
+  cover a timed event for his hours and leaves the primary's at 07:00 to 07:00.
+- **The reminder** (`daily-reminder`, the hourly mode). The evening before a covered day three people are reminded: the primary
+  and the backup first, in today's order (their e-mails go out before the cover's, whose is then the first of the three at risk
+  if the e-mail service refuses a burst - rules doc section 8 item 35 (e)), then the cover. The cover is treated like
+  a holder - his own reminder hour, his own two switches (e-mail, phone), his followers with him; there is no separate switch. A
+  follower of two of the day's three gets one reminder for each, as a follower of the primary and the backup does today. Each reminder says who has which hours ("Tomorrow you are the Silvis DAY
+  COVER, 7a-5p; the primary is Fierce (5p-7a) and the backup is Philip."). The words are the `@reminderWords` block; the two
+  blocks shared with `send-notification` (`@followers`, the phone push) are not touched, so `send-notification` is not redeployed.
+- **The digest** (`office-notifications`). A cover set, changed or removed since the last notice is a line of its own between
+  the day's Primary and Backup lines: "Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)". A cover set again, the
+  same, beside a new primary (the database clears a cover with its primary) has its line too, so the office reads who keeps the
+  night. The baseline keeps a covered day's cover beside its primary and backup and stays version 2, so the baseline on file
+  stays usable; the first digest after the deploy lists the covers that stand then - even one a publish notice sent before the
+  deploy announced. The publish notice needs nothing: the app already sends a cover change in a form the function prints (28.4).
+- **A swap day** (section 29 - the cover is also the day's backup, and the two trade places for the day part; built 12/4 evening on top
+  of Prompt 44). The shared block reads a swap as the app does (`dcIsSwap` is `dayCoverIsSwap`). The calendars keep every event's title
+  and times - the cover keeps both of his, the day cover's and the backup's - and every Backup line says who backs up the day part:
+  "Backup: Philip (Fierce backs up 7a-5p)", the week rows' words; the group title names the backup of record. The reminder reminds
+  two people: the primary, then the cover ONCE, as the cover - "Tomorrow you are the Silvis DAY COVER, 7a-5p, and the BACKUP
+  5p-7a; the primary is Fierce (5p-7a) and backs you up 7a-5p." (the primary's: "..., 5p-7a, and back up the day cover 7a-5p;
+  the day cover is Philip (7a-5p) and backs you up 5p-7a."). The digest's Day cover line names the swap - "Philip 7a-5p (Fierce
+  keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)", `dayCoverSwapText`'s words - and a swap that begins or ends with a change
+  of backup prints that line too; once they are deployed, a swap a publish notice already announced is not reported again (the notice
+  prints the cover and the backup without the swap's words - rules doc item 34 (j) - and the baseline it writes holds the
+  swap; a notice sent before the deploy writes v8's baseline, so the first digest lists the swap once more). The readings: rules
+  doc section 8 item 35 (k)-(m). Revision ae is applied (2026-12-05 01:15:58Z) and the week's two swaps (Mon 12/7, Tue 12/8) stand:
+  until these versions are deployed, the calendars, the reminder and the digest read those days as plain primary and backup days. A covered day that is no swap is untouched by it: "P43 swap (6)" holds a covered week that is no
+  swap, on 16 schedules, to hashes of what the version reviewed on 12/4 (`c44df28`) gives, byte for byte.
+- **A schedule without a cover is untouched** in all four: the same events and UIDs, the same reminders and tags, the same
+  digest lines and baseline shape. Once covers stand, a day without one is still reminded and reported as before; in the
+  calendars a run without a covered day is written as before, and a run that holds one is drawn anew (its group bar splits at the
+  covered day, its descriptions gain the Day cover line). The older tests pass on their fixtures as they stand, and the new ones
+  compare rows that carry the three columns as nulls with rows that do not carry them. One more ("P43 ship 2 (6)") holds the
+  prepared versions, on 28 schedules without a cover, to hashes of what the deployed versions (main `bfbba01`'s files) give on
+  the same schedules: the same answers, e-mails, phone notices, log lines, baselines and calendars, byte for byte.
+- **Not changed, and why.** `send-notification` reads no schedule row. `east-feed-refresh` counts held days for one warning
+  (28.5); counting a covered day there would be one more column in its read and one more comparison - a deploy of its own if
+  wanted. The Davenport app's copy of the Silvis schedule holds the primary and the backup only (28.5): the day the East-code
+  surgeon covers at Silvis is not in it, so Davenport's own generator and its "My call" card do not see him busy that day - its
+  rule against a Davenport call over his Silvis primary day (`silvisBusy`, hard) does not stop one over his cover hours, since a
+  day he only covers is neither a primary nor a backup day there. A change in the Davenport app, not here.
+- **Rolling back.** The three functions go back to their backups (the README's section 7). And the other way round: once they are
+  live, the database part is rolled back only after them - they name its columns.
 
 ## 29. The day cover swap and the cover's pay (Faraz 12/4; Prompt 44)
 
@@ -4234,7 +4306,7 @@ section 1 "Day cover" and "Call pay" (their 12/4 amendments) and section 8 item 
 ### 29.4 Not in this ship
 
 - **The calendar file and the subscribed calendars, the morning reminder and the weekly office digest** (28.5) read a swap day as
-  the primary's whole day and the backup's whole day.
+  the primary's whole day and the backup's whole day - until the second ship (28.7) is out: it reads the swap.
 - **The "My call - Silvis + Davenport" card** moves half of a covered primary day to the cover, as before, and does not split a
   swap day's backup day (rules doc section 8 item 34 i).
 - **A build before this one** (2026.12.04a and older) reads a swap day as a day without a cover - its `dayCoverOf` refuses a cover
