@@ -246,9 +246,10 @@ backs him up. You make one in the day editor - pick the backup on the Day cover 
 editor says who backs up when. In Totals the backup day then counts half for each of them too. On call now shows the primary
 as the backup during the cover's hours; Mine, the week rows and the calendar's hover text say who backs up when. A change of
 backup ends the swap and the cover stays; a change of primary removes the cover, as always. Generate, trades, gives and claims
-never make one. It needs the database update of 12/4 (revision ae - report-first, NOT applied yet), which runs before the build
-that offers the swap goes live. Refresh the app before you set or edit a swap: an older build shows a swap day without its
-cover, and its writes of that day outside the day editor (an accepted Generate, the holiday plan, an Undo) remove the cover.
+never make one. The database update it needs (revision ae) ran the evening of 12/4, before the build that offers the swap went
+live (2026.12.04b); were it ever rolled back, a swap would be refused when you save it, and nothing saved. Refresh the app before
+you set or edit a swap: an older build shows a swap day without its cover, and its writes of that day outside the day editor (an
+accepted Generate, the holiday plan, an Undo) remove the cover.
 
 ## APPs: shifts and vacations (Prompt 29, 10/1; Prompt 35, 11/17)
 

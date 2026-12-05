@@ -1,13 +1,17 @@
 -- ============================================================================
 -- Silvis Call Schedule - day cover swap PROBE (2026-12-04, Faraz 12/4 - Prompt 44: a day cover may be the day's backup - the two trade
 -- places for the day part - and the cover is paid the stipend only; sql/migrations/2026-12-04-day-cover-swap.sql, revision ae,
--- REPORT-FIRST, NOT APPLIED). Proves on the LIVE database, WITHOUT PERSISTING ANYTHING, that a row whose cover is its backup is accepted,
+-- REPORT-FIRST; APPLIED 2026-12-05 01:15:58Z). Proves on the LIVE database, WITHOUT PERSISTING ANYTHING, that a row whose cover is its backup is accepted,
 -- that the cover still goes with its primary, and that a call-in is the primary's alone again.
 --
 -- The mechanism of sql/probes/day-cover-probe.sql: run the whole file as ONE batch (the Management API / the linked CLI run it in a
 -- single implicit transaction; no BEGIN/COMMIT here on purpose). Every case records its observation in a temp table and the LAST
 -- statement raises an exception whose message carries the results ('PROBE_RESULTS P01=...;END'), so every row a case wrote rolls back.
 -- BEFORE the migration the first block raises 'PROBE_SETUP: revision ae is not applied ...' (nothing else runs).
+-- As run: the migration was applied 2026-12-05 01:15:58Z (schema.sql revision ae) - by Claude Code through the Supabase connector, on
+-- Faraz's go in chat the evening of 12/4. Right after it and the pre-check, this file ran as ONE batch through the same connector and
+-- read all 13 cases below as listed - in its PROBE_RESULTS exception, so nothing it wrote stayed; leftovers 0 0 0 where its fixtures
+-- go (schedule_days, time_off, call_pay_logs). The record step turned this header APPLIED.
 --
 -- Fixtures: schedule_days rows on FAR-FUTURE days in 2031-04 and one PAST day, 2020-07-02; the setup refuses to run when schedule_days,
 -- time_off or call_pay_logs already hold anything there. Four ids on no roster: probe-sw-a (the primary), probe-sw-b (a backup),
