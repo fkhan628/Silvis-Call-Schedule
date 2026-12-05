@@ -4027,12 +4027,15 @@ step("Prompt 43: eligibility's dayCover ask on a locked derived week");
   const fOwn = R.eligibility(dc, D(7), P, FIERCE, Object.assign({ allHard: true }, DC));
   eq([fOwn.ok, fOwn.hard, "lockHolder" in fOwn], [false, ["holds-other-role"], false], "(b) the day's primary is never his own cover - and his locked derived primary makes him no lock holder in a cover ask");
   ok(R.eligibility(dc, D(7), P, FIERCE).lockHolder === true, "(b) ...asked as the primary he is the lock holder, as before");
-  blocked(R.eligibility(dc, D(7), P, PHILIP, DC), "holds-other-role", "(b) the day's backup is never its cover");
-  blocked(R.eligibility(dc, D(10), P, KHAN, Object.assign({ allHard: true }, DC)), "holds-other-role", "(b) ...Khan on 12/10 likewise");
+  // pin moved deliberately 12/4 (Prompt 44, Faraz 12/4 - revision ae): the day's BACKUP may be its cover - the swap (the two trade places
+  // for the day part) - so the backup asked as the cover reads no holds-other-role; the primary still does
+  const pSwap = R.eligibility(dc, D(7), P, PHILIP, Object.assign({ allHard: true }, DC));
+  eq([pSwap.ok, pSwap.hard], [true, []], "(b) the day's backup may be its cover (the swap): Philip on 12/7 reads no reason");
+  lacks(R.eligibility(dc, D(10), P, KHAN, Object.assign({ allHard: true }, DC)).hard, "holds-other-role", "(b) ...nor Khan on 12/10 (his own rules still apply)");
   const loose = makeCtx({ schedule: wk(), timeOffRows: [], groupRules: Object.assign({}, seed.groupRules, { backupDistinctFromPrimary: false }) });
   eq(loose.backupDistinct, false, "fixture: backupDistinctFromPrimary false");
-  blocked(R.eligibility(loose, D(7), P, PHILIP, DC), "holds-other-role", "(b) ...whatever backupDistinct says: the row's own checks are unconditional");
-  blocked(R.eligibility(loose, D(7), P, FIERCE, DC), "holds-other-role", "(b) ...the primary too");
+  okElig(R.eligibility(loose, D(7), P, PHILIP, DC), "(b) ...whatever backupDistinct says");
+  blocked(R.eligibility(loose, D(7), P, FIERCE, DC), "holds-other-role", "(b) the primary is never his own cover, whatever backupDistinct says: the row's own check is unconditional");
   eq(R.eligibility(dc, D(7), B, ACTON, DC), { ok: false, hard: ["bad-role:backup+dayCover"], soft: [] }, "(c) a cover is asked with role primary only");
   // the cover's OWN rules are the primary reading: each of these is the surgeon's own primary rule that day
   blocked(R.eligibility(dc, D(8), P, KHAN, DC), "hard-never-weekday:Tue", "(d) checked like a primary day: Khan's Tuesday");
@@ -4085,6 +4088,14 @@ step("Prompt 43: holds-day-cover - the day's cover is never its backup");
   const hc = makeCtx({ schedule: sched, timeOffRows: [] });
   eq(R.eligibility(hc, WED, B, ACTON, { allHard: true }).hard, ["holds-day-cover"], "the cover asked as that day's backup: holds-day-cover, and nothing else");
   eq(R.eligibility(hc, WED, B, ACTON).ok, false, "...refused without allHard too");
+  // Prompt 44 (Faraz 12/4, revision ae): the swap - only the scheduler's pick in the day editor (opts.daySwap) or a swap on file lifts it
+  const sw = R.eligibility(hc, WED, B, ACTON, { allHard: true, daySwap: true });
+  eq([sw.ok, sw.hard], [true, []], "Prompt 44: the day editor's backup select asks the draft's cover with daySwap - no holds-day-cover (the swap)");
+  const swapSched = { [WED]: row(BURCHETT, ACTON, ACTON) };
+  const hs = makeCtx({ schedule: swapSched, timeOffRows: [] });
+  eq(R.eligibility(hs, WED, B, ACTON, { allHard: true }).hard, [], "Prompt 44: a swap standing on file (the held schedule) reads no reason for its backup - the publish preflight and the day editor accept it (Generate: the step below)");
+  const moved = makeCtx({ schedule: { [WED]: row(PHILIP, ACTON, ACTON) }, heldSchedule: swapSched, timeOffRows: [] });
+  has(R.eligibility(moved, WED, B, ACTON, { allHard: true }).hard, "holds-day-cover", "Prompt 44: ...not when the primary in front of it is not the one on file (that write drops the cover)");
   const hcLoose = makeCtx({ schedule: sched, timeOffRows: [], groupRules: Object.assign({}, seed.groupRules, { backupDistinctFromPrimary: false }) });
   blocked(R.eligibility(hcLoose, WED, B, ACTON), "holds-day-cover", "...whatever backupDistinct says");
   lacks(R.eligibility(hc, WED, B, PHILIP, { allHard: true }).hard, "holds-day-cover", "anyone else is not touched by it");
@@ -4212,6 +4223,24 @@ step("Prompt 43: a standing cover inside the notice, and a derived vacation over
   // eastVacationConflicts lists the cover of a day inside his derived range - never with a trailing edge
   const ev = makeCtx({ schedule: { "2027-01-11": { primary: BURCHETT, backup: null, dayCover: KHAN }, "2027-01-13": { primary: ACTON, backup: null, dayCover: KHAN }, "2027-01-14": { primary: null, backup: null, dayCover: KHAN } }, eastVacationRanges: EV_RANGES, eastVacationReviews: [awayRow] });
   eq(R.eastVacationConflicts(ev), [{ day: "2027-01-13", role: "dayCover", surgeonId: KHAN, state: "away" }], "the covered day inside the range is listed as role dayCover; the day before is the primary's block only; a cover with no primary beside it is no cover");
+}
+
+step("Prompt 44 (the review, 12/4): Generate reads a SWAP on file as standing - fill-open-only and a locked backup keep it with no violation; the replace mode ends it (the cover stays, never put back on the backup)");
+{
+  const M = (n) => "2027-03-" + String(n).padStart(2, "0");
+  const swapRow = (locked) => ({ primary: BURCHETT, backup: ACTON, primaryLocked: false, backupLocked: !!locked, source: "manual", externalCover: null, note: null, dayCover: ACTON, dayCoverStart: "07:00", dayCoverEnd: "17:00" });
+  const run = (locked, opts) => G.generate(makeCtx({ schedule: { [M(3)]: swapRow(locked) }, timeOffRows: [], rangeStart: M(1), rangeEnd: M(14) }), M(1), M(14), Object.assign({ seed: 1, bestOf: 2 }, opts || {}));
+  const onDay = (o) => (o.diagnostics.fixedViolations || []).concat(o.diagnostics.lockViolations || []).filter((v) => v.day === M(3) && v.role === B);
+  const fill = run(false, { fillOpenOnly: true });
+  eq([fill.schedule[M(3)].backup, fill.schedule[M(3)].dayCover], [ACTON, ACTON], "fill-open-only keeps a swap's held backup and its cover");
+  eq(onDay(fill), [], "...and lists no violation for it (it read holds-day-cover before the review: genRunHeld dropped the cover)");
+  // (review round 2) the summary warning names no slot kept by fill-open-only - before the fix it read "...; 1 kept by fill-open-only"
+  ok(!fill.diagnostics.warnings.some((w) => /kept by fill-open-only/.test(w)), "...and the summary warning names no slot kept by fill-open-only: " + JSON.stringify(fill.diagnostics.warnings));
+  const locked = run(true);
+  eq([locked.schedule[M(3)].backup, locked.schedule[M(3)].dayCover, locked.schedule[M(3)].backupLocked], [ACTON, ACTON, true], "a LOCKED swap backup is kept by a plain Generate, the cover beside it");
+  eq(onDay(locked), [], "...with no lock violation (the preview's red 'Lock violations' would name holds-day-cover)");
+  const replaced = run(false);
+  ok(replaced.schedule[M(3)].backup && replaced.schedule[M(3)].backup !== ACTON && replaced.schedule[M(3)].dayCover === ACTON, "the replace mode clears an UNLOCKED swap backup and never puts the cover back on it - the swap ends, the cover stays: " + JSON.stringify(replaced.schedule[M(3)]));
 }
 
 step("Prompt 43: Generate keeps the primary of a day with a cover, carries the cover and never makes him that day's backup");

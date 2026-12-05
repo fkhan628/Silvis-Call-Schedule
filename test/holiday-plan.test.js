@@ -944,7 +944,7 @@ step("M2f: Prompt 43 (Faraz 12/3) - a day cover on file on a unit day stands whi
     "2027-11-25": row(SARKAR, BURCHETT, cov(ACTON, "08:00:00", "16:00:00")),   // the plan keeps Sarkar; the backup becomes Khan, not the cover -> the cover stands
     "2027-11-26": row(SARKAR, BURCHETT, cov(KHAN)),                            // the plan names the cover (Khan) as the unit's backup -> removed
     "2027-11-27": row(BURCHETT, null, cov(ACTON)),                             // the plan moves the primary (Burchett -> Sarkar) -> removed
-    "2027-11-28": row(SARKAR, ACTON, cov(ACTON))                               // a cover that cannot stand (the day's backup): no cover to keep or remove
+    "2027-11-28": row(SARKAR, ACTON, cov(ACTON))                               // Prompt 44: a SWAP on file (the cover is also the backup); the plan names Khan as the backup -> the swap ends, the cover stands
   };
   const before = JSON.stringify(file);
   const r = H.holidayPlanAcceptRows(2027, P27.assignments, file, { units: seed.holidays.units["2027"], only: ["Thanksgiving"] });
@@ -953,10 +953,15 @@ step("M2f: Prompt 43 (Faraz 12/3) - a day cover on file on a unit day stands whi
     { day: "2027-11-27", unit: "Thanksgiving", id: ACTON, hours: "7a-5p", primary: BURCHETT, to: SARKAR }
   ], "the two covers the plan removes: who, the hours, whose day it was, who holds it now");
   eq(r.rows["2027-11-25"], { primary: SARKAR, backup: KHAN, primaryLocked: true, backupLocked: true, source: "holiday-plan-2027", externalCover: null, note: "Thanksgiving unit - holiday plan 2027", dayCover: ACTON, dayCoverStart: "08:00", dayCoverEnd: "16:00" }, "11/25: the cover rides on the row the plan writes, its hours as HH:MM");
-  ["2027-11-26", "2027-11-27", "2027-11-28"].forEach((d) => {
+  // pin moved deliberately 12/4 (Prompt 44, revision ae): 11/28 is a swap on file - the plan's new backup ends the swap and the cover stands
+  ["2027-11-26", "2027-11-27"].forEach((d) => {
     eq(Object.keys(r.rows[d]), ["primary", "backup", "primaryLocked", "backupLocked", "source", "externalCover", "note"], d + ": no cover key on the row - the day's write clears the three columns (assignmentToDayRow, prev had one)");
     eq([r.rows[d].primary, r.rows[d].backup], [SARKAR, KHAN], d + ": the plan's holders");
   });
+  eq([r.rows["2027-11-28"].primary, r.rows["2027-11-28"].backup, r.rows["2027-11-28"].dayCover, r.rows["2027-11-28"].dayCoverStart, r.rows["2027-11-28"].dayCoverEnd], [SARKAR, KHAN, ACTON, "07:00", "17:00"], "2027-11-28 (Prompt 44): the swap on file ends with the plan's backup; the cover stands beside the primary it was arranged for");
+  // ...and a plan that leaves the backup to the swap keeps the swap whole
+  const keepSwap = H.holidayPlanAcceptRows(2027, withSlot(P27.assignments, "Thanksgiving", "backup", null), { "2027-11-28": row(SARKAR, ACTON, cov(ACTON)) }, { units: seed.holidays.units["2027"], only: ["Thanksgiving"] });
+  eq([keepSwap.rows["2027-11-28"].backup, keepSwap.rows["2027-11-28"].dayCover, keepSwap.coversDropped], [ACTON, ACTON, []], "Prompt 44: a plan with no backup keeps a swap on file whole (the plan never ends or makes one of its own accord)");
   eq(JSON.stringify(file), before, "the schedule on file is not changed in place");
   // what the write sends for each: the kept cover's three columns, three nulls for a removed one, none for a day that never had one
   const sent = (d) => { const b = H.assignmentToDayRow(d, r.rows[d], file[d]); return [b.day_cover_id, b.day_cover_start, b.day_cover_end, "day_cover_id" in b]; };

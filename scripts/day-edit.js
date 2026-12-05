@@ -84,11 +84,13 @@
 //     for (the editor clears it on the pick, the database's schedule_days_day_cover_guard on the
 //     write) - printed as 'day cover REMOVED', written as three nulls in the same UPDATE, a "D"
 //     change line in the audit summary and the notice preview (the cover is one of its
-//     recipients), dayCoverRemoved in the schedule.day_edit detail. The day's cover picked as
-//     its BACKUP removes the cover the same way (the editor's pick clears it and says so - the
-//     day cover is never also the backup; left standing the database would raise
-//     DAY_COVER_BACKUP). Eligibility is asked on the draft as the editor leaves it after such
-//     a pick: without the cover.
+//     recipients), dayCoverRemoved in the schedule.day_edit detail. Eligibility is asked on the
+//     draft as the editor leaves it after such a pick: without the cover.
+//     Prompt 44 (Faraz 12/4, revision ae): the day's cover picked as its BACKUP makes the SWAP
+//     (the two trade places for the day part - the primary backs the cover up in his hours), as
+//     the editor's pick does: the cover stays, and the pick is asked with opts.daySwap (no
+//     holds-day-cover). A backup edit on a swap day that names someone else ends the swap; the
+//     cover stays.
 //   - NOT mirrored, on purpose: the notifications row of type manual_edit
 //     (addNotification, 1841) and the e-mail to every holder before / after
 //     (sendEmailNotif manual_edit, 1842). The tool PRINTS what the editor would have
@@ -305,14 +307,16 @@ function planEdits(liveRows, edits, opts) {
     if (after.primary && after.primary === after.backup) { out.problems.push(day + ": primary and backup must be different people (the editor refuses the same pick; schedule_days_distinct_roles)"); return; }
     after.externalCover = (after.externalCover || "").trim() || null;
     // Prompt 43 (Faraz 12/3): the day cover. It goes with the primary it was arranged for: when the primary changes
-    // hands (another surgeon, an outside cover, OPEN) the cover leaves with it, and it is never also the day's backup -
-    // the editor's pick clears it in both cases and says so (DayEditor.dropsCover), the database's guard clears it on a
-    // write that moves the primary. While neither happens the cover stays exactly as it is: the tool sets none.
+    // hands (another surgeon, an outside cover, OPEN) the cover leaves with it - the editor's pick clears it and says so
+    // (DayEditor.dropsCover), the database's guard clears it on a write that moves the primary. Otherwise the cover stays
+    // exactly as it is: the tool sets none. Prompt 44 (Faraz 12/4): an edit that puts the cover on the backup makes the
+    // swap (the plan says SWAP), one that moves a swap's backup ends it (the plan says so) - the cover stays either way.
     const cover = H.dayCoverOf(before);
     const primaryMoved = after.primary !== before.primary;
     let coverRemoved = null;
-    if (before.dayCover && (primaryMoved || (cover && after.backup === cover.id))) {
-      if (cover) coverRemoved = { id: cover.id, start: cover.start, end: cover.end, hours: H.dayCoverHoursLabel(cover.start, cover.end), primary: before.primary, why: primaryMoved ? "primary" : "backup" };
+    // Prompt 44 (revision ae): the cover as the new backup is the swap - the cover stays; only a change of primary removes it
+    if (before.dayCover && primaryMoved) {
+      if (cover) coverRemoved = { id: cover.id, start: cover.start, end: cover.end, hours: H.dayCoverHoursLabel(cover.start, cover.end), primary: before.primary, why: "primary" };
       delete after.dayCover; delete after.dayCoverStart; delete after.dayCoverEnd;
     }
     const baseNote = stripOverrideTag(opts.note !== undefined && opts.note !== null ? opts.note : after.note);
@@ -400,7 +404,9 @@ function evaluateEdits(plan, liveSchedule, mkCtx) {
       const asBlockMember = !external && holdsOtherBlockDays(ctx, drafts[d.day], d.day, role, id);
       let r;
       // allHard (11/2): every failed rule, like DayEditor.evalRole - the refusal and the two audit rows name them all
-      try { r = R.eligibility(ctx, d.day, role, id, { allHard: true, ...(external ? { manual: true } : asBlockMember ? { asBlockMember: true } : {}) }); }
+      // Prompt 44: the draft's own day cover picked as the backup is the swap (opts.daySwap - as DayEditor.evalRole asks it)
+      const swapPick = role === "backup" && !external && !!H.dayCoverOf(drafts[d.day] && drafts[d.day][d.day]) && H.dayCoverOf(drafts[d.day][d.day]).id === id;
+      try { r = R.eligibility(ctx, d.day, role, id, { allHard: true, ...(external ? { manual: true } : asBlockMember ? { asBlockMember: true } : {}), ...(swapPick ? { daySwap: true } : {}) }); }
       catch (e) { const msg = String(e && e.message || e).slice(0, 120); r = { ok: false, hard: ["rules-error:" + msg], soft: [], error: msg }; }
       out.push({ day: d.day, role, id, ok: !!r.ok, hard: (r.hard || []).slice(), soft: (r.soft || []).slice(), lockHolder: !!r.lockHolder, conflicts: (r.conflicts || []).slice(), error: r.error || null, asBlockMember, external });
     });
@@ -501,8 +507,8 @@ function dayEditSql(plan, opts) {
     d.editedRoles.forEach((role) => { sets.push(role + "_id = " + S(r[role + "_id"])); sets.push(role + "_locked = " + B(r[role + "_locked"])); });
     if (d.changedCols.indexOf("external_cover") >= 0) sets.push("external_cover = " + S(r.external_cover));
     // Prompt 43: a cover the edit removes is written as three nulls in the same UPDATE (beside a new primary the
-    // database's guard would clear it anyway; beside the cover as the new backup it must be, or DAY_COVER_BACKUP);
-    // a day without a cover - or one that keeps it - never names the columns
+    // database's guard would clear it anyway); a day without a cover - or one that keeps it, a swap included (Prompt 44) -
+    // never names the columns
     if (d.coverRemoved && d.changedCols.indexOf("day_cover_id") >= 0) sets.push("day_cover_id = null", "day_cover_start = null", "day_cover_end = null");
     sets.push("source = " + S(r.source));
     sets.push("note = " + S(r.note));
@@ -653,7 +659,12 @@ function renderPlan(plan, nameOf) {
     L.push("    after:  " + JSON.stringify(d.afterRow) + " updated_by " + JSON.stringify(d.updatedBy));
     L.push("    changes: " + (d.lines.join("; ") || "none") + "; columns: " + d.changedCols.join(", ") + "; CAS expects " + d.editedRoles.map((r) => r + " " + (d.expected[r] || "OPEN")).join(", "));
     (d.replacedLocked || []).forEach((x) => L.push("    replacing LOCKED holder " + nameOf(x.holder) + " (" + x.role + ") - the app's editor needs the Lock untick first; the CAS pins that holder and the audit detail names it"));
-    if (d.coverRemoved) L.push("    day cover REMOVED: " + nameOf(d.coverRemoved.id) + " " + d.coverRemoved.hours + " (for " + nameOf(d.coverRemoved.primary) + ") - " + (d.coverRemoved.why === "backup" ? nameOf(d.coverRemoved.id) + " is the backup now, and the day cover is never also the backup" : "a day cover goes with the primary it was arranged for") + "; set one again in the app's day editor if it should stand");
+    // Prompt 44: only a change of primary removes a cover now (the cover as the backup is the swap)
+    if (d.coverRemoved) L.push("    day cover REMOVED: " + nameOf(d.coverRemoved.id) + " " + d.coverRemoved.hours + " (for " + nameOf(d.coverRemoved.primary) + ") - a day cover goes with the primary it was arranged for; set one again in the app's day editor if it should stand");
+    // Prompt 44 (revision ae): a backup pick that makes - or ends - the swap says so
+    { const ca = H.dayCoverOf(d.after), cb = H.dayCoverOf(d.before);
+      if (ca && d.after.backup === ca.id && !(cb && d.before.backup === cb.id)) L.push("    SWAP: " + nameOf(ca.id) + " is the day cover " + H.dayCoverHoursLabel(ca.start, ca.end) + " and the backup - " + nameOf(d.after.primary) + " backs him up in those hours");
+      else if (cb && d.before.backup === cb.id && ca && d.after.backup !== ca.id) L.push("    swap ended: " + nameOf(ca.id) + " stays the day cover " + H.dayCoverHoursLabel(ca.start, ca.end) + "; " + nameOf(d.after.backup) + " backs up the whole day"); }
     if (d.overrides.length) L.push("    OVERRIDE: " + d.overrides.map((o) => nameOf(o.id) + " " + o.role + " despite " + o.reasons.join(", ")).join("; "));
   });
   return L.join("\n");

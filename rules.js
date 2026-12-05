@@ -1646,15 +1646,16 @@ function weekendCapCounts(ctx, surgeonId, month, schedule) {
 //   (c) the 11/11 review - a day a HOLIDAY UNIT added to his derived week (rdDerivedUnitsAndVacations) stands only while
 //       the unit is his: when every unit day of his week is someone else's in that role, the unit belongs to that
 //       holder and the added day is no derived day of his (derivedUnitLost).
-//   (d) Prompt 43 (12/3) - he is the day's DAY COVER: his derived BACKUP lock is moot that day (the cover is never also
-//       the backup - the row refuses it), exactly as (b) reads a lock in the other role. A cover has no lock flag of its
-//       own; it is a hand-written fact beside the day's primary. genSeedLocks applies the same test.
+//   (d) Prompt 43 (12/3) - he is the day's DAY COVER: his derived BACKUP lock is moot that day, exactly as (b) reads a
+//       lock in the other role. A cover has no lock flag of its own; it is a hand-written fact beside the day's primary.
+//       genSeedLocks applies the same test. Prompt 44 (12/4): unless he is that day's backup too - the swap the scheduler
+//       made - where his backup slot stands.
 function rdDerivedOverridden(ctx, date, role, id) {
   if (derivedUnitLost(ctx, ctx.schedule, date, role, id)) return true;
   var e = ctx.schedule[date];
   if (!e) return false;
   if (e[role + "Locked"] && e[role] && e[role] !== id) return true;
-  if (role === "backup" && e.primary && e.dayCover && e.dayCover === id) return true;
+  if (role === "backup" && e.primary && e.dayCover && e.dayCover === id && e.backup !== id) return true; // Prompt 44: a swap day's backup IS the cover - his slot stands
   var other = role === "primary" ? "backup" : "primary";
   return !!(e[other + "Locked"] && e[other] === id);
 }
@@ -1774,9 +1775,13 @@ function rdMonthIndex(s) { var i = rdInfo(s); return i.y * 12 + i.m; }
 // holds-day-cover (Prompt 43, Faraz 12/3): the day has a DAY COVER - one of the
 // roster takes the day part of the primary's 07:00 -> 07:00 shift, the primary
 // keeps the night (the row carries dayCover / dayCoverStart / dayCoverEnd only
-// when one is set) - and this surgeon is that cover: he cannot also be the day's
-// BACKUP (the database refuses the row, whatever backupPolicy says). It sits
-// beside holds-other-role and is never conditional on backupDistinct. The cover
+// when one is set) - and this surgeon is that cover, asked as the day's BACKUP.
+// Since Prompt 44 (Faraz 12/4, revision ae) the database takes that row - the
+// SWAP: the two trade places for the day part - but only the scheduler makes
+// one, in the day editor (opts.daySwap), so the reason stands for Generate, a
+// trade, a claim and the publish preflight; a swap already on file (the held
+// schedule) reads no reason. It sits beside holds-other-role and is never
+// conditional on backupDistinct. The cover
 // taking the PRIMARY of his covered day is no reason at all: he then has the
 // whole day, and the write that moves the primary drops the cover. The mirror -
 // "may he BE the cover" - is eligibility()'s opts.dayCover (below).
@@ -2084,7 +2089,7 @@ function rdNotTrailingEdge(h) { return h !== "day-before-vacation" && h !== "day
 // eligibility(ctx, dateStr, role, surgeonId, opts?) -> { ok, hard:[string], soft:[{reason, weight}] }
 //   plus lockHolder:true (and conflicts:[string]) when the surgeon holds the slot's lock.
 // The returned arrays and soft entries are fresh copies: callers may mutate them.
-// opts: { asBlockMember: bool, assume: [{date, role}], ignoreLocks: bool, skipPatternSoft: bool, claim: bool, assumeOffer: bool, allHard: bool, dayCover: bool }
+// opts: { asBlockMember: bool, assume: [{date, role}], ignoreLocks: bool, skipPatternSoft: bool, claim: bool, assumeOffer: bool, allHard: bool, dayCover: bool, daySwap: bool }
 //   asBlockMember  - the caller is evaluating a full Fri+Sat+Sun block; relaxes only the
 //                    'weekend-block-only' weekday-pattern rule and (Prompt 12 L) enables
 //                    the 'weekend-primary' bonus of a primaryContribution "weekends" surgeon.
@@ -2127,8 +2132,10 @@ function rdNotTrailingEdge(h) { return h !== "day-before-vacation" && h !== "day
 //                    with four differences, all of them the day part's own:
 //                    (1) the slot stays the primary's, so nothing here reads who holds or locks it - no slot-locked:, no
 //                        derived-lock-held:, and he is never the slot's lock holder (no lockHolder, no conflicts list);
-//                    (2) he may hold NEITHER role that day - the day's primary or its backup asked as its cover is
-//                        holds-other-role whatever backupDistinct says (the database's checks are unconditional);
+//                    (2) he may not be the day's primary - asked as its cover he is holds-other-role whatever
+//                        backupDistinct says (the database's check is unconditional). Since Prompt 44 (Faraz 12/4,
+//                        revision ae) the day's BACKUP may be its cover - the swap: the two trade places for the day
+//                        part (the primary backs him up in his hours) - so the backup asked as the cover reads no reason;
 //                    (3) the day part ends by midnight, so the two trailing-edge reasons - day-before-vacation and
 //                        day-before-aledo, which exist because a primary shift runs on to 07:00 the next morning - do
 //                        not apply to it (a vacation day itself, time-off:, does);
@@ -2138,6 +2145,9 @@ function rdNotTrailingEdge(h) { return h !== "day-before-vacation" && h !== "day
 //                    weekend shapes and every soft term count the evaluated day as a primary day of his. An outside
 //                    surgeon is never a cover (external-surgeon, with or without opts.manual): the row takes roster ids
 //                    of the group only. The generator never asks it - a cover is written by hand.
+//   daySwap        - (Prompt 44, Faraz 12/4) the day editor's backup select asks the draft's day cover with it: picking him
+//                    as the backup makes the SWAP (above), so holds-day-cover is not read. Nothing else passes it - Generate,
+//                    a trade or a claim never makes a swap (a swap already on file reads no reason either way).
 function eligibility(ctx, dateStr, role, surgeonId, opts) {
   opts = opts || {};
   if (role !== "primary" && role !== "backup") return { ok: false, hard: ["bad-role:" + role], soft: [] };
@@ -2250,12 +2260,18 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
 
   // Already holds the other role that day.
   // Prompt 43 (Faraz 12/3): a day cover holds NEITHER role of his day (asked with opts.dayCover - the day's primary or
-  // its backup is holds-other-role), and the day's cover is never also its backup (holds-day-cover). Both are the
+  // its backup is holds-other-role), and the day's cover was never also its backup (holds-day-cover - see Prompt 44 below). Both were the
   // database's own checks on the row, so neither waits on backupDistinct.
-  if (isCover) { if (entry && (entry.primary === surgeonId || entry.backup === surgeonId)) hard.push("holds-other-role"); }
+  // Prompt 44 (Faraz 12/4, revision ae): the day's BACKUP may be its cover - the swap (the two trade places for the day part:
+  // the primary backs the cover up in his hours). So a cover asked with opts.dayCover is holds-other-role for the day's primary
+  // only. holds-day-cover stays for every other path - Generate, a trade, a claim, the publish preflight never make a swap -
+  // except the two that do not make a new one: the scheduler's own pick in the day editor (opts.daySwap - the backup select
+  // asks it for the draft's cover) and the swap standing on file (ctx.heldSchedule holds this backup with this cover).
+  if (isCover) { if (entry && entry.primary === surgeonId) hard.push("holds-other-role"); }
   else {
     if (ctx.backupDistinct && entry && entry[other] === surgeonId) hard.push("holds-other-role");
-    if (role === "backup" && entry && entry.dayCover === surgeonId) hard.push("holds-day-cover");
+    var standingSwap = !!(heldE && heldE.dayCover === surgeonId && heldE.backup === surgeonId && heldE.primary === (entry && entry.primary));
+    if (role === "backup" && entry && entry.dayCover === surgeonId && !opts.daySwap && !standingSwap) hard.push("holds-day-cover");
   }
 
   if (hard.length && !opts.allHard) return blockedResult();   // allHard (11/2): on to caps, runs and the shape rules

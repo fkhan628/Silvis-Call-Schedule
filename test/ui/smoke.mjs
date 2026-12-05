@@ -17116,6 +17116,7 @@ try {
     const p43 = { mode: "bare", store: {} };
     const p43Hr = (t) => { const h = +t.slice(0, 2), m = +t.slice(3, 5); return (h % 12 === 0 ? 12 : h % 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? "a" : "p"); };
     const p43Label = (s, e) => p43Hr(s) + "-" + p43Hr(e);
+    const p43Keeps = (s, e) => (s > "07:00" ? "7a-" + p43Hr(s) + " and " : "") + p43Hr(e) + "-7a";   // what the primary keeps (dayCoverPrimaryHours)
     const p43Md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
     const p43Roster = (gcBlobEarly.roster || []).filter(s => s && typeof s.id === "string" && s.type !== "external");
     const p43Active = p43Roster.filter(s => s.active !== false).map(s => s.id);
@@ -17253,24 +17254,26 @@ try {
           await openEditor(pc);
           const b0 = await blockOf(pc);
           const listed = b0.sel ? b0.sel.opts.map(o => o.v).filter(Boolean).sort() : [];
-          if (b0.ready !== "1" || b0.unavailable || !b0.sel || b0.sel.disabled || b0.sel.value !== "" || !b0.none || JSON.stringify(listed) !== JSON.stringify(others)
+          // Prompt 44 (Faraz 12/4, revision ae): the list is the active roster minus the primary - the backup is in it (picking him makes the swap, step D)
+          const listedWant = others.concat([B0]).sort();
+          if (b0.ready !== "1" || b0.unavailable || !b0.sel || b0.sel.disabled || b0.sel.value !== "" || !b0.none || JSON.stringify(listed) !== JSON.stringify(listedWant)
             || !b0.start || !b0.start.disabled || b0.start.value !== p43Dflt.start || !b0.end || !b0.end.disabled || b0.end.value !== p43Dflt.end)
-            fail(`${P43} (B): on rows with the day-cover columns the block should be on - the list = the active roster minus the primary and the backup (${others.join(", ")}), no cover, the default hours ${p43Dflt.start}-${p43Dflt.end} shown and disabled until a cover is picked - ${JSON.stringify(b0)}`);
-          else ok(`${P43} (B): rows with the day-cover columns - the block is on; the list offers ${listed.map(p43Name).join(", ")} (not the primary ${p43Name(P0)}, not the backup ${p43Name(B0)}); default hours ${p43Label(p43Dflt.start, p43Dflt.end)}${b0.reasons ? " - " + b0.reasons.slice(0, 300) : ""}`);
-          const c1 = await pickIn(pc, "editor-daycover", []);
+            fail(`${P43} (B): on rows with the day-cover columns the block should be on - the list = the active roster minus the primary (${listedWant.join(", ")} - the backup in it since Prompt 44), no cover, the default hours ${p43Dflt.start}-${p43Dflt.end} shown and disabled until a cover is picked - ${JSON.stringify(b0)}`);
+          else ok(`${P43} (B): rows with the day-cover columns - the block is on; the list offers ${listed.map(p43Name).join(", ")} (not the primary ${p43Name(P0)}; the backup ${p43Name(B0)} too - the swap); default hours ${p43Label(p43Dflt.start, p43Dflt.end)}${b0.reasons ? " - " + b0.reasons.slice(0, 300) : ""}`);
+          const c1 = await pickIn(pc, "editor-daycover", [B0]);   // a plain cover here - the swap is step D
           if (!c1) throw new Error("no day-cover candidate could be picked");
           if (c1.overrode) console.log(`     (${P43}: ${p43Name(c1.id)} as the day cover of ${D} needed an override: ${c1.overrode.join("; ")})`);
           const b1 = await blockOf(pc);
           const dfltLabel = p43Label(p43Dflt.start, p43Dflt.end);
           if (!b1.sel || b1.sel.value !== c1.id || b1.hours !== dfltLabel || !b1.start || b1.start.disabled || b1.start.value !== p43Dflt.start || !b1.end || b1.end.disabled || b1.end.value !== p43Dflt.end
-            || !b1.keeps || b1.keeps.indexOf(p43Name(P0) + " keeps ") !== 0 || !/The day counts half each - in Totals and in call pay\.$/.test(b1.keeps))
-            fail(`${P43} (B): picking ${p43Name(c1.id)} should show the default hours ${dfltLabel}, both times enabled and "${p43Name(P0)} keeps ... The day counts half each" - ${JSON.stringify(b1)}`);
+            || !b1.keeps || b1.keeps.indexOf(p43Name(P0) + " keeps ") !== 0 || !b1.keeps.endsWith(". The day counts half each in Totals; the stipend is the day cover's, the call-in pay " + p43Name(P0) + "'s."))
+            fail(`${P43} (B): picking ${p43Name(c1.id)} should show the default hours ${dfltLabel}, both times enabled and "${p43Name(P0)} keeps ... The day counts half each in Totals; the stipend is the day cover's, the call-in pay ${p43Name(P0)}'s." - ${JSON.stringify(b1)}`);
           else ok(`${P43} (B): picking ${p43Name(c1.id)} shows ${b1.hours} and "${b1.keeps}"`);
           await pc.fill("[data-testid=editor-daycover-start]", "08:00");
           await pc.fill("[data-testid=editor-daycover-end]", "16:00");
           await pc.waitForTimeout(100);
           const b2 = await blockOf(pc);
-          const KEEPS = p43Name(P0) + " keeps 7a-8a and 4p-7a. The day counts half each - in Totals and in call pay.";
+          const KEEPS = p43Name(P0) + " keeps 7a-8a and 4p-7a. The day counts half each in Totals; the stipend is the day cover's, the call-in pay " + p43Name(P0) + "'s.";   // Prompt 44: the cover is paid the stipend, the primary the call-in
           if (b2.hours !== "8a-4p" || b2.keeps !== KEEPS) fail(`${P43} (B): hours 08:00-16:00 should read "8a-4p" and "${KEEPS}" - ${JSON.stringify({ hours: b2.hours, keeps: b2.keeps })}`);
           else ok(`${P43} (B): hours 08:00-16:00 read "${b2.hours}"; "${b2.keeps}"`);
           await pc.screenshot({ path: path.join(OUT, "p43-editor-cover.png"), fullPage: false });
@@ -17385,7 +17388,7 @@ try {
           await openEditor(pc);
           const b6 = await blockOf(pc);
           if (!b6.sel || b6.sel.disabled || b6.savefirst || b6.sel.value !== "" || b6.primary !== p2.id) fail(`${P43} (B): opened again after the change of primary was saved, the Day cover list should be on (no cover, no "save first" line) - ${JSON.stringify(b6)}`);
-          const c2 = await pickIn(pc, "editor-daycover", []);
+          const c2 = await pickIn(pc, "editor-daycover", [B0]);   // a plain cover here - the swap is step D
           if (!c2) throw new Error("no day-cover candidate could be picked beside the new primary");
           if (c2.overrode) console.log(`     (${P43}: ${p43Name(c2.id)} as the day cover beside ${p43Name(p2.id)} needed an override: ${c2.overrode.join("; ")})`);
           await pc.fill("[data-testid=editor-daycover-start]", "08:00");
@@ -17416,6 +17419,63 @@ try {
           const body4 = w4.days.length === 1 ? bodyOf(w4.days[0]) : {};
           if (w4.days.length !== 1 || keysOf(body4) !== BARE_KEYS || body4.note !== "p43 note 2 (harness)") fail(`${P43} (B): a note saved after the cover was cleared should name no day_cover_* column - saw ${JSON.stringify(w4.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
           else ok(`${P43} (B): a note saved after the Clear is one PATCH of the eight columns again - no day_cover_* key`);
+
+          // ---------- (D) Prompt 44 (Faraz 12/4, revision ae): the swap - the day's backup picked as its cover; then a new backup ends it ----------
+          // The page's rows are this step's own picture (p43Days): the PATCHes are recorded and answered by the harness, never sent live.
+          const P44 = "P44 day cover swap";
+          const dl = p43Label(p43Dflt.start, p43Dflt.end);
+          const swapOf = (pg) => pg.$eval("[data-testid=day-editor] [data-testid=editor-daycover-swap]", el => el.textContent.replace(/\s+/g, " ").trim()).catch(() => null);
+          await openEditor(pc);
+          const e0 = await blockOf(pc);
+          if (!e0.sel || e0.sel.disabled || e0.sel.value !== "" || e0.primary !== p2.id || !e0.sel.opts.some(o => o.v === B0) || e0.sel.opts.some(o => o.v === p2.id))
+            fail(`${P44}: the Day cover list should be on and offer the day's backup ${p43Name(B0)} (the swap), never its primary ${p43Name(p2.id)} - ${JSON.stringify(e0)}`);
+          else {
+            await pc.selectOption("[data-testid=editor-daycover]", B0);
+            let ovr = null;
+            const ovS = await pc.$("[data-testid=override-confirm]");
+            if (ovS) { ovr = await ovS.$$eval("li span", els => els.map(e => e.textContent.trim()).filter(Boolean)).catch(() => []); await pc.click("[data-testid=override-accept]"); }
+            if (ovr) console.log(`     (${P44}: ${p43Name(B0)} as the day cover of ${D} needed an override: ${ovr.join("; ")})`);
+            await pc.waitForTimeout(150);
+            const e1 = await blockOf(pc), line1 = await swapOf(pc);
+            const WANT_INFO = `${p43Name(B0)} is the day cover and the backup - the two trade places ${dl}: ${p43Name(p2.id)} backs him up then, ${p43Name(B0)} backs up the rest of the shift.`;
+            const WANT_LINE = `${p43Name(B0)} is also the backup - the two trade places for the day part: ${p43Name(p2.id)} backs up ${dl}, ${p43Name(B0)} the rest.`;
+            const WANT_KEEPS = `${p43Name(p2.id)} keeps ${p43Keeps(p43Dflt.start, p43Dflt.end)}. The day counts half each in Totals; the stipend is the day cover's, the call-in pay ${p43Name(p2.id)}'s.`;
+            if (!e1.sel || e1.sel.value !== B0 || e1.info !== WANT_INFO || line1 !== WANT_LINE || e1.keeps !== WANT_KEEPS)
+              fail(`${P44}: the backup ${p43Name(B0)} picked as the cover should make the swap and say so - "${WANT_INFO}" / "${WANT_LINE}" / "${WANT_KEEPS}" - ${JSON.stringify({ value: e1.sel && e1.sel.value, info: e1.info, line: line1, keeps: e1.keeps })}`);
+            else ok(`${P44}: the backup ${p43Name(B0)} picked as the cover makes the swap - "${e1.info}"`);
+            await pc.screenshot({ path: path.join(OUT, "p44-editor-swap.png"), fullPage: false });
+            const w5 = await saveAndWrites(pc, 1);
+            const s5 = w5.days.length === 1 ? bodyOf(w5.days[0]) : {};
+            const sum5 = (w5.audit[0] && w5.audit[0].detail.summary) || "";
+            const wantSum5 = `${p43Md(D)} D none -> ${p43Name(B0)} ${dl}`;
+            if (w5.days.length !== 1 || w5.days[0].method !== "PATCH" || keysOf(s5) !== COVER_KEYS || s5.primary_id !== p2.id || s5.backup_id !== B0 || s5.day_cover_id !== B0 || s5.day_cover_start !== p43Dflt.start || s5.day_cover_end !== p43Dflt.end || s5.version !== verOf(w5.days[0]) + 1)
+              fail(`${P44}: the swap should be ONE PATCH - primary ${p2.id}, backup_id and day_cover_id both ${B0}, the default hours - saw ${JSON.stringify(w5.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+            else if (w5.audit.length !== 1 || sum5.indexOf(wantSum5) < 0) fail(`${P44}: the swap's audit row should say "${wantSum5}" - saw ${JSON.stringify(w5.audit)}`);
+            else ok(`${P44}: Save is one PATCH (version ${verOf(w5.days[0])} -> ${s5.version}) - backup and day cover ${p43Name(B0)} ${dl} beside primary ${p43Name(p2.id)}; the audit row says "${sum5}"`);
+            const cell5 = await pc.$eval(`[data-testid=cal-grid] [data-day="${D}"]`, el => { const c = el.querySelector("[data-testid=cal-cover]"); return { p: el.getAttribute("data-primary"), b: el.getAttribute("data-backup"), cover: el.getAttribute("data-cover"), swap: c ? c.getAttribute("data-swap") : null, lines: Array.from(el.querySelectorAll(".cal-line")).map(l => l.classList.contains("cal-cover") ? "D" : ((l.querySelector(".cal-role") || {}).textContent || "?")).join(""), title: el.getAttribute("title") || "" }; });
+            const wantTitle = `${p43Name(p2.id)} backs up ${dl}, ${p43Name(B0)} the rest`;
+            if (cell5.p !== p2.id || cell5.b !== B0 || cell5.cover !== B0 || cell5.swap !== "1" || cell5.lines !== "PDB" || cell5.title.indexOf(wantTitle) < 0)
+              fail(`${P44}: the cell of ${D} should keep its P, D and B lines (D and B both ${p43Name(B0)}), mark the swap (data-swap) and name it in its title ("${wantTitle}") - ${JSON.stringify(cell5)}`);
+            else ok(`${P44}: the cell of ${D} keeps P, D, B and names the swap in its title ("${wantTitle}")`);
+            // a new backup ends the swap - the cover stays, and the editor says so; Save writes the new backup beside the cover
+            await openEditor(pc);
+            const nb = await pickIn(pc, "editor-backup", [p2.id, B0]);
+            if (!nb) throw new Error("no other backup could be picked beside the swap");
+            if (nb.overrode) console.log(`     (${P44}: ${p43Name(nb.id)} as the backup of ${D} needed an override: ${nb.overrode.join("; ")})`);
+            await pc.waitForTimeout(150);
+            const e2 = await blockOf(pc), line2 = await swapOf(pc);
+            const WANT_END = `The swap ended - ${p43Name(B0)} stays the day cover ${dl}; ${p43Name(nb.id)} backs up the whole day.`;
+            if (!e2.sel || e2.sel.value !== B0 || e2.info !== WANT_END || line2 !== null)
+              fail(`${P44}: a new backup should end the swap and keep the cover - "${WANT_END}", no swap line - ${JSON.stringify({ value: e2.sel && e2.sel.value, info: e2.info, line: line2 })}`);
+            else ok(`${P44}: a new backup ends the swap, the cover stays - "${e2.info}"`);
+            const w6 = await saveAndWrites(pc, 1);
+            const s6 = w6.days.length === 1 ? bodyOf(w6.days[0]) : {};
+            const cell6 = await cellOf(pc);
+            if (w6.days.length !== 1 || s6.primary_id !== p2.id || s6.backup_id !== nb.id || s6.day_cover_id !== B0)
+              fail(`${P44}: ending the swap should be ONE PATCH - backup ${nb.id}, the cover ${B0} kept - saw ${JSON.stringify(w6.days.map(w => ({ m: w.method, path: w.path, body: w.body })))}`);
+            else if (cell6.b !== nb.id || cell6.cover !== B0 || cell6.lines.join("") !== "PDB") fail(`${P44}: after the swap ended the cell of ${D} should show B ${nb.id} and D ${B0} - ${JSON.stringify(cell6)}`);
+            else ok(`${P44}: Save is one PATCH - backup ${p43Name(nb.id)}, day cover ${p43Name(B0)} kept; the cell shows P, D, B`);
+          }
           if (p43Dialogs.length) fail(`${P43}: unexpected dialog(s) on the page: ${JSON.stringify(p43Dialogs.slice(0, 4))}`);
         }
       }

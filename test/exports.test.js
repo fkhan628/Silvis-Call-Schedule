@@ -991,8 +991,11 @@ check("P43 share page: without a cover the page is byte for byte what it was - r
   assert.strictEqual(grids(strip(sh)), grids(none), "the grids, the legend and the styles");
   const nulls = {}; Object.keys(bare43).forEach(d => { nulls[d] = Object.assign({}, bare43[d], { dayCover: null, dayCoverStart: null, dayCoverEnd: null }); });
   assert.strictEqual(share43(nulls), none, "null cover fields (a migrated row without a cover) print nothing");
-  const cannot = Object.assign({}, bare43, { "2026-12-07": day("s5", "s4", COV43("s4")), "2026-12-08": day(null, "s4", COV43("s3")), "2026-12-09": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s3"))) });
-  assert.ok(!/data-daycover|data-legend="daycover"/.test(share43(cannot)), "a cover that cannot stand (the day's backup, an open day, an outside cover) is not printed");
+  // pin moved deliberately 12/4 (Prompt 44, revision ae): the day's backup as its cover is the swap - it stands and IS printed (checked below)
+  const cannot = Object.assign({}, bare43, { "2026-12-08": day(null, "s4", COV43("s3")), "2026-12-09": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV43("s3"))) });
+  assert.ok(!/data-daycover|data-legend="daycover"/.test(share43(cannot)), "a cover that cannot stand (an open day, an outside cover) is not printed");
+  const swap = Object.assign({}, bare43, { "2026-12-07": day("s5", "s4", COV43("s4")) });
+  assert.ok(/data-daycover="1"/.test(share43(swap)), "Prompt 44: a swap day's cover (the day's backup) is printed like any cover");
 });
 check("P43 printable: a covered day's cell is P, D, B - 'D <name> <hours>'; the footer explains D only on a month's page that has one; the hours' style rides only with a cover", () => {
   const pr = print43(wk43), none = print43(bare43);

@@ -558,7 +558,7 @@ step("P43: a live day with a day cover - the primary is never moved, the cover i
   eq(p.rows.map((r) => r.day + " " + r.action), ["2026-12-08 update", "2026-12-11 update", "2026-12-12 update"], "written: the backup fill on the covered day and the two days without a cover");
   eq(p.refused.map((r) => [r.day, r.role, r.from, r.to, r.reason]), [
     ["2026-12-07", "primary", "s5", "s2", "the day has a day cover (s3 7a-5p) arranged with its primary - the tool never moves the primary of a covered day (change it in the app's day editor)"],
-    ["2026-12-09", "backup", "s4", "s6", "the preview names the day's cover (s6 8a-4p) as its backup - a day cover is never also the backup"]
+    ["2026-12-09", "backup", "s4", "s6", "the preview names the day's cover (s6 8a-4p) as its backup - the tool never makes a swap (the scheduler sets one in the app's day editor)"]
   ], "refused and listed, each with its reason in words");
   eq(p.skipped, ["2026-12-10"], "the day the preview agrees with is unchanged");
   eq(p.byMonth["2026-12"], { insert: 0, update: 3, skip: 1, refused: 2, noInsert: 0, changes: 3 }, "December's counts");
@@ -592,9 +592,12 @@ step("P43: a live day with a day cover - the primary is never moved, the cover i
   const lvLock = clone(live); lvLock[0].primary_locked = true;
   const pLock = PUB.planPublish(preview, lvLock);
   ok(!pLock.ok && pLock.aborts.some((a) => /2026-12-07 primary: locked role differs/.test(a)), "a locked primary that differs aborts: " + JSON.stringify(pLock.aborts));
-  // a cover that cannot stand on the live row (it names the day's backup - the database's CHECK would not hold such a row) is no cover
-  const lvBad = clone(live); lvBad[0].day_cover_id = "s4";
-  ok(PUB.planPublish(preview, lvBad).rows.some((r) => r.day === "2026-12-07"), "a live cover that is the day's own backup reads as no cover (helpers.dayCoverOf): the day is planned like any other");
+  // a cover that cannot stand on the live row (it names the day's PRIMARY - the database's CHECK would not hold such a row) is no cover
+  // pin moved deliberately 12/4 (Prompt 44, revision ae): the day's backup as its cover is the swap now - a cover that stands (below)
+  const lvBad = clone(live); lvBad[0].day_cover_id = lvBad[0].primary_id;
+  ok(PUB.planPublish(preview, lvBad).rows.some((r) => r.day === "2026-12-07"), "a live cover that is the day's own primary reads as no cover (helpers.dayCoverOf): the day is planned like any other");
+  const lvSwap = clone(live); lvSwap[0].day_cover_id = lvSwap[0].backup_id;
+  eq(PUB.planPublish(preview, lvSwap).refused.filter((r) => r.day === "2026-12-07").map((r) => r.role), ["primary"], "Prompt 44: a live SWAP (the cover is the day's backup) is a cover that stands - the day's primary is not moved");
   // after the apply: the covered day's row still carries its cover, the plan verifies, and a cover lost outside the plan is reported
   const after = PUB.applyToLive(live, p);
   const a8 = after.find((r) => r.day === "2026-12-08");

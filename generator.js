@@ -35,8 +35,8 @@
 //   one of the roster takes the day part, the primary keeps the night) keeps its
 //   PRIMARY in both modes, the same way: the cover was set by hand for that
 //   primary and a write that moves the primary drops it. The cover rides into the
-//   run beside it (rules.js then never lets him be that day's backup -
-//   holds-day-cover - and counts the split day as half a primary day for each of
+//   run beside it (rules.js keeps him off that day's backup - holds-day-cover;
+//   a swap already on file stands, Prompt 44 - and counts the split day as half a primary day for each of
 //   the two in the monthly cap) and goes out on the output row as it came; its
 //   conflicts, if any, go to fixedViolations with kept "day-cover". The run never
 //   sets, moves or removes a cover, and the day's backup stays regenerable. The
@@ -695,8 +695,9 @@ function genSeedLocks(G, original) {
     // Prompt 43 (Faraz 12/3): a day with a DAY COVER (the row's dayCover - one of the roster takes the day part, the
     // primary keeps the night) keeps its PRIMARY in both modes, exactly like a claimed or traded day: the cover was
     // arranged by hand FOR that primary, and a write that moves the primary drops the cover. So the cover always rides
-    // into the run beside a primary that cannot move, and rules.js reads it there - holds-day-cover (he is never placed
-    // as that day's backup: the row would be refused), the half-day shares of the monthly cap, his runs and weekends.
+    // into the run beside a primary that cannot move, and rules.js reads it there - holds-day-cover (the run never makes
+    // him that day's backup - only the scheduler makes a swap, Prompt 44; one on file stands through genRunHeld), the
+    // half-day shares of the monthly cap, his runs and weekends.
     // The backup of such a day stays as regenerable as any other. The three cover fields are copied only when set.
     var coverHeld = !!(e.dayCover && e.primary);
     var fixedP = lockedP || (fillOpen && !!e.primary) || genIsExternal(ctx, e.primary) || (personHeld && !!e.primary) || coverHeld;
@@ -758,8 +759,9 @@ function genSeedLocks(G, original) {
         yieldOn(d, role, id, id, other, e.source);
         return;
       }
-      // Prompt 43 (12/3): he is that day's DAY COVER - the cover is never also the backup (the row refuses it), so his
-      // derived backup lock is moot there and the slot is filled like any other (rules.js rdDerivedOverridden (d)).
+      // Prompt 43 (12/3): he is that day's DAY COVER - so his derived backup lock is moot there and the slot is filled like any
+      // other (rules.js rdDerivedOverridden (d)). Prompt 44: a swap (he is the backup too) is only made by hand, so a derived
+      // lock never makes one; this branch runs only when the backup is not fixed (a held swap's backup is).
       if (role === "backup" && e.dayCover && e.dayCover === id) {
         G.warnings.push("derived lock skipped: " + d + " " + role + " derived " + id + " but he is the day cover that day");
         yieldOn(d, role, id, id, "dayCover", e.source);
@@ -804,7 +806,13 @@ function genRunHeld(G, callerHeld) {
     var b = G.base[d], h = src[d];
     var p = b && h && b.primary && h.primary === b.primary ? b.primary : null;
     var k = b && h && b.backup && h.backup === b.backup ? b.backup : null;
-    if (p || k) out[d] = { primary: p, backup: k }; else delete out[d];
+    if (p || k) {
+      out[d] = { primary: p, backup: k };
+      // Prompt 44 (the review, 12/4): the standing cover rides with the standing primary it was arranged with, so a SWAP the run
+      // keeps (its backup held or locked) reads as standing (rules.js standingSwap) - not as holds-day-cover. A swap whose
+      // backup the run clears (the replace mode, an unlocked backup) is not held, and the cover is not put back on it.
+      if (p && typeof h.dayCover === "string" && h.dayCover) out[d].dayCover = h.dayCover;
+    } else delete out[d];
   });
   return out;
 }

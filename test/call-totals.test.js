@@ -1102,7 +1102,9 @@ console.log("\n[T13] Prompt 43: a Silvis day shared with a day cover counts 0.5 
     const S = copy(SH.schedule);
     Object.assign(S["2026-10-11"], { dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" });   // FAK's own primary day (worked): Acton covers
     S["2026-11-10"] = { primary: "s5", backup: "s4", primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null, dayCover: "s1", dayCoverStart: "08:00", dayCoverEnd: "16:00" };   // FAK covers Fierce's day (scheduled)
-    Object.assign(S["2026-09-15"], { dayCover: "s1" });   // FAK is that day's BACKUP - no cover stands there
+    // pin moved deliberately 12/4 (Prompt 44, revision ae): the day's backup as its cover is a swap now (it stands) - the cover that
+    // cannot stand here is the day's own PRIMARY named as its cover (FAK is that day's backup)
+    Object.assign(S["2026-09-15"], { dayCover: S["2026-09-15"].primary });
     return S;
   };
   check("T13 the two helpers are the adapter's own: each defined once after the verbatim block, visible in the page's scope and exported for require(); the verbatim block names no day cover", () => {

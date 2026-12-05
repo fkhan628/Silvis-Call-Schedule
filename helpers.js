@@ -224,6 +224,20 @@ function onCallPrimaryNow(view) {
   const v = view || {};
   return v.cover && v.cover.phase === "during" ? v.cover.id : dayHolder(v.current, "primary");
 }
+// onCallBackupNow(view) -> the holder on BACKUP call at that moment (Prompt 44): on a swap day the primary while the cover
+// is on ("during"), else the day's backup
+function onCallBackupNow(view) {
+  const v = view || {};
+  return v.cover && v.cover.phase === "during" && dayCoverIsSwap(v.current) ? dayHolder(v.current, "primary") : dayHolder(v.current, "backup");
+}
+// onCallBackupText(a, cover, nameOf) -> the backup's part of a call line: the backup (no swap, or its day part is over);
+// on a swap day "Fierce (until 5p, then Philip)" while the cover is on, "Philip (Fierce backs up 8a-4p)" before it starts
+function onCallBackupText(a, cover, nameOf) {
+  const b = holderLabel(dayHolder(a, "backup"), nameOf);
+  if (!cover || cover.phase === "after" || !dayCoverIsSwap(a)) return b;
+  const p = holderLabel(dayHolder(a, "primary"), nameOf);
+  return cover.phase === "during" ? p + " (until " + appHourLabel(dayCoverMinutes(cover.end)) + ", then " + b + ")" : b + " (" + p + " backs up " + cover.hours + ")";
+}
 // onCallPrimaryText(a, cover, nameOf) -> the primary's part of a call line: "Fierce" (no cover, or its day part is over),
 // "Acton (day cover until 5p, then Fierce)" while the cover is on, "Fierce (Acton covers 8a-4p)" before it starts.
 function onCallPrimaryText(a, cover, nameOf) {
@@ -243,7 +257,8 @@ function onCallNowMsg(view, nameOf, loaded, daysRead) {
   if (!loaded && !v.current) return "Silvis call now: loading schedule";
   if (daysRead === false) return "Silvis call now: schedule not loaded";
   // Prompt 43: a day cover is named where it changes who is called - "P Acton (day cover until 5p, then Fierce) / B Philip"
-  const pair = (a, cov) => `P ${onCallPrimaryText(a, cov, nameOf)} / B ${holderLabel(dayHolder(a, "backup"), nameOf)}`;
+  // Prompt 44: on a swap day the backup's part names who backs up when (onCallBackupText)
+  const pair = (a, cov) => `P ${onCallPrimaryText(a, cov, nameOf)} / B ${onCallBackupText(a, cov, nameOf)}`;
   let msg = `Silvis call now (until 07:00 ${v.handoffDow || "?"}): ${pair(v.current, v.cover)}`;
   if (v.beforeHandoff) msg += `; from 07:00: ${pair(v.next, v.nextCover)}`;
   return msg;
@@ -268,15 +283,21 @@ function myNextCallLine(view, me, upcoming, through) {
   // of such a day is not on call while the cover is.
   const next = (Array.isArray(upcoming) ? upcoming : []).find(x => x && suIsIso(x.day) && x.day > view.shiftDay && (x.role === "primary" || x.role === "backup" || x.role === "dayCover")) || null;
   const when = (d, cover) => { const n = suDaysBetween(view.calendarDay, d); return n <= 0 ? (cover ? "today" : "today, from 07:00") : n === 1 ? "tomorrow" : "in " + n + " days"; };
-  const dayText = (x) => (x.role === "primary" ? "Primary" : x.role === "dayCover" ? "Day cover" : "Backup") + " " + ttDow(x.day) + " " + fmtMD(x.day) + (x.role === "dayCover" && x.hours ? " " + x.hours : "") + " (" + when(x.day, x.role === "dayCover") + ")";
+  // Prompt 44 (the review, 12/4): a swap day's cover (upcomingDaysOf's backup row with swapCover) reads "Day cover 7a-5p + backup"
+  const dayText = (x) => (x.swapCover ? "Day cover " + x.swapCover + " + backup" : (x.role === "primary" ? "Primary" : x.role === "dayCover" ? "Day cover" : "Backup")) + " " + ttDow(x.day) + " " + fmtMD(x.day) + (x.role === "dayCover" && x.hours ? " " + x.hours : "") + " (" + when(x.day, x.role === "dayCover" || !!x.swapCover) + ")";
   const thru = suIsIso(through) ? " through " + fmtMD(through) : "";
   const tail = next ? "next: " + dayText(next) : "no later call published" + thru;
   const cov = view.cover && typeof view.cover === "object" ? view.cover : null;
   const endAt = cov ? appHourLabel(dayCoverMinutes(cov.end)) : "";
-  if (cov && cov.id === me && cov.phase === "during") return { kind: "now", role: "dayCover", next, text: "You're on call now (day cover until " + endAt + ") - " + tail };
+  // Prompt 44 (the review, 12/4): on a SWAP day (the cover is also the backup) the two trade places for the day part - the cover
+  // is on backup call outside his hours, the primary on backup call inside them
+  const swap = !!cov && dayCoverIsSwap(cur);
+  if (cov && cov.id === me && cov.phase === "during") return { kind: "now", role: "dayCover", next, text: "You're on call now (day cover until " + endAt + (swap ? ", then backup" : "") + ") - " + tail };
+  if (cov && cov.id === me && cov.phase === "before" && swap) return { kind: "now", role: "backup", next, text: "You're on backup call now (day cover " + cov.hours + ", then backup) - " + tail };
   if (cov && cov.id === me && cov.phase === "before") { const mine = { day: view.shiftDay, role: "dayCover", hours: cov.hours }; return { kind: "next", role: "dayCover", next: mine, text: "Your next call: " + dayText(mine) }; }
+  if (cov && nowRole === "primary" && cov.phase === "during" && swap) return { kind: "now", role: "backup", next, text: "You're on backup call now (the day cover is on until " + endAt + "), then on call from " + endAt + " - " + tail };
   if (cov && nowRole === "primary" && cov.phase === "during") return { kind: "now", role: "primary", next, text: "You're on call from " + endAt + " (the day cover is on until then) - " + tail };
-  if (cov && nowRole === "primary" && cov.phase === "before") return { kind: "now", role: "primary", next, text: "You're on call now (a day cover is on " + cov.hours + ") - " + tail };
+  if (cov && nowRole === "primary" && cov.phase === "before") return { kind: "now", role: "primary", next, text: "You're on call now (a day cover is on " + cov.hours + (swap ? " - you back him up then" : "") + ") - " + tail };
   if (nowRole) return { kind: "now", role: nowRole, next, text: "You're on call now - " + tail };
   if (next) return { kind: "next", role: next.role, next, text: "Your next call: " + dayText(next) };
   return { kind: "none", role: null, next: null, text: "Your next call: none published" + thru };
@@ -512,7 +533,7 @@ const OPEN_SLOT_REASON_TABLE = [
   ["weekday patterns and stated availability", ["hard-never-weekday", "weekday-not-allowed", "recurring-unavailable", "not-recurring-available", "whitelist-month", "outside-available-weeks", "outside-window", "weekday-pattern", "weekend-block-only", "day-before-aledo", "unavailable-row", "no-backup-row", "backup-only-row", "not-offered", "lone-weekend-day"]],
   ["not available", ["east-busy", "east-forecast-busy", "derived-lock", "derived-lock-held"]], // Item E3 (9/25): East busy / forecast-busy / derived weeks, named for nobody
   ["caps reached", ["monthly-cap", "backup-cap", "backup-weekend-cap", "max-consecutive", "max-major-holidays"]],
-  ["already on call that day", ["holds-other-role", "holds-day-cover"]], // holds-day-cover (Prompt 43): the day's day cover is never also its backup
+  ["already on call that day", ["holds-other-role", "holds-day-cover"]], // holds-day-cover (Prompt 43): the day's day cover asked as its backup - only the day editor makes that swap (Prompt 44)
   ["holiday opt-outs", ["holiday-opt-out"]],
   ["backup opt-outs", ["backup-opt-out"]],
   ["locks", ["slot-locked", "external-cover", "external-surgeon", "inactive", "unknown-surgeon"]], // external-surgeon: item M, an outside surgeon is never a candidate
@@ -828,8 +849,15 @@ function assignmentToDayRow(day, a, prev) {
    roster's surgeons takes the DAY part of another surgeon's primary day; the primary keeps the rest of the
    07:00 -> 07:00 shift. An assignment carries dayCover (a roster id), dayCoverStart and dayCoverEnd ("HH:MM" on
    the day's own clock) ONLY when a cover is set. Counting (Faraz 12/3): half each - the day is 0.5 of a primary
-   day to the primary and 0.5 to the cover, in Totals and in call pay; a cover is never the day's primary or its
-   backup. rules.js reads the same keys (eligibility's opts.dayCover asks "may he be the cover").
+   day to the primary and 0.5 to the cover in Totals. A cover is never the day's primary. rules.js reads the same keys
+   (eligibility's opts.dayCover asks "may he be the cover").
+   Prompt 44 (Faraz 12/4, revision ae): (1) a cover MAY be the day's backup - the SWAP: the two trade places for the
+   day part (inside the cover's hours he is on primary call and the primary backs him up; the rest of the shift the
+   primary is primary and the cover backs him up - dayCoverIsSwap, dayBackupAt); on such a day the backup role counts
+   half each too (dayBackupShare). Only the scheduler makes a swap, in the day editor (rules.js holds-day-cover keeps
+   Generate, trades and claims off it). (2) Pay: the cover is paid the WHOLE stipend and nothing else; the primary gets
+   no stipend that day and keeps the call-in pay - the call-in rate and the hours - whole ("Philip just gets stipend",
+   "Fierce if called in"); the cover logs no call-in.
    The day part lies inside the calendar day: it starts no earlier than the 07:00 handoff and ends, after it
    starts, by midnight - so a cover never carries into the next morning (the day before a vacation stays the
    primary's question alone). */
@@ -867,12 +895,13 @@ function dayCoverSetupProblem(groupRules) {
   return dayCoverHoursProblem(g.start, g.end);
 }
 // dayCoverOf(a) -> { id, start, end } or null. A cover stands only beside a ROSTER primary (never an open day or
-// an outside cover) and is never that day's primary or backup; anything else reads as no cover - here, and so in
-// the row writer above, Totals, pay and every label. Hours that do not make a day part read as the default's.
+// an outside cover) and is never that day's primary; anything else reads as no cover - here, and so in the row
+// writer above, Totals, pay and every label. Hours that do not make a day part read as the default's. Since Prompt 44
+// (revision ae) the cover MAY be the day's backup - the swap (dayCoverIsSwap).
 function dayCoverOf(a) {
   if (!a || typeof a !== "object") return null;
   const id = typeof a.dayCover === "string" && a.dayCover ? a.dayCover : null;
-  if (!id || typeof a.primary !== "string" || !a.primary || id === a.primary || id === a.backup) return null;
+  if (!id || typeof a.primary !== "string" || !a.primary || id === a.primary) return null;
   const s = dayCoverClock(a.dayCoverStart), e = dayCoverClock(a.dayCoverEnd);
   const ok = !!s && !!e && !dayCoverHoursProblem(s, e);
   return { id: id, start: ok ? s : DAY_COVER_DEFAULTS.start, end: ok ? e : DAY_COVER_DEFAULTS.end };
@@ -886,6 +915,23 @@ function dayCoverShare(a, id) {
   const c = dayCoverOf(a);
   if (c) return a.primary === id || c.id === id ? 0.5 : 0;
   return a.primary === id ? 1 : 0;
+}
+// dayCoverIsSwap(a) -> true when the day's cover is also its backup (Prompt 44, Faraz 12/4 - revision ae): the two trade
+// places for the day part - inside the cover's hours the cover is on primary call and the primary backs him up; the rest
+// of the 07:00 -> 07:00 shift the primary is primary and the cover backs him up
+function dayCoverIsSwap(a) { const c = dayCoverOf(a); return !!c && a.backup === c.id; }
+// dayBackupShare(a, id) -> the part of the day's BACKUP role this person holds: 1 (the backup of a day that is no swap),
+// 0.5 (on a swap day the backup of record - the cover - and the primary: each backs up his part), 0 (anyone else)
+function dayBackupShare(a, id) {
+  if (!a || typeof a !== "object" || !id) return 0;
+  if (dayCoverIsSwap(a)) return a.backup === id || a.primary === id ? 0.5 : 0;
+  return a.backup === id ? 1 : 0;
+}
+// dayCoverSwapText(a, nameOf) -> "" unless a swap day; else who backs up when: "Fierce backs up 7a-5p, Philip the rest"
+function dayCoverSwapText(a, nameOf) {
+  if (!dayCoverIsSwap(a)) return "";
+  const c = dayCoverOf(a);
+  return holderLabel(a.primary, nameOf) + " backs up " + dayCoverHoursLabel(c.start, c.end) + ", " + holderLabel(c.id, nameOf) + " the rest";
 }
 // dayCoverHoursLabel(start, end) -> "7a-5p" (a plain hyphen: audit rows and notices print it too); "" when unreadable
 function dayCoverHoursLabel(start, end) {
@@ -902,13 +948,19 @@ function dayCoverPrimaryHours(start, end) {
 }
 // dayCoverLabel(a, nameOf) -> "Acton 7a-5p", or "" for a day without a cover
 function dayCoverLabel(a, nameOf) { const c = dayCoverOf(a); return c ? holderLabel(c.id, nameOf) + " " + dayCoverHoursLabel(c.start, c.end) : ""; }
-// dayCoverProblem(a) -> null, or why this day cannot carry the cover it names (the day editor refuses the save with
-// it; the database's checks say the same - revision ad). A day that names no cover has no problem.
-function dayCoverProblem(a) {
+// dayCoverProblem(a, byId?) -> null, or why this day cannot carry the cover it names (the day editor refuses the save with
+// it; the database's checks say the same - revision ad). A day that names no cover has no problem. byId (Prompt 44, the
+// review 12/4): the roster - an { id: entry } map or the roster array - when the caller has it: a cover stands only beside a
+// GROUP surgeon's primary shift and is one of the group, never an outside surgeon (type "external"; the database cannot
+// tell - the roster is in the blob - and since 12/4 such a cover would be paid the whole stipend).
+function dayCoverProblem(a, byId) {
   if (!a || typeof a !== "object" || !(typeof a.dayCover === "string" && a.dayCover)) return null;
   if (typeof a.primary !== "string" || !a.primary) return "A day cover needs a primary surgeon on the day - set the primary first";
   if (a.dayCover === a.primary) return "The day cover and the primary must be different people";
-  if (a.dayCover === a.backup) return "The day cover cannot also be the day's backup";
+  const entryOf = (id) => { const e = Array.isArray(byId) ? byId.find((s) => s && s.id === id) : (byId && typeof byId === "object" ? byId[id] : null); return e && typeof e === "object" ? e : null; };
+  if ((entryOf(a.primary) || {}).type === "external") return "A day cover takes the day part of a group surgeon's primary shift - not an outside surgeon's";
+  if ((entryOf(a.dayCover) || {}).type === "external") return "A day cover is one of the group - never an outside surgeon";
+  // Prompt 44 (revision ae): the day's backup may be its cover - the swap (no problem)
   return dayCoverHoursProblem(a.dayCoverStart, a.dayCoverEnd);
 }
 // dayCoverWriteSteps(day, prev, a) -> [{ row, state }]: the write(s) that take the assignment last persisted for
@@ -932,15 +984,22 @@ function dayPrimaryAt(a, minute) {
   const c = dayCoverOf(a);
   return c && typeof minute === "number" && minute >= dayCoverMinutes(c.start) && minute < dayCoverMinutes(c.end) ? c.id : dayHolder(a, "primary");
 }
+// dayBackupAt(a, minute) -> who is on BACKUP call at that minute (Prompt 44): on a swap day the primary inside the cover's
+// hours, else dayHolder(a, "backup") - the same clock as dayPrimaryAt
+function dayBackupAt(a, minute) {
+  const c = dayCoverOf(a);
+  return c && a.backup === c.id && typeof minute === "number" && minute >= dayCoverMinutes(c.start) && minute < dayCoverMinutes(c.end) ? dayHolder(a, "primary") : dayHolder(a, "backup");
+}
 // dayCoverCarry(cur, a) -> a (changed in place): the cover a merged day ends with is the one ON FILE (cur's) while
 // the day keeps its primary, and none otherwise - a Generate preview or a seed row never sets, moves or removes a
-// cover of its own accord. A merged day that would name the cover as its backup keeps the backup on file instead.
+// cover of its own accord. A merged day that would name the cover as its backup keeps the backup on file instead -
+// unless the day on file is that swap already (Prompt 44: only the scheduler makes a swap).
 function dayCoverCarry(cur, a) {
   if (!a || typeof a !== "object") return a;
   const c = dayCoverOf(cur);
   delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd;
   if (c && a.primary === cur.primary) {
-    if (a.backup === c.id) { a.backup = cur.backup || null; a.backupLocked = !!(cur.backup && cur.backupLocked); }
+    if (a.backup === c.id && cur.backup !== c.id) { a.backup = cur.backup || null; a.backupLocked = !!(cur.backup && cur.backupLocked); }
     a.dayCover = c.id; a.dayCoverStart = c.start; a.dayCoverEnd = c.end;
   }
   return a;
@@ -1802,7 +1861,13 @@ function buildWeekRows(schedule, roster, rangeStart, rangeEnd, opts) {
       if (a.externalCover) return { kind: "external", id: null, name: String(a.externalCover) };
       return { kind: "open", id: null, name: "OPEN" };
     }
-    if (a.backup) return { kind: "surgeon", id: a.backup, name: nameById[a.backup] || a.backup };
+    if (a.backup) {
+      const h = { kind: "surgeon", id: a.backup, name: nameById[a.backup] || a.backup };
+      // Prompt 44 (revision ae): on a SWAP day (the cover is the backup) the primary backs up the cover's hours - the backup's entry
+      // says so ("12/7-12/8 Philip (Fierce backs up 7a-5p)") and carries swap: { id, name, start, end, hours } (the primary's)
+      if (dayCoverIsSwap(a)) { const c = dayCoverOf(a); h.swap = { id: a.primary, name: nameById[a.primary] || a.primary, start: c.start, end: c.end, hours: dayCoverHoursLabel(c.start, c.end) }; }
+      return h;
+    }
     return { kind: "open", id: null, name: "OPEN" };
   };
   const coverKey = (c) => c ? c.id + "|" + c.start + "|" + c.end : "";
@@ -1822,12 +1887,13 @@ function buildWeekRows(schedule, roster, rangeStart, rangeEnd, opts) {
         if (h.kind === "open" && !slotIsOpen(d, null, today)) return; // past + unassigned: blank, no entry
         const last = out[out.length - 1];
         const adjacent = last && fmt(addD(parse(last.end), 1)) === d;
-        if (last && adjacent && last.kind !== "open" && last.kind === h.kind && last.id === h.id && last.name === h.name && coverKey(last.cover) === coverKey(h.cover)) { last.end = d; return; }
+        if (last && adjacent && last.kind !== "open" && last.kind === h.kind && last.id === h.id && last.name === h.name && coverKey(last.cover) === coverKey(h.cover) && coverKey(last.swap) === coverKey(h.swap)) { last.end = d; return; }
         const e = { kind: h.kind, id: h.id, name: h.name, start: d, end: d };
         if (h.cover) e.cover = h.cover; // only on a covered day - every other entry keeps its shape
+        if (h.swap) e.swap = h.swap;   // Prompt 44: only on a swap day's backup
         out.push(e);
       });
-      out.forEach(e => { e.text = (e.start === e.end ? fmtMD(e.start) : fmtMD(e.start) + "-" + fmtMD(e.end)) + " " + e.name + (e.cover ? " (" + e.cover.name + " covers " + e.cover.hours + ")" : ""); });
+      out.forEach(e => { e.text = (e.start === e.end ? fmtMD(e.start) : fmtMD(e.start) + "-" + fmtMD(e.end)) + " " + e.name + (e.cover ? " (" + e.cover.name + " covers " + e.cover.hours + ")" : "") + (e.swap ? " (" + e.swap.name + " backs up " + e.swap.hours + ")" : ""); });
       return out;
     };
     rows.push({ monday: monStr, sunday: sunStr, label: fmtMD(monStr) + " - " + fmtMD(sunStr), days: days, primary: column("primary"), backup: column("backup") });
@@ -3131,7 +3197,8 @@ function ttTotalsFor(schedule, surgeonId, from, to, opts) {
   var byDay = o.holidayByDay || {};
   // Prompt 43: halfDays = his days in the range that count half (a day with a day cover - as its primary or as its
   // cover); coverDays = those of them he covers. ttHalfDaysTitle(t) says it in words for the Primary cell.
-  var t = { primary: 0, backup: 0, total: 0, weekendDays: 0, majorHolidays: 0, minorHolidays: 0, maxConsecutive: 0, maxConsecutiveAnyRole: 0, holidayUnits: [], halfDays: 0, coverDays: 0 };
+  // Prompt 44 (revision ae): backupHalfDays = his swap days, where the backup role counts half too (ttBackupHalfDaysTitle).
+  var t = { primary: 0, backup: 0, total: 0, weekendDays: 0, majorHolidays: 0, minorHolidays: 0, maxConsecutive: 0, maxConsecutiveAnyRole: 0, holidayUnits: [], halfDays: 0, coverDays: 0, backupHalfDays: 0 };
   if (!schedule || !surgeonId || !ttIsIso(from) || !ttIsIso(to) || to < from) return t;
   var seenUnits = {};
   var oP = Object.assign({}, o, { anyRole: false }), oA = Object.assign({}, o, { anyRole: true });
@@ -3140,13 +3207,18 @@ function ttTotalsFor(schedule, surgeonId, from, to, opts) {
     var isP = ttHolds(schedule, d, surgeonId, "primary"), isB = ttHolds(schedule, d, surgeonId, "backup");
     // Prompt 43 (Faraz 12/3): a day with a day cover is half a primary day to its primary and half to its cover -
     // in primary, total and weekendDays; the runs below and the holiday units count it as a whole day of his
-    var share = isP ? dayCoverShare(schedule[d], surgeonId) : 1;
+    var share = isP ? dayCoverShare(schedule[d], surgeonId) : 0;
+    // Prompt 44 (Faraz 12/4, revision ae): on a SWAP day (the cover is also the backup) the backup role is split too - half to
+    // the cover (the backup of record, who backs up the rest of the shift) and half to the primary (who backs up the cover's
+    // hours); a day is never more than 1 of anyone's total (0.5 + 0.5 on a swap day, 1 or 0.5 on any other)
+    var shareB = dayBackupShare(schedule[d], surgeonId);
     if (isP && share < 1) { t.halfDays++; if (schedule[d].primary !== surgeonId) t.coverDays++; }
+    if (shareB > 0 && shareB < 1) t.backupHalfDays++;
     if (isP) t.primary += share;
-    if (isB) t.backup++;
+    t.backup += shareB;
     if (isP || isB) {
-      t.total += share;
-      if (weekend.indexOf(ttDow(d)) >= 0) t.weekendDays += share;
+      t.total += share + shareB;
+      if (weekend.indexOf(ttDow(d)) >= 0) t.weekendDays += share + shareB;
       var u = byDay[d];
       if (u) { var uk = ttUnitKey(u); if (!seenUnits[uk]) { seenUnits[uk] = true; t.holidayUnits.push(u.name || "?"); if (u.tier === "minor") t.minorHolidays++; else t.majorHolidays++; } }
     }
@@ -3167,6 +3239,16 @@ function ttHalfDaysTitle(t) {
   var whole = ttRound1(Number(t.primary || 0) - n * 0.5), cov = Number(t.coverDays || 0);
   return ttRound1(t.primary) + " = " + whole + " whole day" + (whole === 1 ? "" : "s") + " + " + n + " half day" + (n === 1 ? "" : "s") +
     " (a day with a day cover counts half for the primary and half for the cover" + (cov ? "; " + cov + " as the day cover" : "") + ")";
+}
+// ttBackupHalfDaysTitle(t) -> "" without a swap day, else the words behind a Backup figure like 9.5 (Prompt 44, Faraz 12/4):
+// "9.5 = 9 whole days + 1 half day (on a day whose cover is also its backup, the backup counts half for each - the primary
+// backs up the cover's hours)"
+function ttBackupHalfDaysTitle(t) {
+  var n = t && typeof t.backupHalfDays === "number" ? t.backupHalfDays : 0;
+  if (!n) return "";
+  var whole = ttRound1(Number(t.backup || 0) - n * 0.5);
+  return ttRound1(t.backup) + " = " + whole + " whole day" + (whole === 1 ? "" : "s") + " + " + n + " half day" + (n === 1 ? "" : "s") +
+    " (on a day whose cover is also its backup, the backup counts half for each - the primary backs up the cover's hours)";
 }
 // Distinct days in [from, to] found in a Set/array/object of date strings (East days for a cap that counts them).
 function ttDaysIn(days, from, to) {
@@ -4449,7 +4531,9 @@ function holidayPlanRecheck(year, opts) {
 //   Prompt 43 (12/3): a DAY COVER on file on a unit day stands while the plan keeps that day's primary (the plan never
 //   sets one); it is dropped - coversDropped: [{ day, unit, id, hours, primary, to }], named in the confirm - when the
 //   plan moves the primary (a cover goes with the primary it was arranged for) or names the cover as the unit's backup
-//   (the cover is never also the backup: the plan wins).
+//   (the plan never makes a swap: the plan wins). Prompt 44 (revision ae): a SWAP on file (the cover is also the backup)
+//   stands while the plan keeps the primary and leaves the backup to him; a plan that names another backup ends the swap
+//   and the cover stands.
 var HPL_NOTE_RE = /^.+ unit - holiday plan \d{4}$/;
 function holidayPlanAcceptRows(year, plan, schedule, opts) {
   var Y = hplYear(year, "holidayPlanAcceptRows");
@@ -4498,7 +4582,7 @@ function holidayPlanAcceptRows(year, plan, schedule, opts) {
         if (next[role] && next[role] === next[other]) { conflicts.push({ day: d, unit: u.name, role: role, from: next[role], to: null, locked: !!next[role + "Locked"], clash: true }); next[role] = null; next[role + "Locked"] = false; changes++; }
       });
       var cov = dayCoverOf(cur);
-      if (cov && next.primary === cur.primary && next.backup !== cov.id) { next.dayCover = cov.id; next.dayCoverStart = cov.start; next.dayCoverEnd = cov.end; }
+      if (cov && next.primary === cur.primary && (next.backup !== cov.id || cur.backup === cov.id)) { next.dayCover = cov.id; next.dayCoverStart = cov.start; next.dayCoverEnd = cov.end; }
       else if (cov) coversDropped.push({ day: d, unit: u.name, id: cov.id, hours: dayCoverHoursLabel(cov.start, cov.end), primary: cur.primary, to: next.primary || null });
       rows[d] = next;
     });
@@ -7711,11 +7795,12 @@ function daysReadTripped(count, lastCount) {
    Paid by the call stipend (Faraz 9/27, item 5b): settings.stipendOffIds lists the roster ids switched OFF in Setup > Pay rates
    (default: nobody). A switched-off person has no My pay (payForMonth answers stipendOff with no day) and is left out of
    Totals > Pay and its CSV (payTotalsRows); the database enforces it too (RLS + PY005 in call_pay_logs_guard).
-   Day cover (Prompt 43, Faraz 12/3: "half each ... in Totals and in call pay"): a day with a day cover (dayCoverOf) is a
-   paid day of TWO people, its primary and its cover, half a day each. The stipend and the call-in rate are halved (payHalf:
-   the two halves add up to the whole amount - the primary takes the odd cent); each is paid the call-in half on HIS OWN
-   call-in (or always, when a call-in is not required), and the activation pay of the hours HE logged, whole. primaryDays
-   counts such a day 0.5, so a month can read 6.5. The backup is still never paid. */
+   Day cover (Prompt 43, Faraz 12/3; Prompt 44, Faraz 12/4 - it replaced 12/3's half each: "Philip just gets stipend",
+   "Fierce if called in"): a day with a day cover (dayCoverOf) is a paid day of TWO people. The COVER is paid the whole
+   stipend and nothing else (he logs no call-in; one of his on file is listed and paid nothing); the PRIMARY is paid no
+   stipend that day and the call-in rate and the activation hours whole, under the usual rules. primaryDays adds the
+   stipend share - 1 for the cover, 0 for the primary - so it counts stipend days. The backup is still never paid - on a
+   swap day too (the cover is also the backup). */
 var PAY_FLAG_DEFAULTS = { weekendDays: ["Sat", "Sun"], holidayUnitDaysAreHolidays: true, callInRequiredWeekday: true, callInRequiredWeekendHoliday: true, activationUnit: "hour", stipendOffIds: [] };
 var PAY_WEEK_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];   // weekend chips and the stored list, Monday first
 var PAY_RATE_KEYS = ["stipendPerShift", "callInWeekdayRate", "callInWeekendHolidayRate", "activationRate"];
@@ -7830,65 +7915,78 @@ function payPrimaryDays(schedule, personId, from, to) {
   }).sort();
 }
 // payHalf(cents, primarySide) -> half of an amount in whole cents: the primary's half takes the odd cent, the cover's
-// drops it, so the two always add up to the amount; null stays null (a rate that is not set is never 0).
+// drops it, so the two always add up to the amount; null stays null (a rate that is not set is never 0). Prompt 43's split;
+// unused since Prompt 44 (the cover is paid the stipend, the primary the call-in) - kept exported for its pinned tests.
 function payHalf(cents, primarySide) {
   if (cents === null || cents === undefined) return null;
   return primarySide ? Math.ceil(cents / 2) : Math.floor(cents / 2);
 }
 // paySplitWords(dayPay, nameOf) -> "" for a whole day; for a split day the words a pay line carries:
 // "half - day cover for Fierce 7a-5p" (the cover's line) / "half - Acton covers 7a-5p" (the primary's line).
+// Prompt 44 (Faraz 12/4): the cover is paid the stipend only, the primary keeps the call-in pay - "stipend only - day cover for
+// Fierce 7a-5p" (the cover's line) / "no stipend - Philip covers 7a-5p" (the primary's line)
 function paySplitWords(dayPay, nameOf) {
   var sp = dayPay && dayPay.split;
   if (!sp) return "";
   var nm = function (id) { var n = typeof nameOf === "function" ? nameOf(id) : id; return n || String(id); };
-  return dayPay.role === "dayCover" ? "half - day cover for " + nm(sp.primaryId) + " " + sp.hours : "half - " + nm(sp.coverId) + " covers " + sp.hours;
+  return dayPay.role === "dayCover" ? "stipend only - day cover for " + nm(sp.primaryId) + " " + sp.hours : "no stipend - " + nm(sp.coverId) + " covers " + sp.hours;
 }
 function payLogDay(l) { return l && l.day ? String(l.day).slice(0, 10) : ""; }
 function payLogQuarters(l) { var n = Number(l && l.hours); return isFinite(n) && n > 0 ? Math.round(n * 4) : 0; }
 // payForDay(day, personId, { schedule, holidays | holidaySet, logs, settings, today }) -> null when personId is neither the
-// day's primary nor its day cover; else { day, kind, holiday, primary: true, role: "primary" | "dayCover", share: 1 | 0.5,
-// split: null | { primaryId, coverId, start, end, hours: "7a-5p" }, calledIn, activations, quarters, hours, logs, components:
-// { stipend, callIn, activation } (cents or null), totalCents (null when a needed rate is missing), projected, missing }.
+// day's primary nor its day cover; else { day, kind, holiday, primary: true, role: "primary" | "dayCover", share: 1 | 0,
+// split: null | { primaryId, coverId, start, end, hours: "7a-5p", swap }, calledIn, activations, quarters, hours, logs,
+// components: { stipend, callIn, activation } (cents or null), totalCents (null when a needed rate is missing), projected,
+// missing }.
+// Prompt 44 (Faraz 12/4 - "Philip just gets stipend", "Fierce if called in"; it replaces Prompt 43's half each): on a day
+// with a day cover the COVER is paid the whole stipend and nothing else (no call-in rate, no hours - he logs no call-in;
+// a call-in of his on file is listed and paid nothing) and the PRIMARY is paid no stipend but the call-in rate and the
+// hours, whole, under the usual rules. share = the stipend share (1 or 0) - paySummary's primaryDays adds it, so it counts
+// the stipend days. A day without a cover is the whole day it always was.
 function payForDay(day, personId, opts) {
   var o = opts || {};
   var e = o.schedule && ttIsIso(day) ? o.schedule[day] : null;
-  var share = e && personId ? dayCoverShare(e, personId) : 0;
-  if (!share) return null;
+  if (!e || !personId || dayCoverShare(e, personId) === 0) return null;
   var cov = dayCoverOf(e), primarySide = e.primary === personId;
-  var part = function (c) { return cov ? payHalf(c, primarySide) : c; };   // Prompt 43: half each on a split day
   var s = paySettingsNorm(o.settings);
   var hs = o.holidaySet || payHolidaySet(o.holidays);
   var kind = payDayKind(day, s, hs);
   var today = todayOrCentral(o.today);
   var projected = day > today;
   var logs = (Array.isArray(o.logs) ? o.logs : []).filter(function (l) { return l && l.person_id === personId && payLogDay(l) === day; });
-  var counted = projected ? [] : logs;
+  var counted = projected || (cov && !primarySide) ? [] : logs;   // Prompt 44: a cover's call-in is paid nothing
   var quarters = counted.reduce(function (n, l) { return n + payLogQuarters(l); }, 0);
   var activations = counted.length, calledIn = activations > 0;
   var missing = [];
   var need = function (k) { var c = payCents(s.rates[k]); if (c === null && missing.indexOf(k) < 0) missing.push(k); return c; };
-  var comp = { stipend: part(need("stipendPerShift")), callIn: 0, activation: 0 };
-  var wkHol = kind !== "weekday";
-  var required = wkHol ? s.callInRequiredWeekendHoliday : s.callInRequiredWeekday;
-  if (projected ? !required : (calledIn || !required)) comp.callIn = part(need(wkHol ? "callInWeekendHolidayRate" : "callInWeekdayRate"));
-  var units = s.activationUnit === "activation" ? activations : quarters;
-  if (units > 0) {
-    var rc = need("activationRate");
-    comp.activation = rc === null ? null : (s.activationUnit === "activation" ? rc * units : Math.round(rc * units / 4));
+  var stipendShare = cov && primarySide ? 0 : 1;
+  var comp = { stipend: stipendShare ? need("stipendPerShift") : 0, callIn: 0, activation: 0 };
+  if (!cov || primarySide) {
+    var wkHol = kind !== "weekday";
+    var required = wkHol ? s.callInRequiredWeekendHoliday : s.callInRequiredWeekday;
+    if (projected ? !required : (calledIn || !required)) comp.callIn = need(wkHol ? "callInWeekendHolidayRate" : "callInWeekdayRate");
+    var units = s.activationUnit === "activation" ? activations : quarters;
+    if (units > 0) {
+      var rc = need("activationRate");
+      comp.activation = rc === null ? null : (s.activationUnit === "activation" ? rc * units : Math.round(rc * units / 4));
+    }
   }
   var total = comp.stipend === null || comp.callIn === null || comp.activation === null ? null : comp.stipend + comp.callIn + comp.activation;
-  return { day: day, kind: kind, holiday: hs[day] || null, primary: true, role: primarySide ? "primary" : "dayCover", share: share,
-    split: cov ? { primaryId: e.primary, coverId: cov.id, start: cov.start, end: cov.end, hours: dayCoverHoursLabel(cov.start, cov.end) } : null,
+  return { day: day, kind: kind, holiday: hs[day] || null, primary: true, role: primarySide ? "primary" : "dayCover", share: stipendShare,
+    split: cov ? { primaryId: e.primary, coverId: cov.id, start: cov.start, end: cov.end, hours: dayCoverHoursLabel(cov.start, cov.end), swap: e.backup === cov.id } : null,
     calledIn: calledIn, activations: activations, quarters: quarters, hours: quarters / 4,
-    logs: logs, components: comp, totalCents: total, projected: projected, missing: missing };
+    // (the review, 12/4) a cover's day lists no call-in: one he logged under Prompt 43 is an orphan of his month (payForMonth -
+    // listed once, apart, with its Delete), never a second time on the day
+    logs: cov && !primarySide ? [] : logs, components: comp, totalCents: total, projected: projected, missing: missing };
 }
-// Prompt 43: primaryDays adds each day's share (a split day is 0.5 - a month can read 6.5); earnedDays, projectedDays and
+// Prompt 44 (12/4): primaryDays adds each day's STIPEND share - the stipend days (a day he covers is 1, a day of his that
+// someone covers is 0); splitDays counts his days with a day cover (either side); earnedDays, projectedDays and
 // calledInDays stay counts of calendar days.
 function paySummary(days) {
-  var out = { earnedCents: 0, projectedCents: 0, primaryDays: 0, halfDays: 0, earnedDays: 0, projectedDays: 0, calledInDays: 0, activations: 0, hours: 0, missing: [] };
+  var out = { earnedCents: 0, projectedCents: 0, primaryDays: 0, splitDays: 0, earnedDays: 0, projectedDays: 0, calledInDays: 0, activations: 0, hours: 0, missing: [] };
   days.forEach(function (d) {
     out.primaryDays += typeof d.share === "number" ? d.share : 1;
-    if (typeof d.share === "number" && d.share < 1) out.halfDays++;   // the split days among them (each paid half)
+    if (d.split) out.splitDays++;   // the days with a day cover among them (the stipend goes to the cover)
     if (d.projected) { out.projectedDays++; out.projectedCents = out.projectedCents === null || d.totalCents === null ? null : out.projectedCents + d.totalCents; }
     else {
       out.earnedDays++; out.earnedCents = out.earnedCents === null || d.totalCents === null ? null : out.earnedCents + d.totalCents;
@@ -7917,7 +8015,7 @@ function payForMonth(personId, year, month0, opts) {
     var d = payLogDay(l);
     if (!l || l.person_id !== personId || d < from || d > to) return false;
     var e = o.schedule ? o.schedule[d] : null;
-    return !e || dayCoverShare(e, personId) === 0;   // Prompt 43: a day he covers is a paid day of his
+    return !e || e.primary !== personId;   // Prompt 44: the day's primary alone logs call-ins - the cover's (paid nothing) and anyone else's are orphans
   });
   return { from: from, to: to, ytdFrom: ytdFrom, stipendOff: false, days: days, orphanLogs: orphanLogs, month: paySummary(days), ytd: paySummary(all) };
 }
@@ -7975,6 +8073,7 @@ function payLogValidate(input, opts) {
   if (!ttIsIso(day)) return "Pick the call day (07:00 to 07:00) the call-in belongs to.";
   var e = o.schedule ? o.schedule[day] : null;
   if (!e || !o.personId || dayCoverShare(e, o.personId) === 0) return "Call pay is logged for the primary only - " + fmtMD(day) + " is not a primary call day of this surgeon.";
+  if (e.primary !== o.personId) return "A day cover is paid the stipend only - no call-in is logged on a day you cover (" + fmtMD(day) + "); the primary logs his.";
   if (day > todayOrCentral(o.today)) return "A call-in is logged once it happened - " + fmtMD(day) + " is after today.";
   var raw = i.hours;
   var h = raw === "" || raw === null || raw === undefined ? NaN : Number(raw);
@@ -8057,7 +8156,7 @@ function payRatesView(state, settings) {
 function payErrorText(err) {
   var t = String(err && (err.message || err.error || err.body) || err || "");
   if (/PY001|PAY_FUTURE/.test(t)) return "A call-in is logged once it happened - that day is after today.";
-  if (/PY002|PAY_NOT_PRIMARY/.test(t)) return "Call pay is logged for the primary only - that surgeon is not the primary (or the day cover) on that day (a trade may have moved it).";
+  if (/PY002|PAY_NOT_PRIMARY/.test(t)) return "Call pay is logged for the primary only - that surgeon is not the primary on that day (a trade may have moved it; a day cover is paid the stipend only).";
   if (/PY003|PAY_HOURS_OVER/.test(t)) return "One call day holds at most 24 hours.";
   if (/PY004|PAY_READ_ONLY/.test(t)) return "The office reads call pay only - a call-in is logged by the surgeon or the scheduler.";
   if (/PY005|PAY_STIPEND_OFF/.test(t)) return "Not paid by the call stipend - no call-in is logged for this surgeon (Setup > Pay rates).";
@@ -8101,7 +8200,7 @@ if (typeof module !== "undefined" && module.exports) {
     openSlots, openSlotKey, openSlotCounts, openSlotWeekendKinds, OPEN_SLOT_PATTERN_WORDS, openSlotPatternWords, openSlotsLine, openShiftsEmail, obBoardRows, obLastAnnounced, obBoardSlots, obUnitMates,
     openSlotReason, openSlotReasonCurrent, openSlotsMessageCurrent, lastGenerateFromDiagnostics,
     emptyDayAssignment, dayRowToAssignment, assignmentToDayRow, sameDayAssignment, mergeRealtimeDay, dayHolder, dayLockFlags,
-    DAY_COVER_DEFAULTS, dayCoverClock, dayCoverMinutes, dayCoverHoursProblem, dayCoverDefaults, dayCoverSetupProblem, dayCoverOf, dayCoverKey, dayCoverShare, dayCoverHoursLabel, dayCoverPrimaryHours, dayCoverLabel, dayCoverProblem, dayCoverCarry, tradeCoversLost, tradeCoverLostText, dayCoverRemovedNote, dayCoverWriteSteps, dayPrimaryAt, onCallPrimaryNow, onCallPrimaryText, officePublishChange, vacConflictText,
+    DAY_COVER_DEFAULTS, dayCoverClock, dayCoverMinutes, dayCoverHoursProblem, dayCoverDefaults, dayCoverSetupProblem, dayCoverOf, dayCoverKey, dayCoverShare, dayCoverHoursLabel, dayCoverPrimaryHours, dayCoverLabel, dayCoverProblem, dayCoverCarry, tradeCoversLost, tradeCoverLostText, dayCoverRemovedNote, dayCoverWriteSteps, dayPrimaryAt, onCallPrimaryNow, onCallPrimaryText, dayCoverIsSwap, dayBackupShare, dayCoverSwapText, dayBackupAt, onCallBackupNow, onCallBackupText, officePublishChange, vacConflictText,
     undoEntry, undoNoteWrite, undoApply, undoMessage,
     diffScheduleDays, holderLabel, formatDayChange, describePublishDiff,
     countPopulatedPrimary, scheduleWipeCheck, payloadLooksWipedDaily,
@@ -8111,7 +8210,7 @@ if (typeof module !== "undefined" && module.exports) {
     BLOB_KEYS, canonicalJson, blobSignature, adoptBlobState,
     tradeLegsText, tradeProposeMsg, tradeAcceptMsg, tradeDeclineMsg, tradeGiveMsg, tradeGiveEmail, tradeProposalRows, tradeIsGive, tradeGroupIsGive, tradeProposalOf, tradeProposalIsGive, tradeGiveLine, tradeGiveAcceptMsg, tradeGiveDeclineMsg, tradeGiveCancelMsg, tradeGiveAppliedLine, tradeAppliedTargets, giveAcceptedNotes, giveAppliedNotes, tradeListTitle, tradeListEmpty, tradeRowStatus, auditGiveTradeIds, displayText, auditCloseLine, auditCloseLists, auditEntryText, labelGiveChanges, slotLabel, suggestTradePartners, tradeDayShort,
     tradeAppliedMsg, tradeCancelMsg, vacationLoggedMsg, manualEditMsg, schedulePublishedMsg,
-    ttTotalsFor, ttHalfDaysTitle, ttRunThrough, ttDaysIn, ttRangeFor, ttDeviation, ttRound1, ttWeightedLoad, ttWeightedShare, backupTargetNote, ttCsvText, ttIsIso, ttOutsideSurgeons,
+    ttTotalsFor, ttHalfDaysTitle, ttBackupHalfDaysTitle, ttRunThrough, ttDaysIn, ttRangeFor, ttDeviation, ttRound1, ttWeightedLoad, ttWeightedShare, backupTargetNote, ttCsvText, ttIsIso, ttOutsideSurgeons,
     overSoftLimitWords, overSoftLimitLine, overSoftLimitTitle, overSoftLimitIndex, overSoftLimitForChanges, overSoftLimitAudit, overSoftLimitLegend, overSoftLimitMonthsText,
     buildWeekRows, exportColorsFor,
     SURGEON_DARK_TEXT_BY_CODE, surgeonTextColor,

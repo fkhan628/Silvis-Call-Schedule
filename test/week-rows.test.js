@@ -200,10 +200,10 @@ check("P43: same person, other hours - two entries; the same cover and hours in 
   const two = H.buildWeekRows({ "2026-12-07": day("s5", "s4", COV("s3")), "2026-12-08": day("s2", "s4", COV("s3")) }, roster, "2026-12-07", "2026-12-08", { clipToRange: true, today: "2026-12-01" })[0];
   assert.deepStrictEqual(two.primary.map(e => e.text), ["12/7 Fierce (Acton covers 7a-5p)", "12/8 Burchett (Acton covers 7a-5p)"]);
 });
-check("P43: a cover that cannot stand reads as no cover (helpers.dayCoverOf) - the day's own primary or backup, an open day, an outside cover; hours that are not a day part read as 7a-5p; a cover off the roster shows its id", () => {
+check("P43: a cover that cannot stand reads as no cover (helpers.dayCoverOf) - the day's own primary, an open day, an outside cover; hours that are not a day part read as 7a-5p; a cover off the roster shows its id (Prompt 44: the day's backup as its cover is the swap - it stands)", () => {
   const s = {
     "2026-12-07": day("s5", "s4", COV("s5")),                                  // the primary himself
-    "2026-12-08": day("s5", "s4", COV("s4")),                                  // the day's backup
+    "2026-12-08": day("s5", "s4", COV("s4")),                                  // the day's backup - Prompt 44: the swap, it stands
     "2026-12-09": day(null, "s4", COV("s3")),                                  // an open primary
     "2026-12-10": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3"))),   // an outside cover
     "2026-12-11": day("s5", "s4", COV("s3", "17:00", "09:00")),                // backwards hours
@@ -211,9 +211,13 @@ check("P43: a cover that cannot stand reads as no cover (helpers.dayCoverOf) - t
     "2026-12-13": day("s5", "s4", { dayCover: "" }),
   };
   const r = row43(s);
-  assert.deepStrictEqual(r.primary.map(e => e.text), ["12/7-12/8 Fierce", "12/9 OPEN", "12/10 Atwell", "12/11 Fierce (Acton covers 7a-5p)", "12/12 Fierce (s9 covers 7a-5p)", "12/13 Fierce"]);
-  assert.deepStrictEqual(r.primary.map(e => "cover" in e), [false, false, false, true, true, false]);
-  assert.strictEqual(r.primary[2].kind, "external"); assert.strictEqual(r.primary[1].kind, "open");
+  // pin moved deliberately 12/4 (Prompt 44, revision ae): 12/8's backup-as-cover is the swap now - its own entry, both columns say it
+  assert.deepStrictEqual(r.primary.map(e => e.text), ["12/7 Fierce", "12/8 Fierce (Philip covers 7a-5p)", "12/9 OPEN", "12/10 Atwell", "12/11 Fierce (Acton covers 7a-5p)", "12/12 Fierce (s9 covers 7a-5p)", "12/13 Fierce"]);
+  assert.deepStrictEqual(r.primary.map(e => "cover" in e), [false, true, false, false, true, true, false]);
+  assert.strictEqual(r.primary[3].kind, "external"); assert.strictEqual(r.primary[2].kind, "open");
+  assert.deepStrictEqual(r.backup.map(e => e.text), ["12/7 Philip", "12/8 Philip (Fierce backs up 7a-5p)", "12/9-12/13 Philip"], "Prompt 44: the swap day's backup entry names who backs up the cover's hours, a run of its own");
+  assert.deepStrictEqual(r.backup[1].swap, { id: "s5", name: "Fierce", start: "07:00", end: "17:00", hours: "7a-5p" });
+  assert.deepStrictEqual(r.backup.map(e => "swap" in e), [false, true, false], "Prompt 44: only a swap day's backup entry carries swap");
 });
 check("P43: a week without a cover is exactly what it was - the same entries with the same keys, whatever empty cover fields its days carry; the input is not mutated", () => {
   const nulls = {}; Object.keys(wk43).forEach(d => { nulls[d] = Object.assign({}, bare43(wk43)[d], { dayCover: null, dayCoverStart: null, dayCoverEnd: null }); });

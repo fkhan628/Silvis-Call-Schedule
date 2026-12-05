@@ -504,22 +504,29 @@ step("H: Prompt 43 - a covered day (the cover stays through a backup edit, leave
   eq([toOpen.lines, toExt.lines.filter(l => / D /.test(l))], [["12/9 P Fierce -> OPEN", "12/9 D Sarkar 8a-4p -> none"], ["12/9 D Sarkar 8a-4p -> none"]], "each with its D line");
   ok(/day_cover_id = null, day_cover_start = null, day_cover_end = null/.test(DE.dayEditSql(P(["2026-12-09:primary=ext:Atwell"]), { by: BY })), "the outside cover's UPDATE clears the three columns");
 
-  // H4 - the cover picked as the BACKUP: a day cover is never also the backup, so the cover is removed (the database would refuse the row)
+  // H4 - pin moved deliberately 12/4 (Prompt 44, Faraz 12/4 - revision ae): the cover picked as the BACKUP makes the SWAP (the two trade
+  // places for the day part), as the editor's pick does - the cover stays, its columns are not named, the gate asks with opts.daySwap
   const asB = P(["2026-12-07:backup=s3"]);
   const b = asB.days[0];
-  eq(b.coverRemoved, { id: "s3", start: "07:00", end: "17:00", hours: "7a-5p", primary: "s5", why: "backup" }, "why: backup");
-  eq(DE.describeAssignment(b.after), "P s5* / B s3*", "Acton is the backup, no cover");
-  eq(b.lines, ["12/7 D Acton 7a-5p -> none", "12/7 B Philip -> Acton"], "the D line, then the backup's");
-  ok(/backup_id = 's3', backup_locked = true, day_cover_id = null, day_cover_start = null, day_cover_end = null, source = 'manual'/.test(stmtOf(DE.dayEditSql(asB, { by: BY }), "2026-12-07")), "the backup and the cleared cover in one UPDATE");
-  ok(DE.renderPlan(asB, nameOf).includes("    day cover REMOVED: Acton 7a-5p (for Fierce) - Acton is the backup now, and the day cover is never also the backup; set one again in the app's day editor if it should stand"), "the plan's words for it");
-  eq(DE.auditDetail(b, nameOf).dayCoverRemoved, { id: "s3", start: "07:00", end: "17:00", why: "backup" });
-  // the gate asks the pick on the draft WITHOUT the cover - on the saved day rules.js would refuse him as the day's cover
+  eq(b.coverRemoved, null, "the swap: no cover removed");
+  eq(DE.describeAssignment(b.after), "P s5* / D s3 7a-5p / B s3*", "Acton is the day cover AND the backup");
+  eq(b.lines, ["12/7 B Philip -> Acton"], "only the backup's line");
+  ok(/backup_id = 's3', backup_locked = true, source = 'manual'/.test(stmtOf(DE.dayEditSql(asB, { by: BY }), "2026-12-07")) && !/day_cover/.test(stmtOf(DE.dayEditSql(asB, { by: BY }), "2026-12-07")), "the backup alone in the UPDATE - no day_cover column (the cover stands)");
+  ok(DE.renderPlan(asB, nameOf).includes("    SWAP: Acton is the day cover 7a-5p and the backup - Fierce backs him up in those hours"), "the plan's words for the swap");
+  eq(DE.auditDetail(b, nameOf).dayCoverRemoved, undefined);
+  // the gate: on the saved day without the editor's flag rules.js refuses him as the day's cover (holds-day-cover); the tool asks with daySwap
   const liveSchedule = DE.scheduleFromRows(CL, SA.seedToSchedule(seed));
   const mkCtx = (schedule) => R.buildContext(SA.seedToContextInput(seed, { eastDerived: [], eastFeedCoverage: { from: "2026-09-28", to: "2026-12-31" }, eastBusyDays: {}, schedule }));
-  ok(R.eligibility(mkCtx(liveSchedule), "2026-12-07", "backup", "s3", { allHard: true }).hard.indexOf("holds-day-cover") >= 0, "on the saved day Acton as backup is 'holds-day-cover' (rules.js)");
+  ok(R.eligibility(mkCtx(liveSchedule), "2026-12-07", "backup", "s3", { allHard: true }).hard.indexOf("holds-day-cover") >= 0, "on the saved day Acton as backup is 'holds-day-cover' (rules.js) without the editor's flag");
   const evB = DE.evaluateEdits(asB, liveSchedule, mkCtx);
   eq(evB.map(e => e.day + " " + e.role + " " + e.id), ["2026-12-07 backup s3"]);
-  ok(evB[0].hard.indexOf("holds-day-cover") < 0, "the tool's check runs on the draft the editor would hold - the cover already cleared: " + JSON.stringify(evB[0].hard));
+  ok(evB[0].hard.indexOf("holds-day-cover") < 0, "the tool asks the swap pick with opts.daySwap, as the editor does: " + JSON.stringify(evB[0].hard));
+  eq(DE.pickTimeSchedules(liveSchedule, asB)["2026-12-07"]["2026-12-07"].dayCover, "s3", "the swap's draft keeps the cover");
+  // ...and a backup edit on a swap day that names someone else ends the swap - the cover stays
+  const SW = CL.map((r) => r.day === "2026-12-07" ? Object.assign({}, r, { backup_id: "s3" }) : r);   // 12/7 a swap on file
+  const endSwap = DE.planEdits(SW, ["2026-12-07:backup=s2"].map(DE.parseSet), { lock: true, by: BY, roster });
+  eq([endSwap.ok, endSwap.days.length, endSwap.days[0].coverRemoved, DE.describeAssignment(endSwap.days[0].after)], [true, 1, null, "P s5* / D s3 7a-5p / B s2*"], "the swap ended: Acton stays the cover, Burchett backs up the whole day");
+  ok(DE.renderPlan(endSwap, nameOf).includes("    swap ended: Acton stays the day cover 7a-5p; Burchett backs up the whole day"), "the plan says the swap ended");
   // ...and a backup edit of a covered day asks the new backup with the cover still standing (it stays)
   const evKeep = DE.evaluateEdits(keep, liveSchedule, mkCtx);
   eq(DE.pickTimeSchedules(liveSchedule, keep)["2026-12-07"]["2026-12-07"].dayCover, "s3", "a kept cover is on the draft the rules read");

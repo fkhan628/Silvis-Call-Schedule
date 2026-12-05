@@ -214,11 +214,13 @@ A coordinator account is created like any other (invite from the dashboard), the
 ## The day cover (Prompt 43, 12/3 - live since 12/4: build 2026.12.04a, the database part applied the same day)
 
 **What it is.** One of the six takes the **day part** of someone else's primary day - 7a-5p unless you change the hours - and
-the primary keeps the night. The day then counts half for each of them in Totals, in the monthly limits and in call pay.
+the primary keeps the night. The day then counts half for each of them in Totals and in the monthly limits. **Call pay (Prompt 44,
+12/4):** the cover is paid the day's whole stipend and nothing else - he logs no call-in that day; the primary gets no stipend
+for it, and the call-in pay and his hours whole when he is called in.
 
 **How you set it (the day editor - the scheduler only).** Open the day, and on the **Day cover** line between Primary and
 Backup pick the surgeon; change the two times if the day part is not 7a-5p; Save. The list is the group without that day's
-primary and backup, and each name is checked the way a primary pick is - one who fails a rule that day (a vacation, an OR day,
+primary (since Prompt 44 the backup is in it - the swap, below), and each name is checked the way a primary pick is - one who fails a rule that day (a vacation, an OR day,
 more days in a row than his own limit - a day he covers counts as a primary day of his run) is greyed in the list, named with
 the reason under it, and asks for the Override panel. To remove a
 cover pick "none" or press Clear. For a week, set each day. The database update it needs (revision ad) ran on 2026-12-04; were it
@@ -228,7 +230,8 @@ ever rolled back, the line would be there but off, and say so.
 pick another primary, or a trade or a give moves the day - the cover is removed and the app says so (the editor's line, the
 trade card before it is accepted, an Alerts row for the cover, the two parties and you). Set it again if it still applies -
 when you changed the primary yourself, Save that first: the Day cover line is off until then, and the cover for the new primary
-is a second save. The cover is never that day's backup: picking him as the backup clears the cover.
+is a second save. Since Prompt 44 the cover may also be that day's backup (the swap, below): picking him as the backup no
+longer clears the cover.
 
 **What people see.** The calendar shows "D <name> 7a-5p" between the P and B lines, for everyone - the public page, share and
 print too. On call now names the cover during the day part and the primary before and after it. The cover sees the day in
@@ -236,6 +239,16 @@ print too. On call now names the cover during the day part and the primary befor
 set, change or remove it, and the office sees it in the next Publish. A vacation over a day he covers is refused until you
 change the cover. **Not yet:** the calendar file and the subscribed calendars, the morning reminder and the weekly office
 digest still show such a day as the primary's alone.
+
+**The swap (Prompt 44, 12/4).** When the day's cover is also its backup, the two trade places for the day part: during the
+cover's hours he is on primary call and the primary backs him up; the rest of the shift the primary is primary and the cover
+backs him up. You make one in the day editor - pick the backup on the Day cover line, or the cover as the backup - and the
+editor says who backs up when. In Totals the backup day then counts half for each of them too. On call now shows the primary
+as the backup during the cover's hours; Mine, the week rows and the calendar's hover text say who backs up when. A change of
+backup ends the swap and the cover stays; a change of primary removes the cover, as always. Generate, trades, gives and claims
+never make one. It needs the database update of 12/4 (revision ae - report-first, NOT applied yet), which runs before the build
+that offers the swap goes live. Refresh the app before you set or edit a swap: an older build shows a swap day without its
+cover, and its writes of that day outside the day editor (an accepted Generate, the holiday plan, an Undo) remove the cover.
 
 ## APPs: shifts and vacations (Prompt 29, 10/1; Prompt 35, 11/17)
 

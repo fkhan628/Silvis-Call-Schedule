@@ -52,7 +52,7 @@
 //       -> never set, moved or removed by the tool: the three columns are in no
 //       statement it writes. On a live day that has one, a preview that moves
 //       the day's PRIMARY (a write the database would answer by removing the
-//       cover) or names the cover as the BACKUP (DAY_COVER_BACKUP) is REFUSED
+//       cover) or names the cover as the BACKUP (a swap - Prompt 44: only the scheduler makes one, in the day editor) is REFUSED
 //       and listed, the day skipped, the run continues - --force-app-edited does
 //       not lift it; a backup change beside the standing primary is written and
 //       the cover stands (plan.final carries it, as the row on file will).
@@ -304,7 +304,7 @@ function planPublish(preview, liveRows, opts) {
 
     const dayChanges = [], dayRefused = [];
     const finalHolder = { primary: LA.primary, backup: LA.backup };
-    const cover = H.dayCoverOf(LA);   // Prompt 43: the live day's cover - it goes with its primary and is never the backup
+    const cover = H.dayCoverOf(LA);   // Prompt 43: the live day's cover - it goes with its primary; Prompt 44: only the scheduler makes it the backup (a swap)
     ROLES.forEach((role) => {
       const liveHolder = LA[role], want = A[role];
       if (liveLockHolds(LA, role)) {
@@ -318,7 +318,7 @@ function planPublish(preview, liveRows, opts) {
         dayRefused.push({ day: d, role, from: liveHolder, to: want, liveSource: LA.source || null, updatedBy: (L && L.updated_by) || null,
           reason: role === "primary"
             ? "the day has a day cover (" + cover.id + " " + H.dayCoverHoursLabel(cover.start, cover.end) + ") arranged with its primary - the tool never moves the primary of a covered day (change it in the app's day editor)"
-            : "the preview names the day's cover (" + cover.id + " " + H.dayCoverHoursLabel(cover.start, cover.end) + ") as its backup - a day cover is never also the backup" });
+            : "the preview names the day's cover (" + cover.id + " " + H.dayCoverHoursLabel(cover.start, cover.end) + ") as its backup - the tool never makes a swap (the scheduler sets one in the app's day editor)" });
         return;
       }
       if (liveHolder) {

@@ -49,11 +49,15 @@ Fill primary first, then backup.
 One 24-h day = **one shift** — no partial shifts; totals are a running yearly tally (raw per role, plus the weighted load
 beside them since Prompt 32). The one split of a day is a **day cover** (Prompt 43, Faraz 12/3): one of the six takes the day
 part of a primary day (7a-5p by default - `groupRules.dayCover`; editable on each day) and the primary keeps the night; the day
-then counts **half** for each of the two in Totals, the monthly primary limits and call pay. The row carries `dayCover` /
+then counts **half** for each of the two in Totals and the monthly primary limits. Call pay (Prompt 44, Faraz 12/4 - it replaces
+12/3's half each): the cover is paid the day's **whole stipend** and nothing else, and logs no call-in; the primary keeps the
+call-in pay and his hours whole, with no stipend for that day. The row carries `dayCover` /
 `dayCoverStart` / `dayCoverEnd` only on such a day (read a cover only through `helpers.dayCoverOf`); the scheduler sets it in
 the day editor, checked like a primary pick (`eligibility` with `opts.dayCover`); it goes with the primary it was arranged for
-(the database clears it when the primary changes) and is never the day's backup; Generate never sets one - build guide §28,
-rules doc §1 "Day cover". Time off is
+(the database clears it when the primary changes). Since Prompt 44 the cover may also be the day's **backup** - a **swap**: the
+two trade places for the day part (the primary backs the cover up in his hours, the cover backs the primary up the rest of the
+shift) and the backup day counts half for each too; only the scheduler makes one (`opts.daySwap`). Generate never sets a cover -
+build guide §28 and §29, rules doc §1 "Day cover". Time off is
 **vacations only** (no no-call days), self-entered with **no approval**, refused over a day the surgeon is already on call
 (DB trigger + client check — trade first), and refused when fewer than `groupRules.vacations.minSurgeonsAround` (default 2)
 active surgeons would stay around on one of its days — the vacation guard (Prompt 27, 9/30): the scheduler may override after a
@@ -290,5 +294,14 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   APPLY question was not used - it was never reached and the script was not changed; his instruction in chat stood in for it (recorded
   in `docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)"). That go covered that one apply: every other live apply
   stays Faraz's to run through its apply script. The scheduler sets covers in the day editor; the first cover saved is the proof of
-  the write path (no read proves it). A second ship follows (the calendar file and the subscribed calendars, the morning reminder, the
+  the write path (no read proves it). The first was saved 2026-12-04 23:35:51Z (Thu 12/10, 7a-5p - in the day editor, on Faraz's go
+  in chat): the write path works. A second ship follows (the calendar file and the subscribed calendars, the morning reminder, the
   weekly office digest - until then they read a covered day as the primary's whole day). Readings to confirm: §8 item 33.
+  Prompt 44 (the day cover swap and the cover's pay, Faraz 12/4): a day cover may be the day's backup - the two trade places for the
+  day part - and is paid the whole stipend only; the day's call-ins are the primary's again (rules doc §1 "Day cover" and "Call
+  pay", build guide §29). Built 12/4 on a branch; its database part, revision ae (`sql/migrations/2026-12-04-day-cover-swap.sql` -
+  the backup check dropped, the guard re-created without `DAY_COVER_BACKUP`, the pay guard back to the 9/27 body), is report-first
+  and NOT applied: the apply and the client push are each Faraz's go - the apply first, then the push, then `min_version` raised
+  and every open page refreshed before the swaps are entered (the new client's swap against the old database is refused only at
+  the write, after its notices; a page on an older build reads a swap day as uncovered, and its writes of that day outside the day
+  editor remove the cover). Readings to confirm: §8 item 34.

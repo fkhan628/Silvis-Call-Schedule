@@ -5812,13 +5812,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const sheet = src.slice(src.indexOf("\nfunction OfferPainterSheet("), src.indexOf("\nfunction Collapsible("));
     assert.ok(sheet.includes("const ownRow = !!elig && elig.hard.length !== hard.length;") && sheet.includes("if (!why.block && (why.confirm || ownRow)) {") && sheet.includes("eligO = eligibility(ctx, ds, role, person.id, { claim: true, assumeOffer: true, allHard: true });"), "the painter: a confirm, or his own No primary row filtered out -> asked as if offered for every layer");
     const ed = src.slice(src.indexOf("\nfunction DayEditor("), src.indexOf("// ===================== SETUP VIEW COMPONENTS"));
-    assert.ok(ed.includes("const eopts = { allHard: true, ...(external ? { manual: true } : holdsOtherBlockDays(role, s.id) ? { asBlockMember: true } : {}) };"), "the day editor asks for every reason");
+    // pin moved deliberately 12/4 (Prompt 44): the draft's day cover asked as the backup carries daySwap (the swap) - every reason still asked
+    assert.ok(ed.includes("const eopts = { allHard: true, ...(external ? { manual: true } : holdsOtherBlockDays(role, s.id) ? { asBlockMember: true } : {}), ...(swapAsk ? { daySwap: true } : {}) };"), "the day editor asks for every reason");
     assert.ok(ed.includes('{ineligible.map(o => o.name + " - " + o.hard.map(c => reasonLabel(c, nameOf) + (o.eastStanding && c === "east-busy" ?') && ed.includes('/^(time-off:|day-before-vacation)/.test(c) ?') && ed.includes(').join(", ")).join("; ")}'), "the Not eligible line names every reason, each gloss on its own code");
     // pin moved deliberately 12/3 (Prompt 43): the override still carries every failed rule - less holds-day-cover when the
     // pick itself answers it (the day's cover picked as its backup clears the cover: that is no override)
-    assert.ok(ed.includes('if (!o.ok) return o.name + " - " + (o.hard[0] || "ineligible");') && ed.includes('const reasons = opt && !opt.ok ? opt.hard.filter(c => !(drops && role === "backup" && c === "holds-day-cover")) : [];\n    if (reasons.length) { setPending({ id: value, role, reasons }); return; }') && ed.includes('if (opt && !opt.ok) { setPending({ id: value, role: "dayCover", reasons: opt.hard.slice() }); return; }'), "the option text keeps the first code; the override carries the whole list");
+    // pin moved deliberately 12/4 (Prompt 44): the cover picked as the backup is the swap, asked with daySwap - the override carries every
+    // failed rule, nothing filtered
+    assert.ok(ed.includes('if (!o.ok) return o.name + " - " + (o.hard[0] || "ineligible");') && ed.includes('const reasons = opt && !opt.ok ? opt.hard.slice() : [];\n    if (reasons.length) { setPending({ id: value, role, reasons }); return; }') && ed.includes('if (opt && !opt.ok) { setPending({ id: value, role: "dayCover", reasons: opt.hard.slice() }); return; }'), "the option text keeps the first code; the override carries the whole list");
     const cli = fs.readFileSync(path.join(ROOT, "scripts", "day-edit.js"), "utf8");
-    assert.ok(cli.includes("R.eligibility(ctx, d.day, role, id, { allHard: true, ...(external ? { manual: true } : asBlockMember ? { asBlockMember: true } : {}) })"), "the CLI's audit rows name every reason too");
+    assert.ok(cli.includes("R.eligibility(ctx, d.day, role, id, { allHard: true, ...(external ? { manual: true } : asBlockMember ? { asBlockMember: true } : {}), ...(swapPick ? { daySwap: true } : {}) })"), "the CLI's audit rows name every reason too");
     const app = src.slice(src.indexOf("function CallSchedule() {"), src.indexOf("function MonthPainterSheet("));
     assert.ok(app.includes("{ ignoreLocks: true, claim: true, allHard: true, ...(opts || {}) }") && app.includes("{ claim: true, allHard: true, ...(boardBlockMember(s.day, s.role, sg.id) ? { asBlockMember: true } : {}) }"), "the trade check and the board gate ask for every reason");
     const genSrc = fs.readFileSync(path.join(ROOT, "generator.js"), "utf8"), rulesSrc = fs.readFileSync(path.join(ROOT, "rules.js"), "utf8");
@@ -17264,7 +17267,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // second to last now, still right after section 24
       // pin moved deliberately 11/17: Prompt 35 added section 27 (APP shifts and APP vacations) after section 26
       // pin moved deliberately 12/3: Prompt 43 added section 28 (the day cover) after section 27
-      assert.deepStrictEqual(nums.slice(-5), [24, 25, 26, 27, 28], "section 25 follows section 24 (Part B); section 26 (Prompt 34), section 27 (Prompt 35), then section 28 (Prompt 43) - the last numbered section");
+      // pin moved deliberately 12/4: Prompt 44 added section 29 (the day cover swap and the cover's pay) after section 28
+      assert.deepStrictEqual(nums.slice(-6), [24, 25, 26, 27, 28, 29], "section 25 follows section 24 (Part B); section 26 (Prompt 34), section 27 (Prompt 35), section 28 (Prompt 43), then section 29 (Prompt 44) - the last numbered section");
       let last = -1;
       SUBS.forEach(h => { const i = s25.indexOf("\n" + h); assert.ok(i > last, "sub-heading '" + h + "' missing or out of order"); last = i; });
       assert.strictEqual((guide.match(/\n### 25\.\d/g) || []).length, SUBS.length, "exactly six 25.x sub-headings");
@@ -17685,7 +17689,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(keys(cleared), ELEVEN, "prev had a cover: the write that clears it names the three");
       assert.deepStrictEqual([cleared.day_cover_id, cleared.day_cover_start, cleared.day_cover_end], [null, null, null]);
       // a cover that cannot stand is no cover: not written - and cleared when the persisted row had one
-      const bad = [A("s5", "s4", COV("s5")), A("s5", "s4", COV("s4")), A(null, "s4", COV("s3")), A(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3")))];
+      // pin moved deliberately 12/4 (Prompt 44, revision ae): the day's backup as its cover is the SWAP - it stands and is written
+      const swapRow = H.assignmentToDayRow(D, A("s5", "s4", COV("s4")));
+      assert.deepStrictEqual([keys(swapRow), swapRow.backup_id, swapRow.day_cover_id], [ELEVEN, "s4", "s4"], "Prompt 44: a swap (the backup is the cover) is written like any cover");
+      const bad = [A("s5", "s4", COV("s5")), A(null, "s4", COV("s3")), A(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3")))];
       bad.forEach((a, i) => {
         assert.strictEqual(keys(H.assignmentToDayRow(D, a)), EIGHT, "bad cover #" + i + " is not written");
         assert.strictEqual(H.assignmentToDayRow(D, a, withC).day_cover_id, null, "bad cover #" + i + " over a persisted one: cleared");
@@ -17700,7 +17707,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("P43 model: dayCoverOf is the ONE reading - { id, start, end } only beside a roster primary, never the day's primary or backup; the key, the share (1 / 0.5 / 0), the hours label, what the primary keeps and the label follow it", () => {
       const a = A("s5", "s4", COV("s3"));
       assert.deepStrictEqual(H.dayCoverOf(a), { id: "s3", start: "07:00", end: "17:00" });
-      [null, undefined, "x", A("s5", "s4"), A("s5", "s4", COV("s5")), A("s5", "s4", COV("s4")), A(null, "s4", COV("s3")), A(null, null, Object.assign({ externalCover: "Atwell" }, COV("s3"))), A("s5", "s4", { dayCover: 3 }), A("s5", "s4", { dayCover: "" })].forEach((x, i) => assert.strictEqual(H.dayCoverOf(x), null, "no cover #" + i));
+      // pin moved deliberately 12/4 (Prompt 44, revision ae): the day's backup as its cover stands now (the swap) - dropped from the list
+      [null, undefined, "x", A("s5", "s4"), A("s5", "s4", COV("s5")), A(null, "s4", COV("s3")), A(null, null, Object.assign({ externalCover: "Atwell" }, COV("s3"))), A("s5", "s4", { dayCover: 3 }), A("s5", "s4", { dayCover: "" })].forEach((x, i) => assert.strictEqual(H.dayCoverOf(x), null, "no cover #" + i));
+      assert.deepStrictEqual([H.dayCoverOf(A("s5", "s4", COV("s4"))), H.dayCoverIsSwap(A("s5", "s4", COV("s4"))), H.dayCoverIsSwap(a), H.dayCoverIsSwap(A("s5", "s4"))], [{ id: "s4", start: "07:00", end: "17:00" }, true, false, false], "Prompt 44: the swap - a cover who is the day's backup");
       assert.deepStrictEqual(H.dayCoverOf(A("s5", null, COV("s3", "09:00", "15:30"))), { id: "s3", start: "09:00", end: "15:30" });
       assert.deepStrictEqual(H.dayCoverOf(A("s5", null, COV("s3", "18:00", "09:00"))), { id: "s3", start: "07:00", end: "17:00" }, "a backwards pair reads as the default day part");
       assert.deepStrictEqual(H.dayCoverOf(A("s5", null, { dayCover: "s3", dayCoverStart: "06:00", dayCoverEnd: "12:00" })), { id: "s3", start: "07:00", end: "17:00" }, "a start before the 07:00 handoff: the default");
@@ -17708,7 +17717,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual([H.dayCoverKey(a), H.dayCoverKey(A("s5", "s4")), H.dayCoverKey(null)], ["s3|07:00|17:00", "", ""]);
       assert.deepStrictEqual(["s5", "s3", "s4", "s1", null].map(id => H.dayCoverShare(a, id)), [0.5, 0.5, 0, 0, 0], "a split day: half to the primary, half to the cover, nothing to the backup");
       assert.deepStrictEqual(["s5", "s3", "s4"].map(id => H.dayCoverShare(A("s5", "s4"), id)), [1, 0, 0], "a whole day");
-      assert.deepStrictEqual([H.dayCoverShare(null, "s5"), H.dayCoverShare(A("s5", "s4", COV("s4")), "s4"), H.dayCoverShare(A("s5", "s4", COV("s4")), "s5")], [0, 0, 1], "a cover that cannot stand splits nothing");
+      assert.deepStrictEqual([H.dayCoverShare(null, "s5"), H.dayCoverShare(A("s5", "s4", COV("s4")), "s4"), H.dayCoverShare(A("s5", "s4", COV("s4")), "s5")], [0, 0.5, 0.5], "Prompt 44: a swap splits the primary half each like any cover");
+      assert.deepStrictEqual(["s4", "s5", "s1"].map((id) => H.dayBackupShare(A("s5", "s4", COV("s4")), id)).concat(["s4", "s3"].map((id) => H.dayBackupShare(a, id))), [0.5, 0.5, 0, 1, 0], "Prompt 44: ...and the backup half each (the primary backs up the cover's hours); a cover that is no swap leaves the backup whole");
       assert.deepStrictEqual([H.dayCoverHoursLabel("07:00", "17:00"), H.dayCoverHoursLabel("08:30", "12:00"), H.dayCoverHoursLabel("12:15", "23:59"), H.dayCoverHoursLabel("x", "17:00"), H.dayCoverHoursLabel(null, null)], ["7a-5p", "8:30a-12p", "12:15p-11:59p", "", ""]);
       assert.deepStrictEqual([H.dayCoverPrimaryHours("07:00", "17:00"), H.dayCoverPrimaryHours("09:00", "17:00"), H.dayCoverPrimaryHours("07:00", "23:30"), H.dayCoverPrimaryHours("17:00", "09:00"), H.dayCoverPrimaryHours("06:00", "12:00")], ["5p-7a", "7a-9a and 5p-7a", "11:30p-7a", "", ""]);
       assert.deepStrictEqual([H.dayCoverLabel(a, nameOf), H.dayCoverLabel(A("s5", "s4"), nameOf), H.dayCoverLabel(A("s5", null, COV("s3", "09:00", "15:30")), nameOf)], ["Acton 7a-5p", "", "Acton 9a-3:30p"]);
@@ -17734,7 +17744,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(H.dayCoverProblem(A(null, "s4", COV("s3"))), "A day cover needs a primary surgeon on the day - set the primary first");
       assert.strictEqual(H.dayCoverProblem(A(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3")))), "A day cover needs a primary surgeon on the day - set the primary first", "an outside cover is no roster primary");
       assert.strictEqual(H.dayCoverProblem(A("s5", "s4", COV("s5"))), "The day cover and the primary must be different people");
-      assert.strictEqual(H.dayCoverProblem(A("s5", "s4", COV("s4"))), "The day cover cannot also be the day's backup");
+      assert.strictEqual(H.dayCoverProblem(A("s5", "s4", COV("s4"))), null, "Prompt 44 (pin moved deliberately 12/4): the day's backup may be its cover - the swap");
+      // Prompt 44 (the review, 12/4): with the roster - a map or the array - a cover beside an OUTSIDE surgeon's primary shift, or an
+      // outside surgeon as the cover, is refused (the database cannot tell; since 12/4 such a cover would be paid the whole stipend)
+      const RX = [{ id: "s5", type: "pool" }, { id: "s3" }, { id: "x1", type: "external" }];
+      const RXmap = { s5: RX[0], s3: RX[1], x1: RX[2] };
+      assert.deepStrictEqual([H.dayCoverProblem(A("x1", "s4", COV("s3")), RX), H.dayCoverProblem(A("x1", "s4", COV("s3")), RXmap), H.dayCoverProblem(A("x1", "s4", COV("s3")))],
+        ["A day cover takes the day part of a group surgeon's primary shift - not an outside surgeon's", "A day cover takes the day part of a group surgeon's primary shift - not an outside surgeon's", null], "an outside surgeon's primary shift takes no cover (without the roster the helper cannot tell)");
+      assert.deepStrictEqual([H.dayCoverProblem(A("s5", "s4", COV("x1")), RX), H.dayCoverProblem(A("s5", "s4", COV("s3")), RX), H.dayCoverProblem(A("s5", "s4", COV("s4")), RXmap)],
+        ["A day cover is one of the group - never an outside surgeon", null, null], "an outside surgeon is never the cover; a group cover - the swap too - stands");
+      assert.ok(src.includes("const coverProblem = dayCoverProblem(after, sMap);") && src.includes("const coverProblem = dayCoverProblem(draft, roster);") && src.includes('const primaryOutside = hasPrimary && roster.some(s => s.id === draft.primary && s.type === "external");') && src.includes('{coverReady && primaryOutside && <div data-testid="editor-daycover-outside"'), "saveDayEdit and the editor's Save pass the roster; the Day cover line is off beside an outside surgeon's primary shift, and says why");
       assert.deepStrictEqual([H.dayCoverProblem(A("s5", "s4", { dayCover: "s3" })), H.dayCoverProblem(A("s5", "s4", COV("s3", "06:00", "12:00"))), H.dayCoverProblem(A("s5", "s4", COV("s3", "12:00", "12:00")))], [NEED, EARLY, ORDER]);
     });
     check("P43 model: dayCoverWriteSteps - ONE write for every change but one: a new primary on a day whose persisted row had a cover, with a cover named again, goes out as TWO (the primary with the cover cleared, then the cover), because the database's guard clears a cover that a primary-moving write leaves as it found it", () => {
@@ -17772,7 +17791,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4")), false, "a cover set is a change");
       assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4", COV("s6"))), false, "another cover");
       assert.strictEqual(H.sameDayAssignment(D, a, A("s5", "s4", COV("s3", "07:00", "16:00"))), false, "other hours");
-      assert.strictEqual(H.sameDayAssignment(D, A("s5", "s4", COV("s4")), A("s5", "s4")), true, "the backup named as the cover is no cover");
+      assert.strictEqual(H.sameDayAssignment(D, A("s5", "s4", COV("s4")), A("s5", "s4")), false, "Prompt 44 (pin moved deliberately 12/4): the backup named as the cover IS a cover now - the swap");
       assert.deepStrictEqual([419, 420, 600, 1019, 1020, 1380, null, undefined, "600"].map(m => H.dayPrimaryAt(a, m)), ["s5", "s3", "s3", "s3", "s5", "s5", "s5", "s5", "s5"]);
       assert.deepStrictEqual([H.dayPrimaryAt(A("s5", "s4"), 600), H.dayPrimaryAt(A(null, null, { externalCover: "Atwell" }), 600), H.dayPrimaryAt(null, 600), H.dayPrimaryAt(A(null, "s4"), 600)], ["s5", "ext:Atwell", null, null]);
       const cur = A("s5", "s4", Object.assign({ backupLocked: true }, COV("s3", "08:00", "16:00")));
@@ -17786,10 +17805,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(H.dayCoverCarry(cur, A("s5", "s3", { backupLocked: false })), A("s5", "s4", Object.assign({ backupLocked: true }, COV("s3", "08:00", "16:00"))), "a merge that names the cover as the backup keeps the backup (and its lock) on file");
       assert.deepStrictEqual(H.dayCoverCarry(A("s5", null, COV("s3")), A("s5", "s3", { backupLocked: true })), A("s5", null, Object.assign({ backupLocked: false }, COV("s3"))), "...an open backup on file stays open and unlocked");
       assert.deepStrictEqual([H.dayCoverCarry(cur, null), H.dayCoverCarry(cur, undefined)], [null, undefined]);
+      // Prompt 44: a swap on file stands while the merged day keeps its primary and its backup; a merged day with another backup ends it (the cover stays)
+      const swapCur = A("s5", "s3", COV("s3"));
+      assert.deepStrictEqual(H.dayCoverCarry(swapCur, A("s5", "s3")), A("s5", "s3", COV("s3")), "Prompt 44: the swap on file, kept whole");
+      assert.deepStrictEqual(H.dayCoverCarry(swapCur, A("s5", "s2")), A("s5", "s2", COV("s3")), "Prompt 44: another backup ends the swap - the cover stands");
+      assert.deepStrictEqual([H.dayBackupAt(swapCur, 600), H.dayBackupAt(swapCur, 1020), H.dayBackupAt(swapCur, null), H.dayBackupAt(a, 600)], ["s5", "s3", "s3", "s4"], "Prompt 44: dayBackupAt - on a swap day the primary backs up inside the cover's hours");
     });
     check("P43 model: the D line in words - diffScheduleDays lists a cover set / cleared / handed on / re-timed as ONE change of role 'dayCover' between the primary and the backup; formatDayChange, describePublishDiff and the stale-preview text print it; a schedule without covers diffs exactly as before", () => {
       const before = { "2026-12-07": A("s5", "s4"), "2026-12-08": A("s5", "s4", COV("s3")), "2026-12-09": A("s5", "s4", COV("s3")), "2026-12-10": A("s5", "s1", COV("s3")), "2026-12-11": A("s5", "s4", COV("s3")) };
-      const after = { "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4"), "2026-12-09": A("s5", "s4", COV("s3", "08:00", "16:00")), "2026-12-10": A("s2", "s6", Object.assign({ primaryLocked: true, note: "swap" }, COV("s6"))), "2026-12-11": A("s5", "s4", COV("s3")) };
+      // pin moved deliberately 12/4 (Prompt 44): 12/10's "cover that cannot stand" (the backup s6) would be a swap now - the fixture names no cover there
+      const after = { "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s5", "s4"), "2026-12-09": A("s5", "s4", COV("s3", "08:00", "16:00")), "2026-12-10": A("s2", "s6", { primaryLocked: true, note: "swap" }), "2026-12-11": A("s5", "s4", COV("s3")) };
       const d = H.diffScheduleDays(before, after);
       assert.deepStrictEqual(d, [
         { day: "2026-12-07", role: "dayCover", from: null, to: "s3", fromHours: null, toHours: "7a-5p" },
@@ -17879,7 +17904,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const u0 = src.indexOf("  const upcomingDaysOf = (pid, horizonDays) => {"), u1 = src.indexOf("  // Prompt 16 B6 review: the stored from/to names", u0);
       assert.ok(u0 > 0 && u1 > u0, "upcomingDaysOf is where the test expects it");
       const S = { "2026-12-05": A("s5", "s4", COV("s3")), "2026-12-07": A("s5", "s4", COV("s3")), "2026-12-08": A("s3", "s4", { primaryLocked: true }), "2026-12-09": A("s5", "s3"), "2026-12-10": A("s5", "s4", COV("s6", "09:00", "15:00")), "2026-12-20": A("s2", "s1", COV("s3", "08:00", "12:00")) };
-      const up = new Function("schedule", "todayStr", "fmt", "addD", "parse", "dayCoverOf", "dayCoverHoursLabel", "dayHolder", src.slice(u0, u1) + "\nreturn upcomingDaysOf;")(S, "2026-12-06", H.fmt, H.addD, H.parse, H.dayCoverOf, H.dayCoverHoursLabel, H.dayHolder);
+      // Prompt 44 (the review, 12/4): it reads dayCoverIsSwap too (a swap cover's backup row carries swapCover)
+      const up = new Function("schedule", "todayStr", "fmt", "addD", "parse", "dayCoverOf", "dayCoverHoursLabel", "dayHolder", "dayCoverIsSwap", src.slice(u0, u1) + "\nreturn upcomingDaysOf;")(S, "2026-12-06", H.fmt, H.addD, H.parse, H.dayCoverOf, H.dayCoverHoursLabel, H.dayHolder, H.dayCoverIsSwap);
       const brief = (l) => l.map(x => [x.day, x.role, x.hours || null, x.other, x.locked]);
       assert.deepStrictEqual(brief(up("s3", null)), [["2026-12-07", "dayCover", "7a-5p", "s5", false], ["2026-12-08", "primary", null, "s4", true], ["2026-12-09", "backup", null, "s5", false], ["2026-12-20", "dayCover", "8a-12p", "s2", false]]);
       assert.strictEqual(up("s3", null)[0].a, S["2026-12-07"], "the row itself rides along");
@@ -17887,6 +17913,33 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(brief(up("s5", null)).map(x => x[1]), ["primary", "primary", "primary"], "the primary of a covered day still holds it");
       assert.deepStrictEqual(brief(up("s6", null)), [["2026-12-10", "dayCover", "9a-3p", "s5", false]]);
       assert.deepStrictEqual([up(null, null), up("s9", null)], [[], []]);
+    });
+    check("P44 (the review, 12/4): a SWAP day in the call lines - the banner's B part, the Share today text, Mine's rows (swapCover) and the surgeon's own line name who is on which call when", () => {
+      const at = (local) => Date.parse(local + ":00-06:00"); // CST
+      // Mon 12/7: Fierce primary, Philip the day cover 7a-5p AND the backup (the swap); Tue 12/8: the same with 8a-4p
+      const S = { "2026-12-06": A("s2", "s1"), "2026-12-07": A("s5", "s4", COV("s4")), "2026-12-08": A("s5", "s4", COV("s4", "08:00", "16:00")) };
+      const v = (local) => H.onCallNow(S, at(local));
+      const mon = v("2026-12-07T08:00"), monEve = v("2026-12-07T18:00"), early = v("2026-12-07T03:00"), tue = v("2026-12-08T07:30");
+      assert.deepStrictEqual([H.onCallBackupNow(mon), H.onCallBackupNow(monEve), H.onCallBackupNow(tue)], ["s5", "s4", "s4"], "the backup on call: the primary inside the cover's hours, the cover outside them");
+      assert.strictEqual(H.onCallNowMsg(mon, nameOf, true, true), "Silvis call now (until 07:00 Tue): P Philip (day cover until 5p, then Fierce) / B Fierce (until 5p, then Philip)");
+      assert.strictEqual(H.onCallNowMsg(early, nameOf, true, true), "Silvis call now (until 07:00 Mon): P Burchett / B Khan; from 07:00: P Philip (day cover until 5p, then Fierce) / B Fierce (until 5p, then Philip)");
+      // the banner's From 07:00 line takes the same reading (the JSX: the primary's pill for B while the next day's swap is on at 07:00)
+      assert.ok(src.includes('{onCall.nextCover && onCall.nextCover.phase === "during" && dayCoverIsSwap(onCall.next) ? <HolderTag a={onCall.next} role="primary" small/> : <HolderTag a={onCall.next} role="backup" small/>}') && src.includes('B {onCall.cover && onCall.cover.phase === "during" && dayCoverIsSwap(onCall.current) ? <HolderTag a={onCall.current} role="primary" small/> : <HolderTag a={onCall.current} role="backup" small/>}'), "the banner's B pills - now and from 07:00 - are the primary's inside a swap's day part");
+      // Mine: the cover's backup row on a swap day carries swapCover; his hero and rows read "Day cover 7a-5p + backup"
+      const u0 = src.indexOf("  const upcomingDaysOf = (pid, horizonDays) => {"), u1 = src.indexOf("  // Prompt 16 B6 review: the stored from/to names", u0);
+      const up = new Function("schedule", "todayStr", "fmt", "addD", "parse", "dayCoverOf", "dayCoverHoursLabel", "dayHolder", "dayCoverIsSwap", src.slice(u0, u1) + "\nreturn upcomingDaysOf;")(S, "2026-12-07", H.fmt, H.addD, H.parse, H.dayCoverOf, H.dayCoverHoursLabel, H.dayHolder, H.dayCoverIsSwap);
+      const up4 = up("s4", null), up5 = up("s5", null);
+      assert.deepStrictEqual(up4.map(x => [x.day, x.role, x.swapCover || null, x.other]), [["2026-12-07", "backup", "7a-5p", "s5"], ["2026-12-08", "backup", "8a-4p", "s5"]], "the swap cover's rows: the backup slot, with his day part");
+      assert.deepStrictEqual(up5.map(x => [x.day, x.role, "swapCover" in x]), [["2026-12-07", "primary", false], ["2026-12-08", "primary", false]], "the primary's rows: no swapCover");
+      assert.ok(src.includes('const roleLabelOf = (x) => x.swapCover ? "Day cover " + x.swapCover + " + backup" : roleWord(x.role) + (x.role === "dayCover" && x.hours ? " " + x.hours : "");') && src.includes("{roleLabelOf(next)} - {dowShort(next.day)}") && src.includes('{x.swapCover && <span data-testid="mine-swap-cover" data-hours={x.swapCover} style={{fontSize:11,fontWeight:700,color:T.title,whiteSpace:"nowrap"}}>+ day cover {x.swapCover}</span>}') && src.includes('return x.swapCover ? nameOf(x.a.primary) + " backs up " + h : nameOf(c.id) + " covers " + h'), "Mine's hero reads the swap label, a row adds '+ day cover 7a-5p' beside 'Backup'; the cover's own note names who backs him up");
+      // the surgeon's own line
+      const line = (view, me, upc) => { const l = H.myNextCallLine(view, me, upc, "2027-01-03"); return [l.kind, l.role, l.text]; };
+      assert.deepStrictEqual(line(mon, "s4", up4), ["now", "dayCover", "You're on call now (day cover until 5p, then backup) - next: Day cover 8a-4p + backup Tue 12/8 (tomorrow)"]);
+      assert.deepStrictEqual(line(mon, "s5", up5), ["now", "backup", "You're on backup call now (the day cover is on until 5p), then on call from 5p - next: Primary Tue 12/8 (tomorrow)"]);
+      assert.deepStrictEqual(line(monEve, "s4", up4), ["now", "backup", "You're on call now - next: Day cover 8a-4p + backup Tue 12/8 (tomorrow)"], "after his day part the swap cover is on backup call");
+      assert.deepStrictEqual(line(tue, "s4", up4), ["now", "backup", "You're on backup call now (day cover 8a-4p, then backup) - no later call published through 1/3"], "before a later day part the swap cover is already the backup");
+      assert.deepStrictEqual(line(tue, "s5", up5), ["now", "primary", "You're on call now (a day cover is on 8a-4p - you back him up then) - no later call published through 1/3"]);
+      assert.deepStrictEqual(line(early, "s4", up4), ["next", "backup", "Your next call: Day cover 7a-5p + backup Mon 12/7 (today)"], "before 07:00: his next call names the day part and the backup");
     });
     await acheck43("P43 readiness (lifted and run): loadScheduleDays reports the day-cover columns from the rows it read - true when a row carries day_cover_id (null included), false when none does, and nothing at all from a read of zero rows; a row's cover reaches the map", async () => {
       const l0 = src.indexOf("  const loadScheduleDays = async () => {"), l1 = src.indexOf("  const adoptLoadedDays = (loadedDays) => {", l0);
@@ -18140,13 +18193,31 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
     check("P43 review pins (the day editor - one change at a time): the Day cover line is off while the draft's primary differs from the primary of a day opened WITH a cover, and says why; the cleared-cover line names the second save; saveDayEdit's two refusals come before anything is recorded; the three vacation refusals word a day cover through vacConflictText", () => {
       assert.ok(src.includes("  const coverAfterSave = !!dayCoverOf(opened) && (draft.primary || null) !== (opened.primary || null);"), "coverAfterSave reads the row the editor opened on");
-      assert.ok(src.includes("    const off = !coverReady || !hasPrimary || coverAfterSave;") && src.includes("    const hoursOff = off || !draftCover;"), "the list and the hours are off with it");
+      // pin moved deliberately 12/4 (Prompt 44, the review): the line is off beside an outside surgeon's primary shift too
+      assert.ok(src.includes("    const off = !coverReady || !hasPrimary || primaryOutside || coverAfterSave;") && src.includes("    const hoursOff = off || !draftCover;"), "the list and the hours are off with it");
       assert.strictEqual(src.split('<select data-testid="editor-daycover" aria-label="day cover" value={draftCover || ""} disabled={off}').length - 1, 1, "the list is disabled by `off`");
-      assert.ok(src.includes('{coverReady && hasPrimary && coverAfterSave && <div data-testid="editor-daycover-savefirst"') && src.includes(">Save the change of primary first - then open the day again to set a day cover for {nameOf(draft.primary)}.</div>"), "the line that says why");
-      assert.ok(src.includes('"the primary changed. " + (after ? "Save this change first, then open the day again to set a day cover." : "Set a day cover again if one still applies.")'), "the info line's two endings");
+      // pin moved deliberately 12/4 (Prompt 44 review round 2): the line gives way beside an outside surgeon's primary shift
+      assert.ok(src.includes('{coverReady && hasPrimary && coverAfterSave && !primaryOutside && <div data-testid="editor-daycover-savefirst"') && src.includes(">Save the change of primary first - then open the day again to set a day cover for {nameOf(draft.primary)}.</div>"), "the line that says why");
+      // pin moved deliberately 12/4 (Prompt 44): the line has one cause left - the primary changed (the cover as the backup is the swap)
+      // pin moved deliberately 12/4 (Prompt 44 review round 2): a third ending - an outside surgeon's shift takes no day cover
+      assert.ok(src.includes('") was cleared - the primary changed. " + (outside ? "An outside surgeon\'s shift takes no day cover." : after ? "Save this change first, then open the day again to set a day cover." : "Set a day cover again if one still applies.")'), "the info line's three endings");
       assert.ok(src.includes('  const coverGoesWith = (role, value) => role === "primary" && !!dayCoverOf(opened) && (value || null) !== (opened.primary || null);'));
-      assert.strictEqual(src.split("coverDroppedLine(role, coverGoesWith(role, value))").length - 1, 1, "pick()");
-      assert.strictEqual(src.split("coverDroppedLine(p.role, coverGoesWith(p.role, p.id))").length - 1, 1, "confirmOverride()");
+      assert.strictEqual(src.split('coverDroppedLine(role, coverGoesWith(role, value), role === "primary" && outsideId(value))').length - 1, 1, "pick()");
+      assert.strictEqual(src.split('coverDroppedLine(p.role, coverGoesWith(p.role, p.id), p.role === "primary" && outsideId(p.id))').length - 1, 1, "confirmOverride()");
+      // Prompt 44 (the independent pass before the review, 12/4): the swap's info line is said after an OVERRIDDEN pick too - the
+      // backup picked over a failed rule (confirmOverride's role branch) and the backup picked as the cover over one (its dayCover
+      // branch) - as a plain pick says it (pick's dropNow, pickCover)
+      assert.ok(src.includes('drops ? coverDroppedLine(role, coverGoesWith(role, value), role === "primary" && outsideId(value)) : swapLine(role, value)].filter(Boolean).join(" ")') && src.includes('drops ? coverDroppedLine(p.role, coverGoesWith(p.role, p.id), p.role === "primary" && outsideId(p.id)) : swapLine(p.role, p.id)].filter(Boolean).join(" ")'), "pick() and confirmOverride() say the swap made or ended when no cover is dropped");
+      assert.ok(src.includes('{coverReady && hasPrimary && coverAfterSave && !primaryOutside && <div data-testid="editor-daycover-savefirst"'), "beside an outside surgeon the 'save first' line gives way to the outside line (round 2)");
+      // swapLine, lifted and run (round 2): a pick that makes the swap, a backup pick, a cover change and a Clear that end it
+      const w0 = src.indexOf("  const swapLine = (role, value) => {"), w1 = src.indexOf("  // (Prompt 44 review round 2, 12/4) a new primary who is an outside surgeon", w0);
+      assert.ok(w0 > 0 && w1 > w0, "swapLine is where the test expects it");
+      const mkSwap = (draft) => new Function("draft", "draftCover", "nameOf", "coverHours", "dayCoverHoursLabel", "dayCoverClock", src.slice(w0, w1) + "\nreturn swapLine;")(draft, typeof draft.dayCover === "string" && draft.dayCover ? draft.dayCover : null, (id) => NAMES43[id] || id, { start: "07:00", end: "17:00" }, H.dayCoverHoursLabel, H.dayCoverClock);
+      const SWAPD = { primary: "s5", backup: "s4", dayCover: "s4", dayCoverStart: "07:00", dayCoverEnd: "17:00" }, PLAIN = { primary: "s5", backup: "s4", dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" }, BARE = { primary: "s5", backup: "s4" };
+      assert.deepStrictEqual([mkSwap(BARE)("dayCover", "s4"), mkSwap(PLAIN)("backup", "s3")], ["Philip is the day cover and the backup - the two trade places 7a-5p: Fierce backs him up then, Philip backs up the rest of the shift.", "Acton is the day cover and the backup - the two trade places 7a-5p: Fierce backs him up then, Acton backs up the rest of the shift."], "the swap made - the backup picked as the cover, the cover picked as the backup");
+      assert.deepStrictEqual([mkSwap(SWAPD)("backup", "s1"), mkSwap(SWAPD)("dayCover", "s3"), mkSwap(SWAPD)("dayCover", "")], ["The swap ended - Philip stays the day cover 7a-5p; Khan backs up the whole day.", "The swap ended - Acton covers 7a-5p; Philip backs up the whole day.", "The swap ended - the day cover is cleared; Philip backs up the whole day."], "the swap ended - by a backup pick, a cover change or a Clear");
+      assert.deepStrictEqual([mkSwap(PLAIN)("dayCover", "s2"), mkSwap(PLAIN)("backup", "s1"), mkSwap(SWAPD)("primary", "s1")], ["", "", ""], "no line where no swap is made or ended");
+      assert.ok(src.includes('    const sl = swapLine("dayCover", value); if (sl) setInfo(sl);   // Prompt 44: the backup picked as the cover - the swap') && src.includes('      const sl = swapLine("dayCover", p.id); if (sl) setInfo(sl);   // Prompt 44: an overridden pick of the backup makes the swap too'), "pickCover() and confirmOverride()'s dayCover branch say the swap");
       const body = src.slice(sde0, sde1);
       const r1 = body.indexOf("if (dayCoverWriteSteps(day, before, after).length > 1) {"), r2 = body.indexOf("if (dayOnFile && dayCoverWriteSteps(day, dayOnFile, after).length > 1) {");
       assert.ok(r1 > 0 && r2 > r1 && [body.indexOf("pushUndo("), body.indexOf("setSchedule("), body.indexOf("logAudit("), body.indexOf("addNotification("), body.indexOf("sendEmailNotif(")].every(i => i > r2), "both refusals come before the undo point, the state change, the audit row and the notices");

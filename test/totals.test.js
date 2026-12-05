@@ -613,10 +613,24 @@ console.log("[P43] Prompt 43 (Faraz 12/3): a day with a day cover counts half fo
     const f = H.ttTotalsFor(strip, "s5", "2026-12-01", "2026-12-31");
     assert.deepStrictEqual([f.primary, f.backup, f.total, f.weekendDays, f.halfDays, f.coverDays, f.maxConsecutive], [7, 1, 8, 3, 0, 0, 7]);
     assert.deepStrictEqual([H.ttTotalsFor(strip, "s3", "2026-12-01", "2026-12-31").primary, H.ttTotalsFor(strip, "s6", "2026-12-01", "2026-12-31").total], [1, 0]);
-    const odd = { "2026-12-07": day("s5", "s4", COV("s4")), "2026-12-08": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3"))) };
+    // pin moved deliberately 12/4 (Prompt 44, revision ae): a cover who is the day's backup STANDS now (the swap) - see the P44 check below;
+    // beside an outside cover a cover still cannot stand
+    const odd = { "2026-12-08": day(null, "s4", Object.assign({ externalCover: "Atwell" }, COV("s3"))) };
     const o = (id) => H.ttTotalsFor(odd, id, "2026-12-07", "2026-12-08");
-    assert.deepStrictEqual([o("s5").primary, o("s5").halfDays, o("s4").primary, o("s4").backup, o("s3").primary, o("s3").total], [1, 0, 0, 2, 0, 0]);
-    assert.deepStrictEqual(Object.keys(H.ttTotalsFor({}, "s1", "2026-12-01", "2026-12-31")), ["primary", "backup", "total", "weekendDays", "majorHolidays", "minorHolidays", "maxConsecutive", "maxConsecutiveAnyRole", "holidayUnits", "halfDays", "coverDays"], "the tally's keys - the two new ones last");
+    assert.deepStrictEqual([o("s4").backup, o("s3").primary, o("s3").total], [1, 0, 0]);
+    assert.deepStrictEqual(Object.keys(H.ttTotalsFor({}, "s1", "2026-12-01", "2026-12-31")), ["primary", "backup", "total", "weekendDays", "majorHolidays", "minorHolidays", "maxConsecutive", "maxConsecutiveAnyRole", "holidayUnits", "halfDays", "coverDays", "backupHalfDays"], "the tally's keys - Prompt 43's two, then Prompt 44's backupHalfDays");
+  });
+  check("P44 (Faraz 12/4, revision ae): a SWAP day (the cover is also the backup) splits BOTH roles - primary half each and backup half each, so the day is 1 of each one's total; backupHalfDays counts it and its title says why", () => {
+    // Mon 12/7 swap (Fierce primary, Philip backup and cover), Tue 12/8 the same, Wed 12/9 plain, Thu 12/10 a cover (Khan backup), Sat 12/12 a swap (a weekend day)
+    const sw = { "2026-12-07": day("s5", "s4", COV("s4")), "2026-12-08": day("s5", "s4", COV("s4")), "2026-12-09": day("s5", "s4"), "2026-12-10": day("s5", "s1", COV("s4")), "2026-12-12": day("s5", "s4", COV("s4")) };
+    const t = (id) => { const x = H.ttTotalsFor(sw, id, "2026-12-01", "2026-12-31"); return [x.primary, x.backup, x.total, x.weekendDays, x.halfDays, x.coverDays, x.backupHalfDays]; };
+    assert.deepStrictEqual(t("s5"), [3, 1.5, 4.5, 1, 4, 0, 3], "Fierce: P 0.5+0.5+1+0.5+0.5, B 0.5 x3 (he backs up the swap days' day parts), every day 1 or 0.5 of his total, Sat 1");
+    assert.deepStrictEqual(t("s4"), [2, 2.5, 4.5, 1, 4, 4, 3], "Philip: P 0.5 x4 (his covers), B 0.5 x3 + 1 (12/9), Sat 1");
+    assert.deepStrictEqual(t("s1"), [0, 1, 1, 0, 0, 0, 0], "Khan: the plain backup of a covered day that is no swap - a whole backup day");
+    const x = H.ttTotalsFor(sw, "s4", "2026-12-01", "2026-12-31");
+    assert.strictEqual(H.ttBackupHalfDaysTitle(x), "2.5 = 1 whole day + 3 half days (on a day whose cover is also its backup, the backup counts half for each - the primary backs up the cover's hours)");
+    assert.strictEqual(H.ttBackupHalfDaysTitle(H.ttTotalsFor(sw, "s1", "2026-12-01", "2026-12-31")), "", "no swap day of his: no title");
+    assert.deepStrictEqual([H.dayBackupShare(sw["2026-12-07"], "s4"), H.dayBackupShare(sw["2026-12-07"], "s5"), H.dayBackupShare(sw["2026-12-07"], "s1"), H.dayBackupShare(sw["2026-12-10"], "s1"), H.dayBackupShare(sw["2026-12-10"], "s5"), H.dayBackupShare(sw["2026-12-09"], "s4")], [0.5, 0.5, 0, 1, 0, 1]);
   });
 }
 

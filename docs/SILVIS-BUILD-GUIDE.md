@@ -355,6 +355,17 @@ Proof: `sql/probes/app-shifts-probe.sql` (rolled back; 135 cases in its header -
 
 Proof: `sql/probes/day-cover-probe.sql` (rolled back; 43 cases in its header - the catalog, the checks, the guard's clear and its refusal, the vacation trigger both ways and the day before, the pay guard; throwaway roster ids `probe-dc-*` on days of 2031-03 and one in 2020-06; three `PROBE_SETUP` refusals before any write, so before the apply it answers `PROBE_SETUP`), `sql/probes/day-cover-precheck.sql` (ONE read-only statement: the gate `cols=0 checks=0 guard_fn=no guard_trg=no vac_fn=old pay_fn=old` before and `cols=3 checks=3 guard_fn=yes guard_trg=yes vac_fn=new pay_fn=new` after; the md5 of the three function bodies, exact and whitespace-normalised - the two bodies the migration replaces must be the ones it was written from before it runs; the triggers; the facts - rows, covered days; the coming week's rows), no `scripts/verify-rls.sh` section (that script's sha256 is pinned; the probe and the pre-check carry the proof), one command: Faraz's apply script `apply-day-cover.sh` (kept outside the repo; `--dry-run` first), the record in `docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)"; offline proof (PGlite in a scratch folder, never a repo dependency): the pre-check gate before and after, the probe `PROBE_SETUP` before and 43 / 43 after with leftovers 0 0 0, a second run of the migration changes nothing, the nine earlier probes of the three tables answer as before, and `apply_trade` / `claim_open_slot` over covered days 9 of 9 as expected (a scratch harness - the live probe stays at its 43 cases). **Either order:** the build reads and writes no cover column until the rows it reads carry them (the editor's Day cover line is off and says so, a save naming a cover is refused in words), and the applied database behaves as today for every row without a cover - so the push and the apply may land in either order. *As run (2026-12-04), by Claude Code on Faraz's instruction in chat: the script's `--dry-run`, then its steps 3-6 by hand (its `APPLY` question was not used - his instruction stood in for it) - the gate before and after, the probe `PROBE_SETUP` before and 43 / 43 after with leftovers 0 0 0, and the anon read-back 200 on the first try; the client push had gone first (main `4dc864d`, live as 2026.12.04a); applied 14:34:24 UTC.*
 
+- **The day cover swap (2026-12-04, Prompt 44, report-first, NOT applied; `sql/migrations/2026-12-04-day-cover-swap.sql`, revision ae).** Faraz 12/4: a day cover may be the day's backup - the two trade places for the day part - and the cover is paid the stipend only; the call-in pay is the primary's (§29). The check `schedule_days_day_cover_backup` is DROPPED; `schedule_days_day_cover_guard()` is re-created without its `DAY_COVER_BACKUP` refusal (its other half - a write that moves `primary_id` and leaves the cover as it found it clears the cover - byte for byte as applied on 12/4; the trigger itself is untouched); `call_pay_logs_guard()` is re-created as the 9/27 file has it, byte for byte (its sha256 pinned in `test/schema.test.js`) - `PY002` passes the day's primary only again; and the comment on `day_cover_id`. No column, policy, grant, index, row or other function changes: `time_off_no_call_conflict()` stays as applied on 12/4 (a vacation over a day the person covers is refused - a swap day's cover as its backup), and `apply_trade` / `claim_open_slot` stay untouched - a trade or a claim that would make a day's cover its backup now passes the database, and the app refuses it (`holds-day-cover`). The migration ends with `notify pgrst, 'reload schema'`.
+
+| change | before | after | client path that depends on it |
+|---|---|---|---|
+| a row whose cover is its backup | refused `DAY_COVER_BACKUP` | accepted - the swap | the day editor (`opts.daySwap`, its swap lines); `dayCoverIsSwap`, `dayBackupShare`, `onCallBackupNow` |
+| a call-in logged by the day's cover | accepted | refused `PY002` | My pay offers no day he covers (`payLogValidate`, `loggable`); `payErrorText`'s `PY002` words |
+| a write that moves the primary of a covered day | the cover is cleared | the same | unchanged |
+| a vacation over a day the person covers | refused `ON_CALL_CONFLICT ... (day cover)` | the same (a swap day's cover is refused as its backup) | unchanged |
+
+Proof: `sql/probes/day-cover-swap-probe.sql` (rolled back; 13 cases in its header - the picture, a swap inserted and one made from a covered day, the primary moving (the cover goes), the backup moving (the swap ends, the cover stays), the cover cleared, the cover as the primary refused, the hours changed, a vacation over a swap day, and the pay guard for the primary, the cover, the backup and a swap day's cover; throwaway ids `probe-sw-*` on days of 2031-04 and one in 2020-07; before the apply it answers `PROBE_SETUP`), `sql/probes/day-cover-swap-precheck.sql` (ONE read-only statement: the gate `backup_check=yes guard_refuses_backup=yes pay_cover=yes swap_rows=0 cover_logs=0 guard_md5=f6637e818e9915fe13439917c940ea43 pay_md5=816d0f821c4c52537f1f7c4f487e1181` before and `backup_check=no guard_refuses_backup=no pay_cover=no swap_rows=0 cover_logs=0 guard_md5=71ebac72d462f83ed953c1c57ef424d9 pay_md5=13f0229854235c27e4a8712beb0b9711` after), no `scripts/verify-rls.sh` section and no apply script - the steps are in the migration's header, run on Faraz's go in chat; the record in `docs/SCHEMA-REVIEW.md` "2026-12-04 - the day cover swap (revision ae)". Offline proof (a scratch Postgres 16, never a repo dependency): main's `sql/schema.sql` and then the file, run twice - the gate before and after, the probe `PROBE_SETUP` before and 13 / 13 after; the new `sql/schema.sql` on its own, twice, the same. **The order: the apply first, then the push.** The live build is safe against the applied database: it never makes a swap (its day editor never offers one), and the one write of it the apply turns away - a call-in by a day's cover - has none on file and is refused with its own words. The new build offers the swap as soon as it is live, and against the database before the apply its save would be refused only at the write - after the day editor's audit row and notices went out - and the day retried (the review, 12/4). **And the live build must not write a swap day:** its `dayCoverOf` reads a cover that is the backup as no cover, so its calendar, Totals and pay show the primary's whole day there; its day editor refuses to save the day, and its other writes of it - an accepted Generate that replaces held slots, the holiday plan's accept, an Undo or a restore - send the three cover columns as nulls and remove the cover (§29.4). So: the apply, the push, `min_version` raised and every open page refreshed, then the swaps.
+
 ### 4.4 Data-loss safeguards (copy, don't reinvent)
 
 `payloadLooksWiped` (retarget to: no `schedule_days` rows would be written AND no vacations AND no availability),
@@ -3994,6 +4005,9 @@ report-first) was applied 2026-12-04 14:34:24Z and the build went live the same 
 `docs/SCHEMA-REVIEW.md` "2026-12-03 - the day cover (revision ad)".
 Rules doc: section 1 "Day cover" and section 8 item 33 (the readings taken).*
 
+*Amended by Prompt 44 (12/4) - section 29: the cover may be the day's backup (the swap) and is paid the stipend only. Where 28.1-28.4
+say the cover is never the backup, or that call pay is half each, section 29 stands.*
+
 ### 28.1 The data - least machinery
 
 - **Three nullable columns on `schedule_days`, not a new table.** A cover is a fact of the day's row: read with the row (the
@@ -4150,3 +4164,97 @@ Three things a reader of the client must know:
   do the apply"), the script's `--dry-run` (14:31 UTC, steps 1-2, nothing applied) and its steps 3-6 by hand - the script was not run
   past its dry run, so its `APPLY` question was not used and his instruction stood in for it; applied 14:34:24 UTC, each step as
   listed; then the record step.*
+
+## 29. The day cover swap and the cover's pay (Faraz 12/4; Prompt 44)
+
+*Faraz 2026-12-04 (Prompt 44): for the week of 12/7 Philip covers the day time (7a-5p) of three of Fierce's primary days and gets
+the stipend; Fierce covers the nights. On two of those days Philip is also the day's backup - asked who backs up the day part
+there, Faraz: "Fierce". On pay: the stipend goes "Always" to the day cover, and "Fierce if called in. Philip just gets stipend".
+Built 12/4 on a branch from main `bfbba01`; its database part (revision ae, `sql/migrations/2026-12-04-day-cover-swap.sql`) is
+report-first, NOT applied - section 4.3 and `docs/SCHEMA-REVIEW.md` "2026-12-04 - the day cover swap (revision ae)". Rules doc:
+section 1 "Day cover" and "Call pay" (their 12/4 amendments) and section 8 item 34 (the readings taken).*
+
+### 29.1 The data and the database
+
+- **No new key or column.** A swap is a covered day whose `backup` is its `dayCover`. `helpers.dayCoverOf(a)` stays the ONE
+  reading of a cover - it no longer reads a cover that is the day's backup as no cover (only one that is its primary);
+  `dayCoverIsSwap(a)` says whether a day is a swap, and `dayCoverProblem` no longer refuses the backup.
+- **The database (4.3):** the backup check dropped, the guard without `DAY_COVER_BACKUP`, the pay guard back to the 9/27 body.
+  The cover still goes with its primary - the guard's clear is unchanged - so a write that moves a swap day's primary clears the
+  cover and leaves the backup of record where it is.
+
+### 29.2 The rules
+
+- **`opts.daySwap`** (`eligibility(ctx, day, "backup", id, { daySwap: true })`): the day editor's backup select asks the
+  draft's cover with it - picking him makes the swap, so `holds-day-cover` is not read. Nothing else passes it.
+- **A swap on file reads no reason** (`standingSwap`: `ctx.heldSchedule` holds this backup as the day's cover beside the same
+  primary; `rdHeldSnapshot` carries `dayCover`, and Generate's run-held reading `genRunHeld` carries it beside a kept primary - the
+  review, 12/4), so a day judged again - the editor reopened, Generate, the publish preflight - does not flag the swap the scheduler
+  made. Generate keeps a swap whose backup it keeps (fill-open-only, or a locked backup); in its replace mode it clears an
+  unlocked backup like any other and never puts the cover back on it - the swap ends, the cover stays.
+- **`holds-day-cover` stands for every other path:** Generate, a trade, a give, a claim, the holiday plan and
+  `scripts/publish-preview.js` never make a swap. Accept after Generate keeps the backup on file when a preview would make the
+  cover the backup (`dayCoverCarry`), and the holiday plan's accept keeps a cover only where it makes no new swap
+  (`holidayPlanAcceptRows`).
+- **The cover asked as the cover** (`opts.dayCover`) is `holds-other-role` for the day's primary only: the backup reads no
+  reason (the swap).
+- **A derived backup lock** stays moot on a day its surgeon covers (`rdDerivedOverridden` (d)) - unless he is that day's backup
+  too: on a swap day his slot stands.
+- **The engine counts in whole backup days:** `talliesFor`, the backup target and Generate's shares take the backup of record
+  whole on a swap day; only Totals splits it (29.3).
+
+### 29.3 The client
+
+- **The day editor:** the Day cover list keeps the day's backup. Picking him - or the cover as the backup - makes the swap and
+  the info line says so ("Philip is the day cover and the backup - the two trade places 7a-5p: Fierce backs him up then,
+  Philip backs up the rest of the shift."); a backup pick that ends it says that too ("The swap ended - ..."). Only a change of
+  primary clears the cover in the draft now. Under the hours: "Fierce keeps 5p-7a. The day counts half each in Totals; the
+  stipend is the day cover's, the call-in pay Fierce's." and, on a swap day, "Philip is also the backup - the two trade places
+  for the day part: Fierce backs up 7a-5p, Philip the rest."
+- **On call now and the Share today text:** inside the cover's hours on a swap day the B pill is the primary's
+  (`onCallBackupNow`), and the text reads "B Fierce (until 5p, then Philip)" - before the hours "B Philip (Fierce backs up
+  7a-5p)" (`onCallBackupText`).
+- **Mine** reads "Philip covers 7a-5p, Fierce backs up then" on the primary's row; the week rows and the exports carry `swap` on
+  the backup's entry and " (Fierce backs up 7a-5p)" beside it; the calendar cell adds "Fierce backs up 7a-5p, Philip the rest"
+  to its hover text and `data-swap` to its D line.
+- **Totals:** `ttTotalsFor` adds `dayBackupShare` - half of a swap day's backup day to each of the two (backup, total, weekend
+  days; `backupHalfDays` and `ttBackupHalfDaysTitle` say how a figure came about); the weighted load follows.
+- **Pay** (`payForDay`), on every day with a cover, swap or not: the cover's `share` is 1 - the whole stipend, no call-in rate,
+  no hours (a call-in of his on file is listed and paid nothing) - and the primary's is 0: no stipend, the call-in rate and the
+  hours whole under the usual rules; `split.swap` marks a swap day. `paySplitWords` reads "stipend only - day cover for Fierce
+  7a-5p" / "no stipend - Philip covers 7a-5p". `paySummary`'s `primaryDays` adds the stipend shares - the stipend days, Totals >
+  Pay's "Primary days" and its CSV - and `splitDays` counts the covered days. My pay offers no day he covers for a call-in
+  (`loggable`; `payLogValidate`: "A day cover is paid the stipend only - ..."); `orphanLogs` lists a call-in on a day the person
+  is not the primary of, a cover's included; `payErrorText` words `PY002` for the rule.
+- **The command-line tools:** `scripts/day-edit.js` asks the cover as the backup with `daySwap` and prints "SWAP: ..." (and
+  "swap ended: ..." when an edit moves a swap day's backup); it removes a cover only with its primary.
+  `scripts/publish-preview.js` still refuses to write a cover as the backup - "the tool never makes a swap".
+
+### 29.4 Not in this ship
+
+- **The calendar file and the subscribed calendars, the morning reminder and the weekly office digest** (28.5) read a swap day as
+  the primary's whole day and the backup's whole day.
+- **The "My call - Silvis + Davenport" card** moves half of a covered primary day to the cover, as before, and does not split a
+  swap day's backup day (rules doc section 8 item 34 i).
+- **A build before this one** (2026.12.04a and older) reads a swap day as a day without a cover - its `dayCoverOf` refuses a cover
+  that is the backup - so its calendar, Totals and pay show the primary's whole day there. Its day editor refuses to save such a
+  day; its other writes of the day (an accepted Generate that replaces held slots, the holiday plan's accept, an Undo or a restore)
+  send the three cover columns as nulls: the cover is removed. Trades, gives and claims go through `apply_trade` /
+  `claim_open_slot` and name no cover column. Hence the order: the apply, then the push, then `min_version` raised to this build and
+  every open page refreshed, then the swaps (rules doc section 8 item 34 j).
+- **The notices** - the changed-schedule notice and its e-mail, the office's publish notice - print the D and B lines as they are
+  ("D none -> Philip 7a-5p") and do not say that the primary backs up the day part.
+
+### 29.5 Tests, the apply and the ship
+
+- `test/rules.test.js`, `test/pay.test.js`, `test/totals.test.js`, `test/week-rows.test.js`, `test/exports.test.js`,
+  `test/holiday-plan.test.js`, `test/day-edit.test.js`, `test/publish.test.js`, `test/call-totals.test.js` and
+  `test/data-layer.test.js` carry their Prompt 44 checks; `test/schema.test.js` "revision ae" checks the migration statement by
+  statement, the guard against the 12/3 body it was cut from, the pay guard's sha256 against the 9/27 body, the mirror in
+  `sql/schema.sql`, the pre-check and the probe's cases. The smoke's "P43 day cover" step expects the backup in the Day cover list
+  now and the 12/4 pay words under the hours, and its step D ("P44 day cover swap") makes a swap in the day editor on the step's own
+  rows - the info line, the swap line, one PATCH with the backup and the cover alike, the cell's hover text - and ends it with a new
+  backup, the cover kept (`test/ui/smoke.mjs`).
+- The order (the migration's header): the pre-check (the BEFORE gate), the migration, the pre-check again (the AFTER gate), the
+  probe (13 / 13), then the record step; then the client push, `min_version` raised to the build CI deploys and every open page
+  refreshed (29.4) - each on Faraz's go. Then the scheduler enters the week's swaps in the day editor.
