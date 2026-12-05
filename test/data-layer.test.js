@@ -13412,7 +13412,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual([H.appShiftCellState("2026-12-03", "inbox", { ...ctx(), me: PB }), H.appShiftCellState("2026-12-03", "night", { ...ctx(), me: PB })], ["mine", "free"], "the same day seen by the other APP: its own inbox; one place left on the night (2 a day), touching its inbox");
       const full = { ...BY, "2026-12-08": [{ day: "2026-12-08", type: "night", profileId: PB, name: "Lee Bramble, PA-C" }, { day: "2026-12-08", type: "night", profileId: PX, name: "APP" }] };
       assert.strictEqual(cs("2026-12-08", "night", { byDay: full }), "taken", "two APPs fill a two-a-day night");
-      assert.strictEqual(H.appShiftCellState("2026-12-04", "inbox", {}), "off", "no ctx: never throws (no types - nothing runs)");
+      // moved deliberately 12/5: the day read "2026-12-04" - with no ctx the cell reads today from the clock (Central), so at midnight
+      // Central 12/5 that day went past and the cell answered "past" (main's Tests run 47521180338 failed on it); a far-off day never does
+      assert.strictEqual(H.appShiftCellState("2999-12-04", "inbox", {}), "off", "no ctx: never throws (no types - nothing runs)");
     });
     check("P35 helpers: appShiftToggle - free -> add -> free, mine -> remove -> mine (keys 'day|type'); a past, taken, off, away or clashing cell returns the SAME draft object", () => {
       const c0 = ctx();
