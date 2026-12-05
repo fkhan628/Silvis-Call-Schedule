@@ -1255,7 +1255,7 @@ section 5's lines keep their `Invoke-RestMethod` bodies either way; nothing else
 and `daily-reminder` v12 -> v13. Prepared 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to
 start it 12/4) and built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go), merged as main
 `74f92d7` (the calendar file live as 2026.12.04c, build `9e0751d`; the 12/4 kit without `-r2` is superseded: it stages the version
-without the swap); the paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*
+without the swap); the paragraphs below are the plan as prepared, then the observed paragraphs (the deploy; the proof and the first hourly runs).*
 
 Why: since 2026-12-04 a day may carry a day cover - one of the roster's surgeons takes the day part of the primary's shift and the
 primary keeps the rest (Prompt 43; the app live as 2026.12.04a, the three columns `schedule_days.day_cover_id` / `day_cover_start`
@@ -1425,9 +1425,37 @@ feed's Mon 12/7 - Tue 12/8 bar reads "P Fierce - D Philip 7a-5p - B Philip" (mid
 week's two swaps) and Thu 12/10 "P Fierce - D Philip 7a-5p - B Khan"; `?surgeon=AFP` holds his "Silvis Day cover 7a-5p" events
 (`silvis-2026-12-07-cover`, `silvis-2026-12-10-cover`). The sources' own headers still read `v9 on base v8 - prepared, NOT
 deployed` and `v13 on base v12 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo copies
-stay byte-identical to the deployed v9, v9 and v13 until the next source change. Not observed yet: the two dry-run proofs above
-(Faraz's, the SQL editor), v13's first hourly run (16:00 UTC), the first reminder of a covered day (the evening of Sun 12/6), the
-first digest on v9 (Mon 12/7 11:00 UTC).
+stay byte-identical to the deployed v9, v9 and v13 until the next source change. The two dry-run proofs above and the first runs
+were not observed at the deploy - the next paragraph has what was read since.
+
+**Observed** (the proof and the first hourly runs, 2026-12-05 - another session's PASTE THIS BACK block, which Faraz pasted back,
+and the edge logs, read again by Claude Code). The two dry runs above ran once each in a separate session, from a prompt Claude Code
+wrote at Faraz's ask ("Send me the prompt for Claude code to do this sql"), which he sent to that session: the prompt calls itself
+his go for exactly its statements - these two, the `min_version` raise (`docs/SCHEMA-REVIEW.md` "2026-12-04 - the day cover swap
+(revision ae)", its observed paragraph on the minimum version) and read-only reads - and tells that session to use the Supabase
+connector's `execute_sql`, the SQL editor being Faraz's own for any step that is refused (the block does not say which tool ran
+them). Their answers were read by request id: the two reads above with `id` added, `where id = <the id>` in place of their patterns
+and their `order by created desc limit 1`. Read first (that session's clock 19:25:15Z): tomorrow's row, 12/6 - `s3` primary, `s2`
+backup, no cover; the covers from today on - Mon 12/7 and Tue 12/8 still swaps (primary `s5`, backup and cover `s4` 07:00-17:00) and
+Thu 12/10 a cover (`s4` 07:00-17:00, backup `s1`); and the digest state's `last_digest_at`, 2026-11-30 11:00:08Z (a publish notice
+stamps `last_publish_at` instead, which was not read). The posts went out after 19:25:45Z by that clock: `daily-reminder` with
+`{"dryRun":true}`, request 1952, and `office-notifications` with `{"mode":"digest","dryRun":true}`, request 1953. The reminder's
+answer: `200`, created 19:25:58.547838Z (`created` is pg_net's row stamp; it reads earlier than the POST times below),
+`date_tomorrow` 2026-12-06, `on_call` 2, `results` the primary and the backup `skipped_wrong_hour`, `tags`
+`silvis-reminder-20261206-primary` and `silvis-reminder-20261206-backup` - v12's shape, as above for the eve of a day without a
+cover, so it does not show the cover. The digest's: `200`, created 19:26:02.02398Z, `total_day_changes` 23, `has_day_cover_line`
+true - a Day cover line, which only v9 writes: the proof of v9 passed. Neither sent anything: the reminder's own lines say `sent=0`
+for the two holders, for their followers and for the phone push (`dry_run composed=0 devices=0`), and the digest's answer carried
+`sample`, which only its dry-run branch returns, before any send or baseline write. The edge logs, read by Claude Code through the
+connector (read-only): pg_net's POST 200 to `daily-reminder` on version 13 at 19:25:59.941Z, among its lines `central=2026-12-05
+Saturday 13:00 tomorrow=2026-12-06 dryRun=true`, `tomorrow on-call: s3=primary, s2=backup` and `done: sent=0 failed=0 wrong_hour=2
+off=0 no_email=0 (hour=13)`; and to `office-notifications` on version 9 at 19:26:03.580Z, among its lines `mode=digest dryRun=true
+via=cron` and `day_changes=23 vacation_changes=0` - the only POSTs to the two from 19:20 to 19:35 UTC. v13's first hourly run, the
+cron's, at 16:00 UTC: POST 200 on version 13 at 16:00:07Z, among its lines `central=2026-12-05 Saturday 10:00 tomorrow=2026-12-06
+dryRun=false`, one `PGRST303` answer to its `schedule_days` read, retried after 1000 ms (attempt 1 of 3), then `tomorrow on-call:
+s3=primary, s2=backup` and `done: sent=0 failed=0 wrong_hour=2 off=0 no_email=0 (hour=10)`; the runs at 17:00, 18:00 and 19:00 UTC
+POST 200 on version 13 too. Not observed yet: the first reminder of a covered day (the evening of Sun 12/6, the eve of the swap day
+Mon 12/7 - the primary and the cover reminded), the first live weekly digest on v9 (Mon 12/7 11:00 UTC).
 
 Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8). With them back the subscribed calendars,
 the reminder and the digest read a covered day as the primary's whole day again, as before this ship (the app's calendar file

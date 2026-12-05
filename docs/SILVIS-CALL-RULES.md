@@ -1860,6 +1860,9 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     was raised: Claude Code's raise was refused by its session's permission check, so it is still Faraz's step, and until it
     is done no page of his on an older build may write 12/7 or 12/8 (`docs/SCHEMA-REVIEW.md` "2026-12-04 - the day cover swap
     (revision ae)").*
+    *12/5, 19:25 UTC: the minimum version raised to 2026.12.04b, in a separate session from a prompt Claude Code wrote at
+    Faraz's ask, which he sent there (the same section, its observed paragraph on the minimum version); a page of his still on
+    an older build shows the red banner, which does not stop a write - until he reloads it, it may not write 12/7 or 12/8.*
 35. **The day cover in the calendars, the reminder and the digest (Faraz 12/3, Prompt 43 part D - the second ship) — built 12/4,
     built again 12/4 evening on top of item 34 (the swap); the calendar file on main since 12/4 evening (74f92d7,
     2026.12.04c), the three functions deployed 12/5; readings taken, confirm.** Faraz 12/3

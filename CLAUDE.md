@@ -309,9 +309,12 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   cover swap (revision ae)"), then the client on main `59d2291` (live as 2026.12.04b), then the week's two swaps (Mon 12/7, Tue 12/8),
   entered by Claude Code in the day editor - before `min_version` was raised, out of the documented order: Claude Code's raise was
   refused by its session's permission check. That go covered those steps only - not a standing exception: every other live apply
-  stays Faraz's. His own step, not done yet: raise `min_version` to 2026.12.04b and reload the app on his other devices - until
-  then no page of his on an older build may write 12/7 or 12/8 (an older build reads a swap day as uncovered, and its writes of that
-  day outside the day editor remove the cover). Readings to confirm: §8 item 34.
+  stays Faraz's. `min_version` was raised to 2026.12.04b on 2026-12-05 19:25 UTC (from 2026.09.25c - in a separate session, from a
+  prompt Claude Code wrote at Faraz's ask ("Send me the prompt for Claude code to do this sql"), which he sent there;
+  `docs/SCHEMA-REVIEW.md` "2026-12-04 - the day cover swap (revision ae)", its observed paragraph on the minimum version). His own
+  step left: reload the app on his other devices - until each is reloaded no page of his on an older build may write 12/7 or 12/8 (an
+  older build reads a swap day as uncovered, and its writes of that day outside the day editor remove the cover; the banner does not
+  stop a write). Readings to confirm: §8 item 34.
   Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch
   `p43-ship2` (pushed 12/4 evening, CI green) and built again that evening on top of Prompt 44, with the swap, on branch
   `p43-ship2-swap` (Faraz's go); on main since 2026-12-05 04:51:29Z (`74f92d7`, Faraz's go; the build `9e0751d`, live as
@@ -325,6 +328,8 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   names the swap. Revision ae is applied and the week's two swaps (12/7, 12/8) stand: the subscribed calendars, the reminder and the digest read them
   as swaps since the three functions' deploy (2026-12-05), the app's calendar file since 2026.12.04c. The three name the cover columns in their reads, so they go out only after
   the database part (done) and come back out before it ever would. Faraz ran
-  `deploy-day-cover-functions-r2.sh` on 2026-12-05 (DEPLOYED AND VERIFIED, 15:21 UTC; the 12/4 kit without `-r2` is superseded); his
-  own step left: its proof (`edge-functions/README.md` §3,
-  "2026-12-04 - the day cover in the calendars, the reminder and the digest"; build guide §28.7). Readings to confirm: §8 item 35.
+  `deploy-day-cover-functions-r2.sh` on 2026-12-05 (DEPLOYED AND VERIFIED, 15:21 UTC; the 12/4 kit without `-r2` is superseded); its
+  two dry-run proofs ran the same day, 19:25-19:26 UTC, in a separate session, from a prompt Claude Code wrote at his ask, which he
+  sent there: both 200, the digest's with a Day cover line - only v9 writes one (`edge-functions/README.md` §3, "2026-12-04 - the day
+  cover in the calendars, the reminder and the digest"; build guide §28.7). To observe: the first reminder of a covered day (Sun 12/6
+  evening) and the first live weekly digest on v9 (Mon 12/7 11:00 UTC). Readings to confirm: §8 item 35.

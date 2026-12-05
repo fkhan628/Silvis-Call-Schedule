@@ -6508,6 +6508,9 @@ rows carry his account). Until `min_version` is raised and his other devices rel
 12/7 or 12/8 (an accepted Generate that replaces held slots, the holiday plan's accept, an Undo or a restore there removes the
 cover - Known limits 4), and other people's older pages show those days without the cover until they refresh. Item 5, this
 record, came last. The observed paragraph at the end has each answer.*
+*Then, 2026-12-05 19:25 UTC: `min_version` raised to 2026.12.04b (from 2026.09.25c), in a separate session from a prompt Claude Code
+wrote at Faraz's ask, which he sent there - this section's observed paragraph on the minimum version, at its end; reloading his other
+devices is his own step.*
 
 **Rolling back** (only while no swap is on file - a row whose cover is its backup fails the check; list them first with
 `select day, primary_id, backup_id, day_cover_id from public.schedule_days where day_cover_id = backup_id;` and clear those covers or
@@ -6537,8 +6540,8 @@ guard revision ae's, the pay guard the 9/27 body). Item 4, the probe, ONE batch:
 stayed - with all 13 cases as the table above; then the leftovers where its fixtures go, `schedule_days`, `time_off` and
 `call_pay_logs`: 0 0 0. Then, on the same go: the client push - main `59d2291` at 01:33:33Z, its Tests and Build & deploy runs green,
 the build commit `34b65f6` (01:35:17Z), Pages deployed 01:36:00Z: live as 2026.12.04b. `min_version` was NOT raised: Claude Code
-tried the update of the `main` row (the order's step before the swaps) and its own session's permission check refused it; not retried
-- Faraz's step, the statement in the apply order. So the swaps went in before it: Claude Code read the scheduler's heartbeat row,
+tried the update of the `main` row (the order's step before the swaps) and its own session's permission check refused it; not retried -
+Faraz's step, the statement in the apply order. So the swaps went in before it: Claude Code read the scheduler's heartbeat row,
 2026.12.04b (one row per account - the page it loaded last), and entered them itself in the day editor of the live build, signed in
 as the scheduler in Faraz's own Chrome (their audit rows carry his account): Mon 12/7 at 01:37:31Z and Tue 12/8 at 01:38:02Z (their
 rows' `updated_at`), each read back as primary Fierce (`s5`), backup and day cover Philip (`s4`) 07:00-17:00, version 3, its note
@@ -6553,3 +6556,17 @@ build guide's 4.3 bullet and section 29, the rules doc's section 1 Day cover and
 CLAUDE.md, and the test pins with them. It ran no SQL and wrote nothing to the live project: its only requests there were anonymous
 reads - the exports suite's, of `schedule_days` and the `main` row of `call_schedule_data`, on each run of the local test chain
 (GitHub's Tests runs skip them, `EXPORTS_OFFLINE=1`), and the review's read above.
+
+**Observed** (the minimum version, 2026-12-05 - another session's PASTE THIS BACK block, which Faraz pasted back, read again by
+Claude Code): `min_version` of the `client_versions` `main` row raised from `2026.09.25c` to `2026.12.04b`, run once in a separate
+session from a prompt Claude Code wrote at Faraz's ask ("Send me the prompt for Claude code to do this sql"), which he sent to that
+session: the prompt calls itself his go for exactly its statements - this one, two dry runs (`edge-functions/README.md` section 3,
+"2026-12-04 - the day cover in the calendars, the reminder and the digest") and read-only reads - and names the Supabase connector's
+`execute_sql` (the block does not say which tool ran them). The statement, the apply order's with a guard: `update
+public.client_versions set min_version = '2026.12.04b' where id = 'main' and (min_version is null or min_version < '2026.12.04b')
+returning id, min_version, message;`. That session's clock read 19:25:15Z at its first read (the row) and 19:25:32Z at step 1 (the
+update); the row's `message` was left as it was, "Please reload to get the latest version (calendar and notification settings
+changed)." - the words the red "below the required minimum" banner shows after its first sentence. Read again by Claude Code at
+19:29:01Z with the public key (anon reads the `main` row): `2026.12.04b`, the message the same. A page left on 2026.12.04a or older
+shows the banner, which does not stop a write: Faraz's own step stands - reload the app on his other devices; until each is reloaded,
+no page of his on 2026.12.04a may write 12/7 or 12/8 (as above).
