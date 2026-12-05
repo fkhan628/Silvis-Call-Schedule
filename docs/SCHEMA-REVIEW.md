@@ -6419,12 +6419,13 @@ but the primary.
 
 **Blast radius.** Nothing on file changes (the pre-check reads `swap_rows=0 cover_logs=0` before). A write that names a day's backup as
 its cover, refused today, passes. A call-in by a day's cover, accepted today, is refused - none is on file, and the one covered day on
-file is in the future. **The order: this apply first, then the client push.** The live client (2026.12.04a) is safe against the
-applied database: it never makes a swap - its day editor never offers one - and a cover's call-in from it (it still offers one on a past
-covered day) is refused with its own `PY002` words; its pay screens read the 12/3 half each until Prompt 44's client is pushed. Prompt
+file is in the future. **The order: this apply first, then the client push.** The client live at the apply (2026.12.04a) is safe
+against the applied database: it never makes a swap - its day editor never offers one - and a cover's call-in from it (it still offers
+one on a past covered day) is refused with its own `PY002` words; its pay screens read the 12/3 half each (Prompt 44's client, live
+since 2026-12-05 01:36 UTC, reads the 12/4 rule). Prompt
 44's client offers the swap as soon as it is live: against a database before this apply its save would be refused only at the write -
 after the day editor's audit row and notices went out - and the day retried (the review, 12/4). And once a swap is on file, a page
-still on the live build must not write that day (Known limits 4): every open page is refreshed to Prompt 44's build - the
+still on that build (2026.12.04a or older) must not write that day (Known limits 4): every open page is refreshed to Prompt 44's build - the
 `client_versions` `main` row's `min_version` raised to it puts the red "below the required minimum" banner on any page left behind -
 before the swaps are entered.
 
@@ -6492,14 +6493,21 @@ probe (13 / 13 as the table); the migration a second time (the after row again, 
 Then, each on his go: the client push (Prompt 44's build, AFTER the apply - Blast radius); `min_version` of the `client_versions`
 `main` row raised to the build CI deploys (`update public.client_versions set min_version = '<that APP_VERSION>' where id = 'main';`),
 and every open page refreshed - Settings > Client versions shows no session of the scheduler's still on 2026.12.04a or older (only
-his sessions write `schedule_days`); then the scheduler enters the week's swaps in the day editor.
+his sessions write `schedule_days`; that table keeps ONE row per account - the page it loaded last - so it cannot show every page,
+and the `min_version` raise is what reaches them all); then the scheduler enters the week's swaps in the day editor.
 
 *As run (the evening of 12/4; the times UTC, 2026-12-05), by Claude Code on Faraz's go in chat: items 1-4 through the Supabase
-connector, in order - the before row, the migration (01:15:42Z - 01:15:58Z), the after row, the probe 13 / 13; item 5 is this
-record. Then the client push (main `59d2291`, 01:33:33Z - live as 2026.12.04b once Pages deployed it, 01:36:00Z). `min_version`
-was NOT raised: Claude Code's update of the `main` row was refused by its own session's permission check, not by the database, and
-was not retried - it stays Faraz's to run, the statement above with `2026.12.04b`. The scheduler's heartbeat row read 2026.12.04b,
-and the two swaps were entered in the day editor 01:37:31Z and 01:38:02Z. The observed paragraph at the end has each answer.*
+connector, in order - the before row, the migration (01:15:42Z - 01:15:58Z), the after row, the probe 13 / 13. Then the client
+push (main `59d2291`, 01:33:33Z - live as 2026.12.04b once Pages deployed it, 01:36:00Z). **Out of the order above: the swaps went
+in before `min_version` was raised.** Claude Code tried the raise - the order's step between the push and the swaps - under the
+same go, and its own session's permission check refused it (not the database); it was not retried, and it stays Faraz's to run
+(the statement above, with `2026.12.04b`). Claude Code read the scheduler's heartbeat row instead (2026.12.04b - one row per
+account, the page it loaded last, so it cannot show that no other page of his is still on 2026.12.04a) and entered the two swaps
+itself, in the day editor of the live app signed in as the scheduler in Faraz's own Chrome (01:37:31Z and 01:38:02Z; their audit
+rows carry his account). Until `min_version` is raised and his other devices reloaded, no page of his on 2026.12.04a may write
+12/7 or 12/8 (an accepted Generate that replaces held slots, the holiday plan's accept, an Undo or a restore there removes the
+cover - Known limits 4), and other people's older pages show those days without the cover until they refresh. Item 5, this
+record, came last. The observed paragraph at the end has each answer.*
 
 **Rolling back** (only while no swap is on file - a row whose cover is its backup fails the check; list them first with
 `select day, primary_id, backup_id, day_cover_id from public.schedule_days where day_cover_id = backup_id;` and clear those covers or
@@ -6528,14 +6536,20 @@ after row to the byte (the guard revision ae's, the pay guard the 9/27 body). It
 exception - so nothing it wrote stayed - with all 13 cases as the table above; then the leftovers where its fixtures go,
 `schedule_days`, `time_off` and `call_pay_logs`: 0 0 0. Then, on the same go: the client push - main `59d2291` at 01:33:33Z, its
 Tests and Build & deploy runs green, the build commit `34b65f6` (01:35:17Z), Pages deployed 01:36:00Z: live as 2026.12.04b.
-`min_version` was NOT raised (Claude Code's update was refused by its session's permission check and not retried - Faraz's step,
-the statement in the apply order). Before the swaps the scheduler's heartbeat row read 2026.12.04b. The swaps, in the day editor
-of the live build, signed in as the scheduler: Mon 12/7 saved 01:37:31Z and Tue 12/8 01:38:02Z, each read back as primary Fierce
-(`s5`), backup and day cover Philip (`s4`) 07:00-17:00, version 3, its note cleared in the same save (its audit row: the D line
-none -> Philip 7a-5p and the note to none); Thu 12/10 as it was (the cover saved 12/4 23:35:51Z, its backup another surgeon - not a
-swap). So the database took a row whose cover is its backup: the write path's proof. The record step (12/4): this section's status,
+`min_version` was NOT raised: Claude Code tried the update of the `main` row (the order's step before the swaps) and its own
+session's permission check refused it; not retried - Faraz's step, the statement in the apply order. So the swaps went in before
+it: Claude Code read the scheduler's heartbeat row, 2026.12.04b (one row per account - the page it loaded last), and entered them
+itself in the day editor of the live build, signed in as the scheduler in Faraz's own Chrome (their audit rows carry his account):
+Mon 12/7 at 01:37:31Z and Tue 12/8 at 01:38:02Z (their rows' `updated_at`), each read back as primary Fierce (`s5`), backup and day
+cover Philip (`s4`) 07:00-17:00, version 3, its note cleared in the same save (its audit row: the D line none -> Philip 7a-5p and
+the note to none); Thu 12/10 as it was (its row last written 2026-12-04 23:35:52Z, when its cover was saved, by the review's read
+below - the 23:35:51Z given for that save above and in CLAUDE.md is the time noted that evening; its backup another surgeon - not a
+swap). So the database took
+a row whose cover is its backup: the write path's proof. The review's read confirmed them (anonymous, `schedule_days` 12/7 - 12/10,
+2026-12-05 02:10:08Z, HTTP 200 on the first try; 12/9 has no cover). The record step (12/4): this section's status,
 the apply order's as-run note and this paragraph, table (a)'s two notes, the migration's ONE trailer line (its body kept byte for
 byte, the sha256 above), the two probe files' headers, `sql/schema.sql`'s three lines, the build guide's 4.3 bullet and section 29,
 the rules doc's section 1 Day cover and Call pay rows and section 8 item 34, ONBOARDING, CLAUDE.md, and the test pins with them. It
-ran no SQL and wrote nothing to the live project: its only requests there were the anonymous reads the local test chain's exports
-suite makes on each run, of `schedule_days` and the `main` row of `call_schedule_data`.
+ran no SQL and wrote nothing to the live project: its only requests there were anonymous reads - the exports suite's, of
+`schedule_days` and the `main` row of `call_schedule_data`, on each run of the local test chain and in GitHub's Tests run on the
+pushed branch `record/p44` (02:06:43Z), and the review's read above.
