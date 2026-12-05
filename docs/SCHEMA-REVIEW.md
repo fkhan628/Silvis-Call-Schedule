@@ -13,7 +13,7 @@ Verification: `scripts/verify-rls.sh`.*
 |---|---|
 | `user_profiles` | Auth user → roster id + role (`admin`/`scheduler`/`surgeon`/`viewer`); the only place a surgeon's email exists besides `office_contacts`. Authenticated-read. Prompt 20 F1 (applied 2026-09-27 00:43:54Z, report-first - see the section at the end): `follows` jsonb, the roster ids an account follows (admin-set). Prompt 29 (prepared 2026-10-02 - report-first, **applied live 2026-10-02 19:19 UTC** - section at the end): `is_app` boolean, an APP account (an unlinked viewer row; admin-set, pinned in self-insert / self-update; the check `user_profiles_app_viewer`). |
 | `call_schedule_data` | One row `main`: roster (names/codes), `surgeonRules`, `groupRules`, holiday units, settings blob. Anon-read. |
-| `schedule_days` | The schedule, one row per day: `primary_id`, `backup_id`, per-role locks, `source`, `external_cover`, `note`, `version` (compare-and-swap on publish). Anon-read. Revision ad (Faraz 12/3, Prompt 43; prepared 2026-12-03 - report-first, **applied live 2026-12-04 14:34 UTC** - section at the end): a day cover - `day_cover_id` (a roster id), `day_cover_start`, `day_cover_end`, all three null without one; three checks and the trigger `schedule_days_day_cover_guard_trg` (a cover goes with the primary it was arranged for, and is never the day's backup - `DAY_COVER_BACKUP`). Revision ae (Prompt 44, 12/4 - section at the end): the cover may be the day's backup - the swap; the check `schedule_days_day_cover_backup` dropped and the guard's `DAY_COVER_BACKUP` refusal taken out (report-first, **NOT applied**). |
+| `schedule_days` | The schedule, one row per day: `primary_id`, `backup_id`, per-role locks, `source`, `external_cover`, `note`, `version` (compare-and-swap on publish). Anon-read. Revision ad (Faraz 12/3, Prompt 43; prepared 2026-12-03 - report-first, **applied live 2026-12-04 14:34 UTC** - section at the end): a day cover - `day_cover_id` (a roster id), `day_cover_start`, `day_cover_end`, all three null without one; three checks and the trigger `schedule_days_day_cover_guard_trg` (a cover goes with the primary it was arranged for, and is never the day's backup - `DAY_COVER_BACKUP`). Revision ae (Prompt 44, 12/4 - section at the end): the cover may be the day's backup - the swap; the check `schedule_days_day_cover_backup` dropped and the guard's `DAY_COVER_BACKUP` refusal taken out (report-first, **applied live 2026-12-05 01:15 UTC**). |
 | `time_off` | Vacations only, self-entered, no approval; a trigger refuses a range over a day the surgeon is published (and the day before, for primary). Anon-read. Vacation guard (Faraz 9/30, prepared 2026-09-30 - report-first, **applied live 2026-10-01 16:53 UTC** - section at the end): a second trigger, `time_off_vacation_guard_trg`, refuses a non-scheduler's vacation that would leave fewer than `groupRules.vacations.minSurgeonsAround` (default 2) active surgeons around (`VG001 VACATION_TOO_FEW_AROUND`). Since revision x (Prompt 31 Part A, **applied live 2026-10-19 22:53 UTC** - section at the end) its East leg reads `silvis_derived_vacations()`. Revision ad (Prompt 43, prepared 2026-12-03 - report-first, **applied live 2026-12-04 14:34 UTC** - section at the end): the on-call trigger also refuses a range over a day the person COVERS, listed as `(day cover)`. |
 | `availability` | Dated availability statements by kind/role (windows, whitelists, backup-only, no-backup…). Anon-read. No-primary days (Faraz 10/1, Prompt 28): surgeons write single-day `backup_only` rows only through `save_offers` -> `save_no_primary` (prepared 2026-10-01 - report-first, **applied live 2026-10-02 12:05 UTC** - section at the end); the scheduler (Setup) and the office can still write availability rows directly; RLS unchanged (no surgeon write policy). |
 | `east_feed` | Cached Davenport `schedule_weeks` rows by week Monday. Anon-read. Prompt 31 Part A (prepared 2026-10-14 - report-first, **applied live 2026-10-19 22:53 UTC** - section at the end): the cached vacation ranges are read past RLS by `silvis_east_ranges()` (the derived rows, the guard, the review reset), and the daily server refresh `east-feed-refresh` (deployed 2026-10-20 01:42:59 UTC, v1; its cron job `silvis-east-feed-daily` created the same day - `edge-functions/README.md` section 3) writes the same rows as the in-app refresh, with the service role. |
@@ -30,7 +30,7 @@ Verification: `scripts/verify-rls.sh`.*
 | `call_periods` | Periods: generation windows with `offers_close_at` / `publish_by` / `status` / `rules_only_ids` / `offer_modes` (`{person_id: 'exhaustive' \| 'preferred'}`, absent = preferred; column from `sql/migrations/2026-09-23-offer-modes.sql`, applied live 2026-09-23 07:05Z - see the offer_modes subsection below). Authenticated read, scheduler write. |
 | `east_vacation_reviews` | Prompt 15 part 2 (2026-09-23, **applied live 2026-09-23 04:37 — see the section at the end**): one row per reviewed Davenport vacation range of a surgeon with an East code — `person_id`, `"start"`, `"end"`, `decision` (`away` \| `home`), `decided_at`, `decided_by`. Dates and a decision only. Authenticated-read, own-rows or scheduler write. The ranges themselves stay in the `east_feed` payload. Prompt 31 Part A (prepared 2026-10-14 - report-first, **applied live 2026-10-19 22:53 UTC** - section at the end): a refresh deletes the stale rows through `east_vacation_reset_stale(p_from)` (one `eastvac.review` audit row each) instead of the client's loop. Revision aa (prepared 2026-10-21 - report-first, **applied live 2026-10-22 04:50 UTC** - section at the end): that reset keeps every review of an East person the cache holds no merged range of ending on or after `p_from` (one `eastvac.reset.kept` audit row instead). |
 | `call_pay_settings` | Call pay (Faraz 9/27), **applied live 2026-09-28 01:15 UTC** - section at the end: ONE row `main` - the four rates the scheduler enters in Setup > Pay rates (`stipend_per_shift`, `weekday_callin_rate`, `weekend_holiday_callin_rate`, `activation_rate`; null = not set yet, no default and no figure anywhere in the repo), the pay-model flags (`activation_unit`, `weekend_days`, `holiday_unit_days_are_holidays`, `callin_required_weekday`, `callin_required_weekend_holiday`) and `stipend_off_ids` (the roster ids NOT paid by the call stipend - the per-surgeon switch, default ON = not listed; read through `silvis_pay_enabled`). Authenticated only; anon privileges revoked. |
-| `call_pay_logs` | Call pay (Faraz 9/27), **applied live 2026-09-28 01:15 UTC**: one row per call-in of the PRIMARY on a past call day (`day`, `person_id`, `hours` in quarter hours 0-24, optional contact-free `note`, `created_by`); `call_pay_logs_guard` refuses the office coordinator (`PY004`), a switched-off person (`PY005`), a future day (`PY001`), a day the person is not primary (`PY002`) and more than 24 h per day (`PY003`). Authenticated only; anon privileges revoked. Revision ad (Prompt 43, prepared 2026-12-03 - report-first, **applied live 2026-12-04 14:34 UTC** - section at the end): `PY002` also passes the day's cover, who holds half the primary day. Revision ae (Prompt 44, 12/4 - section at the end) puts the 9/27 body back: `PY002` passes the day's primary only, and a day cover is paid the stipend and logs no call-in (report-first, **NOT applied**). |
+| `call_pay_logs` | Call pay (Faraz 9/27), **applied live 2026-09-28 01:15 UTC**: one row per call-in of the PRIMARY on a past call day (`day`, `person_id`, `hours` in quarter hours 0-24, optional contact-free `note`, `created_by`); `call_pay_logs_guard` refuses the office coordinator (`PY004`), a switched-off person (`PY005`), a future day (`PY001`), a day the person is not primary (`PY002`) and more than 24 h per day (`PY003`). Authenticated only; anon privileges revoked. Revision ad (Prompt 43, prepared 2026-12-03 - report-first, **applied live 2026-12-04 14:34 UTC** - section at the end): `PY002` also passes the day's cover, who holds half the primary day. Revision ae (Prompt 44, 12/4 - section at the end) puts the 9/27 body back: `PY002` passes the day's primary only, and a day cover is paid the stipend and logs no call-in (report-first, **applied live 2026-12-05 01:15 UTC**). |
 | `app_call_days` | APP call days (Faraz 10/1, Prompt 29), prepared 2026-10-02 - report-first, **applied live 2026-10-02 19:19 UTC** - section at the end: one row per day until revision ac (`day` was the primary key - ONE APP per day, the database enforced it), `profile_id` -> `user_profiles` (on delete cascade), `source` `app` / `scheduler`, `created_by` (auth uid), `created_at`. Authenticated read (every signed-in role), never anon (no anon policy, anon privileges revoked); write = `save_app_days()` only (authenticated holds SELECT only). Not in the blob, snapshots or the data export. Revision ac (Faraz 11/17, Prompt 35; prepared 2026-11-17 - report-first, **applied live 2026-11-18 03:04 UTC** - section at the end): typed shifts - `shift_type` (the type's id; the shift types are Setup data, `groupRules.appShiftTypes`) and the key `(day, shift_type, profile_id)`; how many APPs one shift may hold on a day is its type's `perDay`, counted by `save_app_days` (re-created with typed JSON lists). |
 | `app_time_off` | APP vacations (Faraz 11/17, Prompt 35, revision ac), prepared 2026-11-17 - report-first, **applied live 2026-11-18 03:04 UTC** - section at the end: one row per vacation (`id`, `profile_id` -> `user_profiles` on delete cascade, `start_date`, `end_date`, `source` `app` / `scheduler` / `office`, `created_by`, `created_at`; at most a year). Authenticated read (every signed-in role), never anon (no anon policy, anon privileges revoked); write = `save_app_vacations()` only - the APP for itself, the scheduler and the office coordinator for any APP. Never in `time_off` (anon-readable). Not in the blob, snapshots or the data export. |
 | `push_subscriptions` | Phone push (Faraz 10/2, Prompt 30), prepared 2026-10-03 - report-first, **applied live 2026-10-03 16:30 UTC** - section at the end: one row per device that turned phone notifications on (`profile_id` -> `user_profiles` on delete cascade, `endpoint` unique - https on a known push service only - `p256dh` / `auth` shape-checked, `device_label`, `created_at`, `last_ok_at` / `last_error_at` / `fail_count` kept by the edge function). Own rows only: authenticated reads the non-secret columns (a column grant - never the endpoint or the keys) and deletes its own rows; write = `save_push_subscription()` only; never anon (no anon policy, anon privileges revoked); not in the realtime publication. Revision z (prepared 2026-10-20 - report-first, **applied live 2026-10-22 04:33 UTC** - section at the end): `replace_push_subscription()` wraps it for the re-arm - it deletes the caller's own earlier row for the device (by the first 16 hex of SHA-256 of its endpoint, the device's flag; never another account's row), then calls the save in the same transaction; no audit row for the replaced row; EXECUTE for authenticated, never anon. |
@@ -6348,10 +6348,13 @@ of `call_schedule_data`.
 
 ## 2026-12-04 - the day cover swap (revision ae): schedule_days_day_cover_backup dropped + schedule_days_day_cover_guard and call_pay_logs_guard re-created (Faraz 12/4, Prompt 44; `sql/migrations/2026-12-04-day-cover-swap.sql`)
 
-**Status: PREPARED - report-first, NOT APPLIED** (revision ae; u stays reserved for the weekend pair claim; ad is the last letter
-applied, 2026-12-04 14:34:24Z). Nothing in the repo applies it: the steps are in the migration's header and below, run on Faraz's go
-in chat, and the record step then writes the observed lines here. The client that makes a swap is Prompt 44's build (build guide
-section 29), pushed on his go - AFTER the apply (Blast radius, below).
+**Status: APPLIED 2026-12-05 01:15:58Z** (revision ae; u stays reserved for the weekend pair claim; ad was the last letter applied
+before it, 2026-12-04 14:34:24Z). Applied by Claude Code through the Supabase connector - its SQL tool, each step one batch - on
+Faraz's go in chat the evening of 12/4 (19:14 CST, "Go ahead", his answer to the plan that listed the apply, the push, the swaps and
+this record). Revision ae has no apply script: the steps are the migration header's and the apply order below (the observed lines
+at the end of this section have each answer). Was PREPARED - report-first, NOT applied until then. The client that makes a swap is
+Prompt 44's build (build guide section 29), main `59d2291`, pushed on the same go AFTER the apply, at 01:33:33Z, and live as
+2026.12.04b - the order Blast radius gives.
 
 Faraz 12/4: for the week of 12/7 Philip covers the day time (7a-5p) of three of Fierce's primary days - Monday, Tuesday and Thursday -
 and gets the stipend; Fierce covers the nights. Thursday's cover was saved that evening (2026-12-04 23:35:51Z, in the day editor). On
@@ -6359,7 +6362,8 @@ Monday and Tuesday Philip is also the day's backup, which the 12/3 check refuses
 on those two days the backup during the day part is "Fierce" - the two trade places for the day part (the swap); the stipend goes to
 the day cover ("Always the day cover"); a call-in is the primary's ("Fierce if called in. Philip just gets stipend") - on every
 covered day, swap or not. Live facts, read-only (12/4 23:40Z): no row has a cover that is its backup, no call-in was logged by the
-cover of its day, and the one cover on file is 2026-12-10 - a future day. The pre-check reads them again at the apply.
+cover of its day, and the one cover on file is 2026-12-10 - a future day. The pre-check read them again at the apply (the observed
+lines at the end).
 
 | object | before | after |
 |---|---|---|
@@ -6415,12 +6419,13 @@ but the primary.
 
 **Blast radius.** Nothing on file changes (the pre-check reads `swap_rows=0 cover_logs=0` before). A write that names a day's backup as
 its cover, refused today, passes. A call-in by a day's cover, accepted today, is refused - none is on file, and the one covered day on
-file is in the future. **The order: this apply first, then the client push.** The live client (2026.12.04a) is safe against the
-applied database: it never makes a swap - its day editor never offers one - and a cover's call-in from it (it still offers one on a past
-covered day) is refused with its own `PY002` words; its pay screens read the 12/3 half each until Prompt 44's client is pushed. Prompt
+file is in the future. **The order: this apply first, then the client push.** The client live at the apply (2026.12.04a) is safe
+against the applied database: it never makes a swap - its day editor never offers one - and a cover's call-in from it (it still offers
+one on a past covered day) is refused with its own `PY002` words; its pay screens read the 12/3 half each (Prompt 44's client, live
+since 2026-12-05 01:36 UTC, reads the 12/4 rule). Prompt
 44's client offers the swap as soon as it is live: against a database before this apply its save would be refused only at the write -
 after the day editor's audit row and notices went out - and the day retried (the review, 12/4). And once a swap is on file, a page
-still on the live build must not write that day (Known limits 4): every open page is refreshed to Prompt 44's build - the
+still on that build (2026.12.04a or older) must not write that day (Known limits 4): every open page is refreshed to Prompt 44's build - the
 `client_versions` `main` row's `min_version` raised to it puts the red "below the required minimum" banner on any page left behind -
 before the swaps are entered.
 
@@ -6488,7 +6493,21 @@ probe (13 / 13 as the table); the migration a second time (the after row again, 
 Then, each on his go: the client push (Prompt 44's build, AFTER the apply - Blast radius); `min_version` of the `client_versions`
 `main` row raised to the build CI deploys (`update public.client_versions set min_version = '<that APP_VERSION>' where id = 'main';`),
 and every open page refreshed - Settings > Client versions shows no session of the scheduler's still on 2026.12.04a or older (only
-his sessions write `schedule_days`); then the scheduler enters the week's swaps in the day editor.
+his sessions write `schedule_days`; that table keeps ONE row per account - the page it loaded last - so it cannot show every page,
+and the `min_version` raise is what reaches them all); then the scheduler enters the week's swaps in the day editor.
+
+*As run (the evening of 12/4; the times UTC, 2026-12-05), by Claude Code on Faraz's go in chat: items 1-4 through the Supabase
+connector, in order - the before row, the migration (01:15:42Z - 01:15:58Z), the after row, the probe 13 / 13. Then the client
+push (main `59d2291`, 01:33:33Z - live as 2026.12.04b once Pages deployed it, 01:36:00Z). **Out of the order above: the swaps went
+in before `min_version` was raised.** Claude Code tried the raise - the order's step between the push and the swaps - and its own
+session's permission check refused it (not the database); it was not retried, and it stays Faraz's to run
+(the statement above, with `2026.12.04b`). Claude Code read the scheduler's heartbeat row instead (2026.12.04b - one row per
+account, the page it loaded last, so it cannot show that no other page of his is still on 2026.12.04a) and entered the two swaps
+itself, in the day editor of the live app signed in as the scheduler in Faraz's own Chrome (01:37:31Z and 01:38:02Z; their audit
+rows carry his account). Until `min_version` is raised and his other devices reloaded, no page of his on 2026.12.04a may write
+12/7 or 12/8 (an accepted Generate that replaces held slots, the holiday plan's accept, an Undo or a restore there removes the
+cover - Known limits 4), and other people's older pages show those days without the cover until they refresh. Item 5, this
+record, came last. The observed paragraph at the end has each answer.*
 
 **Rolling back** (only while no swap is on file - a row whose cover is its backup fails the check; list them first with
 `select day, primary_id, backup_id, day_cover_id from public.schedule_days where day_cover_id = backup_id;` and clear those covers or
@@ -6503,3 +6522,34 @@ notify pgrst, 'reload schema';
 After a rollback a cover may log a call-in again, the pay screens of Prompt 44's client still read the 12/4 rule, and that client
 offers the swap again while the database refuses it only at the write (after the editor's notices) - so no swap is set until this
 revision is applied again.
+
+**Observed** (apply, the evening of 12/4 - 2026-12-05 UTC): applied by Claude Code through the Supabase connector - its SQL tool,
+`execute_sql`, each step one batch - on Faraz's go in chat (12/4 19:14 CST, "Go ahead"); repo HEAD `59d2291` on
+`feat/day-cover-swap`, committed 01:12:35Z (the migration's sha256
+`60668db98eae54471d065d1e6cb79826830da4866697d3b80ed1ad87cd570009`). First a check that the connector runs a batch as ONE
+transaction: a `set_config(..., true)` - local to its transaction - was still read by a later statement of the same batch. Item 1,
+the pre-check: `backup_check=yes guard_refuses_backup=yes pay_cover=yes swap_rows=0 cover_logs=0
+guard_md5=f6637e818e9915fe13439917c940ea43 pay_md5=816d0f821c4c52537f1f7c4f487e1181` - the before row to the byte, so the two live
+bodies were revision ad's files' and no swap and no call-in by a cover was on file. Item 2, the migration, ONE batch: the call ran
+01:15:42Z - 01:15:58Z, no error. Item 3, the pre-check: `backup_check=no guard_refuses_backup=no pay_cover=no swap_rows=0
+cover_logs=0 guard_md5=71ebac72d462f83ed953c1c57ef424d9 pay_md5=13f0229854235c27e4a8712beb0b9711` - the after row to the byte (the
+guard revision ae's, the pay guard the 9/27 body). Item 4, the probe, ONE batch: its `PROBE_RESULTS` exception - so nothing it wrote
+stayed - with all 13 cases as the table above; then the leftovers where its fixtures go, `schedule_days`, `time_off` and
+`call_pay_logs`: 0 0 0. Then, on the same go: the client push - main `59d2291` at 01:33:33Z, its Tests and Build & deploy runs green,
+the build commit `34b65f6` (01:35:17Z), Pages deployed 01:36:00Z: live as 2026.12.04b. `min_version` was NOT raised: Claude Code
+tried the update of the `main` row (the order's step before the swaps) and its own session's permission check refused it; not retried
+- Faraz's step, the statement in the apply order. So the swaps went in before it: Claude Code read the scheduler's heartbeat row,
+2026.12.04b (one row per account - the page it loaded last), and entered them itself in the day editor of the live build, signed in
+as the scheduler in Faraz's own Chrome (their audit rows carry his account): Mon 12/7 at 01:37:31Z and Tue 12/8 at 01:38:02Z (their
+rows' `updated_at`), each read back as primary Fierce (`s5`), backup and day cover Philip (`s4`) 07:00-17:00, version 3, its note
+cleared in the same save (its audit row: the D line none -> Philip 7a-5p and the note to none); Thu 12/10 as it was (its row's
+`updated_at`, per the review's read below, is 2026-12-04 23:35:52Z - its cover's save; the 23:35:51Z given for that save above and in
+CLAUDE.md is the time noted that evening; its backup another surgeon - not a swap). So the database took a row whose cover is its
+backup: the write path's proof. The review's read confirmed them (anonymous, `schedule_days` 12/7 - 12/10, 2026-12-05 02:10:08Z, HTTP
+200 on the first try; 12/9 has no cover). The record step (12/4): this section's status, the apply order's as-run note and this
+paragraph, the Blast radius's and the apply order's sentences the live build had made stale, table (a)'s two notes, the migration's
+ONE trailer line (its body kept byte for byte, the sha256 above), the two probe files' headers, `sql/schema.sql`'s three lines, the
+build guide's 4.3 bullet and section 29, the rules doc's section 1 Day cover and Call pay rows and section 8 item 34, ONBOARDING,
+CLAUDE.md, and the test pins with them. It ran no SQL and wrote nothing to the live project: its only requests there were anonymous
+reads - the exports suite's, of `schedule_days` and the `main` row of `call_schedule_data`, on each run of the local test chain
+(GitHub's Tests runs skip them, `EXPORTS_OFFLINE=1`), and the review's read above.
