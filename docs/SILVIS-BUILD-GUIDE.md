@@ -1041,7 +1041,7 @@ buttons, the notification center, the refresh/version banner, and Settings → D
 
 ## 9. Exports
 
-- **.ics** — per surgeon (`silvis-call-<name>.ics`) and full group; since 2026-09-25 (Faraz: "the calendar looks busy, and 07:00 -> 07:00 shifts draw across two days") **all-day runs**: `helpers.js` `buildICSEvents` writes one all-day event per run of consecutive days (`DTSTART;VALUE=DATE` = the first day, `DTEND;VALUE=DATE` = the day after the last) — per surgeon the same role, titled `Silvis Primary` / `Silvis Backup` (a Fri–Sun block is one 3-day bar); the group file the same primary AND backup, titled `P Burchett · B Acton` — with the exact times in the description (`07:00 Fri → 07:00 Mon (Central)`, then the Primary / Backup holders, each with its days when it changes inside the run). The download writes exactly the VEVENTs of the `calendar-sync` feed's default format (`test/exports.test.js` evaluates the feed's `@icsCore` block and compares them; on a run that holds a covered day the live feed matches it only once `calendar-sync` v9 is deployed - v8 names no cover) and is **all-day only**: the old per-day 07:00 → 07:00 events exist only in the feed, behind `?timed=1`.
+- **.ics** — per surgeon (`silvis-call-<name>.ics`) and full group; since 2026-09-25 (Faraz: "the calendar looks busy, and 07:00 -> 07:00 shifts draw across two days") **all-day runs**: `helpers.js` `buildICSEvents` writes one all-day event per run of consecutive days (`DTSTART;VALUE=DATE` = the first day, `DTEND;VALUE=DATE` = the day after the last) — per surgeon the same role, titled `Silvis Primary` / `Silvis Backup` (a Fri–Sun block is one 3-day bar); the group file the same primary AND backup, titled `P Burchett · B Acton` — with the exact times in the description (`07:00 Fri → 07:00 Mon (Central)`, then the Primary / Backup holders, each with its days when it changes inside the run). The download writes exactly the VEVENTs of the `calendar-sync` feed's default format (`test/exports.test.js` evaluates the feed's `@icsCore` block and compares them; the live feed is v9 since 2026-12-05, so it matches on a run that holds a covered day too) and is **all-day only**: the old per-day 07:00 → 07:00 events exist only in the feed, behind `?timed=1`.
 - **Shareable read-only HTML** — same mechanism as Davenport (self-contained page, Outfit font), month grid + week rows.
 - **Printable month** — reuse `buildPrintableCalendarHTML` with the new cell content.
 - **ER Call Panels export for the ER-panel author** — an HTML table in her exact layout (MON/SUN DATES | TRAUMA | TRAUMA BACKUP; one row per Mon–Sun week; entries `M/D Name`, consecutive same-surgeon days collapsed `M/D–M/D Name`; open days in red) with a **Copy for Word** button (writes `text/html` to the clipboard so it pastes as a table). Stretch: true `.docx` via the `docx` UMD build from cdnjs.
@@ -4144,8 +4144,8 @@ Three things a reader of the client must know:
   export (`buildICSEvents`) and the `calendar-sync` function change together (one reading, the same words), then `daily-reminder`
   and the digest of `office-notifications`; the export went out alone with a push to main, and the three functions go out together
   in one run of Faraz's deploy script. The second ship was built on 12/4 - section 28.7 has what it does and
-  where it stands: the calendar file reads the cover since its push (12/4 evening, 2026.12.04c); for the subscribed calendars,
-  the reminder and the digest the sentence above holds until Faraz's deploy.
+  where it stands: the calendar file reads the cover since its push (12/4 evening, 2026.12.04c), the subscribed calendars, the
+  reminder and the digest since Faraz's deploy (2026-12-05 15:21 UTC) - the sentence above is the state before them.
 - **The daily East refresh** needs no change: it reads the Davenport project's tables and writes this project's East cache,
   never `schedule_days`. It READS `schedule_days` in one place: when a refresh meets a new or changed East vacation range it
   counts the published days the person holds inside it - primary and backup - for the warning in its audit row (and the day
@@ -4187,9 +4187,9 @@ Three things a reader of the client must know:
 
 *Status: built 2026-12-04 on branch `p43-ship2` (Faraz's go to start it that day), and built again that evening on top of Prompt 44
 (section 29 - the swap) on branch `p43-ship2-swap` (his go). The calendar file is out: on `main` since 2026-12-05 04:51:29Z
-(`74f92d7`, his go; the build `9e0751d`, live as 2026.12.04c). The three functions go out with Faraz's
-`deploy-day-cover-functions-r2.sh` - `edge-functions/README.md` section 3,
-"2026-12-04 - the day cover in the calendars, the reminder and the digest", has the plan, the order, the proof and the rollback.*
+(`74f92d7`, his go; the build `9e0751d`, live as 2026.12.04c), and the three functions since 2026-12-05 15:21 UTC (Faraz's
+`deploy-day-cover-functions-r2.sh`: `calendar-sync` v9, `office-notifications` v9, `daily-reminder` v13) - `edge-functions/README.md` section 3,
+"2026-12-04 - the day cover in the calendars, the reminder and the digest", has the plan, the order, the proof, the rollback and what was observed.*
 
 Ship 1 put the cover in the app. Three server functions read `schedule_days` with the columns they name, and the app's own
 calendar file was left alone so that it kept matching the subscribed feed; all four read a covered day as the primary's whole
@@ -4233,8 +4233,8 @@ day. The second ship makes them read the cover.
   prints the cover and the backup without the swap's words - rules doc item 34 (j) - and the baseline it writes holds the
   swap; a notice sent before the deploy writes v8's baseline, so the first digest lists the swap once more). The readings: rules
   doc section 8 item 35 (k)-(m). Revision ae is applied (2026-12-05 01:15:58Z) and the week's two swaps (Mon 12/7, Tue 12/8) stand:
-  until the three functions are deployed, the subscribed calendars, the reminder and the digest read those days as plain primary
-  and backup days (the app's calendar file reads them since 2026.12.04c). A covered day that is no swap is untouched by it: "P43 swap (6)" holds a covered week that is no
+  the calendars, the reminder and the digest read them as swaps - the app's calendar file since 2026.12.04c, the three functions since
+  their deploy (2026-12-05). A covered day that is no swap is untouched by it: "P43 swap (6)" holds a covered week that is no
   swap, on 16 schedules, to hashes of what the version reviewed on 12/4 (`c44df28`) gives, byte for byte.
 - **A schedule without a cover is untouched** in all four: the same events and UIDs, the same reminders and tags, the same
   digest lines and baseline shape. Once covers stand, a day without one is still reminded and reported as before; in the
@@ -4322,7 +4322,7 @@ section 1 "Day cover" and "Call pay" (their 12/4 amendments) and section 8 item 
 
 - **The calendar file and the subscribed calendars, the morning reminder and the weekly office digest** (28.5) read a swap day as
   the primary's whole day and the backup's whole day - until the second ship (28.7) is out: it reads the swap. The calendar file
-  does since 12/4 evening (2026.12.04c); the other three wait for Faraz's deploy.
+  does since 12/4 evening (2026.12.04c), the other three since Faraz's deploy (2026-12-05).
 - **The "My call - Silvis + Davenport" card** moves half of a covered primary day to the cover, as before, and does not split a
   swap day's backup day (rules doc section 8 item 34 i).
 - **A build before this one** (2026.12.04a and older) reads a swap day as a day without a cover - its `dayCoverOf` refuses a cover

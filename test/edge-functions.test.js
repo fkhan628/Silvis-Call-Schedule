@@ -89,7 +89,12 @@ const OFFICE_BODY_DEPLOYED_SHA256 = "91a209cd55f5adba017abddac7f84b4175be4fd67d5
 // stages (its NEW hashes) - a source change moves a pin here and that script's hash together.
 // pins moved deliberately 12/4 evening (built again on top of Prompt 44, with the swap): the three files changed, and so did the
 // kit - deploy-day-cover-functions-r2.sh pins the same bytes. c44df28's (the 12/4 kit's) are SHIP2_REVIEWED_SHA256 below.
-const DAY_COVER_PREPARED_SHA256 = {
+// Pin kept deliberately 12/5 (the deploy's record step; it was DAY_COVER_PREPARED_SHA256 until then): these ARE the deployed
+// versions - calendar-sync v8 -> v9 (15:21:25 UTC), office-notifications v8 -> v9 (15:21:27 UTC) and daily-reminder v12 -> v13
+// (15:21:30 UTC), deployed 2026-12-05 by Faraz (deploy-day-cover-functions-r2.sh: the staged files these hashes, the re-downloads
+// equal to them CRLF-normalised; the workdir's re-downloaded copies hashed by Claude Code afterwards - the same). The headers keep
+// the as-deployed "prepared, NOT deployed" wording; that wording flips, with this pin, at the next source change.
+const DAY_COVER_DEPLOYED_SHA256 = {
   "calendar-sync": "ddca8fb4fc9c257166efc4b23e3ea077d1499e2ea474a39550c4a79ab0fd89be",
   "daily-reminder": "125cbd9be65c352a9a057338417e062f71dfb0d75c03310f048c4c31b51d6749",
   "office-notifications": "186bcd29e359a652341685040612b9bfc1cfa9402ae81b10b57ec02ce42e8e04",
@@ -5138,12 +5143,13 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   assert.ok(/^\/\/ TOKEN RACE RETRY \(2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz; edge-functions\/README\.md$/m.test(head), "the retry paragraph records v11 as deployed 2026-10-27 03:30:19 UTC (the flip at this source change)");
   // pins moved deliberately 12/4 (Prompt 43, the second ship - the day cover, the next source change): THE CLOSE SUMMARY AS TEXT
   // paragraph records v12 as deployed (2026-11-28 15:41:28 UTC), as the flip rule said; THE DAY COVER paragraph is the pending v13
-  // on base v12; the source is the PREPARED v13 (DAY_COVER_PREPARED_SHA256) - CLOSE_TEXT_DEPLOYED_SHA256 keeps v12's bytes as the record
+  // on base v12; the source is the PREPARED v13 (DAY_COVER_PREPARED_SHA256) - CLOSE_TEXT_DEPLOYED_SHA256 keeps v12's bytes as the record;
+  // pin kept deliberately 12/5 (the deploy's record step): that v13 is deployed (2026-12-05 15:21:30 UTC) - DAY_COVER_DEPLOYED_SHA256
   assert.ok(/^\/\/ THE CLOSE SUMMARY AS TEXT \(Prompt 38, Faraz 2026-11-27; v12 - deployed 2026-11-28 15:41:28 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && !/v12 on base v11 - prepared/.test(head), "the close summary's paragraph records v12 as deployed 2026-11-28 15:41:28 UTC (the flip at this source change)");
   assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v13 on base v12 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v13 on base v12 - prepared, NOT deployed");
   assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "the source is no longer the deployed v12 (it carries the day cover)");
-  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_PREPARED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts is the PREPARED v13 (the day cover) - the file deploy-day-cover-functions-r2.sh stages; a source change moves this pin and that script's hash together");
+  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts is the deployed v13 (the day cover, 2026-12-05) - the file deploy-day-cover-functions-r2.sh staged; a source change moves this pin and that script's hash together");
   assert.ok(!/OneSignal push \(send-push/.test(head) && /shift_reminders_push/.test(head) && /VAPID_PUBLIC_KEY,\n\/\/ VAPID_PRIVATE_KEY, VAPID_SUBJECT/.test(head), "the header no longer says push was dropped; it names the switch and the three secrets");
   assert.ok(/^\/\/ Deploy: supabase functions deploy daily-reminder --workdir <linked dir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api$/m.test(head), "the deploy line");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(drSrc), "the source is ASCII");
@@ -5427,9 +5433,11 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // prepared), so ITS header flipped the same way (v8 deployed 2026-10-27 03:30:11 UTC, the deploy's first) and its source is the
   // prepared v9; daily-reminder and office-notifications changed again - each is its prepared day-cover version now (v13, v9),
   // while CLOSE_TEXT_DEPLOYED_SHA256 / OFFICE_BODY_DEPLOYED_SHA256 keep the deployed v12 / v8 as the record. send-notification is
-  // the one function still untouched since the retry
+  // the one function still untouched since the retry; pin kept deliberately 12/5 (the deploy's record step): the three day-cover
+  // versions are deployed (2026-12-05: calendar-sync v9 15:21:25, office-notifications v9 15:21:27, daily-reminder v13 15:21:30 UTC)
+  // - DAY_COVER_DEPLOYED_SHA256
   const FLIPPED = { "calendar-sync": "TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz;", "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
-  const NEXT = { "calendar-sync": DAY_COVER_PREPARED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": DAY_COVER_PREPARED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_PREPARED_SHA256["office-notifications"] };
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] };
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5885,14 +5893,15 @@ check("11/28 (the body fails closed): edge-functions/README.md - section 3's '20
   // pin moved deliberately 12/4 (Prompt 43, the second ship - the day cover, the next source change): the header records v8 as
   // deployed, as the flip rule said, and THE DAY COVER paragraph is the pending v9 on base v8; the source is the PREPARED v9
   // (DAY_COVER_PREPARED_SHA256) - OFFICE_BODY_DEPLOYED_SHA256 keeps the deployed v8's bytes as the record. The README's observed
-  // paragraph above keeps its own sentence about the header as it was written on 11/28 (a record of that day)
+  // paragraph above keeps its own sentence about the header as it was written on 11/28 (a record of that day); pin kept
+  // deliberately 12/5 (the deploy's record step): that v9 is deployed (2026-12-05 15:21:27 UTC) - DAY_COVER_DEPLOYED_SHA256
   {
     const head = onSrc.slice(0, onSrc.indexOf("\nimport "));
     assert.ok(head.includes("THE BODY FAILS CLOSED (2026-11-28; v8 - deployed 2026-11-28 17:54:16 UTC by Faraz;") && !head.includes("v8 on base v7 - prepared"), "the source header records v8 as deployed 2026-11-28 17:54:16 UTC (the flip at this source change)");
     assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v9 on base v8 - prepared, NOT deployed");
     assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
     assert.notStrictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_BODY_DEPLOYED_SHA256, "the source is no longer the deployed v8 (it carries the day cover)");
-    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), DAY_COVER_PREPARED_SHA256["office-notifications"], "edge-functions/office-notifications/index.ts is the PREPARED v9 (the day cover) - the file deploy-day-cover-functions-r2.sh stages");
+    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), DAY_COVER_DEPLOYED_SHA256["office-notifications"], "edge-functions/office-notifications/index.ts is the deployed v9 (the day cover, 2026-12-05) - the file deploy-day-cover-functions-r2.sh staged");
   }
   [
     "v7 reads its body with `req.json()` and a `{}` fallback, and a missing or non-string `mode` as `digest`",
@@ -6220,7 +6229,10 @@ check("P43 ship 2 (2) calendar-sync source pins: the handler's read is the one l
   assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v9 on base v8 - prepared, NOT deployed");
   assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   assert.notStrictEqual(sha256Of("edge-functions/calendar-sync/index.ts"), RETRY_DEPLOYED_SHA256["calendar-sync"], "the source is no longer the deployed v8 (it carries the day cover)");
-  assert.strictEqual(sha256Of("edge-functions/calendar-sync/index.ts"), DAY_COVER_PREPARED_SHA256["calendar-sync"], "edge-functions/calendar-sync/index.ts is the PREPARED v9 - the file deploy-day-cover-functions-r2.sh stages");
+  // pin kept deliberately 12/5 (the deploy's record step): the prepared v9 is the deployed v9 (2026-12-05 15:21:25 UTC) -
+  // DAY_COVER_DEPLOYED_SHA256 (it was DAY_COVER_PREPARED_SHA256; the message read "... is the PREPARED v9 - the file
+  // deploy-day-cover-functions-r2.sh stages")
+  assert.strictEqual(sha256Of("edge-functions/calendar-sync/index.ts"), DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "edge-functions/calendar-sync/index.ts is the deployed v9 (2026-12-05) - the file deploy-day-cover-functions-r2.sh staged");
   assert.ok(!/external_cover,note|,note&/.test(csSrc) && !/method:\s*"(POST|PATCH|DELETE|PUT)"/.test(csSrc), "still no note read and no write");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(csSrc), "the source is ASCII");
 });
@@ -6610,12 +6622,35 @@ function dcvRecord() {
   assert.ok(i > 0, "section 3 has the record");
   return { s3, rec: s3.slice(i, j < 0 ? undefined : j) };
 }
-check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "' is the LAST record and reads PREPARED, NOT deployed (the three version steps, the script): why; the change per function (the shared '@dayCover' reading; the cover's events and the Day cover line; the third reminder and its words; the digest's line, the baseline's d and its version 2); a day without a cover unchanged; what the first runs do; the order (revision ad first, applied; not from :50 to :05; the client's calendar file either side); the deploy script and what it checks (the three deployed versions' bytes, the columns read first, DEPLOY, --no-verify-jwt --use-api, the live checks); the proof (pg_net, the Vault secret, both dry runs' own answers) and the rollback, both ways; ASCII, no machine path", () => {
+check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "' is the LAST record and reads DEPLOYED 2026-12-05 15:21:30 UTC by Faraz (the three version steps, the script; the observed paragraph): why; the change per function (the shared '@dayCover' reading; the cover's events and the Day cover line; the third reminder and its words; the digest's line, the baseline's d and its version 2); a day without a cover unchanged; what the first runs do; the order (revision ad first, applied; not from :50 to :05; the client's calendar file either side); the deploy script and what it checks (the three deployed versions' bytes, the columns read first, DEPLOY, --no-verify-jwt --use-api, the live checks); the proof (pg_net, the Vault secret, both dry runs' own answers) and the rollback, both ways; ASCII, no machine path", () => {
   const { s3, rec } = dcvRecord(), flat = rec.replace(/\s+/g, " ");
   assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.lastIndexOf("\n### ") === s3.indexOf("\n### " + DCV_TITLE), "the record follows the v8 record and is the last of section 3");
   // pin moved deliberately 12/4 evening (built again on top of Prompt 44): the status names the second branch (it read "...his go to
   // start it 12/4) - NOT deployed." before)
-  assert.ok(flat.includes("*Status: PREPARED 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to start it 12/4), and built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go) - NOT deployed. `calendar-sync` v8 -> v9, `daily-reminder` v12 -> v13 and `office-notifications` v8 -> v9 go out together with Faraz's `deploy-day-cover-functions-r2.sh` (the 12/4 kit without `-r2` is superseded: it stages the version without the swap); the paragraphs below are the plan as prepared.*") && !/Status: DEPLOYED/.test(flat) && !/\*\*Observed\*\*/.test(rec), "Status: PREPARED, NOT deployed - and no observed paragraph yet");
+  // pin moved deliberately 12/5 (the deploy's record step): PREPARED -> DEPLOYED, and the observed paragraph from the log; it read
+  // "*Status: PREPARED 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to start it 12/4), and
+  // built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go) - NOT deployed. `calendar-sync`
+  // v8 -> v9, `daily-reminder` v12 -> v13 and `office-notifications` v8 -> v9 go out together with Faraz's
+  // `deploy-day-cover-functions-r2.sh` (...); the paragraphs below are the plan as prepared.*" and required no DEPLOYED status and
+  // no observed paragraph
+  assert.ok(flat.includes("*Status: DEPLOYED 2026-12-05 15:21:30 UTC by Faraz (`deploy-day-cover-functions-r2.sh`, log `deploy-day-cover-functions-20261205T152037Z.log`, DEPLOYED AND VERIFIED): `calendar-sync` v8 -> v9, `office-notifications` v8 -> v9 and `daily-reminder` v12 -> v13.") && flat.includes("the paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-05 15:21:30 UTC by Faraz");
+  const iDcOb = flat.indexOf("**Observed** (deploy, 2026-12-05 - the logs, the PASTE THIS BACK block Faraz pasted back and Claude Code's own first try, read again by Claude Code).");
+  assert.ok(iDcOb > 0 && iDcOb < flat.indexOf("Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8)."), "the observed paragraph, before the rollback line");
+  const dcOb = flat.slice(iDcOb);
+  [
+    "Claude Code first tried the deploy on Faraz's go in chat (14:15:03Z, log `deploy-day-cover-functions-20261205T141503Z.log`): its `--dry-run` stopped at step 1 - `functions list` failed with nothing on its error stream (the log holds that stream; the script keeps the CLI's standard output, which it did not print); Claude Code then found no CLI token in that session's environment and no login file under its `~/.supabase`, and read no further. Nothing was read from the project or deployed by that try.",
+    "Faraz then ran the script on branch main at `c061691`: the dry run (`deploy-day-cover-functions-20261205T151901Z.log`, 15:19:01Z) - nothing deployed, the three live copies the deployed versions. The real run started 15:20:37Z.",
+    "Step 0: the three repo files the pinned hashes (`" + DAY_COVER_DEPLOYED_SHA256["calendar-sync"].slice(0, 12) + "...`, `" + DAY_COVER_DEPLOYED_SHA256["office-notifications"].slice(0, 12) + "...`, `" + DAY_COVER_DEPLOYED_SHA256["daily-reminder"].slice(0, 12) + "...`)",
+    "Step 1: the three ACTIVE, `verify_jwt` false - `calendar-sync` v8, `office-notifications` v8, `daily-reminder` v12 (updated 2026-10-27 03:30:11, 2026-11-28 17:54:16 and 2026-11-28 15:41:28 UTC: the versions of the records).",
+    "Step 3: the backups in the workdir's `backup-day-cover-functions-20261205T152037Z` folder, the deployed versions byte for byte (`" + RETRY_DEPLOYED_SHA256["calendar-sync"].slice(0, 12) + "...`, `" + OFFICE_BODY_DEPLOYED_SHA256.slice(0, 12) + "...`, `" + CLOSE_TEXT_DEPLOYED_SHA256.slice(0, 12) + "...`, CRLF-normalised).",
+    "Step 5: the clock 15:20 UTC, 15:21 after DEPLOY was typed (by Faraz). Step 6: each deploy answered `Deployed Functions.`",
+    "`calendar-sync` v9 (updated 15:21:25 UTC), `office-notifications` v9 (15:21:27 UTC), `daily-reminder` v13 (15:21:30 UTC), each re-downloaded copy the staged file.",
+    "Step 8: the unauthenticated GET of `calendar-sync` 200 with `BEGIN:VCALENDAR`, the unauthenticated POSTs to `office-notifications` and `daily-reminder` 401.",
+    "`functions list` through the Supabase API (the three as in step 7; `east-feed-refresh` v3 and `send-notification` v13 unchanged); the workdir's re-downloaded copies hashed - the repo files' bytes;",
+    "the group feed's Mon 12/7 - Tue 12/8 bar reads \"P Fierce - D Philip 7a-5p - B Philip\" (middle dots in the feed) with \"Backup: Philip (Fierce backs up 7a-5p)\" (the week's two swaps) and Thu 12/10 \"P Fierce - D Philip 7a-5p - B Khan\";",
+    "The sources' own headers still read `v9 on base v8 - prepared, NOT deployed` and `v13 on base v12 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
+    "Not observed yet: the two dry-run proofs above (Faraz's, the SQL editor), v13's first hourly run (16:00 UTC), the first reminder of a covered day (the evening of Sun 12/6), the first digest on v9 (Mon 12/7 11:00 UTC).",
+  ].forEach((s) => assert.ok(dcOb.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
   [
     "the app live as 2026.12.04a, the three columns `schedule_days.day_cover_id` / `day_cover_start` / `day_cover_end` applied the same day as revision ad",
     "each still reads a covered day as the primary's whole day",
@@ -6633,8 +6668,10 @@ check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "
     // pin moved deliberately 12/4 evening (revision ae applied - record step 82cb9de): it read "Until revision ae is applied the
     // database refuses a cover that is the backup, so no swap reaches the three."; moved again 12/5 (the calendar file on main): it
     // read "... stand: until these three are deployed, the calendars, the reminder and the digest read those days as plain primary
-    // and backup days (v8, v12 and v8 read no cover)."
-    "Revision ae was applied 2026-12-05 01:15:58Z and the week's two swaps (Mon 12/7, Tue 12/8) stand: until these three are deployed, the subscribed calendars, the reminder and the digest read those days as plain primary and backup days (v8, v12 and v8 read no cover; the app's calendar file reads them since 2026.12.04c).",
+    // and backup days (v8, v12 and v8 read no cover)."; moved again 12/5 (the deploy's record step): it read "... stand: until these three
+    // are deployed, the subscribed calendars, the reminder and the digest read those days as plain primary and backup days (v8, v12
+    // and v8 read no cover; the app's calendar file reads them since 2026.12.04c)."
+    "Revision ae was applied 2026-12-05 01:15:58Z and the week's two swaps (Mon 12/7, Tue 12/8) stand: since these three were deployed (2026-12-05 15:21 UTC) the subscribed calendars, the reminder and the digest read them as swaps, as the app's calendar file has since 2026.12.04c.",
     "on the eve of a swap day 2 and two, `-primary` and `-cover` - the cover is the backup, reminded once",
     "- `calendar-sync` (v8 -> v9). The cover's own feed gets an all-day event per run of days he covers with the same hours: \"Silvis Day cover 7a-5p\", UID `silvis-<start>-cover@silvis-call`",
     "its title names him: \"P Fierce - D Acton 7a-5p - B Philip\" (middle dots in the feed)",
@@ -6665,7 +6702,9 @@ check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "
     "The deploy: `deploy-day-cover-functions-r2.sh` in the private apply-scripts folder (machine paths keep it out of this repo), run from a clean `main` that carries this change",
     "reads the three cover columns once through the REST API with the public key (HTTP 200 - revision ad is there; 400 - stop)",
     "`calendar-sync` v8 `" + RETRY_DEPLOYED_SHA256["calendar-sync"].slice(0, 12) + "...`", "`daily-reminder` v12 `" + CLOSE_TEXT_DEPLOYED_SHA256.slice(0, 12) + "...`", "`office-notifications` v8 `" + OFFICE_BODY_DEPLOYED_SHA256.slice(0, 12) + "...`",
-    "(`test/edge-functions.test.js` pins the same bytes, `DAY_COVER_PREPARED_SHA256`)",
+    // pin moved deliberately 12/5 (the deploy's record step): it read "(`test/edge-functions.test.js` pins the same bytes,
+    // `DAY_COVER_PREPARED_SHA256`)"
+    "(`test/edge-functions.test.js` pins the same bytes, `DAY_COVER_DEPLOYED_SHA256` - `DAY_COVER_PREPARED_SHA256` until the deploy)",
     "asks for DEPLOY in capital letters at the terminal",
     "deploys the three one at a time - `calendar-sync`, `office-notifications`, `daily-reminder`, each `--no-verify-jwt --use-api`",
     "an unauthenticated GET of `calendar-sync` answers 200 with `BEGIN:VCALENDAR` and an unauthenticated POST to each of the other two answers 401",
@@ -6707,32 +6746,35 @@ acheck("P43 ship 2 (5): the proof's read-back patterns meet the REAL handlers' a
   const wq = onWorld({ days, baseline: JSON.parse(JSON.stringify(base)), pickDays: true }), rq = await onCall(wq, "{\"mode\": \"digest\"}");
   assert.ok(rq.status === 200 && !zLike(likes[1], rq.text) && wq.mails.length === 2, "a live digest never matches the dry run's pattern");
 });
-check("P43 ship 2 (5): edge-functions/README.md - the three slug rows name the prepared version beside the deployed ones (calendar-sync v8 deployed and v9; office-notifications v8 deployed and v9; daily-reminder v12 deployed and v13), each pointing at the record; section 5 shows what the three answer once deployed (the group feed's Day cover lines and the title's D part, the reminder's third entry and tag, the digest's line); section 7 has the rollback of the three and the order against a rollback of revision ad", () => {
+check("P43 ship 2 (5): edge-functions/README.md - the three slug rows name the versions deployed 2026-12-05 beside the earlier ones (calendar-sync v8 and v9; office-notifications v8 and v9; daily-reminder v12 and v13), each pointing at the record; section 5 shows what the three answer since their deploy (the group feed's Day cover lines and the title's D part, the reminder's third entry and tag, the digest's line); section 7 has the rollback of the three and the order against a rollback of revision ad", () => {
   const rowOf = (slug) => readme.split("\n").find((l) => l.startsWith("| `" + slug + "` |")) || "";
-  const ptr = "section 3's \"" + DCV_TITLE + "\") prepared 2026-12-04, waiting for its deploy";
-  assert.ok(rowOf("calendar-sync").includes("v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - " + ptr), "the calendar-sync row");
-  assert.ok(rowOf("office-notifications").includes("deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - " + ptr), "the office-notifications row");
-  assert.ok(rowOf("daily-reminder").includes("deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - " + ptr), "the daily-reminder row");
+  // pin moved deliberately 12/5 (the deploy's record step): each row read "... prepared 2026-12-04, waiting for its deploy"
+  const ptr = (hms) => "section 3's \"" + DCV_TITLE + "\") deployed 2026-12-05 " + hms + " UTC";
+  assert.ok(rowOf("calendar-sync").includes("v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - " + ptr("15:21:25")), "the calendar-sync row");
+  assert.ok(rowOf("office-notifications").includes("deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - " + ptr("15:21:27")), "the office-notifications row");
+  assert.ok(rowOf("daily-reminder").includes("deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - " + ptr("15:21:30")), "the daily-reminder row");
   ["send-notification", "east-feed-refresh"].forEach((s) => assert.ok(!/day cover/i.test(rowOf(s)), "the " + s + " row names no day cover (not in this ship)"));
   const s5 = readme.slice(readme.indexOf("## 5. Verification"), readme.indexOf("## 6."));
   const cal = s5.slice(s5.indexOf("### calendar-sync (unauthenticated GET)"), s5.indexOf("### office-notifications"));
-  assert.ok(cal.includes("# v9 (the day cover - section 3, \"" + DCV_TITLE + "\"; once deployed):") && !cal.includes("| Select-String \"Day cover\"") && cal.includes("| Select-String \"SUMMARY:P .* D \"") && cal.includes("Search the titles: a description line is folded at 75 bytes") && cal.includes("| Select-String \"SUMMARY:Silvis Day cover\""), "section 5, calendar-sync: the two v9 lines - the titles, never a search of the folded descriptions");
+  // pins moved deliberately 12/5 (the deploy's record step): the three samples' headings below read "...\"; once deployed):" before
+  assert.ok(cal.includes("# v9 (the day cover - section 3, \"" + DCV_TITLE + "\"; deployed 2026-12-05):") && !cal.includes("| Select-String \"Day cover\"") && cal.includes("| Select-String \"SUMMARY:P .* D \"") && cal.includes("Search the titles: a description line is folded at 75 bytes") && cal.includes("| Select-String \"SUMMARY:Silvis Day cover\""), "section 5, calendar-sync: the two v9 lines - the titles, never a search of the folded descriptions");
   const off = s5.slice(s5.indexOf("### office-notifications"), s5.indexOf("### send-notification"));
-  assert.ok(off.includes("#   v9 (the day cover - section 3, \"" + DCV_TITLE + "\"; once deployed): a") && off.includes("<li>Day cover: ...no day cover... &rarr; ...Acton 7a-5p (Fierce keeps 5p-7a)...</li>") && off.includes("the first v9 digest lists every cover that stands then"), "section 5, office-notifications: the digest's Day cover line");
+  assert.ok(off.includes("#   v9 (the day cover - section 3, \"" + DCV_TITLE + "\"; deployed 2026-12-05): a") && off.includes("<li>Day cover: ...no day cover... &rarr; ...Acton 7a-5p (Fierce keeps 5p-7a)...</li>") && off.includes("the first v9 digest lists every cover that stands then"), "section 5, office-notifications: the digest's Day cover line");
   const rem = s5.slice(s5.indexOf("### daily-reminder"));
-  assert.ok(rem.includes("#   v13 (the day cover - section 3, \"" + DCV_TITLE + "\"; once deployed): on") && rem.includes("{\"person_id\":\"s?\",\"role\":\"cover\",...} after the primary's and the backup's entries") && rem.includes("\"on_call\" counts the cover (3 with the day's backup, 2 with the backup slot open)") && rem.includes("\"silvis-reminder-<yyyymmdd>-cover\"") && rem.includes("on the eve of a day without a cover the answer is v12's, to the letter"), "section 5, daily-reminder: the third entry and tag");
+  assert.ok(rem.includes("#   v13 (the day cover - section 3, \"" + DCV_TITLE + "\"; deployed 2026-12-05): on") && rem.includes("{\"person_id\":\"s?\",\"role\":\"cover\",...} after the primary's and the backup's entries") && rem.includes("\"on_call\" counts the cover (3 with the day's backup, 2 with the backup slot open)") && rem.includes("\"silvis-reminder-<yyyymmdd>-cover\"") && rem.includes("on the eve of a day without a cover the answer is v12's, to the letter"), "section 5, daily-reminder: the third entry and tag");
   const s7 = readme.slice(readme.indexOf("## 7.")), s7f = s7.replace(/\s+/g, " ");
-  assert.ok(s7f.includes("The day cover in the calendars, the reminder and the digest (section 3, \"" + DCV_TITLE + "\"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - prepared, to be deployed together): `deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything") && s7.includes("backup-day-cover-functions-<UTC stamp>\\<slug>\\index.ts") && s7f.includes("The backups are the deployed `calendar-sync` v8, `daily-reminder` v12 and `office-notifications` v8"), "section 7: the rollback of the three");
+  // pin moved deliberately 12/5 (the deploy's record step): the first one read "... `office-notifications` v9 - prepared, to be
+  // deployed together): `deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything"
+  assert.ok(s7f.includes("The day cover in the calendars, the reminder and the digest (section 3, \"" + DCV_TITLE + "\"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - deployed together 2026-12-05 15:21 UTC by Faraz; this deploy's backups are the workdir's `backup-day-cover-functions-20261205T152037Z` folder, its log `deploy-day-cover-functions-20261205T152037Z.log`): `deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything") && s7.includes("backup-day-cover-functions-<UTC stamp>\\<slug>\\index.ts") && s7f.includes("The backups are the deployed `calendar-sync` v8, `daily-reminder` v12 and `office-notifications` v8"), "section 7: the rollback of the three");
   assert.ok(s7f.includes("a rollback of revision ad (the header of `sql/migrations/2026-12-03-day-cover.sql` - its three columns dropped) is done only AFTER these three are rolled back") && s7f.includes("without the columns every calendar request, every hourly reminder and every digest answers 502, and so do the app's publish notice and a rebaseline"), "section 7: these three go back BEFORE revision ad ever would");
   assert.ok(s7f.includes("a digest baseline v9 wrote carries `d` keys, which v8 does not read, and one v8 writes while it is back has none - after a later deploy of v9 the first digest lists the standing covers once more"), "section 7: the covers listed once more after a rollback and a later deploy");
 });
-// CLAUDE.md, the build guide and the rules doc say the second ship is BUILT, its calendar file on main (12/5, 2026.12.04c) and its
-// three functions not deployed - windowed around each mention, as the record steps' sweeps are, and turned round: no mention there
-// may carry a deployed / live / shipped marker (OUT below; the calendar file's state reads "on main since" / "live as"). The record
-// step after Faraz's deploy flips this check with the docs. (Moved deliberately 12/5: this comment read "... say the second ship
-// is BUILT and not live ... at this step no mention there may say it is deployed, live or shipped. The record step (after Faraz's
-// push and deploy) flips this check with the docs.")
-check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc (section 8 item 35, thirteen readings to confirm) name the second ship as built 12/4, built again that evening with the swap, its calendar file on main (2026.12.04c) and its three functions not deployed - the three versions, the swap, the shared reading, the script, Faraz's own step; the build guide states what the daily East refresh reads and what the Davenport app's copy holds; and no mention of the second ship's versions or its script in CLAUDE.md or the docs carries the sweep's deployed / live / shipped markers", () => {
+// CLAUDE.md, the build guide and the rules doc say the second ship is OUT - its calendar file on main since 12/5 (2026.12.04c), its
+// three functions deployed 2026-12-05 - windowed around each mention, as the record steps' sweeps are: no mention there may say
+// its functions are not deployed (NOT below). (Flipped deliberately 12/5, the deploy's record step, as this comment said it would
+// be: until then the docs said the functions were not deployed and the sweep refused a deployed / live / shipped marker - OUT;
+// before the main push this comment read "... say the second ship is BUILT and not live".)
+check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc (section 8 item 35, thirteen readings to confirm) name the second ship as built 12/4, built again that evening with the swap, its calendar file on main (2026.12.04c) and its three functions deployed 2026-12-05 - the three versions, the swap, the shared reading, the script, Faraz's own step; the build guide states what the daily East refresh reads and what the Davenport app's copy holds; and no mention of the second ship's versions or its script in CLAUDE.md or the docs says its functions are not deployed", () => {
   const flatOf = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
   const cm = flatOf("CLAUDE.md"), guide = flatOf("docs/SILVIS-BUILD-GUIDE.md"), rules = flatOf("docs/SILVIS-CALL-RULES.md");
   // pins moved deliberately 12/4 evening (built again on top of Prompt 44, with the swap): the status names both branches and the swap
@@ -6740,17 +6782,23 @@ check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc
   // and "item 34" before - Prompt 44 took item 34)
   assert.ok(cm.includes("On a swap day (Prompt 44 - the cover is also the backup) the calendars' Backup line says who backs up the day part, the cover is reminded once for both parts, and the digest's Day cover line names the swap."), "CLAUDE.md's swap sentence");
   // pins moved deliberately 12/5 (the second ship on main - 74f92d7, live as 2026.12.04c): they read "... (Faraz's go) - nothing
-  // of it on main or deployed." and "Faraz's own steps: the go for main (the calendar file - a new app version) and ..."
-  assert.ok(cm.includes("Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch `p43-ship2` (pushed 12/4 evening, CI green) and built again that evening on top of Prompt 44, with the swap, on branch `p43-ship2-swap` (Faraz's go); on main since 2026-12-05 04:51:29Z (`74f92d7`, Faraz's go; the build `9e0751d`, live as 2026.12.04c), the three functions not deployed.") && cm.includes("`calendar-sync` v9 (the cover's own \"Silvis Day cover 7a-5p\" events, the group title's D part, a \"Day cover: ...\" line in each description), `daily-reminder` v13 (the cover is reminded like a holder - his own hour, his own switches, his followers - and every reminder of a covered day says who has which hours) and `office-notifications` v9 (the digest's Day cover lines; the baseline keeps the cover and stays version 2)") && cm.includes("Faraz's own step: `deploy-day-cover-functions-r2.sh` for the three functions (the 12/4 kit without `-r2` is superseded), then its proof (`edge-functions/README.md` " + DCV_SEC + "3, \"" + DCV_TITLE + "\"; build guide " + DCV_SEC + "28.7). Readings to confirm: " + DCV_SEC + "8 item 35."), "CLAUDE.md's second-ship lines");
+  // of it on main or deployed." and "Faraz's own steps: the go for main (the calendar file - a new app version) and ..."; moved
+  // again 12/5 (the deploy's record step): they read "... live as 2026.12.04c), the three functions not deployed." and "Faraz's own
+  // step: `deploy-day-cover-functions-r2.sh` for the three functions (the 12/4 kit without `-r2` is superseded), then its proof (..."
+  assert.ok(cm.includes("Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch `p43-ship2` (pushed 12/4 evening, CI green) and built again that evening on top of Prompt 44, with the swap, on branch `p43-ship2-swap` (Faraz's go); on main since 2026-12-05 04:51:29Z (`74f92d7`, Faraz's go; the build `9e0751d`, live as 2026.12.04c), the three functions deployed 2026-12-05 15:21 UTC (Faraz's `deploy-day-cover-functions-r2.sh`).") && cm.includes("`calendar-sync` v9 (the cover's own \"Silvis Day cover 7a-5p\" events, the group title's D part, a \"Day cover: ...\" line in each description), `daily-reminder` v13 (the cover is reminded like a holder - his own hour, his own switches, his followers - and every reminder of a covered day says who has which hours) and `office-notifications` v9 (the digest's Day cover lines; the baseline keeps the cover and stays version 2)") && cm.includes("Faraz ran `deploy-day-cover-functions-r2.sh` on 2026-12-05 (DEPLOYED AND VERIFIED, 15:21 UTC; the 12/4 kit without `-r2` is superseded); his own step left: its proof (`edge-functions/README.md` " + DCV_SEC + "3, \"" + DCV_TITLE + "\"; build guide " + DCV_SEC + "28.7). Readings to confirm: " + DCV_SEC + "8 item 35."), "CLAUDE.md's second-ship lines");
   assert.ok(cm.includes("until then they read a covered day as the primary's whole day"), "CLAUDE.md still says what the calendars, the reminder and the digest read until then");
   const g7 = guide.slice(guide.indexOf("### 28.7 The second ship: the calendars, the reminder and the digest (12/4)"));
   // pin moved deliberately 12/5 (the calendar file on main - 74f92d7, live as 2026.12.04c): it read "... (his go). None of it is out
-  // yet: the calendar file goes out with a push to `main`, the three functions with Faraz's `deploy-day-cover-functions-r2.sh` - ..."
-  assert.ok(g7.length > 500 && g7.includes("*Status: built 2026-12-04 on branch `p43-ship2` (Faraz's go to start it that day), and built again that evening on top of Prompt 44 (section 29 - the swap) on branch `p43-ship2-swap` (his go). The calendar file is out: on `main` since 2026-12-05 04:51:29Z (`74f92d7`, his go; the build `9e0751d`, live as 2026.12.04c). The three functions go out with Faraz's `deploy-day-cover-functions-r2.sh` - `edge-functions/README.md` section 3, \"" + DCV_TITLE + "\", has the plan, the order, the proof and the rollback.*"), "the build guide's 28.7 and its status");
+  // yet: the calendar file goes out with a push to `main`, the three functions with Faraz's `deploy-day-cover-functions-r2.sh` - ...";
+  // moved again 12/5 (the deploy's record step): it read "... live as 2026.12.04c). The three functions go out with Faraz's
+  // `deploy-day-cover-functions-r2.sh` - `edge-functions/README.md` section 3, ..., has the plan, the order, the proof and the rollback.*"
+  assert.ok(g7.length > 500 && g7.includes("*Status: built 2026-12-04 on branch `p43-ship2` (Faraz's go to start it that day), and built again that evening on top of Prompt 44 (section 29 - the swap) on branch `p43-ship2-swap` (his go). The calendar file is out: on `main` since 2026-12-05 04:51:29Z (`74f92d7`, his go; the build `9e0751d`, live as 2026.12.04c), and the three functions since 2026-12-05 15:21 UTC (Faraz's `deploy-day-cover-functions-r2.sh`: `calendar-sync` v9, `office-notifications` v9, `daily-reminder` v13) - `edge-functions/README.md` section 3, \"" + DCV_TITLE + "\", has the plan, the order, the proof, the rollback and what was observed.*"), "the build guide's 28.7 and its status");
   // pin moved deliberately 12/4 evening (revision ae applied - record step 82cb9de): its last string read "Until revision ae is
   // applied the database refuses a swap, so none reaches them"; moved again 12/5 (the calendar file on main, 2026.12.04c): it read
   // "... stand: until these versions are deployed, the calendars, the reminder and the digest read those days as plain primary and backup days."
-  ["**One reading of a row, shared.**", "`@dayCover` (`dcOfRow`, `dcHours`, `dcKeeps`)", "**The calendars** (`helpers.buildICSEvents` and `calendar-sync`'s `@icsCore`, changed together", "\"Silvis Day cover 7a-5p\" (UID `silvis-<start>-cover@silvis-call`)", "**The reminder** (`daily-reminder`, the hourly mode).", "there is no separate switch", "so `send-notification` is not redeployed", "**The digest** (`office-notifications`).", "stays version 2", "A cover set again, the same, beside a new primary (the database clears a cover with its primary) has its line too, so the office reads who keeps the night.", "even one a publish notice sent before the deploy announced", "**A schedule without a cover is untouched** in all four", "a run that holds one is drawn anew (its group bar splits at the covered day, its descriptions gain the Day cover line)", "A follower of two of the day's three gets one reminder for each", "**Not changed, and why.**", "**Rolling back.**", "the database part is rolled back only after them - they name its columns", "**A swap day** (section 29 - the cover is also the day's backup, and the two trade places for the day part; built 12/4 evening on top of Prompt 44).", "(`dcIsSwap` is `dayCoverIsSwap`)", "\"Backup: Philip (Fierce backs up 7a-5p)\", the week rows' words; the group title names the backup of record.", "The reminder reminds two people: the primary, then the cover ONCE, as the cover", "\"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", `dayCoverSwapText`'s words", "Revision ae is applied (2026-12-05 01:15:58Z) and the week's two swaps (Mon 12/7, Tue 12/8) stand: until the three functions are deployed, the subscribed calendars, the reminder and the digest read those days as plain primary and backup days (the app's calendar file reads them since 2026.12.04c)."].forEach((s) => assert.ok(g7.includes(s), "28.7 says: " + s));
+  // moved again 12/5 (the deploy's record step): it read "... stand: until the three functions are deployed, the subscribed calendars,
+  // the reminder and the digest read those days as plain primary and backup days (the app's calendar file reads them since 2026.12.04c)."
+  ["**One reading of a row, shared.**", "`@dayCover` (`dcOfRow`, `dcHours`, `dcKeeps`)", "**The calendars** (`helpers.buildICSEvents` and `calendar-sync`'s `@icsCore`, changed together", "\"Silvis Day cover 7a-5p\" (UID `silvis-<start>-cover@silvis-call`)", "**The reminder** (`daily-reminder`, the hourly mode).", "there is no separate switch", "so `send-notification` is not redeployed", "**The digest** (`office-notifications`).", "stays version 2", "A cover set again, the same, beside a new primary (the database clears a cover with its primary) has its line too, so the office reads who keeps the night.", "even one a publish notice sent before the deploy announced", "**A schedule without a cover is untouched** in all four", "a run that holds one is drawn anew (its group bar splits at the covered day, its descriptions gain the Day cover line)", "A follower of two of the day's three gets one reminder for each", "**Not changed, and why.**", "**Rolling back.**", "the database part is rolled back only after them - they name its columns", "**A swap day** (section 29 - the cover is also the day's backup, and the two trade places for the day part; built 12/4 evening on top of Prompt 44).", "(`dcIsSwap` is `dayCoverIsSwap`)", "\"Backup: Philip (Fierce backs up 7a-5p)\", the week rows' words; the group title names the backup of record.", "The reminder reminds two people: the primary, then the cover ONCE, as the cover", "\"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", `dayCoverSwapText`'s words", "Revision ae is applied (2026-12-05 01:15:58Z) and the week's two swaps (Mon 12/7, Tue 12/8) stand: the calendars, the reminder and the digest read them as swaps - the app's calendar file since 2026.12.04c, the three functions since their deploy (2026-12-05)."].forEach((s) => assert.ok(g7.includes(s), "28.7 says: " + s));
   assert.ok(guide.includes("It READS `schedule_days` in one place: when a refresh meets a new or changed East vacation range it counts the published days the person holds inside it - primary and backup - for the warning in its audit row (and the day before the range when he holds a trailing-edge role there - the primary by default). A day he only COVERS is not in that count (the app's own warning lists it - `eastVacationConflicts`, 28.3)."), "28.5: what the daily East refresh reads, and what it does not count");
   assert.ok(g7.includes("The Davenport app's copy of the Silvis schedule holds the primary and the backup only (28.5): the day the East-code surgeon covers at Silvis is not in it, so Davenport's own generator and its \"My call\" card do not see him busy that day - its rule against a Davenport call over his Silvis primary day (`silvisBusy`, hard) does not stop one over his cover hours, since a day he only covers is neither a primary nor a backup day there. A change in the Davenport app, not here."), "28.7: what the Davenport app's copy holds");
   // what the East refresh statement rests on: its one schedule read and its held-day test, as the source has them
@@ -6766,16 +6814,23 @@ check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc
   ["(k) **A swap day in the calendars** (item 34 - the cover is also the backup):", "\"Backup: Philip (Fierce backs up 7a-5p)\" (the week rows' words)", "(l) **A swap day's reminders:** two people, not three - the primary, then the cover ONCE, as the cover:", "(subject \"... you are the Silvis DAY COVER and BACKUP\", one phone notice, his followers one each)", "(m) **A swap in the digest:** the Day cover line names it - \"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", the app's own words", "and a swap day as the primary's whole day and the backup's whole day (item 34 h)"].forEach((s) => assert.ok(item35.includes(s), "item 35 says: " + s));
   // pins moved deliberately 12/5 (the calendar file on main - 74f92d7, 2026.12.04c): they read "...; live with its push and
   // its deploy; readings taken, confirm.**" and "**Not live until** the calendar file goes out with a push to main and Faraz runs the
-  // functions' deploy script."; "on the tests' made-up week, not the live one" added (the 12/4 confirmation review)
-  ["built 12/4, built again 12/4 evening on top of item 34 (the swap); the calendar file on main since 12/4 evening (74f92d7, 2026.12.04c), the three functions with Faraz's deploy; readings taken, confirm.**", "**Live in part:** the calendar file since main 74f92d7 on 12/4 evening (2026.12.04c); the three functions once Faraz runs their deploy script.", "on the tests' made-up week, not the live one: \"Day cover: 12/7-12/9 Acton 7a-5p (Fierce keeps 5p-7a), 12/10 none\".", "(a) **The cover's calendar event is an all-day bar with the hours in its title,**", "(b) **The group calendar names the cover in the title**", "(c) **The primary's own event keeps its title**", "(d) **The backup reads the cover too,**", "(e) **The cover is reminded like a holder:**", "there is no separate switch for cover reminders", "(f) **The reminder's words**", "(g) **The digest**", "(h) **Two wordings reach the office:**", "(i) **In the timed form the primary's event stays 07:00 to 07:00**", "(j) **Left as they are:**"].forEach((s) => assert.ok(item35.includes(s), "item 35 says: " + s));
-  // no doc says the second ship's three functions are out (12/5: its calendar file is - main 74f92d7, 2026.12.04c; this comment, the
-  // check's title and the message below moved deliberately - they read "the second ship is out" / "and not live", "Faraz's two
-  // steps" and "says deployed, live or shipped" / "it is deployed or live"). OUT is unchanged: it catches "DEPLOYED", "deployed
-  // 2026-12...", "is / are / went live", "live since" and "shipped 12/5" to "shipped 12/19" - not every wording of a deploy - and
-  // refuses them near any mention, the calendar file's too.
+  // functions' deploy script."; "on the tests' made-up week, not the live one" added (the 12/4 confirmation review); moved again 12/5 (the
+  // deploy's record step): they read "... the three functions with Faraz's deploy; readings taken, confirm.**" and "**Live in part:** the
+  // calendar file since main 74f92d7 on 12/4 evening (2026.12.04c); the three functions once Faraz runs their deploy script."
+  ["built 12/4, built again 12/4 evening on top of item 34 (the swap); the calendar file on main since 12/4 evening (74f92d7, 2026.12.04c), the three functions deployed 12/5; readings taken, confirm.**", "**Live:** the calendar file since main 74f92d7 on 12/4 evening (2026.12.04c), the three functions since Faraz's deploy on 12/5 (calendar-sync v9, office-notifications v9, daily-reminder v13).", "on the tests' made-up week, not the live one: \"Day cover: 12/7-12/9 Acton 7a-5p (Fierce keeps 5p-7a), 12/10 none\".", "(a) **The cover's calendar event is an all-day bar with the hours in its title,**", "(b) **The group calendar names the cover in the title**", "(c) **The primary's own event keeps its title**", "(d) **The backup reads the cover too,**", "(e) **The cover is reminded like a holder:**", "there is no separate switch for cover reminders", "(f) **The reminder's words**", "(g) **The digest**", "(h) **Two wordings reach the office:**", "(i) **In the timed form the primary's event stays 07:00 to 07:00**", "(j) **Left as they are:**"].forEach((s) => assert.ok(item35.includes(s), "item 35 says: " + s));
+  // The sweep's history (each step moved deliberately): until the main push (12/5 04:51Z) it refused a deployed / live / shipped
+  // marker near any mention ("no doc says the second ship is out"). At the main push its comment, the check's title and its message
+  // said it guards the three FUNCTIONS (they read "the second ship is out" / "and not live", "Faraz's two steps" and "says deployed,
+  // live or shipped" / "it is deployed or live"), while its pattern, OUT, stayed as it was: "DEPLOYED", "deployed 2026-12...", "is /
+  // are / went live", "live since", "shipped 12/5" to "shipped 12/19". At the deploy's record step (12/5) it flipped, as the header
+  // said it would: NOT below refuses, near any mention of the ship, the wordings the docs used while the functions were not deployed
+  // and a few more. NOT is a narrow backstop - it reads only a window around each mention (160 characters before, 200 after) and a
+  // short list of wordings: on c061691's CLAUDE.md and docs it found 5 of the 15 passages the record step changed there. The record
+  // is carried by the explicit pins - the ones above and DCV_RECORD_DOC_PINS below, each sentence the record step changed in its new
+  // words: every one of the step's doc changes, reverted alone, fails this suite, NOT switched off or not (checked 12/5).
   const docs = ["CLAUDE.md"].concat(fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => "docs/" + f));
   const NAMES = /calendar-sync`? v9|daily-reminder`? v13|office-notifications`? v9|deploy-day-cover-functions|second ship/g;
-  const OUT = /\bdeployed 2026-12|DEPLOYED|is live|are live|went live|live since|shipped 12\/[5-9]|shipped 12\/1\d/;
+  const NOT = /waiting for its deploy|\bnot (?:yet )?deployed|still to be deployed|until Faraz's deploy|(?:waits?|awaits?) (?:for )?Faraz's deploy|with Faraz's deploy|once Faraz runs|until the three functions are deployed|until these (?:three|versions) are deployed|only once `?calendar-sync`? v9 is deployed|\*\*Live in part/i;
   const hits = [];
   let seen = 0;
   docs.forEach((rel) => {
@@ -6783,14 +6838,33 @@ check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc
     for (const m of t.matchAll(NAMES)) {
       seen++;
       const w = t.slice(Math.max(0, m.index - 160), m.index + 200);
-      if (OUT.test(w)) hits.push(rel + ": ..." + w.slice(0, 200) + "...");
+      if (NOT.test(w)) hits.push(rel + ": ..." + w.slice(0, 200) + "...");
     }
   });
   assert.ok(seen >= 8, "the sweep met the second ship's mentions (" + seen + ")");
-  assert.deepStrictEqual(hits, [], "no mention of the second ship in CLAUDE.md or the docs carries a deployed / live / shipped marker (OUT) - its three functions are not deployed");
+  assert.deepStrictEqual(hits, [], "no mention of the second ship in CLAUDE.md or the docs says its three functions are not deployed (NOT) - they were deployed 2026-12-05");
+  // the record step's doc sentences, each in its new words (12/5)
+  const onb = flatOf("docs/ONBOARDING.md");
+  const DCV_RECORD_DOC_PINS = [
+    [cm, "until then they read a covered day as the primary's whole day; the calendar file reads it since 2026.12.04c, the other three since 2026-12-05)."],
+    [cm, "Revision ae is applied and the week's two swaps (12/7, 12/8) stand: the subscribed calendars, the reminder and the digest read them as swaps since the three functions' deploy (2026-12-05), the app's calendar file since 2026.12.04c."],
+    [onb, "The calendar file shows the cover since 2026.12.04c (12/4 evening), and the subscribed calendars, the morning reminder and the weekly office digest since 12/5."],
+    [guide, "compares them; the live feed is v9 since 2026-12-05, so it matches on a run that holds a covered day too)"],
+    [guide, "where it stands: the calendar file reads the cover since its push (12/4 evening, 2026.12.04c), the subscribed calendars, the reminder and the digest since Faraz's deploy (2026-12-05 15:21 UTC) - the sentence above is the state before them."],
+    [guide, "does since 12/4 evening (2026.12.04c), the other three since Faraz's deploy (2026-12-05)."],
+    [rules, "(the calendar file reads it since 12/4 evening - 2026.12.04c, item 35; the other three since 12/5). **confirm** (k)"],
+    [rules, "(h) **The second ship of 12/3 (now out - item 35):**"],
+    [rules, "**The second ship (item 35):** the calendar file names the cover since 2026.12.04c (12/4 evening), the subscribed feeds, the morning reminder and the weekly office digest since 2026-12-05 (Faraz's deploy)."],
+    [rules, "name the swap); the calendar file reads it since 12/4 evening (2026.12.04c), the other three since 12/5. **confirm** (i)"],
+  ];
+  DCV_RECORD_DOC_PINS.forEach(([doc, s]) => assert.ok(doc.includes(s), "the record step's sentence: " + s.slice(0, 100)));
+  assert.ok(!onb.includes("**Not yet:** the subscribed calendars") && !rules.includes("(h) **Not yet - the second ship of 12/3:**") && !rules.includes("**Not yet - a second ship:**"), "no 'Not yet' left for the second ship");
 });
 
-/* ---- a schedule without a cover, against the DEPLOYED versions ----
+/* ---- a schedule without a cover, against the versions deployed until 2026-12-05 ----
+   (Moved deliberately 12/5, the deploy's record step: this heading and the check's title read "... the DEPLOYED versions" -
+   calendar-sync v8, daily-reminder v12 and office-notifications v8 were the deployed versions until calendar-sync v9,
+   office-notifications v9 and daily-reminder v13 were deployed 2026-12-05; the hashes stay the record of their output.)
    Every hash below was captured on 2026-12-04 by this very check - the same worlds, the same fakes, the same clocks - run on
    the DEPLOYED sources (calendar-sync v8, daily-reminder v12, office-notifications v8: main bfbba01's files):
      P43_CAPTURE=<a folder holding them as <slug>/index.ts> node test/edge-functions.test.js
@@ -6835,7 +6909,7 @@ const DCV_UNCHANGED = {
     "?surgeon=ZZZ": "71833b03af0ac0d7",
   },
 };
-acheck("P43 ship 2 (6) a schedule WITHOUT a cover is answered, mailed, pushed, logged, stored and served byte for byte as the DEPLOYED versions do it (calendar-sync v8, daily-reminder v12, office-notifications v8 - each hash captured from those sources by this same check, P43_CAPTURE): the hourly reminder live and dry, at its hour and at another, with phones and without, behind an outside primary, without a backup, on an open day and with no row; the digest with a change live and dry, on a quiet week live and dry, the rebaseline, a first run live and dry, a publish, and a week with an outside primary, an open slot and a vacation; the calendar for the group, three surgeons, the timed form and an unknown code", async () => {
+acheck("P43 ship 2 (6) a schedule WITHOUT a cover is answered, mailed, pushed, logged, stored and served byte for byte as the versions deployed until 2026-12-05 do it (calendar-sync v8, daily-reminder v12, office-notifications v8 - each hash captured from those sources by this same check, P43_CAPTURE): the hourly reminder live and dry, at its hour and at another, with phones and without, behind an outside primary, without a backup, on an open day and with no row; the digest with a change live and dry, on a quiet week live and dry, the rebaseline, a first run live and dry, a publish, and a week with an outside primary, an open slot and a vacation; the calendar for the group, three surgeons, the timed form and an unknown code", async () => {
   const crypto = require("crypto");
   const h16 = (x) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
   const CAP = process.env.P43_CAPTURE || "";

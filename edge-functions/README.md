@@ -7,10 +7,10 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 
 | slug | source | caller | can it send mail? |
 |---|---|---|---|
-| `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role); v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") prepared 2026-12-04, waiting for its deploy | never |
-| `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") prepared 2026-12-04, waiting for its deploy | yes - `publish`, live `digest`, `test` |
+| `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role); v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:25 UTC | never |
+| `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:27 UTC | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
-| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") prepared 2026-12-04, waiting for its deploy |
+| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC |
 | `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |
 
 These are deployed BY HAND with the Supabase CLI. A `git push` never deploys a
@@ -1250,11 +1250,12 @@ section 5's lines keep their `Invoke-RestMethod` bodies either way; nothing else
 
 ### 2026-12-04 - the day cover in the calendars, the reminder and the digest (calendar-sync v9, daily-reminder v13, office-notifications v9; Prompt 43, the second ship)
 
-*Status: PREPARED 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to start it 12/4), and
-built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go) - NOT deployed. `calendar-sync`
-v8 -> v9, `daily-reminder` v12 -> v13 and `office-notifications` v8 -> v9 go out together with Faraz's
-`deploy-day-cover-functions-r2.sh` (the 12/4 kit without `-r2` is superseded: it stages the version without the swap); the
-paragraphs below are the plan as prepared.*
+*Status: DEPLOYED 2026-12-05 15:21:30 UTC by Faraz (`deploy-day-cover-functions-r2.sh`, log
+`deploy-day-cover-functions-20261205T152037Z.log`, DEPLOYED AND VERIFIED): `calendar-sync` v8 -> v9, `office-notifications` v8 -> v9
+and `daily-reminder` v12 -> v13. Prepared 2026-12-04 by Claude Code on branch `p43-ship2` (Faraz 12/3, Prompt 43 part D; his go to
+start it 12/4) and built again that evening on top of Prompt 44 - the swap - on branch `p43-ship2-swap` (his go), merged as main
+`74f92d7` (the calendar file live as 2026.12.04c, build `9e0751d`; the 12/4 kit without `-r2` is superseded: it stages the version
+without the swap); the paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*
 
 Why: since 2026-12-04 a day may carry a day cover - one of the roster's surgeons takes the day part of the primary's shift and the
 primary keeps the rest (Prompt 43; the app live as 2026.12.04a, the three columns `schedule_days.day_cover_id` / `day_cover_start`
@@ -1317,8 +1318,8 @@ of backup prints that line too, beside its Backup line - but once v9 is deployed
 reported again (the notice prints the cover and the backup without the swap's words, rules doc item 34 (j), and its baseline
 holds the swap; a notice sent before the deploy writes v8's baseline, so the first v9 digest lists the swap once more); the baseline needs nothing new (a swap is a cover whose id is the day's
 `b`). Revision ae was applied 2026-12-05 01:15:58Z and the week's two swaps (Mon 12/7, Tue 12/8)
-stand: until these three are deployed, the subscribed calendars, the reminder and the digest read those days as plain primary
-and backup days (v8, v12 and v8 read no cover; the app's calendar file reads them since 2026.12.04c). The swap
+stand: since these three were deployed (2026-12-05 15:21 UTC) the subscribed calendars, the reminder and the digest read them as
+swaps, as the app's calendar file has since 2026.12.04c. The swap
 changes nothing on a covered day that is no swap: `test/edge-functions.test.js`'s check "P43 swap (6)" holds a covered week that
 is no swap, on 16 schedules, to hashes of what the version reviewed on 12/4 (`c44df28`, before the swap) gives - every answer,
 e-mail, phone notice, log line, baseline and calendar (`P43S_CAPTURE=<a folder with its three files>` captures them again).
@@ -1357,7 +1358,7 @@ stop), downloads the three live functions into a fresh backup folder and stops u
 (CRLF-normalised: `calendar-sync` v8 `c11c4ff3d8eb...`, "2026-10-26 - the PGRST303 retry" above; `daily-reminder` v12
 `44039dc61c49...`, "2026-11-27 - the close summary as text"; `office-notifications` v8 `91a209cd55f5...`, "2026-11-28 - the body
 fails closed" - anything else was deployed outside these records: stop), and stages the three new files against the hashes it
-pins (`test/edge-functions.test.js` pins the same bytes, `DAY_COVER_PREPARED_SHA256`); nothing is deployed. The real run reads the
+pins (`test/edge-functions.test.js` pins the same bytes, `DAY_COVER_DEPLOYED_SHA256` - `DAY_COVER_PREPARED_SHA256` until the deploy); nothing is deployed. The real run reads the
 clock, asks for DEPLOY in capital letters at the terminal, reads the clock again, deploys the three one at a time - `calendar-sync`,
 `office-notifications`, `daily-reminder`, each `--no-verify-jwt --use-api` - reads `functions list` again (each one version up,
 `verify_jwt` still false), downloads each again and compares it with the staged file, and checks that an unauthenticated GET of
@@ -1402,6 +1403,31 @@ prints the group feed's title of every run that names a cover ("P Fierce - D Act
 each middle dot as two odd characters) once a cover stands in its window, and nothing before. It searches the titles, not the
 descriptions: the feed folds a long line at 75 bytes, so a search for "Day cover" can print half a line or miss it.
 `...calendar-sync?surgeon=<the cover's code>` then holds his `SUMMARY:Silvis Day cover <hours>` event.
+
+**Observed** (deploy, 2026-12-05 - the logs, the PASTE THIS BACK block Faraz pasted back and Claude Code's own first try, read again by Claude Code).
+Claude Code first tried the deploy on Faraz's go in chat (14:15:03Z, log `deploy-day-cover-functions-20261205T141503Z.log`): its
+`--dry-run` stopped at step 1 - `functions list` failed with nothing on its error stream (the log holds that stream; the script
+keeps the CLI's standard output, which it did not print); Claude Code then found no CLI token in that session's environment and no login file under its `~/.supabase`, and read no further. Nothing
+was read from the project or deployed by that try. Faraz then ran the script on branch main at `c061691`: the dry run (`deploy-day-cover-functions-20261205T151901Z.log`, 15:19:01Z) - nothing
+deployed, the three live copies the deployed versions. The real run started 15:20:37Z. Step 0: the three repo files the pinned
+hashes (`ddca8fb4fc9c...`, `186bcd29e359...`, `125cbd9be65c...`), the CLI 2.120.0, the workdir linked to `bzhsroegtagqhutbnsrp`.
+Step 1: the three ACTIVE, `verify_jwt` false - `calendar-sync` v8, `office-notifications` v8, `daily-reminder` v12 (updated
+2026-10-27 03:30:11, 2026-11-28 17:54:16 and 2026-11-28 15:41:28 UTC: the versions of the records). Step 2: the cover columns'
+read 200. Step 3: the backups in the workdir's `backup-day-cover-functions-20261205T152037Z` folder, the deployed versions byte
+for byte (`c11c4ff3d8eb...`, `91a209cd55f5...`, `44039dc61c49...`, CRLF-normalised). Step 4: the three staged, the pinned hashes.
+Step 5: the clock 15:20 UTC, 15:21 after DEPLOY was typed (by Faraz). Step 6: each deploy answered `Deployed Functions.` Step 7:
+ACTIVE, one version up, `verify_jwt` false - `calendar-sync` v9 (updated 15:21:25 UTC), `office-notifications` v9 (15:21:27 UTC),
+`daily-reminder` v13 (15:21:30 UTC), each re-downloaded copy the staged file. Step 8: the unauthenticated GET of `calendar-sync`
+200 with `BEGIN:VCALENDAR`, the unauthenticated POSTs to `office-notifications` and `daily-reminder` 401. Read again by Claude
+Code afterwards: `functions list` through the Supabase API (the three as in step 7; `east-feed-refresh` v3 and `send-notification`
+v13 unchanged); the workdir's re-downloaded copies hashed - the repo files' bytes; and the public feeds, no key - the group
+feed's Mon 12/7 - Tue 12/8 bar reads "P Fierce - D Philip 7a-5p - B Philip" (middle dots in the feed) with "Backup: Philip (Fierce backs up 7a-5p)" (the
+week's two swaps) and Thu 12/10 "P Fierce - D Philip 7a-5p - B Khan"; `?surgeon=AFP` holds his "Silvis Day cover 7a-5p" events
+(`silvis-2026-12-07-cover`, `silvis-2026-12-10-cover`). The sources' own headers still read `v9 on base v8 - prepared, NOT
+deployed` and `v13 on base v12 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo copies
+stay byte-identical to the deployed v9, v9 and v13 until the next source change. Not observed yet: the two dry-run proofs above
+(Faraz's, the SQL editor), v13's first hourly run (16:00 UTC), the first reminder of a covered day (the evening of Sun 12/6), the
+first digest on v9 (Mon 12/7 11:00 UTC).
 
 Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8). With them back the subscribed calendars,
 the reminder and the digest read a covered day as the primary's whole day again, as before this ship (the app's calendar file
@@ -1583,7 +1609,7 @@ curl.exe -s "$URL/calendar-sync?surgeon=FAK&east=1" | Select-String "X-WR-CALNAM
 curl.exe -s "$URL/calendar-sync?surgeon=NF&east=1"  | Select-Object -First 8    # exactly like ?surgeon=NF (her East feature derives weeks, no busy-day role: the flag is ignored)
 curl.exe -s "$URL/calendar-sync?east=1"             | Select-Object -First 8    # exactly like the group feed (east=1 needs a single surgeon)
 curl.exe -s -i "$URL/calendar-sync?surgeon=ZZZ&east=1" | Select-Object -First 3 # 404 as without the flag
-# v9 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; once deployed):
+# v9 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; deployed 2026-12-05):
 curl.exe -s "$URL/calendar-sync"                  | Select-String "SUMMARY:P .* D " | Select-Object -First 3 # SUMMARY:P Fierce . D Acton 7a-5p . B Philip (middle dots) - the pair's run names its cover once a cover stands in the window; nothing while none does (v8 never writes a D part). Search the titles: a description line is folded at 75 bytes, so "Day cover" can print half a line or nothing
 curl.exe -s "$URL/calendar-sync?surgeon=BDA"      | Select-String "SUMMARY:Silvis Day cover"              # the cover's own run(s), e.g. SUMMARY:Silvis Day cover 7a-5p (use the cover's code)
 ```
@@ -1627,7 +1653,7 @@ Invoke-RestMethod -Method Post -Uri "$URL/office-notifications" -Headers @{ "x-c
 #   read - the mail then carries one "could not be read" line); on a quiet week the dryRun adds "sample_east_section" (the
 #   rendered mail body with the section + the combined-feed footer link calendar-sync?surgeon=FAK&east=1) so it can be proven
 #   without a diff. The send trigger is unchanged: a live digest still goes out only when the schedule / vacation diff is non-empty.
-#   v9 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; once deployed): a
+#   v9 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; deployed 2026-12-05): a
 #   cover set, changed or removed since the last notice counts in "total_day_changes" and is a line of its own in the sample,
 #   between the day's Primary and Backup lines - <li>Day cover: ...no day cover... &rarr; ...Acton 7a-5p (Fierce keeps 5p-7a)...</li>;
 #   the first v9 digest lists every cover that stands then (the baseline v8 wrote does not know them); a SWAP (the cover is
@@ -1733,7 +1759,7 @@ Invoke-RestMethod -Method Post -Uri "$URL/daily-reminder" -Headers @{ "x-cron-se
 #               "followers":[{"follower":"<id8>","via":["s?"],"role":"backup","status":...}],"tags":["silvis-reminder-<yyyymmdd>-primary","silvis-reminder-<yyyymmdd>-backup"]}
 #   ("error":"push not configured" without the VAPID secrets; a live run's "push" is send-notification's shape - sent, failed, removed,
 #   skipped_no_device, skipped_pref_off, devices, error - plus the role on each results / followers entry and the tags)
-#   v13 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; once deployed): on
+#   v13 (the day cover - section 3, "2026-12-04 - the day cover in the calendars, the reminder and the digest"; deployed 2026-12-05): on
 #   the eve of a COVERED day "on_call" counts the cover (3 with the day's backup, 2 with the backup slot open) - "results" gains
 #   {"person_id":"s?","role":"cover",...} after the primary's and the backup's entries, a follower of the cover reads
 #   {"role":"cover"} and a sample like "Reminder: Dr. <Name> is the day cover at
@@ -1926,7 +1952,8 @@ Since 2026-11-28 17:54:16 UTC the live `office-notifications` is v8 (section 3's
 (`deploy-office-body-20261128T175401Z.log`) holds its two rollback lines.
 
 The day cover in the calendars, the reminder and the digest (section 3, "2026-12-04 - the day cover in the calendars, the reminder
-and the digest"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - prepared, to be deployed together):
+and the digest"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - deployed together 2026-12-05 15:21 UTC by Faraz; this deploy's
+backups are the workdir's `backup-day-cover-functions-20261205T152037Z` folder, its log `deploy-day-cover-functions-20261205T152037Z.log`):
 `deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything, into
 `$env:USERPROFILE\projects\supa-silvis\backup-day-cover-functions-<UTC stamp>\<slug>\index.ts`, and prints the rollback lines of each
 function it deployed - copy that backup over the workdir's `supabase\functions\<slug>\index.ts`, then that function's deploy line
