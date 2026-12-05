@@ -190,7 +190,7 @@ jobs:
         run: node test/totals.test.js
 
       # Prompt 31 Part B: call-totals.js, the Davenport app's call-totals counter
-      # ported verbatim (commit eff3b81) - the bodies pinned by sha256, the
+      # ported verbatim (commit 686ffe9; first eff3b81) - the bodies pinned by sha256, the
       # copied fixture's exact card, invariants, periods, purity, time zones.
       # Pure - no network. The clone parity leg needs a davenport-ref clone
       # beside the repo; a runner has none, so it prints SKIPPED (CT_REQUIRE_CLONE

@@ -121,7 +121,8 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
 - Edit **only** `index-source.html` (one `<script type="text/babel">` JSX block) and the plain-JS modules
   (`config.js`, `rules.js`, `generator.js`, `east-feed.js`, `helpers.js`, `importer.js`, `app-styles.js`, the push worker
   `sw.js`, and `call-totals.js` - its verbatim block is the Davenport app's call-totals counter, ported from Davenport commit
-  eff3b81; never edit that block here - change Davenport first, re-port, and run `CT_REQUIRE_CLONE=1 node
+  686ffe9 (re-ported 2026-12-05: Davenport days by shift, as its Stats > Billing counts them; the first port was eff3b81,
+  by date); never edit that block here - change Davenport first, re-port, and run `CT_REQUIRE_CLONE=1 node
   test/call-totals.test.js` beside the davenport-ref clone; guide §24).
 - **NEVER hand-edit `index.html` or `APP_VERSION`** — CI transpiles and bumps on a push to `main` that touches a runtime
   input (build.yml's paths filter; a test/docs-only push runs only test.yml), commits back with `[skip ci]`, Pages redeploys.

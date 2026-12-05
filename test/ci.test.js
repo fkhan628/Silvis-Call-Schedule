@@ -149,7 +149,7 @@ const RUNTIME_FILTER = [
   // folder) - a worker-only push must run the gate and bump APP_VERSION.
   "sw.js",
   // pin moved deliberately 10/13: Prompt 31 Part B adds the loader list's last module, call-totals.js (the Davenport
-  // call-totals counter ported verbatim from its commit eff3b81) - a module-only push must deploy like any loader file.
+  // call-totals counter ported verbatim from its commit eff3b81, re-ported from 686ffe9 on 12/05) - a module-only push must deploy like any loader file.
   "call-totals.js",
   // The CI-owned outputs Pages serves (merge review 10/2): build.yml writes them, but a hand-committed copy pushed to
   // main (with tests, say) must run the gate and be rebuilt over instead of going live unbuilt.

@@ -3,28 +3,28 @@
 //   CT_REQUIRE_CLONE=1 node test/call-totals.test.js   (the clone parity leg T9 MUST run; Faraz's pre-push run and the
 //                                                       implementer's gate set it - a missing clone then fails)
 //
-// call-totals.js carries the Davenport app's call-totals counter PORTED VERBATIM from its commit eff3b81
-// (weekBillingCredits, callTotalPeriods, callTotalsFor and the NIGHT_KEYS line), so the "My call - Silvis + Davenport"
+// call-totals.js carries the Davenport app's call-totals counter PORTED VERBATIM from its commit 686ffe9
+// (weekBillingUnits, weekBillingDetail, callTotalPeriods, callTotalsFor, handoffOn, weekHolders and the NIGHT_KEYS line), so the "My call - Silvis + Davenport"
 // card shows the same numbers as the Davenport app's own card for the same period (Prompt 31 item 11). There is ONE
 // counting definition: this suite pins the port byte for byte and never restates a counting rule of its own.
 //   T1 load: helpers.js + east-feed.js + call-totals.js load in ONE vm context (the browser's global scope); call-totals.js
 //      declares no name another page module or index-source.html's module scope declares (fmt / parse / addD above all)
 //      and loads LAST in the ?v= loader list; Node require() gets the export guard's names
-//   T2 verbatim: each body and the NIGHT_KEYS line hash to the digests of the eff3b81 blobs (LF text); the verbatim block
-//      holds nothing else; each name is defined once; the header names eff3b81; the file is ASCII; Silvis's fmt / parse /
-//      addD (which the port reuses) still hash to Davenport's helpers.js:4-6 at eff3b81
-//   T3 the Davenport session's fixture (copied byte for byte from eff3b81): callTotalsFor(input) = its `expected`
+//   T2 verbatim: each body and the NIGHT_KEYS line hash to the digests of the 686ffe9 blobs (LF text); the verbatim block
+//      holds nothing else; each name is defined once; the header names 686ffe9; the file is ASCII; Silvis's fmt / parse /
+//      addD (which the port reuses) still hash to Davenport's helpers.js:4-6 at 686ffe9
+//   T3 the Davenport session's fixture (copied byte for byte from 686ffe9): callTotalsFor(input) = its `expected`
 //   T4 invariants on every period and month (sums, weights, months add up to the year and to YTD)
 //   T5 the periods (rolling 12 months, YTD, month, leap day, year turn); a bad date -> null
 //   T6 fail loud: unknown / empty code and impossible dates refuse; codes case-insensitive; malformed rows ignored
 //   T7 purity and one definition: no clock, DOM, storage, fetch or draft state; callTotalsFor delegates every Davenport
-//      rule to weekBillingCredits; the file never reads Setup's shift weights or the Central "today"
+//      rule to weekBillingUnits; the file never reads Setup's shift weights or the Central "today"
 //   T8 T3 again in child processes under TZ=America/Chicago and TZ=Asia/Tokyo (the offsets proven)
-//   T9 clone parity, against the PINNED commit (git -C <clone> show eff3b81:<path> - LF blobs, never the CRLF working
+//   T9 clone parity, against the PINNED commit (git -C <clone> show 686ffe9:<path> - LF blobs, never the CRLF working
 //      tree): the clone's bodies, NIGHT_KEYS line, fmt / parse / addD and fixture equal ours; a second vm loads
-//      Davenport's OWN helpers.js + config.js at eff3b81 and both vms run the fixture, Davenport's two live-week
+//      Davenport's OWN helpers.js + config.js at 686ffe9 and both vms run the fixture, Davenport's two live-week
 //      fixtures (read from the clone, never copied here) and 300 seeded synthetic inputs - outputs compared as canonical
-//      JSON. The clone's HEAD is also compared: a counter changed after eff3b81 means a re-port (a failure under
+//      JSON. The clone's HEAD is also compared: a counter changed after 686ffe9 means a re-port (a failure under
 //      CT_REQUIRE_CLONE=1, a printed NOTE otherwise - so a later Davenport commit never turns this repo's gate red by
 //      itself). No clone (CI): "clone parity: SKIPPED", unless CT_REQUIRE_CLONE=1.
 //   T10 the Silvis adapter (B2), on test/fixtures/call-totals-silvis-shapes-2026-10-14.json (the copied fixture re-shaped
@@ -71,19 +71,22 @@ function check(name, fn) {
 }
 
 // ---- the port's identity (design section 1.1; every digest is over the LF blob text, `function` line .. closing `}`) ----
-const PORT_COMMIT = "eff3b81";
+const PORT_COMMIT = "686ffe9";
 const MODULE = "call-totals.js";
 const BODY_DIGESTS = {
-  weekBillingCredits: "af538ff9cd50f38fcb6299b9124a76222fbb58da7f54066cd10a3c51e7864236",
+  weekBillingUnits: "c77409568c0f816bf0e8c37c514bc2b36ba1561143d5e493f99485301b0e5da9",
+  weekBillingDetail: "aded8fa7f41ef1103e8b997cdc1cd66e4796cca03d2a82943963f3576e454d22",
   callTotalPeriods: "e1180e7dabdede899ff62715f2a22e9760af8d8a9856ebc582dd39156981aa12",
-  callTotalsFor: "e6ba81571f2a92354d342e6bd555840098a96bcc5e79970be5d2db73e4499ded",
+  callTotalsFor: "67a58ddba2d28bc09c63ce7bd5cb0ae8b0856dd8a114497d7c712c49f5cc5a44",
+  handoffOn: "e689062300e9934bea3487f3a6c3d92da50fc248baec60c073a50deeed8344a7",
+  weekHolders: "778c52c5895e1547d964d88fff565a4e3310957970cadc0ea7856e7f1a97968c",
 };
 const NIGHT_KEYS_LINE = 'const NIGHT_KEYS = ["mon","tue","wed","thu"];';
 const NIGHT_KEYS_DIGEST = "156eaac5a4d6142f1e86df0113c54df12d83e4164813f88f5918b242fd922fe5";
 // Silvis helpers.js `const fmt = ...`, `const parse = ...`, `const addD = ...` joined by "\n" = Davenport helpers.js:4-6.
 const DATE_HELPERS_DIGEST = "50daa13b214f5b5685116c76bc9a499e94630ae7612e1eceae0eec418353bf2e";
 const FIXTURE = "test/fixtures/call-totals-card-synthetic-2026-10-14.json";
-const FIXTURE_DIGEST = "7de9f873820a067847a936ce2de194bc09e90dcecdf7147e756a47ce841063ac";
+const FIXTURE_DIGEST = "42b80b275912e3afcd49a79d40953c3f49ff8ed39fc5c37cc54ae8b41a9e7a18";
 const VERBATIM_OPEN = "// ---- verbatim (" + PORT_COMMIT + ") ----";
 const VERBATIM_CLOSE = "// ---- end verbatim ----";
 
@@ -138,8 +141,8 @@ for (const f of ["helpers.js", "east-feed.js", MODULE]) {
   catch (e) { loadErrors.push(f + ": " + String(e && e.message || e).split("\n")[0]); }
 }
 const S = (() => {
-  try { return vm.runInContext('({ ctf: typeof callTotalsFor === "function" ? callTotalsFor : null, ctp: typeof callTotalPeriods === "function" ? callTotalPeriods : null, wbc: typeof weekBillingCredits === "function" ? weekBillingCredits : null, nk: typeof NIGHT_KEYS !== "undefined" ? NIGHT_KEYS : null })', SBOX); }
-  catch (e) { return { ctf: null, ctp: null, wbc: null, nk: null }; }
+  try { return vm.runInContext('({ ctf: typeof callTotalsFor === "function" ? callTotalsFor : null, ctp: typeof callTotalPeriods === "function" ? callTotalPeriods : null, wbu: typeof weekBillingUnits === "function" ? weekBillingUnits : null, nk: typeof NIGHT_KEYS !== "undefined" ? NIGHT_KEYS : null })', SBOX); }
+  catch (e) { return { ctf: null, ctp: null, wbu: null, nk: null }; }
 })();
 const NONE = "callTotalsFor is not defined (call-totals.js missing or not loaded)";
 const ct = (input) => { if (!S.ctf) return null; try { return copy(S.ctf(copy(input))); } catch (e) { return { threw: String(e && e.message || e).slice(0, 200) }; } };
@@ -149,10 +152,10 @@ const KINDS = ["dc", "nights", "wknd", "hol", "dcB", "nightsB", "wkndB", "holB",
 
 // ======================================================================================================================
 console.log("[T1] load: one global scope, no collision, loaded last");
-check("T1 helpers.js, east-feed.js and call-totals.js load together in ONE context (the page's global scope) without error, and call-totals.js exposes callTotalsFor / callTotalPeriods / weekBillingCredits / NIGHT_KEYS", () => {
+check("T1 helpers.js, east-feed.js and call-totals.js load together in ONE context (the page's global scope) without error, and call-totals.js exposes callTotalsFor / callTotalPeriods / weekBillingUnits / NIGHT_KEYS", () => {
   assert.ok(fs.existsSync(path.join(ROOT, MODULE)), MODULE + " does not exist");
   assert.deepStrictEqual(loadErrors, []);
-  assert.ok(S.ctf && S.ctp && S.wbc, NONE);
+  assert.ok(S.ctf && S.ctp && S.wbu, NONE);
   assert.strictEqual(canon(copy(S.nk)), canon(["mon", "tue", "wed", "thu"]));
 });
 check("T1 call-totals.js declares no top-level name that another page script declares (config.js, helpers.js, rules.js, east-feed.js, generator.js, importer.js, app-styles.js, index-source.html's module scope, the vendored React / ReactDOM / supabase globals) - a second `const fmt` is a SyntaxError and the module would never load", () => {
@@ -186,21 +189,21 @@ check("T1 call-totals.js is the LAST entry of index-source.html's ?v= loader lis
 });
 check("T1 Node: require('call-totals.js') returns the export guard's names (functions whose fmt is helpers.js's only inside one vm context - see the header)", () => {
   const M = require(path.join(ROOT, MODULE));
-  ["weekBillingCredits", "callTotalPeriods", "callTotalsFor"].forEach(n => assert.strictEqual(typeof M[n], "function", n));
+  ["weekBillingUnits", "weekBillingDetail", "callTotalPeriods", "callTotalsFor", "handoffOn", "weekHolders"].forEach(n => assert.strictEqual(typeof M[n], "function", n));
   assert.deepStrictEqual(M.NIGHT_KEYS, ["mon", "tue", "wed", "thu"]);
   assert.ok(/^if \(typeof module !== "undefined" && module\.exports\) \{/m.test(MOD), "the export guard (`if (typeof module !== \"undefined\" && module.exports) {`) is at column 0");
 });
 
 // ======================================================================================================================
-console.log("\n[T2] verbatim: the eff3b81 bodies, byte for byte");
-check("T2 each ported body hashes to the eff3b81 blob's digest (LF text, `function` line .. closing `}`) and the NIGHT_KEYS line to config.js:380's", () => {
+console.log("\n[T2] verbatim: the 686ffe9 bodies, byte for byte");
+check("T2 each ported body hashes to the 686ffe9 blob's digest (LF text, `function` line .. closing `}`) and the NIGHT_KEYS line to config.js:478's", () => {
   const bad = [];
   for (const [n, d] of Object.entries(BODY_DIGESTS)) { const b = bodyOf(MOD, n); if (!b || sha(b) !== d) bad.push(n + ": " + (b ? sha(b) : "missing")); }
   const nkLines = MOD.split("\n").filter(l => /\bNIGHT_KEYS\s*=/.test(l));
   if (nkLines.length !== 1 || nkLines[0] !== NIGHT_KEYS_LINE || sha(nkLines[0]) !== NIGHT_KEYS_DIGEST) bad.push("NIGHT_KEYS: " + JSON.stringify(nkLines));
   assert.deepStrictEqual(bad, []);
 });
-check("T2 the verbatim block (between `" + VERBATIM_OPEN + "` and `" + VERBATIM_CLOSE + "`) holds the NIGHT_KEYS line and the three bodies and NOTHING else (blank lines only between them)", () => {
+check("T2 the verbatim block (between `" + VERBATIM_OPEN + "` and `" + VERBATIM_CLOSE + "`) holds the NIGHT_KEYS line and the six bodies and NOTHING else (blank lines only between them)", () => {
   assert.strictEqual(MOD.split(VERBATIM_OPEN).length - 1, 1, "one opening marker");
   assert.strictEqual(MOD.split(VERBATIM_CLOSE).length - 1, 1, "one closing marker");
   const a = MOD.indexOf(VERBATIM_OPEN), b = MOD.indexOf(VERBATIM_CLOSE);
@@ -212,7 +215,7 @@ check("T2 the verbatim block (between `" + VERBATIM_OPEN + "` and `" + VERBATIM_
 });
 check("T2 each ported name is defined exactly once in call-totals.js and nowhere else among the page scripts (one counting definition)", () => {
   const bad = [];
-  for (const n of ["weekBillingCredits", "callTotalPeriods", "callTotalsFor", "NIGHT_KEYS"]) {
+  for (const n of ["weekBillingUnits", "weekBillingDetail", "callTotalPeriods", "callTotalsFor", "handoffOn", "weekHolders", "NIGHT_KEYS"]) {
     const defs = (MOD.match(new RegExp("(^function " + n + "\\(|^(const|let|var) " + n + "\\b|\\b" + n + "\\s*=[^=])", "gm")) || []).length;
     if (defs !== 1) bad.push(MODULE + " " + n + " x" + defs);
     for (const f of ["config.js", "helpers.js", "rules.js", "east-feed.js", "generator.js", "importer.js", "app-styles.js", "sw.js", "index-source.html"]) {
@@ -224,7 +227,7 @@ check("T2 each ported name is defined exactly once in call-totals.js and nowhere
 check("T2 the header says PORTED VERBATIM from commit " + PORT_COMMIT + ", names the ported lines and is ASCII with no machine path", () => {
   const head = MOD.slice(0, MOD.indexOf(VERBATIM_OPEN));
   assert.ok(/PORTED VERBATIM/.test(head) && head.includes("commit " + PORT_COMMIT), "header names the port and its commit");
-  ["helpers.js:66-81 weekBillingCredits", "helpers.js:107-122 callTotalPeriods", "helpers.js:141-191 callTotalsFor", "config.js:380 NIGHT_KEYS"].forEach(s => assert.ok(head.includes(s), "header names " + s));
+  ["helpers.js:177-179 weekBillingUnits", "helpers.js:185-275 weekBillingDetail", "helpers.js:475-490 callTotalPeriods", "helpers.js:511-562 callTotalsFor", "helpers.js:593-600 handoffOn", "helpers.js:622-645 weekHolders", "config.js:478 NIGHT_KEYS"].forEach(s => assert.ok(head.includes(s), "header names " + s));
   assert.ok(!/[^\x00-\x7F]/.test(MOD), "call-totals.js is ASCII");
   assert.ok(!/\b[A-Za-z]:[\\/]|Users[\\/]/.test(MOD), "no machine path in call-totals.js");
 });
@@ -235,7 +238,7 @@ check("T2 Silvis helpers.js's fmt / parse / addD - which the port reuses, never 
 
 // ======================================================================================================================
 console.log("\n[T3] the Davenport session's fixture, end to end");
-check("T3 " + FIXTURE + " is the eff3b81 file byte for byte (sha256 of the LF text)", () => {
+check("T3 " + FIXTURE + " is the 686ffe9 file byte for byte (sha256 of the LF text)", () => {
   assert.ok(fx, FIXTURE + " is missing");
   assert.strictEqual(sha(readRoot(FIXTURE)), FIXTURE_DIGEST);
 });
@@ -338,14 +341,14 @@ check("T6 malformed Silvis rows, non-date week keys and empty weeks are ignored 
 // ======================================================================================================================
 console.log("\n[T7] purity and one definition");
 const CLOCK_ETC = ["new Date()", "Date.now", "useState", "useMemo", "useEffect", "window.", "document.", "localStorage", "fetch(", "previewGen", "previewSchedule", "Math.random"];
-check("T7 the three ported bodies are pure - none of " + JSON.stringify(CLOCK_ETC) + " (the literal `new Date()` only: callTotalPeriods' `new Date(yy, mm, 0)` is a calendar computation)", () => {
+check("T7 the six ported bodies are pure - none of " + JSON.stringify(CLOCK_ETC) + " (the literal `new Date()` only: callTotalPeriods' `new Date(yy, mm, 0)` is a calendar computation)", () => {
   const hits = [];
   Object.keys(BODY_DIGESTS).forEach(n => { const b = bodyOf(MOD, n) || ""; if (!b) hits.push(n + " missing"); CLOCK_ETC.forEach(t => { if (b.includes(t)) hits.push(n + ": " + t); }); });
   assert.deepStrictEqual(hits, []);
 });
-check("T7 no second definition: callTotalsFor delegates every Davenport rule to weekBillingCredits (it never reads dayCallOverrides, holidayCoverage, a nights slot, NIGHT_KEYS or dayCall itself)", () => {
+check("T7 no second definition: callTotalsFor delegates every Davenport rule to weekBillingUnits (it never reads dayCallOverrides, holidayCoverage, a nights slot, NIGHT_KEYS or dayCall itself)", () => {
   const b = bodyOf(MOD, "callTotalsFor") || "";
-  assert.ok(b.includes("weekBillingCredits("), "callTotalsFor calls weekBillingCredits");
+  assert.ok(b.includes("weekBillingUnits(") && !b.includes("weekBillingCredits"), "callTotalsFor calls weekBillingUnits, never the by-date credits");
   const m = b.match(/dayCallOverrides|holidayCoverage|NIGHT_KEYS|\.nights\??\.|\.nights\??\[|\.dayCall\b/);
   assert.strictEqual(m && m[0], null);
 });
@@ -410,7 +413,7 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
   } else {
     console.log("clone parity: reading " + PORT_COMMIT + " with git show (clone HEAD " + HEAD.slice(0, 7) + ")");
     const dHelpers = show(PORT_COMMIT, "helpers.js"), dConfig = show(PORT_COMMIT, "config.js");
-    check("T9 (a) the clone's three bodies and NIGHT_KEYS line at " + PORT_COMMIT + " equal call-totals.js's byte for byte, and hash to the pinned digests", () => {
+    check("T9 (a) the clone's six bodies and NIGHT_KEYS line at " + PORT_COMMIT + " equal call-totals.js's byte for byte, and hash to the pinned digests", () => {
       const bad = [];
       for (const [n, d] of Object.entries(BODY_DIGESTS)) {
         const theirs = bodyOf(dHelpers, n), ours = bodyOf(MOD, n);
@@ -435,7 +438,7 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
     let dLoad = null;
     try { for (const [f, t] of [["helpers.js", dHelpers], ["config.js", dConfig]]) vm.runInContext(t, DBOX, { filename: "davenport-" + PORT_COMMIT + "/" + f }); }
     catch (e) { dLoad = String(e && e.message || e).split("\n")[0]; }
-    const D = dLoad ? {} : vm.runInContext('({ ctf: typeof callTotalsFor === "function" ? callTotalsFor : null, ctp: typeof callTotalPeriods === "function" ? callTotalPeriods : null, wbc: typeof weekBillingCredits === "function" ? weekBillingCredits : null })', DBOX);
+    const D = dLoad ? {} : vm.runInContext('({ ctf: typeof callTotalsFor === "function" ? callTotalsFor : null, ctp: typeof callTotalPeriods === "function" ? callTotalPeriods : null, wbu: typeof weekBillingUnits === "function" ? weekBillingUnits : null })', DBOX);
     const run = (fn, arg) => { try { return { out: copy(fn(copy(arg))) }; } catch (e) { return { threw: String(e && e.message || e).slice(0, 200) }; } };
     const both = (input) => [run(S.ctf, input), run(D.ctf, input)];
     const compareAll = (inputs, label) => {
@@ -445,7 +448,7 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
     };
     check("T9 (c) Davenport's own helpers.js + config.js at " + PORT_COMMIT + " load in their own vm and expose its counter", () => {
       assert.strictEqual(dLoad, null);
-      assert.ok(D.ctf && D.ctp && D.wbc && S.ctf, "a counter is missing");
+      assert.ok(D.ctf && D.ctp && D.wbu && S.ctf, "a counter is missing");
     });
     if (!dLoad && D.ctf && S.ctf) {
       check("T9 (c) the fixture: both counters give the same card, and it is the fixture's expected", () => {
@@ -495,6 +498,9 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
           wk.holidayCoverage = {}; const n = 1 + Math.floor(rnd() * 2);
           for (let i = 0; i < n; i++) wk.holidayCoverage[plus(mon, Math.floor(rnd() * 10) - 1)] = chance(0.08) ? null : { surgeonId: sidOrNot(), type: pick(["swap", "minor", "major", "Major", "SWAP", undefined, ""]), role: "holiday_24h" };
         } else if (chance(0.1)) wk.holidayCoverage = null;
+        // (12/05, the by-shift re-port) a Sunday handoff now and then - on the week's Sunday or another date, at a whole hour or
+        // not, with or without a "from" - so the split Sunday and the handoffs it ignores run in both vms too
+        if (chance(0.3)) wk.handoffs = { [plus(mon, chance(0.8) ? 6 : Math.floor(rnd() * 9))]: chance(0.1) ? null : { to: sidOrNot(), from: chance(0.5) ? sidOrNot() : undefined, at: pick(["08:00", "12:00", "13:00", "17:00", "23:00", "9:00", "17:30", "", 17, undefined]) } };
         if (chance(0.2)) wk.vacations = [{ code: "XXX", start: plus(mon, 1), end: plus(mon, 3) }];
         return wk;
       }
@@ -529,19 +535,59 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
         const okCount = synth.filter(inp => { const o = run(S.ctf, inp).out; return o && o.ok; }).length;
         assert.ok(okCount > 200 && okCount < 300, "the synthetic set holds both counted and refused inputs (not vacuous): " + okCount + " ok of 300");
       });
-      check("T9 (c) weekBillingCredits and callTotalPeriods directly: every synthetic week and every synthetic today give the same result in both vms", () => {
+      check("T9 (c) weekBillingUnits and callTotalPeriods directly: every synthetic week and every synthetic today give the same result in both vms", () => {
         const bad = [];
         synth.forEach((inp, i) => {
-          Object.keys(inp.weeks).forEach(k => { const a = run(x => S.wbc(k, x), inp.weeks[k]), b = run(x => D.wbc(k, x), inp.weeks[k]); if (canon(a) !== canon(b)) bad.push("week " + i + " " + k + ": " + firstDiff(a, b)); });
+          Object.keys(inp.weeks).forEach(k => { const a = run(x => S.wbu(k, x), inp.weeks[k]), b = run(x => D.wbu(k, x), inp.weeks[k]); if (canon(a) !== canon(b)) bad.push("week " + i + " " + k + ": " + firstDiff(a, b)); });
           const a = run(S.ctp, inp.today), b = run(D.ctp, inp.today);
           if (canon(a) !== canon(b)) bad.push("periods " + JSON.stringify(inp.today) + ": " + firstDiff(a, b));
         });
         assert.ok(bad.length === 0, bad.slice(0, 3).join(" | "));
       });
+
+      // (e) the re-port of 2026-12-05 (Davenport's card by shift, its PR #113) moves Davenport numbers only - the owner's
+      // condition for that change, kept here too: the FIRST port's counter (eff3b81, read from the clone, in its own vm)
+      // and ours give every Silvis number alike - silvisP and silvisB in every period and month, worked and scheduled, and
+      // the Silvis range - on the fixture, the two live-week fixtures and the 300 synthetic inputs; a refusal or a throw
+      // alike too. Not vacuous: Davenport numbers do move.
+      const FIRST_PORT = "eff3b81";
+      const OBOX = pageContext();
+      let oLoad = null;
+      try { for (const f of ["helpers.js", "config.js"]) vm.runInContext(show(FIRST_PORT, f), OBOX, { filename: "davenport-" + FIRST_PORT + "/" + f }); }
+      catch (e) { oLoad = String(e && e.message || e).split("\n")[0]; }
+      const O = oLoad ? {} : vm.runInContext('({ ctf: typeof callTotalsFor === "function" ? callTotalsFor : null })', OBOX);
+      check("T9 (e) every Silvis number is the first port's (" + FIRST_PORT + ", read from the clone): silvisP and silvisB in every period and month, worked and scheduled, and the Silvis range, on the fixture, the two live-week fixtures and the 300 synthetic inputs - only Davenport numbers move", () => {
+        assert.ok(!oLoad && O.ctf, "the first port's counter did not load from the clone: " + oLoad);
+        const silvisOf = (r) => {
+          const o = r && r.out;
+          if (!o || !o.ok) return r; // a refusal or a throw: compared whole
+          // the Silvis counts, and the Silvis share of the total and of the weighted total (each sum less its Davenport part)
+          const cut = (t) => [t.worked.silvisP, t.worked.silvisB, t.scheduled.silvisP, t.scheduled.silvisB,
+            t.worked.total - t.worked.dsg - t.worked.dsgB, t.scheduled.total - t.scheduled.dsg - t.scheduled.dsgB,
+            t.worked.weighted - t.worked.dsg - t.worked.dsgB / 2, t.scheduled.weighted - t.scheduled.dsg - t.scheduled.dsgB / 2];
+          return { range: [o.range.silvisFrom, o.range.silvisTo], periods: Object.keys(o.periods).sort().map(k => [k].concat(cut(o.periods[k]))), months: o.months.map(m => [m.month].concat(cut(m))) };
+        };
+        const live = [];
+        liveSets.forEach(([, weeks]) => roster.forEach(r => ["2026-10-14", "2026-03-01", "2026-12-31", "2027-01-01"].forEach(today => [[], fx.input.silvisRows].forEach(rows => live.push({ weeks, roster, silvisRows: rows, code: r.name, today })))));
+        const inputs = [fx.input].concat(live, synth);
+        const moved = [];
+        let davMoved = 0;
+        inputs.forEach((inp, i) => {
+          const first = run(O.ctf, inp), ours = run(S.ctf, inp);
+          if (canon(silvisOf(first)) !== canon(silvisOf(ours))) moved.push("#" + i + " (code " + JSON.stringify(inp.code) + ", today " + JSON.stringify(inp.today) + "): " + firstDiff(silvisOf(ours), silvisOf(first)));
+          else if (canon(first) !== canon(ours)) davMoved++;
+        });
+        assert.ok(inputs.length === 1 + 2 * 7 * 4 * 2 + 300, "inputs " + inputs.length);
+        assert.ok(moved.length === 0, moved.length + " inputs moved a Silvis number: " + moved.slice(0, 3).join(" | "));
+        assert.ok(davMoved > 0, "not vacuous: the first port and ours differ somewhere (Davenport numbers): " + davMoved);
+        // and not vacuous on the Silvis side: plenty of the inputs carry Silvis numbers to compare
+        const silvisSeen = inputs.filter(inp => { const c = silvisOf(run(S.ctf, inp)); return !!(c && Array.isArray(c.periods)) && c.periods.some(p => p.slice(1, 5).some(v => v !== 0)); }).length;
+        assert.ok(silvisSeen >= 100, "not vacuous: inputs with Silvis numbers: " + silvisSeen + " of " + inputs.length);
+      });
     }
 
-    // (d) the clone's HEAD against the clone's OWN eff3b81 blobs (our copy is T2 / T9 (a)'s business): Davenport changed
-    // the counter after eff3b81 -> a re-port (review the change, port it, update the digests and the header's commit).
+    // (d) the clone's HEAD against the clone's OWN 686ffe9 blobs (our copy is T2 / T9 (a)'s business): Davenport changed
+    // the counter after 686ffe9 -> a re-port (review the change, port it, update the digests and the header's commit).
     // A failure only under CT_REQUIRE_CLONE=1, a NOTE otherwise.
     {
       let drift = [];
@@ -554,7 +600,13 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
         let hFix = null, eFix = null; try { hFix = show("HEAD", FIXTURE); eFix = show(PORT_COMMIT, FIXTURE); } catch (e) { hFix = null; }
         if (hFix === null || hFix !== eFix) drift.push(FIXTURE);
       } catch (e) { drift = ["the clone's HEAD could not be read: " + String(e && e.message || e).split("\n")[0]]; }
-      const msg = "clone HEAD " + HEAD.slice(0, 7) + " differs from " + PORT_COMMIT + " in: " + drift.join(", ") + " - the Davenport app changed the counter after the port: re-port it (review first)";
+      // (12/05, review of the re-port) a clone whose HEAD is BEHIND the port commit has simply not been pulled - say so
+      // rather than "re-port it"
+      let behind = false;
+      try { git(["merge-base", "--is-ancestor", "HEAD", PORT_COMMIT]); behind = true; } catch (e) { behind = false; }
+      const msg = behind
+        ? "clone HEAD " + HEAD.slice(0, 7) + " is behind the port commit " + PORT_COMMIT + " (it differs in: " + drift.join(", ") + ") - pull the clone (git pull in it), then run this again"
+        : "clone HEAD " + HEAD.slice(0, 7) + " differs from " + PORT_COMMIT + " in: " + drift.join(", ") + " - the Davenport app changed the counter after the port: re-port it (review first)";
       if (REQUIRE) check("T9 (d) CT_REQUIRE_CLONE=1: the clone's HEAD (" + HEAD.slice(0, 7) + ") still carries the ported counter, NIGHT_KEYS, fmt / parse / addD and fixture unchanged", () => { assert.ok(drift.length === 0, msg); });
       else if (drift.length) console.log("NOTE " + msg + " (not a failure without CT_REQUIRE_CLONE=1)");
       else console.log("clone parity: HEAD " + HEAD.slice(0, 7) + " carries the " + PORT_COMMIT + " counter unchanged");
@@ -627,6 +679,19 @@ check("T10 callTotalsWeeks: the east_feed rows keyed by week_monday with their d
   const wn = callA("callTotalsWeeks", noisy);
   assert.deepStrictEqual(Object.keys(wn), Object.keys(fx.input.weeks).concat(["2026-07-27"]).sort(), "a timestamp-shaped week_monday is read by its date; everything else malformed is dropped");
   [null, undefined, "x", 5, {}].forEach(v => assert.deepStrictEqual(callA("callTotalsWeeks", v), {}, JSON.stringify(v)));
+});
+// (12/05, the by-shift re-port; review of e8ecbab) a Sunday handoff - the one week field the by-shift counter reads that the
+// by-date one never did - reaches the counter through the adapter: the cached week of 8/31 (Khan, Davenport s6, holds its
+// weekend) hands his Sunday 9/6 to s1 at 1p, so he keeps 7a-1p, 1 of the Sunday's 2 units
+check("T10 a Sunday handoff reaches the counter through the adapter: the cached week's handoffs ride along to callTotalsInputs' counter weeks, and a 1p handoff of Khan's Sunday 9/6 (from s6 to s1) leaves him 1 of its 2 units - September's Davenport 10 -> 9, Total 13 -> 12, Wtd 12 -> 11", () => {
+  const rows = copy(SH.feedRows);
+  rows.find(x => x.week_monday === "2026-08-31").data.handoffs = { "2026-09-06": { to: "s1", from: "s6", at: "13:00" } };
+  const inp = callA("callTotalsInputs", shapeArgs({ feedRows: rows }));
+  assert.ok(inp.ok && canon(inp.counter.weeks) === canon(callA("callTotalsWeeks", rows)), "the counter's weeks are the cached weeks, handoffs included");
+  assert.deepStrictEqual(inp.counter.weeks["2026-08-31"].handoffs, { "2026-09-06": { to: "s1", from: "s6", at: "13:00" } });
+  const sep = (m) => (monthsOf(m) || []).find(x => x[0] === "2026-09");
+  assert.deepStrictEqual(sep(cardFor()), ["2026-09", "Sep", "1", "1", "10", "1", "13", "12"], "the plain card");
+  assert.deepStrictEqual(sep(cardFor({ feedRows: rows })), ["2026-09", "Sep", "1", "1", "9", "1", "12", "11"], "the handed-off Sunday");
 });
 check("T10 callTotalsSilvisRows: every day of the schedule map in date order, roster ids -> upper-cased roster codes, null for an id with no roster code (NEVER the id itself), the outside-cover day's primary null; malformed keys and entries dropped", () => {
   const rows = callA("callTotalsSilvisRows", SH.schedule, SH.roster);
@@ -778,7 +843,7 @@ check("T10 the counter is handed published rows only: callTotalsInputs takes no 
   const a = MOD.indexOf(ADAPTER_MARK), g = MOD.indexOf('if (typeof module !== "undefined" && module.exports) {');
   assert.ok(a > 0 && g > a, "no adapter section before the export guard");
   const code = stripComments(MOD.slice(a, g));
-  const m = code.match(/dayCallOverrides|holidayCoverage|NIGHT_KEYS|\.nights\??\.|\.nights\??\[|\.dayCall\b|\.isBackup\b|weekBillingCredits|deriveKhanBusyDays|deriveFierceWeeks|eastForecast|forecastFromFeedRows|east_overrides|applyOverrides|overridesByPerson|todayCentral|shiftAccounting|shiftWeightsOf|previewGen|groupRules/);
+  const m = code.match(/dayCallOverrides|holidayCoverage|NIGHT_KEYS|\.nights\??\.|\.nights\??\[|\.dayCall\b|\.isBackup\b|weekBillingCredits|weekBillingUnits|weekBillingDetail|weekHolders|handoffOn|deriveKhanBusyDays|deriveFierceWeeks|eastForecast|forecastFromFeedRows|east_overrides|applyOverrides|overridesByPerson|todayCentral|shiftAccounting|shiftWeightsOf|previewGen|groupRules/);
   assert.strictEqual(m && m[0], null);
   assert.ok(/callTotalsFor\(/.test(code), "the adapter counts through callTotalsFor");
 });
@@ -957,6 +1022,9 @@ check("T11 the data line and the footnote are the transcribed text: data from / 
   const ns = cardFor({ schedule: {} });
   assert.ok(ns.dataLine.startsWith("Data: Silvis: no days on file; Davenport from 12/29/2025"), ns.dataLine);
   assert.ok(/^Worked = on or before 6\/1\/2027 \(this device's date\)/.test(cardFor({ today: "2027-06-01" }).footnote));
+  // (12/05, the by-shift re-port) the units the footnote states are the counter's, independent of the transcribed copy above:
+  // the Davenport card's own words, never the by-date wording of the first port
+  assert.ok(m.footnote.includes("12-hour units, each shift in the month it starts") && !/each day of a service week|Fri \+ Sat \+ Sun/.test(m.footnote), "the footnote states the by-shift units");
 });
 check("T11 every string of every model state (ok, each unknown state, refusals, the late cache, the gap cache) is ASCII and never says East or DSG (/\\beast\\b|dsg/i), keys included", () => {
   let gapModel = null; try { gapModel = cardFor(gapScenario().args); } catch (e) { gapModel = { threw: String(e.message || e) }; }
@@ -1026,7 +1094,7 @@ console.log("\n[T12] docs: the build guide, the rules doc, HISTORY and ONBOARDIN
     assert.ok(hdr && hdr[1] === PORT_COMMIT, "call-totals.js's header names the port commit " + PORT_COMMIT);
     const s = flat(secN);
     ["`call-totals.js`", "commit " + PORT_COMMIT, "verbatim", "PARITY CONTRACT", "re-port", "CT_REQUIRE_CLONE=1", "test/fixtures/call-totals-card-synthetic-2026-10-14.json",
-      "Stats > Billing", "0.5", "shiftAccounting", "one shift", "callTotalsDeviceToday", "device date", "callTotalsShown", "eastVacationPerson", "pid === mySurgeon",
+      "Stats > Billing", "12 hours of call", "0.5", "shiftAccounting", "one shift", "callTotalsDeviceToday", "device date", "callTotalsShown", "eastVacationPerson", "pid === mySurgeon",
       "callTotalsCardFor", "crash", "efIsForecastRow", "east_forecast", "east_overrides", "previewGen", "before the first cached Davenport week", "after the last cached Davenport week",
       "eastRefreshWindows", "eastExtraWeeks", "EAST_AHEAD_DAYS", "contiguous", "keepCachedVacations", "Refresh from Davenport", "?public=1", "\"East\"", "\"DSG\""]
       .forEach(w => assert.ok(s.includes(w), "section " + N + " must name " + JSON.stringify(w)));
@@ -1134,7 +1202,7 @@ console.log("\n[T13] Prompt 43: a Silvis day shared with a day cover counts 0.5 
     const num = (m, key, id) => periodOf(m, key).rows.find(r => r.id === id).num;
     assert.deepStrictEqual([num(base, "month", "silvis-primary"), num(split, "month", "silvis-primary")], [{ worked: 1, scheduled: 1, all: 2 }, { worked: 0.5, scheduled: 1, all: 1.5 }], "October: the worked 10/11 counts half");
     assert.deepStrictEqual([num(base, "year", "silvis-primary"), num(split, "year", "silvis-primary")], [{ worked: 2, scheduled: 1, all: 3 }, { worked: 1.5, scheduled: 1.5, all: 3 }], "the year: 10/11 worked -0.5, the scheduled 11/10 he covers +0.5");
-    assert.deepStrictEqual([num(split, "month", "total"), num(split, "month", "weighted"), num(split, "year", "total"), num(split, "year", "weighted")], [{ worked: 9.5, scheduled: 5, all: 14.5 }, { worked: 7, scheduled: 5, all: 12 }, { worked: 27.5, scheduled: 17.5, all: 45 }, { worked: 24, scheduled: 13, all: 37 }]);
+    assert.deepStrictEqual([num(split, "month", "total"), num(split, "month", "weighted"), num(split, "year", "total"), num(split, "year", "weighted")], [{ worked: 9.5, scheduled: 5, all: 14.5 }, { worked: 7, scheduled: 5, all: 12 }, { worked: 29.5, scheduled: 17.5, all: 47 }, { worked: 26, scheduled: 13, all: 39 }]); // (pin moved 12/05 with the re-port of 686ffe9: the year's worked total and weighted +2 - the copied fixture's 2/14 swap Saturday is Davenport Holiday 2 now; the halves are as before)
     assert.deepStrictEqual(rowsOf(split, "month")[0], ["silvis-primary", "0.5", "1", "1.5"], "the cells print the half");
     base.periods.forEach(p => {
       const other = (m) => periodOf(m, p.key).rows.filter(r => ["silvis-primary", "total", "weighted"].indexOf(r.id) < 0);
