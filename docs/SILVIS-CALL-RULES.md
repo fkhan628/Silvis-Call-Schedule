@@ -865,7 +865,7 @@ the pool, within each person's availability:
   scheduler, and the office coordinator read-only) and never weights a count or a share.
 - ⟶ **10/9 (Faraz, Prompt 31 Part B): "My call - Silvis + Davenport"** - a card on the East-code surgeon's own Mine page
   (Khan today; nobody else sees it) that sets his Silvis primary and backup days beside his Davenport call days, counted
-  exactly as the Davenport app counts them (its billing days - the Davenport counter ported verbatim), with a total of both
+  exactly as the Davenport app counts them (its Stats > Billing units, 12 hours of call to the unit, by shift - the Davenport counter ported verbatim), with a total of both
   sites and a weighted total in which every backup role counts 0.5. It is display only and stands apart from any weighting
   of the Silvis load: the 0.5 is the card's own fixed constant at both sites - the card never reads
   `groupRules.shiftAccounting` (§1 Shift accounting, whatever weights the group rules hold there), so no Setup change moves

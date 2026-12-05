@@ -15,7 +15,12 @@
     "every month - December is the copied `expected`'s Dav. backup 8, Total 8, Wtd 4 (design 4.1) - and the month list",
     "carries the full year chip's note 'Davenport weeks are cached through 12/27/2026 - nothing later is counted.' (it read",
     "? with '? = after the last cached Davenport week (12/27/2026) - not counted.' after the review minors); the data line",
-    "says 'its last cached week'."
+    "says 'its last cached week'.",
+    "pin moved deliberately 12/05: the re-port of the Davenport counter at 686ffe9 (its card and Stats > Billing count by",
+    "shift - the copied fixture's `expected` moved in 16 fields, all from the 2/14 swap Saturday, now Khan's (FAK) Davenport",
+    "Holiday 2): YTD, the full year and 12 months worked Davenport holiday days +2, Total +2, Wtd +2; February Davenport,",
+    "Total and Wtd 1 -> 3 (Silvis unknown: the year's holiday row and February's Davenport cell the same); no Silvis cell",
+    "moves; the footnote states the units."
   ],
   "expectedFrom": "test/fixtures/call-totals-card-synthetic-2026-10-14.json",
   "today": "2026-10-14",
@@ -86,14 +91,14 @@
           ["dav-daycall","13","-","13"],
           ["dav-nights","3","-","3"],
           ["dav-weekend","3","-","3"],
-          ["dav-holiday","-","-","-"],
+          ["dav-holiday","2","-","2"],
           ["dav-backup","4","-","4"],
           ["dav-backup-daycall","-","-","-"],
           ["dav-backup-nights","1","-","1"],
           ["dav-backup-weekend","3","-","3"],
           ["dav-backup-holiday","-","-","-"],
-          ["total","28","-","28"],
-          ["weighted","24.5","-","24.5"]
+          ["total","30","-","30"],
+          ["weighted","26.5","-","26.5"]
         ]
       },
       "year": {
@@ -105,14 +110,14 @@
           ["dav-daycall","13","4","17"],
           ["dav-nights","3","1","4"],
           ["dav-weekend","3","-","3"],
-          ["dav-holiday","-","2","2"],
+          ["dav-holiday","2","2","4"],
           ["dav-backup","4","8","12"],
           ["dav-backup-daycall","-","6","6"],
           ["dav-backup-nights","1","-","1"],
           ["dav-backup-weekend","3","-","3"],
           ["dav-backup-holiday","-","2","2"],
-          ["total","28","17","45"],
-          ["weighted","24.5","12.5","37"]
+          ["total","30","17","47"],
+          ["weighted","26.5","12.5","39"]
         ]
       },
       "rolling12": {
@@ -124,20 +129,20 @@
           ["dav-daycall","16","-","16"],
           ["dav-nights","3","-","3"],
           ["dav-weekend","3","-","3"],
-          ["dav-holiday","-","-","-"],
+          ["dav-holiday","2","-","2"],
           ["dav-backup","4","-","4"],
           ["dav-backup-daycall","-","-","-"],
           ["dav-backup-nights","1","-","1"],
           ["dav-backup-weekend","3","-","3"],
           ["dav-backup-holiday","-","-","-"],
-          ["total","31","-","31"],
-          ["weighted","27.5","-","27.5"]
+          ["total","33","-","33"],
+          ["weighted","29.5","-","29.5"]
         ]
       }
     },
     "months": [
       ["2026-01","Jan","-","-","4","-","4","4"],
-      ["2026-02","Feb","-","-","1","-","1","1"],
+      ["2026-02","Feb","-","-","3","-","3","3"],
       ["2026-03","Mar","-","-","-","-","-","-"],
       ["2026-04","Apr","-","-","-","-","-","-"],
       ["2026-05","May","-","-","-","-","-","-"],
@@ -152,7 +157,7 @@
     "monthNotes": ["* includes scheduled days (after today)","Davenport weeks are cached through 12/27/2026 - nothing later is counted."],
     "notes": [],
     "dataLine": "Data: Silvis from 9/14/2026 to 1/3/2027; Davenport from 12/29/2025 to 12/27/2026 (its last cached week; cache refreshed 10/14/2026).",
-    "footnote": "Worked = on or before 10/14/2026 (this device's date); scheduled = after it. Every number counts role-days, so one date can count twice (a Davenport day-call day and a weeknight, or a Davenport day and a Silvis day). Davenport days are counted the way the Davenport app's Stats > Billing counts them: each day of a service week, each weeknight, Fri + Sat + Sun for a weekend, 2 days for a covered holiday; backup-week roles are listed apart. Silvis: one 07:00-07:00 day = 1. Weighted: every backup role (Silvis backup days, Davenport backup-week days) counts 0.5.",
+    "footnote": "Worked = on or before 10/14/2026 (this device's date); scheduled = after it. Davenport days are counted the way the Davenport app's Stats > Billing counts them: 12-hour units, each shift in the month it starts (a service day or a weeknight 1, the service Saturday and the weekend's Sunday 2 each, its Friday night 1, a day covered for a holiday or a swap 2); backup-week roles are listed apart. Silvis: one 07:00-07:00 day = 1. So one date can count more than once (a Davenport day-call day and a weeknight, or a Davenport day and a Silvis day). Weighted: every backup role (Silvis backup days, Davenport backup-week days) counts 0.5.",
     "davenportUnknown": {
       "set": {"idByCode":null},
       "notes": ["Davenport numbers unavailable - the Davenport roster is still loading; its cells and the totals show ?."],
@@ -193,7 +198,7 @@
         ["dav-daycall","13","4","17"],
         ["dav-nights","3","1","4"],
         ["dav-weekend","3","-","3"],
-        ["dav-holiday","-","2","2"],
+        ["dav-holiday","2","2","4"],
         ["dav-backup","4","8","12"],
         ["dav-backup-daycall","-","6","6"],
         ["dav-backup-nights","1","-","1"],
@@ -206,7 +211,7 @@
       "rolling12StartsNote": "Davenport weeks are cached from 12/29/2025 - nothing earlier is counted.",
       "months": [
         ["2026-01","Jan","?","?","4","-","?","?"],
-        ["2026-02","Feb","?","?","1","-","?","?"],
+        ["2026-02","Feb","?","?","3","-","?","?"],
         ["2026-03","Mar","?","?","-","-","?","?"],
         ["2026-04","Apr","?","?","-","-","?","?"],
         ["2026-05","May","?","?","-","-","?","?"],

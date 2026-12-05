@@ -68,7 +68,7 @@ daily backup role and the derived Fierce weeks), **no-call days** (`kind === "no
 file-scanner remnants, OneSignal SDK tags and `OneSignalSDKWorker.js`, all weighting/billing schemes (SW×6 / 7-1-3 / etc.),
 `SHIFT_LABELS/SHIFT_TIMES/NIGHT_KEYS/ALL_SHIFT_KEYS`, and the holiday surgeon-A/surgeon-B convention. (⟶ 10/13, Prompt 31
 Part B: the Davenport `NIGHT_KEYS` line is back in one place only, `call-totals.js` - part of the Davenport call-totals
-counter ported verbatim for the East-code surgeon's call-totals card, which counts Davenport's billing days as a display;
+counter ported verbatim for the East-code surgeon's call-totals card, which counts Davenport's billing units - 12 hours of call each, by shift - as a display;
 the Silvis shift model stays as above - §24.)
 
 **Carry over intact (retargeted to day + role):** the office-notifications flow (`office_contacts`, the digest/change
@@ -3160,13 +3160,17 @@ report and apply). The binding design is `PART-B-DESIGN.md` with its critic corr
   filter, `test/ci.test.js`'s RUNTIME_FILTER and loader-list literal, and its suite `test/call-totals.test.js` in
   package.json's chain right after totals, with its own build.yml step. In Node it loads in ONE vm context after
   `helpers.js` and `east-feed.js` (require() alone gives functions whose `fmt` is undefined).
-- **PORTED VERBATIM from the Davenport app (`github.com/fkhan628/Call-Schedule-App`) at commit eff3b81** (2026-10-11,
-  "Totals card review fixes ... parity contract", read with `git show eff3b81:<path>` in the davenport-ref clone at HEAD
-  bb07a0b - no ported line changed after eff3b81): `weekBillingCredits` (its helpers.js:66-81), `callTotalPeriods`
-  (:107-122), `callTotalsFor` (:141-191) and the `NIGHT_KEYS` line (its config.js:380), between the
-  `// ---- verbatim (eff3b81) ----` / `// ---- end verbatim ----` markers. The Davenport app's PARITY CONTRACT comment (its
-  helpers.js:83-99, addressed to this prompt) asks for exactly this module. The header names the commit and the lines; the
-  Davenport doc comments are not copied (they are not ASCII), the bodies are.
+- **PORTED VERBATIM from the Davenport app (`github.com/fkhan628/Call-Schedule-App`) at commit 686ffe9** (2026-12-05,
+  "helpers.js: the functions the Silvis app ports are ASCII (comments only)" - the counting itself is the Davenport app's
+  PR #113, merged 2026-12-04: its card counts by shift, as its Stats > Billing does), read with `git show 686ffe9:<path>`
+  in the davenport-ref clone: `weekBillingUnits` (its helpers.js:177-179), `weekBillingDetail` (:185-275),
+  `callTotalPeriods` (:475-490), `callTotalsFor` (:511-562), `handoffOn` (:593-600), `weekHolders` (:622-645) and the
+  `NIGHT_KEYS` line (its config.js:478), between the `// ---- verbatim (686ffe9) ----` / `// ---- end verbatim ----`
+  markers. The Davenport app's PARITY CONTRACT comment (its helpers.js:454-467, addressed to this prompt) asks for exactly
+  this module. The header names the commit and the lines; the Davenport doc comments are not copied (they are not ASCII),
+  the bodies are - the Davenport app's own check (its sync-guards Y11) keeps the six bodies ASCII for this port. The first
+  port, of commit eff3b81 on 2026-10-11, counted Davenport by date (`weekBillingCredits`); the 2026-12-05 re-port follows
+  the Davenport card to its Stats > Billing units.
 - **Never edit the verbatim block here.** A change to the counting is made in the Davenport app first and then re-ported:
   the bodies, the header's commit, the sha256 digests in `test/call-totals.test.js` and this section's commit change
   together. Below the block, the **Silvis adapter** (Silvis's own code, 24.3) shapes the app's data into the counter's input
@@ -3178,12 +3182,15 @@ report and apply). The binding design is `PART-B-DESIGN.md` with its critic corr
 
 ### 24.2 Units, periods and today
 
-- **Davenport units are its Stats > Billing days** (`weekBillingCredits`), not its Stats > Counts week units: **day call** =
-  each of Mon..Sun of a service week (`dayCall`; a `dayCallOverrides[date]` moves that date to its holder); **weeknights** =
-  the Mon..Thu nights, 1 each; **weekend** = Fri + Sat + Sun = 3; **holiday** = a `holidayCoverage[date]` with a surgeon,
-  inside the week and not a swap = **2** days to the coverer, and every regular credit of that date drops for everyone. A
-  backup week (`isBackup`) is counted by the SAME function as if it were first call, its kinds listed apart (the Davenport
-  card's backup-week columns). **Silvis:** one 07:00-07:00 day = 1 per role (primary, backup).
+- **Davenport units are its Stats > Billing units** (`weekBillingUnits`, by shift - since the 2026-12-05 re-port), not its
+  Stats > Counts week units: 12 hours of call = 1, each shift counted on the date it STARTS (so in that date's month).
+  **Day call** = the service week's Mon..Fri days (7a-5p), 1 each, and its Saturday (Sat 7a-Sun 7a), 2 (`dayCall`; a
+  `dayCallOverrides[date]` holds the service shift of that date - both Saturday units - in a week with no service surgeon
+  too); **weeknights** = the Mon..Thu nights (5p-7a), 1 each; **weekend** = its Friday night (5p-Sat 7a), 1, and its Sunday
+  (Sun 7a-Mon 7a), 2 - a Sunday handed off part-way is split by the hours; **holiday** = a `holidayCoverage[date]` with a
+  surgeon inside the week, a swap included = **2** to the coverer, in place of the shifts that start that date. A backup
+  week (`isBackup`) is counted by the SAME function as if it were first call, its kinds listed apart (the Davenport card's
+  backup-week columns). **Silvis:** one 07:00-07:00 day = 1 per role (primary, backup).
 - **Sums:** Davenport = day call + weeknights + weekend + holiday; the backup-week days the same over the backup kinds; the
   total = both sites; **the weighted total counts every backup role 0.5** (Silvis backup days and Davenport backup-week
   days; Faraz 10/9) and everything else 1. The 0.5 is the counter's own fixed constant, the same at both sites:
@@ -3313,14 +3320,14 @@ report and apply). The binding design is `PART-B-DESIGN.md` with its critic corr
 ### 24.6 Tests and the ship
 
 - **`test/call-totals.test.js`** (in the chain after totals, with its own build.yml step): T1 one global scope, no name
-  clash, loaded last; T2 the three bodies and the `NIGHT_KEYS` line pinned by sha256; T3 the Davenport session's fixture
+  clash, loaded last; T2 the six bodies and the `NIGHT_KEYS` line pinned by sha256; T3 the Davenport session's fixture
   (`test/fixtures/call-totals-card-synthetic-2026-10-14.json`, copied byte for byte - never edit it) gives its `expected`
   exactly; T4-T8 the invariants, the periods, the fail-loud refusals, purity (no clock but the device date, no second
-  definition) and two time zones; **T9 clone parity** against the PINNED commit (`git -C <clone> show eff3b81:<path>`, LF
+  definition) and two time zones; **T9 clone parity** against the PINNED commit (`git -C <clone> show 686ffe9:<path>`, LF
   blobs, never the CRLF working tree; the clone is `DAVENPORT_REF` or `../davenport-ref`): the clone's bodies, `NIGHT_KEYS`
   line, date helpers and fixture equal ours, and the Davenport app's own counter runs beside ours on the fixture, its two
   live-week fixtures (read from the clone, never copied) and 300 seeded synthetic inputs. No clone (CI): "clone parity:
-  SKIPPED"; a clone whose HEAD changed the counter after eff3b81 prints a NOTE. **`CT_REQUIRE_CLONE=1 node
+  SKIPPED"; a clone whose HEAD changed the counter after 686ffe9 prints a NOTE. **`CT_REQUIRE_CLONE=1 node
   test/call-totals.test.js`** makes T9 and that drift failures - the implementer's gate and Faraz's pre-push run set it.
   T10-T11 the adapter and the model on `test/fixtures/call-totals-silvis-shapes-2026-10-14.json` (every unknown state,
   malformed inputs, the hand-transcribed cells); T12 these docs.
