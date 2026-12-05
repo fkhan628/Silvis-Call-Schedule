@@ -561,7 +561,10 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
         const silvisOf = (r) => {
           const o = r && r.out;
           if (!o || !o.ok) return r; // a refusal or a throw: compared whole
-          const cut = (t) => [t.worked.silvisP, t.worked.silvisB, t.scheduled.silvisP, t.scheduled.silvisB];
+          // the Silvis counts, and the Silvis share of the total and of the weighted total (each sum less its Davenport part)
+          const cut = (t) => [t.worked.silvisP, t.worked.silvisB, t.scheduled.silvisP, t.scheduled.silvisB,
+            t.worked.total - t.worked.dsg - t.worked.dsgB, t.scheduled.total - t.scheduled.dsg - t.scheduled.dsgB,
+            t.worked.weighted - t.worked.dsg - t.worked.dsgB / 2, t.scheduled.weighted - t.scheduled.dsg - t.scheduled.dsgB / 2];
           return { range: [o.range.silvisFrom, o.range.silvisTo], periods: Object.keys(o.periods).sort().map(k => [k].concat(cut(o.periods[k]))), months: o.months.map(m => [m.month].concat(cut(m))) };
         };
         const live = [];
@@ -577,6 +580,9 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
         assert.ok(inputs.length === 1 + 2 * 7 * 4 * 2 + 300, "inputs " + inputs.length);
         assert.ok(moved.length === 0, moved.length + " inputs moved a Silvis number: " + moved.slice(0, 3).join(" | "));
         assert.ok(davMoved > 0, "not vacuous: the first port and ours differ somewhere (Davenport numbers): " + davMoved);
+        // and not vacuous on the Silvis side: plenty of the inputs carry Silvis numbers to compare
+        const silvisSeen = inputs.filter(inp => { const c = silvisOf(run(S.ctf, inp)); return !!(c && Array.isArray(c.periods)) && c.periods.some(p => p.slice(1, 5).some(v => v !== 0)); }).length;
+        assert.ok(silvisSeen >= 100, "not vacuous: inputs with Silvis numbers: " + silvisSeen + " of " + inputs.length);
       });
     }
 
@@ -594,7 +600,13 @@ console.log("\n[T9] clone parity (Davenport's own counter at " + PORT_COMMIT + "
         let hFix = null, eFix = null; try { hFix = show("HEAD", FIXTURE); eFix = show(PORT_COMMIT, FIXTURE); } catch (e) { hFix = null; }
         if (hFix === null || hFix !== eFix) drift.push(FIXTURE);
       } catch (e) { drift = ["the clone's HEAD could not be read: " + String(e && e.message || e).split("\n")[0]]; }
-      const msg = "clone HEAD " + HEAD.slice(0, 7) + " differs from " + PORT_COMMIT + " in: " + drift.join(", ") + " - the Davenport app changed the counter after the port: re-port it (review first)";
+      // (12/05, review of the re-port) a clone whose HEAD is BEHIND the port commit has simply not been pulled - say so
+      // rather than "re-port it"
+      let behind = false;
+      try { git(["merge-base", "--is-ancestor", "HEAD", PORT_COMMIT]); behind = true; } catch (e) { behind = false; }
+      const msg = behind
+        ? "clone HEAD " + HEAD.slice(0, 7) + " is behind the port commit " + PORT_COMMIT + " (it differs in: " + drift.join(", ") + ") - pull the clone (git pull in it), then run this again"
+        : "clone HEAD " + HEAD.slice(0, 7) + " differs from " + PORT_COMMIT + " in: " + drift.join(", ") + " - the Davenport app changed the counter after the port: re-port it (review first)";
       if (REQUIRE) check("T9 (d) CT_REQUIRE_CLONE=1: the clone's HEAD (" + HEAD.slice(0, 7) + ") still carries the ported counter, NIGHT_KEYS, fmt / parse / addD and fixture unchanged", () => { assert.ok(drift.length === 0, msg); });
       else if (drift.length) console.log("NOTE " + msg + " (not a failure without CT_REQUIRE_CLONE=1)");
       else console.log("clone parity: HEAD " + HEAD.slice(0, 7) + " carries the " + PORT_COMMIT + " counter unchanged");
@@ -667,6 +679,19 @@ check("T10 callTotalsWeeks: the east_feed rows keyed by week_monday with their d
   const wn = callA("callTotalsWeeks", noisy);
   assert.deepStrictEqual(Object.keys(wn), Object.keys(fx.input.weeks).concat(["2026-07-27"]).sort(), "a timestamp-shaped week_monday is read by its date; everything else malformed is dropped");
   [null, undefined, "x", 5, {}].forEach(v => assert.deepStrictEqual(callA("callTotalsWeeks", v), {}, JSON.stringify(v)));
+});
+// (12/05, the by-shift re-port; review of e8ecbab) a Sunday handoff - the one week field the by-shift counter reads that the
+// by-date one never did - reaches the counter through the adapter: the cached week of 8/31 (Khan, Davenport s6, holds its
+// weekend) hands his Sunday 9/6 to s1 at 1p, so he keeps 7a-1p, 1 of the Sunday's 2 units
+check("T10 a Sunday handoff reaches the counter through the adapter: the cached week's handoffs ride along to callTotalsInputs' counter weeks, and a 1p handoff of Khan's Sunday 9/6 (from s6 to s1) leaves him 1 of its 2 units - September's Davenport 10 -> 9, Total 13 -> 12, Wtd 12 -> 11", () => {
+  const rows = copy(SH.feedRows);
+  rows.find(x => x.week_monday === "2026-08-31").data.handoffs = { "2026-09-06": { to: "s1", from: "s6", at: "13:00" } };
+  const inp = callA("callTotalsInputs", shapeArgs({ feedRows: rows }));
+  assert.ok(inp.ok && canon(inp.counter.weeks) === canon(callA("callTotalsWeeks", rows)), "the counter's weeks are the cached weeks, handoffs included");
+  assert.deepStrictEqual(inp.counter.weeks["2026-08-31"].handoffs, { "2026-09-06": { to: "s1", from: "s6", at: "13:00" } });
+  const sep = (m) => (monthsOf(m) || []).find(x => x[0] === "2026-09");
+  assert.deepStrictEqual(sep(cardFor()), ["2026-09", "Sep", "1", "1", "10", "1", "13", "12"], "the plain card");
+  assert.deepStrictEqual(sep(cardFor({ feedRows: rows })), ["2026-09", "Sep", "1", "1", "9", "1", "12", "11"], "the handed-off Sunday");
 });
 check("T10 callTotalsSilvisRows: every day of the schedule map in date order, roster ids -> upper-cased roster codes, null for an id with no roster code (NEVER the id itself), the outside-cover day's primary null; malformed keys and entries dropped", () => {
   const rows = callA("callTotalsSilvisRows", SH.schedule, SH.roster);
@@ -997,6 +1022,9 @@ check("T11 the data line and the footnote are the transcribed text: data from / 
   const ns = cardFor({ schedule: {} });
   assert.ok(ns.dataLine.startsWith("Data: Silvis: no days on file; Davenport from 12/29/2025"), ns.dataLine);
   assert.ok(/^Worked = on or before 6\/1\/2027 \(this device's date\)/.test(cardFor({ today: "2027-06-01" }).footnote));
+  // (12/05, the by-shift re-port) the units the footnote states are the counter's, independent of the transcribed copy above:
+  // the Davenport card's own words, never the by-date wording of the first port
+  assert.ok(m.footnote.includes("12-hour units, each shift in the month it starts") && !/each day of a service week|Fri \+ Sat \+ Sun/.test(m.footnote), "the footnote states the by-shift units");
 });
 check("T11 every string of every model state (ok, each unknown state, refusals, the late cache, the gap cache) is ASCII and never says East or DSG (/\\beast\\b|dsg/i), keys included", () => {
   let gapModel = null; try { gapModel = cardFor(gapScenario().args); } catch (e) { gapModel = { threw: String(e.message || e) }; }
@@ -1066,7 +1094,7 @@ console.log("\n[T12] docs: the build guide, the rules doc, HISTORY and ONBOARDIN
     assert.ok(hdr && hdr[1] === PORT_COMMIT, "call-totals.js's header names the port commit " + PORT_COMMIT);
     const s = flat(secN);
     ["`call-totals.js`", "commit " + PORT_COMMIT, "verbatim", "PARITY CONTRACT", "re-port", "CT_REQUIRE_CLONE=1", "test/fixtures/call-totals-card-synthetic-2026-10-14.json",
-      "Stats > Billing", "0.5", "shiftAccounting", "one shift", "callTotalsDeviceToday", "device date", "callTotalsShown", "eastVacationPerson", "pid === mySurgeon",
+      "Stats > Billing", "12 hours of call", "0.5", "shiftAccounting", "one shift", "callTotalsDeviceToday", "device date", "callTotalsShown", "eastVacationPerson", "pid === mySurgeon",
       "callTotalsCardFor", "crash", "efIsForecastRow", "east_forecast", "east_overrides", "previewGen", "before the first cached Davenport week", "after the last cached Davenport week",
       "eastRefreshWindows", "eastExtraWeeks", "EAST_AHEAD_DAYS", "contiguous", "keepCachedVacations", "Refresh from Davenport", "?public=1", "\"East\"", "\"DSG\""]
       .forEach(w => assert.ok(s.includes(w), "section " + N + " must name " + JSON.stringify(w)));

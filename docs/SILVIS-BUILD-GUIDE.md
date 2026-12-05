@@ -3326,11 +3326,15 @@ report and apply). The binding design is `PART-B-DESIGN.md` with its critic corr
   definition) and two time zones; **T9 clone parity** against the PINNED commit (`git -C <clone> show 686ffe9:<path>`, LF
   blobs, never the CRLF working tree; the clone is `DAVENPORT_REF` or `../davenport-ref`): the clone's bodies, `NIGHT_KEYS`
   line, date helpers and fixture equal ours, and the Davenport app's own counter runs beside ours on the fixture, its two
-  live-week fixtures (read from the clone, never copied) and 300 seeded synthetic inputs. No clone (CI): "clone parity:
-  SKIPPED"; a clone whose HEAD changed the counter after 686ffe9 prints a NOTE. **`CT_REQUIRE_CLONE=1 node
-  test/call-totals.test.js`** makes T9 and that drift failures - the implementer's gate and Faraz's pre-push run set it.
-  T10-T11 the adapter and the model on `test/fixtures/call-totals-silvis-shapes-2026-10-14.json` (every unknown state,
-  malformed inputs, the hand-transcribed cells); T12 these docs.
+  live-week fixtures (read from the clone, never copied) and 300 seeded synthetic inputs (Sunday handoffs among them). T9
+  (e), since the 2026-12-05 re-port: the FIRST port's counter (eff3b81, also read from the clone) runs beside ours on the
+  same 413 inputs, and every Silvis number must be alike - Silvis primary and backup days, worked and scheduled, in every
+  period and month, the Silvis share of the total and of the weighted total, and the Silvis range - while Davenport numbers
+  move. No clone (CI): "clone parity: SKIPPED"; a clone whose HEAD changed the counter after 686ffe9 prints a NOTE (one
+  BEHIND it is told to pull). **`CT_REQUIRE_CLONE=1 node test/call-totals.test.js`** makes T9 and that drift failures -
+  the implementer's gate and Faraz's pre-push run set it. T10-T11 the adapter and the model on
+  `test/fixtures/call-totals-silvis-shapes-2026-10-14.json` (every unknown state, malformed inputs, a Sunday handoff sent
+  through the adapter, the hand-transcribed cells, the footnote's units); T12 these docs.
 - **Elsewhere:** `test/east-feed.test.js` (the windows for every day from 12/1/2025 through 2028, in two time zones, and
   `eastExtraWeeks`);
   `test/data-layer.test.js` P31B (the name collisions, the B9i pin moved to the `eastWin` lines, the extra leg's place,
