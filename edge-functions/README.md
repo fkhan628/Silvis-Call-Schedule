@@ -1317,8 +1317,8 @@ of backup prints that line too, beside its Backup line - but once v9 is deployed
 reported again (the notice prints the cover and the backup without the swap's words, rules doc item 34 (j), and its baseline
 holds the swap; a notice sent before the deploy writes v8's baseline, so the first v9 digest lists the swap once more); the baseline needs nothing new (a swap is a cover whose id is the day's
 `b`). Revision ae was applied 2026-12-05 01:15:58Z and the week's two swaps (Mon 12/7, Tue 12/8)
-stand: until these three are deployed, the calendars, the reminder and the digest read those days as plain primary and backup
-days (v8, v12 and v8 read no cover). The swap
+stand: until these three are deployed, the subscribed calendars, the reminder and the digest read those days as plain primary
+and backup days (v8, v12 and v8 read no cover; the app's calendar file reads them since 2026.12.04c). The swap
 changes nothing on a covered day that is no swap: `test/edge-functions.test.js`'s check "P43 swap (6)" holds a covered week that
 is no swap, on 16 schedules, to hashes of what the version reviewed on 12/4 (`c44df28`, before the swap) gives - every answer,
 e-mail, phone notice, log line, baseline and calendar (`P43S_CAPTURE=<a folder with its three files>` captures them again).
@@ -1403,8 +1403,9 @@ each middle dot as two odd characters) once a cover stands in its window, and no
 descriptions: the feed folds a long line at 75 bytes, so a search for "Day cover" can print half a line or miss it.
 `...calendar-sync?surgeon=<the cover's code>` then holds his `SUMMARY:Silvis Day cover <hours>` event.
 
-Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8). With them back the calendars, the
-reminder and the digest read a covered day as the primary's whole day again, as before this ship; a baseline v9 wrote carries
+Rollback: section 7 (the three backups the script took are the deployed v8, v12 and v8). With them back the subscribed calendars,
+the reminder and the digest read a covered day as the primary's whole day again, as before this ship (the app's calendar file
+still names the cover); a baseline v9 wrote carries
 `d` keys, which v8 does not read - and a baseline v8 writes while it is back (a digest, a publish notice, a rebaseline) has none,
 so after a later deploy of v9 the first digest lists the standing covers once more. And the other direction: a rollback of
 revision ad itself (its columns dropped) needs these three rolled back FIRST - v9 / v13 / v9 name the columns in their reads.
@@ -1739,7 +1740,10 @@ Invoke-RestMethod -Method Post -Uri "$URL/daily-reminder" -Headers @{ "x-cron-se
 #   Silvis tomorrow (<weekday> <m/d>), 7a-5p - primary <Name> (5p-7a), backup <Name>", and "tags" gains
 #   "silvis-reminder-<yyyymmdd>-cover"; on the eve of a day without a cover the answer is v12's, to the letter; on the eve of a
 #   SWAP day (the cover is also the backup - Prompt 44) "on_call" is 2 - the primary's and the cover's entries, no backup entry -
-#   and "tags" the "-primary" and "-cover" ones
+#   "tags" the "-primary" and "-cover" ones, and a follower's sample reads like "Reminder: Dr. <Name> is the day cover at Silvis
+#   tomorrow (<weekday> <m/d>), 7a-5p, and the backup 5p-7a - primary <Name>, who backs up 7a-5p" (a follower of the cover) or
+#   "Reminder: Dr. <Name> is on primary call at Silvis tomorrow (<weekday> <m/d>), 5p-7a, and backs up day cover <Name>, 7a-5p -
+#   <Name> backs up the rest" (a follower of the primary)
 # mode open-shifts dry run (Prompt 13 part 5c): reads schedule_days for today..today+30, composes the Monday notice, sends NOTHING, writes NO feed row
 Invoke-RestMethod -Method Post -Uri "$URL/daily-reminder" -Headers @{ "x-cron-secret" = $SECRET } -ContentType "application/json" -Body '{"mode":"open-shifts","dryRun":true}' | ConvertTo-Json -Depth 12 -Compress
 #   -> {"mode":"open-shifts","dry_run":true,"open":N,"through":"YYYY-MM-DD","published_through":"YYYY-MM-DD"|null,"window_end":"YYYY-MM-DD","sent":0,"failed":0,"skipped_pref_off":0,"skipped_no_email":0,"feed_row":"skipped_dry_run","results":[{"person_id":"s?","status":"dry_run_composed"}...]}
@@ -1927,8 +1931,8 @@ and the digest"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications
 `$env:USERPROFILE\projects\supa-silvis\backup-day-cover-functions-<UTC stamp>\<slug>\index.ts`, and prints the rollback lines of each
 function it deployed - copy that backup over the workdir's `supabase\functions\<slug>\index.ts`, then that function's deploy line
 (`--no-verify-jwt --use-api`). The backups are the deployed `calendar-sync` v8, `daily-reminder` v12 and `office-notifications` v8
-(the retry, the close summary as text and the fail-closed body all stay). With them back, the calendars, the reminder and the
-digest read a covered day as the primary's whole day again; a digest baseline v9 wrote carries `d` keys, which v8 does not read,
+(the retry, the close summary as text and the fail-closed body all stay). With them back, the subscribed calendars, the reminder
+and the digest read a covered day as the primary's whole day again (the app's calendar file still names the cover); a digest baseline v9 wrote carries `d` keys, which v8 does not read,
 and one v8 writes while it is back has none - after a later deploy of v9 the first digest lists the standing covers once more.
 No data and no database change is involved; the client needs no rollback. The other direction matters more: once these three are
 live, a rollback of revision ad (the header of `sql/migrations/2026-12-03-day-cover.sql` - its three columns dropped) is done

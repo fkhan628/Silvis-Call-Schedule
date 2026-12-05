@@ -237,8 +237,8 @@ longer clears the cover.
 print too. On call now names the cover during the day part and the primary before and after it. The cover sees the day in
 **Mine** as "Day cover 7a-5p"; he cannot trade, give or claim it - he asks you. He gets the changed-schedule notice when you
 set, change or remove it, and the office sees it in the next Publish. A vacation over a day he covers is refused until you
-change the cover. **Not yet:** the calendar file and the subscribed calendars, the morning reminder and the weekly office
-digest still show such a day as the primary's alone.
+change the cover. The calendar file shows the cover since 2026.12.04c (12/4 evening). **Not yet:** the subscribed calendars, the
+morning reminder and the weekly office digest still show such a day as the primary's alone.
 
 **The swap (Prompt 44, 12/4).** When the day's cover is also its backup, the two trade places for the day part: during the
 cover's hours he is on primary call and the primary backs him up; the rest of the shift the primary is primary and the cover

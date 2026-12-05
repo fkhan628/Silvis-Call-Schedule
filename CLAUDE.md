@@ -296,7 +296,8 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   stays Faraz's to run through its apply script. The scheduler sets covers in the day editor; the first cover saved is the proof of
   the write path (no read proves it). The first was saved 2026-12-04 23:35:51Z (Thu 12/10, 7a-5p - in the day editor, on Faraz's go
   in chat): the write path works. A second ship follows (the calendar file and the subscribed calendars, the morning reminder, the
-  weekly office digest - until then they read a covered day as the primary's whole day). Readings to confirm: §8 item 33.
+  weekly office digest - until then they read a covered day as the primary's whole day; the calendar file reads it since 2026.12.04c).
+  Readings to confirm: §8 item 33.
   Prompt 44 (the day cover swap and the cover's pay, Faraz 12/4): a day cover may be the day's backup - the two trade places for the
   day part - and is paid the whole stipend only; the day's call-ins are the primary's again (rules doc §1 "Day cover" and "Call
   pay", build guide §29). Shipped the evening of 12/4 on Faraz's go in chat ("Go ahead", 19:14 CST - his answer to the plan that
@@ -311,15 +312,17 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   day outside the day editor remove the cover). Readings to confirm: §8 item 34.
   Prompt 43's second ship (the day cover in the calendars, the reminder and the digest; Faraz's go 12/4): built 12/4 on branch
   `p43-ship2` (pushed 12/4 evening, CI green) and built again that evening on top of Prompt 44, with the swap, on branch
-  `p43-ship2-swap` (Faraz's go) - nothing of it on main or deployed. The app's calendar file (`helpers.js` `buildICSEvents`) reads the cover through
+  `p43-ship2-swap` (Faraz's go); on main since 2026-12-05 04:51:29Z (`74f92d7`, Faraz's go; the build `9e0751d`, live as
+  2026.12.04c), the three functions not deployed. The app's calendar file (`helpers.js` `buildICSEvents`) reads the cover through
   `helpers.dayCoverOf`, and three functions through one shared plain-JS block, `@dayCover`, pinned to it: `calendar-sync` v9 (the cover's own
   "Silvis Day cover 7a-5p" events, the group title's D part, a "Day cover: ..." line in each description), `daily-reminder` v13 (the
   cover is reminded like a holder - his own hour, his own switches, his followers - and every reminder of a covered day says who has
   which hours) and `office-notifications` v9 (the digest's Day cover lines; the baseline keeps the cover and stays version 2). A
   schedule without a cover is read, written and worded as before. On a swap day (Prompt 44 - the cover is also the backup) the
   calendars' Backup line says who backs up the day part, the cover is reminded once for both parts, and the digest's Day cover line
-  names the swap. Revision ae is applied and the week's two swaps (12/7, 12/8) stand: until these versions are deployed, the
-  calendars, the reminder and the digest read those days as plain primary and backup days. The three name the cover columns in their reads, so they go out only after
-  the database part (done) and come back out before it ever would. Faraz's own steps: the go for main (the calendar file - a new
-  app version) and `deploy-day-cover-functions-r2.sh` for the three functions (the 12/4 kit without `-r2` is superseded), then its proof (`edge-functions/README.md` §3,
+  names the swap. Revision ae is applied and the week's two swaps (12/7, 12/8) stand: until the three functions are deployed,
+  the subscribed calendars, the reminder and the digest read those days as plain primary and backup days (the app's calendar file
+  reads them since 2026.12.04c). The three name the cover columns in their reads, so they go out only after
+  the database part (done) and come back out before it ever would. Faraz's own step:
+  `deploy-day-cover-functions-r2.sh` for the three functions (the 12/4 kit without `-r2` is superseded), then its proof (`edge-functions/README.md` §3,
   "2026-12-04 - the day cover in the calendars, the reminder and the digest"; build guide §28.7). Readings to confirm: §8 item 35.
