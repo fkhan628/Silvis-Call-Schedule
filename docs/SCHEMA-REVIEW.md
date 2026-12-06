@@ -6929,3 +6929,81 @@ SIL's own read-back (about 08:08Z, the connector's SQL tool, read-only):
 - 0 public tables where anon or authenticated holds MAINTAIN;
 - postgres's default privileges for new tables read `anon=r` and `authenticated=arwd`;
 - `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).
+
+## 2026-12-06 - the policy helpers off anon (revision aj): EXECUTE revoked from public and anon on silvis_role(), silvis_person_id(), silvis_is_sched() and silvis_is_coord() (the advisor's anon_security_definer_function_executable; `sql/migrations/2026-12-06-policy-helpers-anon.sql`)
+
+**Status: APPLIED 2026-12-06 08:44:31Z by SEC**, on the same go as revisions af to ai. This is SEC's proposal 4 (note 0217). DAV
+(0218) and SIL (0233) had no objection, and Davenport got the same change on its three helpers that night.
+- SEC applied it through the Supabase connector's apply, as one transaction. The platform records it as migration `20261206084431`
+`policy_helpers_anon_20261206`; the md5 of its one statement is `53e08de2679dfcf6f19c9b9c1f293a88`.
+- The repo's file is that statement, byte for byte, under a header. `test/schema.test.js` pins its sha256.
+- SIL recorded it. ai was the last letter applied before it.
+
+| grant | before | after |
+|---|---|---|
+| EXECUTE on `silvis_role()`, `silvis_person_id()`, `silvis_is_sched()`, `silvis_is_coord()` (SECURITY DEFINER, language sql) | `{=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}` - PUBLIC and anon included | `{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}` |
+| SECURITY DEFINER functions in public that anon may execute | 4 (these four) | 0 |
+| every policy, body, view, row and other grant | - | unchanged |
+
+**Why.** Anyone holding the public anon key could call the four as RPCs. For anon they answer nothing useful (there is no
+`auth.uid()`, so `'anon'`, null, false and false), but a definer function the whole internet can call is one edit away from a leak.
+It was the advisor's last "anon can execute a SECURITY DEFINER function" warning on Silvis. Its "authenticated can execute" warning
+stays by design: the policies need the helpers, and the RPCs are the signed-in write paths.
+
+**Nothing anon does needs them** (SEC 0217, read that night; SIL's 0233 found the same in this repo, verify-rls.sh and the probes
+included - the probes name them in comments only, and their cases run as signed-in users):
+- Every policy that calls one is TO authenticated: pg_depend matched against pg_policies finds 0 policies for anon or PUBLIC that
+call a helper.
+- No view uses them.
+- The functions that call them are SECURITY DEFINER (they run as the owner) or invoker trigger functions on tables anon can no
+longer write (revision ah).
+- No client file, edge function or script calls them through `/rpc/`, and no anon check of verify-rls.sh does: they appear in
+comments only.
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+REVOKE EXECUTE ON FUNCTION public.silvis_is_coord(), public.silvis_is_sched(), public.silvis_person_id(), public.silvis_role() FROM PUBLIC, anon;
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+   WHERE s.nspname = 'public' AND p.prosecdef AND has_function_privilege('anon', p.oid, 'EXECUTE');
+  IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: % SECURITY DEFINER functions in public that anon may still execute', n; END IF;
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+   WHERE s.nspname = 'public' AND p.proname IN ('silvis_is_coord', 'silvis_is_sched', 'silvis_person_id', 'silvis_role')
+     AND has_function_privilege('authenticated', p.oid, 'EXECUTE') AND has_function_privilege('service_role', p.oid, 'EXECUTE');
+  IF n <> 4 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: authenticated / service_role lost EXECUTE on a policy helper (% of 4 kept)', n; END IF;
+END $$;
+```
+
+**`sql/schema.sql`** mirrors it: one revoke line, with revision aj's comment, right after the four definitions (`silvis_is_coord()`
+is the last of them). `authenticated` and `service_role` keep EXECUTE through Supabase's default privileges for new functions, which
+still grant it to anon too (`{postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}` for postgres's
+functions in public, read back on 12/6), so the revoke must follow the definitions.
+
+**For a later migration.** `create or replace` keeps a function's ACL, so a re-created body needs nothing. A drop and re-create
+brings the default EXECUTE for PUBLIC and anon back, so such a migration must revoke again. `test/schema.test.js` refuses a migration
+dated 2026-12-06 or later that grants EXECUTE on one of the four to anon or PUBLIC, or drops one without the revoke.
+
+**The proof** (`sql/probes/policy-helpers-anon-probe.sql`, SEC's: the Silvis block of the server repo's
+`sql/2026-12-06-policy-helpers-anon-proof.sql`, server PR #18, with an ASCII dash). It applies the REVOKE inside itself and always
+ends in its own exception, so it writes nothing. SEC reported codes and counts, before the apply (0217) and after it (0247):
+- before the apply: anon may execute 4 definer functions before the block's REVOKE and 0 after it | helpers kept by authenticated and
+service_role: 4 of 4 | anon read fails: 0 of 19 | anon calls silvis_role: 42501 permission denied | member read fails: 0 of 20 |
+member calls: ok, silvis_person_id matches;
+- after the apply: the same, except that anon may execute 0 definer functions before the REVOKE too.
+
+**Rollback** (one transaction): `grant execute on function public.silvis_is_coord(), public.silvis_is_sched(),
+public.silvis_person_id(), public.silvis_role() to public, anon;`
+
+**Observed** (12/6; SEC's note 0247, read back by SIL):
+- The postcondition held, and the proof read as above.
+- SEC's audit, with its new definer-function line, returns 0 rows on both projects. The advisor's anon warning is gone, and the live
+public page (2026.12.06c) loads with no error and no CSP violation.
+
+SIL's own read-back (08:56Z, the connector's SQL tool, read-only):
+- all four helpers read `{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`: anon may not execute them, and
+authenticated and service_role may;
+- anon may execute 0 SECURITY DEFINER functions in public;
+- `supabase_migrations.schema_migrations` holds the one statement above (md5 as given), the only migration after revision ai's.

@@ -169,7 +169,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   TRUNCATE on any public table and neither API role may TRUNCATE one - for new tables too (default privileges); anon still reads, and
   RLS still decides every signed-in write. A migration that grants anon a write or an API role TRUNCATE fails the suite. Revision ai
   (08:02:07Z) took MAINTAIN (LOCK TABLE, VACUUM, CLUSTER...) from both API roles too, new tables included; claim_open_slot and
-  apply_trade lock as the owner (SECURITY DEFINER), so nothing they do changes.
+  apply_trade lock as the owner (SECURITY DEFINER), so nothing they do changes. Revision aj (08:44:31Z) took EXECUTE on the four RLS
+  policy helpers (`silvis_role`, `silvis_person_id`, `silvis_is_sched`, `silvis_is_coord`) from PUBLIC and anon: anon may execute no
+  SECURITY DEFINER function in public. Every policy that calls one is TO authenticated, which keeps EXECUTE, as service_role does. A
+  migration that grants one back to anon or PUBLIC, or drops one without revoking again, fails the suite.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
   BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.

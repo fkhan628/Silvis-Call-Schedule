@@ -246,6 +246,10 @@
 -- creates here later (LOCK TABLE in any mode, VACUUM FULL, CLUSTER would freeze a table for everyone; the grant was the only lock).
 -- The two statements follow revision ah's block, before the seed rows. claim_open_slot and apply_trade are SECURITY DEFINER and lock
 -- as the owner, unchanged. ah was the last applied before it.
+-- Revision 2026-12-06 aj (the policy helpers off anon, sql/migrations/2026-12-06-policy-helpers-anon.sql, applied 2026-12-06
+-- 08:44:31Z by SEC through the Supabase connector): EXECUTE on silvis_role(), silvis_person_id(), silvis_is_sched() and
+-- silvis_is_coord() is revoked from public and anon (one REVOKE line after the four definitions); authenticated and service_role keep
+-- it. No policy, body, view or row changes. ai was the last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -323,11 +327,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- Prompt 16 A7: the office role (vacations / availability / offer relay for any surgeon; no scheduler power). Every guard
--- that asks silvis_is_sched() treats a coordinator as a non-scheduler. Grants as for the sibling (the default EXECUTE).
+-- that asks silvis_is_sched() treats a coordinator as a non-scheduler. Grants as for the sibling (the default EXECUTE, less anon and
+-- PUBLIC since revision aj - the revoke below).
 create or replace function public.silvis_is_coord() returns boolean
 language sql stable security definer set search_path = public as $$
   select public.silvis_role() = 'coordinator';
 $$;
+-- Revision aj (2026-12-06, sql/migrations/2026-12-06-policy-helpers-anon.sql): the four policy helpers above are not callable by
+-- anon or PUBLIC (no RPC route for the internet); authenticated - every policy that calls one is TO authenticated - and service_role
+-- keep EXECUTE.
+revoke execute on function public.silvis_is_coord(), public.silvis_is_sched(), public.silvis_person_id(), public.silvis_role() from public, anon;
 
 -- Prompt 29 (APP call days, revision v - report-first; applied 2026-10-02 19:19:27Z): the APP flag of the caller (save_app_days asks it; no
 -- policy uses it). The constraint makes the role / person_id terms redundant; they stay as defence in depth.
