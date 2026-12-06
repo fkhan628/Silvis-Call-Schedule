@@ -1445,7 +1445,7 @@ function CallSchedule() {
   const handleSignOut = async () => {
     clearWriteRetryTimers(); // review of Do first 2 (9/30): no write retry fires into the signed-out page
     // R1b (12/6): the session ends here, before the awaits below - a bell or trades read still out for this account is dropped
-    // when it lands, so it cannot put this account's rows back after the clears at the end (sessionEpochRef)
+    // when it lands (sessionEpochRef); the second bump, with the clears at the end, drops one that leaves during the awaits
     sessionEpochRef.current++;
     // Prompt 30 (Cowork 10/2 6:30 PM item 1): a signed-out phone must stop getting this person's schedule - while the session
     // is still valid, this device's push row goes, THEN the browser's subscription (capped at 4 s; a failure never blocks
@@ -1463,6 +1463,10 @@ function CallSchedule() {
     // 12/5 (Davenport's release C follow-up, ported): the bell and the trades list go too. Signed out, the 60 s poll reads
     // neither (readAuthOnlyTable answers null without a fresh token, and the lists are kept), so they stayed in memory for
     // the next person on this device until that person's first signed-in read replaced them.
+    // R1b (DAV's review of PR 10, 12/6): the session moves again HERE, in the same synchronous step as the clears - a poll read
+    // that left during the waits above (the push teardown, the sign-out itself: the token was still stored and fresh) took the
+    // first bump's value and would land after the clears with it; this one drops it. No await between it and the clears.
+    sessionEpochRef.current++;
     setNotifications([]); setNotifsRead("unread"); setTradeRequests([]);
     dismissToast(); // review of Do first 8 (10/2): an error toast (up to 22 s now) does not stay over the sign-in card
     setSessionUnreached(""); // review of Do first 7 (10/2): a stale "Still couldn't reach" notice does not greet the next sign-in

@@ -18315,10 +18315,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   console.log("\n[R1b] the session epoch and S89's ref (12/6, SEC's review of R1)");
   check("R1b (12/6): sessionEpochRef is bumped at both session boundaries, in the same step as their clears - the sign-out before its first wait, the account switch before its clears", () => {
     assert.strictEqual(count("const sessionEpochRef = useRef(0);"), 1, "one epoch");
-    assert.strictEqual(count("sessionEpochRef.current++;"), 2, "bumped in exactly two places");
+    // DAV's review of PR 10 (12/6): the sign-out bumps twice - before its first wait, and again in the clears' own synchronous step
+    assert.strictEqual(count("sessionEpochRef.current++;"), 3, "bumped in exactly three places (the sign-out twice, the switch once)");
     const so = src.slice(src.indexOf("const handleSignOut = async () => {"), src.indexOf("// Prompt 16 B7: the pair from a recovery / invite hash."));
-    const b = so.indexOf("sessionEpochRef.current++;");
-    assert.ok(b > 0 && b < so.indexOf("await pushDevice.teardown(") && b < so.indexOf("await auth.signOut();") && b < so.indexOf("setNotifications([]);"), "the sign-out bumps it before its first wait");
+    const b = so.indexOf("sessionEpochRef.current++;"), b2 = so.indexOf("sessionEpochRef.current++;", b + 1), clr = so.indexOf("setNotifications([]);");
+    assert.ok(b > 0 && b < so.indexOf("await pushDevice.teardown(") && b < so.indexOf("await auth.signOut();"), "the sign-out bumps it before its first wait");
+    assert.ok(b2 > so.lastIndexOf("await ", clr) && b2 < clr && !/\bawait\b/.test(so.slice(b2, clr)), "and again after its last wait, in the same synchronous step as the clears (no await between)");
     const sw = src.slice(src.indexOf("if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), src.indexOf("if (user) lastAuthUidRef.current = user.id;"));
     const sb = sw.indexOf("sessionEpochRef.current++;");
     assert.ok(sb > 0 && sb < sw.indexOf("setNotifications([]); setTradeRequests([]);"), "the account switch bumps it with its clears");

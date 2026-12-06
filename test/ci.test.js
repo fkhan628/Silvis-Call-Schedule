@@ -746,6 +746,11 @@ flush("CSP meta (source)");
   ok(bad.status !== 0 && /unknown build flag/.test((bad.stderr || "") + (bad.stdout || "")), "build.js refuses an unknown flag (a typo of --local-csp must not ship 'self')");
   try { fs.unlinkSync(path.join(os.tmpdir(), "silvis-ci-bad-" + process.pid + ".html")); } catch (e) {}
   ok(JSON.parse(read("package.json")).scripts.smoke === "node build.js --local-csp && node test/ui/smoke.mjs", "npm run smoke builds for its local serve (--local-csp)");
+  // DAV's review of PR 10 (12/6): test:ui serves the same local page, so it builds the same way (else every script is refused at
+  // 127.0.0.1 and the tempting "fix" is to loosen the CSP); and no other script builds without the flag and then serves locally
+  const scriptsAll = JSON.parse(read("package.json")).scripts;
+  ok(scriptsAll["test:ui"] === "node build.js --local-csp && node test/ui/smoke.mjs", "npm run test:ui builds for its local serve (--local-csp) like smoke");
+  Object.entries(scriptsAll).filter(([, v]) => /test\/ui\/smoke\.mjs/.test(v)).forEach(([k, v]) => ok(/node build\.js --local-csp && /.test(v), "npm script " + k + " serves the smoke locally, so it must build with --local-csp: " + v));
   [".github/workflows/build.yml", ".github/workflows/test.yml"].forEach((wf) => { const t = read(wf); ok(!/--local-csp|CSP_LOCAL/.test(t), wf + " must never build with --local-csp / CSP_LOCAL (the deployed page names the app folder)"); });
 }
 flush("CSP meta (built)");

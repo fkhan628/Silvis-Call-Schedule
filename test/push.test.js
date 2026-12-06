@@ -975,7 +975,22 @@ const fetches = (b, re) => b.calls.filter(c => re.test(c.path));
     const base = { pushDevice: c.pushDevice, auth: authStub, biometric: { unenroll() {} }, clearWriteRetryTimers() {}, dismissToast() {}, pushArmedRef: { current: UID }, console: quiet, jwtClaims: c.jwtClaims, sessionEpochRef: { current: 0 } };
     const hs = runLifted(liftHandler(S, "  const handleSignOut = async () => {"), Object.assign({ authUser: { id: UID } }, base));
     await hs();
-    assert.strictEqual(base.sessionEpochRef.current, 1, "handleSignOut moved the session epoch once");
+    assert.strictEqual(base.sessionEpochRef.current, 2, "handleSignOut moved the session epoch twice (before its waits, and with the clears - DAV's review of PR 10)");
+    // DAV's case: a poll read that LEAVES during the teardown wait takes the epoch then; by the time the sign-out has cleared the
+    // lists the epoch has moved past it, so that read - landing after the clears - sets nothing
+    {
+      const ep = { current: 0 }, seen = {};
+      const b3 = mkBrowser({ permission: "granted", silvisSub: EP1 });
+      const c3 = loadClient(S, b3);
+      const td = (...a) => { seen.atTeardown = ep.current; return c3.pushDevice.teardown(...a); };
+      const auth3 = { signOut: async () => { seen.atSignOut = ep.current; }, getSession: () => ({ access_token: fakeJwt(UID) }) };
+      const sets = [];
+      const hs3 = runLifted(liftHandler(S, "  const handleSignOut = async () => {"), Object.assign({}, base, { authUser: { id: UID }, sessionEpochRef: ep, auth: auth3, jwtClaims: c3.jwtClaims,
+        pushDevice: Object.assign({}, c3.pushDevice, { teardown: td }), setNotifications: (v) => sets.push(["notifs", ep.current, v]), setTradeRequests: (v) => sets.push(["trades", ep.current, v]) }));
+      await hs3();
+      assert.ok(seen.atTeardown === 1 && seen.atSignOut === 1, "the reads that leave during the waits take epoch 1 (" + JSON.stringify(seen) + ")");
+      assert.deepStrictEqual(sets.map(x => x.slice(0, 2)), [["notifs", 2], ["trades", 2]], "the clears run at epoch 2, so a read that left at 1 is dropped when it lands after them");
+    }
     const seq = b.log.filter(l => /delete_push_subscription|^unsubscribe|auth\.signOut/.test(l));
     assert.deepStrictEqual(seq, ["fetch POST rpc/delete_push_subscription", "unsubscribe device-1", "auth.signOut"], "handleSignOut: the push row, then the unsubscribe, then auth.signOut(): " + b.log.join(" | "));
     // signOutForLink: the account is the stored session's when nobody was adopted yet (authUser null)
