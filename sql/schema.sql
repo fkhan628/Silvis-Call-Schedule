@@ -256,6 +256,12 @@
 -- office_contacts, office_notification_state, shift_trade_requests, user_profiles) - one REVOKE after revision ai's block, before
 -- the seed rows. The eight anon-readable tables keep anon's SELECT; authenticated, service_role, every policy and every row are
 -- unchanged. aj was the last applied before it.
+-- Revision 2026-12-06 al (new tables give anon nothing, sql/migrations/2026-12-06-anon-default-privileges.sql, applied
+-- 2026-12-06 15:29:28Z by SEC through the Supabase connector): postgres's default privileges in public no longer give anon SELECT
+-- on a new table or any right on a new sequence - two ALTER DEFAULT PRIVILEGES lines after revision ak's revoke, before the seed
+-- rows. Nothing that exists moves (public holds no sequence). The eight anon-readable tables hold anon's SELECT by an explicit
+-- grant, after their read policies: a read policy alone is refused 42501. authenticated's and service_role's defaults, every
+-- policy and every row are unchanged. ak was the last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -3060,6 +3066,12 @@ drop policy if exists east_overrides_write on public.east_overrides;
 create policy east_overrides_write on public.east_overrides for all to authenticated
   using (public.silvis_is_sched()) with check (public.silvis_is_sched());
 
+-- Revision al (2026-12-06, sql/migrations/2026-12-06-anon-default-privileges.sql): the eight anon-readable tables above hold
+-- anon's SELECT by a stated grant, beside their read policies. A table postgres creates in public no longer gets it by default
+-- (the two ALTER DEFAULT PRIVILEGES lines after revision ak's revoke), and a read policy alone is refused 42501. On the live
+-- tables this is a no-op: they hold anon=r.
+grant select on table public.availability, public.call_schedule_data, public.client_versions, public.east_feed, public.east_forecast, public.east_overrides, public.schedule_days, public.time_off to anon;
+
 -- east_vacation_reviews: authenticated read (NO anon policy - an anon read is a silent 200 + [],
 -- which verify-rls.sh section 9 checks against the probe's fixture rows), writes own rows or scheduler
 drop policy if exists east_vacation_reviews_read on public.east_vacation_reviews;
@@ -3274,9 +3286,15 @@ alter default privileges for role postgres in schema public revoke truncate, ref
 revoke maintain on all tables in schema public from anon, authenticated;
 alter default privileges for role postgres in schema public revoke maintain on tables from anon, authenticated;
 -- Revision ak (2026-12-06, sql/migrations/2026-12-06-anon-private-select.sql): anon may not select the eleven tables no anon policy
--- reads (RLS answered anon 0 rows there; now the grant refuses it too - 401 / 42501). The eight anon-readable tables keep it. The
--- default privileges still give anon SELECT on a new table, so a new private table's migration revokes it (test/schema.test.js).
+-- reads (RLS answered anon 0 rows there; now the grant refuses it too - 401 / 42501). The eight anon-readable tables keep it. Until
+-- revision al the default privileges gave anon SELECT on a new table, so a new private table's migration revokes it
+-- (test/schema.test.js; a no-op since al, kept against al's rollback).
 revoke select on table public.audit_log, public.call_offers, public.call_periods, public.call_schedule_snapshots, public.east_vacation_reviews, public.notification_preferences, public.notifications, public.office_contacts, public.office_notification_state, public.shift_trade_requests, public.user_profiles from anon;
+-- Revision al (2026-12-06, sql/migrations/2026-12-06-anon-default-privileges.sql): and anon gets nothing on a table or sequence
+-- postgres creates in public later. An anon-readable table needs its read policy AND a GRANT SELECT ON TABLE ... TO anon (the eight
+-- hold theirs, after their read policies above); a private table needs nothing more.
+alter default privileges for role postgres in schema public revoke select on tables from anon;
+alter default privileges for role postgres in schema public revoke all on sequences from anon;
 
 -- ============================================================================
 -- Seed rows
