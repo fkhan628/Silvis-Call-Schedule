@@ -18399,7 +18399,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       for (let i = 0; i < 12; i++) ds.note(E, i, A("s" + (i % 6 + 1)));
       assert.strictEqual(ds.sent[E].length, H.DAY_SYNC_SENT_MAX, "the list per day is capped");
     });
-    check("DS helpers: landed / landedSince / stamps / bump / reset - a landed write is counted per day, stamps the day, settles it and tells the listener (a throwing listener never stops the loop); a newer updated_at than the one held is a re-created row; reset drops everything of the session and moves the epoch", () => {
+    check("DS helpers: landed / landedSince / stamps / bump / reset - a landed write is counted per day, stamps the day, settles it and tells the listener (a throwing listener never stops the loop); a newer updated_at than the one held is a re-created row; reset drops the session's ledger and moves the epoch, and keeps the landed marks, the stamps and seq (DAV 0505)", () => {
       const ds = H.makeDaySync(), told = [];
       ds.onLanded = (d, f, t) => told.push([d, f, t]);
       ds.note(D, 3, A("s1")); ds.landed(D, 3, 4, T1);
@@ -18409,8 +18409,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       ds.onLanded = () => { throw new Error("listener"); };
       ds.landed(E, undefined, 1, T2); assert.strictEqual(ds.landedAt[E], 2);
       const e0 = ds.epoch; ds.bump(); assert.strictEqual(ds.epoch, e0 + 1);
+      const marks = { ...ds.landedAt }, stamps = { ...ds.stamps }, seq = ds.seq;
       ds.note(D, 7, A("s3")); ds.reset();
-      assert.deepStrictEqual([ds.sent, ds.landedAt, ds.stamps, ds.epoch, ds.own(D, 8, A("s3"))], [{}, {}, {}, e0 + 2, false], "DAV 0330 point 3: nothing of the previous account's ledger, marks or stamps survives");
+      assert.deepStrictEqual([ds.sent, ds.epoch, ds.own(D, 8, A("s3"))], [{}, e0 + 2, false], "DAV 0330 point 3: nothing of the previous account's ledger survives, and the epoch moves");
+      assert.deepStrictEqual([ds.landedAt, ds.stamps, ds.seq], [marks, stamps, seq], "DAV 0505: the landed marks, the stamps and seq stay - they describe this browser's view of the rows, not the account");
     });
     check("DS helpers: mergeRealtimeDay - someone else's row over a pending edit moves neither lastSync nor the version (takeVersion false); our own row, or a row that already holds the edit, does; no pending edit adopts (the datalayer-001 replay above stands unchanged)", () => {
       const X = A("s1"), Y = A("s2"), Z = A("s3");
@@ -18439,6 +18441,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       if (dsLiftErr) throw dsLiftErr;
       const opt = o || {};
       const srv = { rows: JSON.parse(JSON.stringify(rows)), log: [], rls: false };
+      Object.keys(srv.rows).forEach(d => { if (!srv.rows[d].at) srv.rows[d].at = T1; }); // every row carries its updated_at, as the table's do
       const st = { toasts: [], statuses: [], dayFail: [], timers: [], loads: 0, srv };
       const base = {}, vers = {}, stamps = {};
       Object.keys(rows).forEach(d => { base[d] = JSON.parse(JSON.stringify(rows[d].a)); vers[d] = rows[d].v; stamps[d] = rows[d].at || T1; });
@@ -18534,6 +18537,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual([t.refs.scheduleRef.current[E].primary, t.refs.dayVersionsRef.current[E]], ["s2", 1]);
       const r = await t.sync();
       assert.ok(r.ok && t.srv.log.filter(x => x[0] === "POST" || x[0] === "PATCH").length === 1, "nothing re-sent: " + JSON.stringify(t.srv.log));
+    });
+    await acheckDS("DS DAV 0505: a poll read that left before our write of a day landed and lands after a sign-out (reset) still skips that day - the landed marks and the stamps survive the session boundary, so the day neither flips back nor loses its version", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      const stale = t.srv.load(); stale.readSeq = t.ds.seq;   // the poll leaves
+      t.edit(D, A("s2")); await t.sync();                     // our write of D lands meanwhile (v4)
+      t.ds.reset();                                           // the user signs out (handleSignOut's reset)
+      assert.strictEqual(t.fns.mergeLoadedDays(stale), true); // the stale read lands after it
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D], t.refs.lastSyncRef.current[D].primary], ["s2", 4, "s2"], "no flip back, no lowered version");
     });
     await acheckDS("DS DAV 0330 point 1: a re-created row (the importer's delete and re-insert: a LOWER version with a NEWER updated_at) is adopted on a day with no local edit; with a local edit it is not, and the edit's write then misses into the conflict path, where the newer row wins", async () => {
       const t = mkDS({ [D]: { a: A("s1", null, "import"), v: 3, at: T1 } });

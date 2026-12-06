@@ -190,7 +190,8 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   day landed skips that day, and no read lowers a held version (a re-created row - no local edit, a newer `updated_at` - excepted).
   Zero rows over a row whose version did not move is a refusal (RLS), not a conflict, and with no session stored nothing is sent.
   A queued run re-bases on the current map when a read changed it after the run was enqueued (the ledger's epoch); an open
-  Generate preview's pins follow our own landed writes (`suPreviewNoteWrite`). The ledger resets at every session boundary.
+  Generate preview's pins follow our own landed writes (`suPreviewNoteWrite`). The own-write ledger resets at every session
+  boundary; the landed marks and the stamps stay (they describe the rows, not the account - DAV 0505).
   test/data-layer.test.js [DS] runs all of it against a fake table that really compares-and-swaps.
 - **What the app prints from jsonb is TEXT (Prompt 38, Faraz 11/27):** `audit_log.detail` and `notifications.data` are jsonb
   and no check constrains them - the morning run's 11/23 `period.close` row held an object `summary`, which the Activity log

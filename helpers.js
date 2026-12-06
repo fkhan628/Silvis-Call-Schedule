@@ -1093,8 +1093,10 @@ function mergeRealtimeDay(day, localDay, lastSyncDay, incoming, own) {
 //                            its updated_at is newer than this - a stale read carries the older one (newerStamp).
 //   bump()                   a read changed the map (a conflict reload, a poll adopting a row): epoch + 1 - a sync run
 //                            enqueued before re-bases on the current map instead of writing its older copy (S97).
-//   reset()                  a session boundary (sign-out, an account switch): nothing of the previous account's ledger,
-//                            marks or stamps carries over, and the epoch moves (no queued run writes its old map).
+//   reset()                  a session boundary (sign-out, an account switch): the previous account's ledger (sent) goes and
+//                            the epoch moves (no queued run writes its old map). The landed marks, the stamps and seq stay:
+//                            they describe this browser's view of the table's rows, not the account (DAV 0505) - clearing
+//                            them let a read that left before one of our writes landed flip the day back across a sign-out.
 function dayAssignmentKey(day, a) { return JSON.stringify(assignmentToDayRow(day, a || emptyDayAssignment())); }
 const DAY_SYNC_SENT_MAX = 8;
 function makeDaySync() {
@@ -1134,7 +1136,7 @@ function makeDaySync() {
   };
   s.landedSince = (day, seq) => typeof seq === "number" && (s.landedAt[day] || 0) > seq;
   s.bump = () => { s.epoch += 1; };
-  s.reset = () => { s.sent = {}; s.landedAt = {}; s.stamps = {}; s.epoch += 1; };
+  s.reset = () => { s.sent = {}; s.epoch += 1; };
   return s;
 }
 
