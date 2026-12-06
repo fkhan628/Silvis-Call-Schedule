@@ -851,6 +851,149 @@ ok(typeof ef.EAST_PROJECT.url === "string" && ef.EAST_PROJECT.url.startsWith("ht
   ok(/1 entry that is not a Monday was dropped\.$/.test(ef.eastListsStatusText({ state: "read", readAt: "a", writtenAt: "a", eastPrimary: 1, eastBackup: 0, dropped: 1 })) && /3 entries that are not Mondays were dropped\.$/.test(ef.eastListsStatusText({ state: "read", readAt: "a", writtenAt: "a", eastPrimary: 1, eastBackup: 0, dropped: 3 })), "P34 status words: dropped entries are counted");
   ok(typeof ef.EAST_DERIVED_LEGEND === "string" && ef.EAST_DERIVED_LEGEND.indexOf("published Davenport week decides first") >= 0 && ef.EAST_DERIVED_LEGEND.indexOf("stated weeks") > ef.EAST_DERIVED_LEGEND.indexOf("two week lists"), "P34: the legend names the three sources in the order they decide");
 }
+// ---- [XA] The cross-app contract - the Silvis side (12/6; rank 1 of the cross-app shortlist SIL, SEC and DAV agreed in the
+// coordination folder on Faraz's 11:14 ask: "find best options for changes without affecting the functionality of each app").
+//
+// THE CONTRACT. This app and the Davenport app (DSG; Supabase project xqongyahdnkozqunpwmu) read each other's tables with the
+// other project's public anon key, read-only. They are joined by the roster CODE (FAK - s1 here), never by an id: the ids
+// are each app's own. Neither app frames the other (both are on https://fkhan628.github.io, so a same-origin frame breaks
+// out - the framing guard, 12/6).
+//   WHAT THIS APP GIVES DAVENPORT - its server's silvis-feed function is the one reader (pinned there by
+//   tools/cross-app-reads.js): call_schedule_data id=main, data.roster[] {id, code}; and schedule_days (day, primary_id,
+//   backup_id, day_cover_id, day_cover_start, day_cover_end), with an exact count. Both tables stay anon-readable (revision
+//   al's explicit grant and the anon read loop in sql/schema.sql).
+//   WHAT THIS APP READS OF DAVENPORT - five readers (Davenport's test/cross-app.test.js pins what it keeps giving):
+//     east-feed.js fetchEastWeeks (the browser) and edge-functions/east-feed-refresh eastFetchWeeks (the server, same three
+//       reads): schedule_weeks (week_monday, data); call_schedule_data main (data.surgeons[] {id, name = the code},
+//       backupMondays, fierceBackup); time_off (person_id, kind, start_date, end_date; kind vacation). Each week's data is
+//       cached in east_feed whole; call-totals.js (the ported Davenport counter) reads dayCall, dayCallOverrides, nights,
+//       holidayCoverage and handoffs {date: {to, from, at "HH:00"}} back from that cache.
+//     edge-functions/calendar-sync and edge-functions/office-notifications: call_schedule_data main (the roster codes).
+//     scripts/east-forecast.js (hand-run; it prints the east_forecast rows): call_schedule_data (data, updated_at), time_off
+//       (id, person_id, kind, start_date, end_date; every kind), schedule_weeks (week_monday, data) - and Davenport's CODE:
+//       its helpers.js, config.js and generator.js loaded in that order, taking generate, getHolidays, fmt, parse, addD,
+//       monOf, getMondays, INIT_SURGEONS, COUNTS_1YR and COUNTS_MULTIYEAR, and generate's first twelve arguments in args12's
+//       order.
+//   SEC's audit (the server repo's sql/audit-db-hardening.sql, its cross-app read line) checks LIVE that every column above
+//   still answers anon on both projects.
+// A change to a read below, or to what this app gives, updates the contract in the same change: this text, Davenport's
+// test/cross-app.test.js or the server's tools/cross-app-reads.js, and SEC's audit list. Each pin runs on the tree (it must
+// hold) and on a planted mutant of the text it reads (it must fail).
+{
+  const fs = require("fs"), path = require("path"), cp = require("child_process");
+  const H = require("../helpers.js");
+  const ROOT = path.join(__dirname, "..");
+  const rd = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+  const DAV_REF = "xqongyahdnkozqunpwmu";
+  const count = (t, s) => t.split(s).length - 1;
+  const EF = "east-feed.js", RF = "edge-functions/east-feed-refresh/index.ts", CS = "edge-functions/calendar-sync/index.ts", ON = "edge-functions/office-notifications/index.ts", FC = "scripts/east-forecast.js";
+  const SQL = "sql/schema.sql", IX = "index-source.html", CF = "config.js", HP = "helpers.js", SEED = "docs/silvis-seed.json";
+  const RUNTIME = ["index-source.html", "config.js", "helpers.js", "rules.js", "generator.js", "east-feed.js", "importer.js", "app-styles.js", "call-totals.js", "sw.js"];
+  const SRC = {};
+  [EF, RF, CS, ON, FC, SQL, IX, CF, HP, SEED].concat(RUNTIME).forEach((f) => { if (!SRC[f]) SRC[f] = rd(f); });
+  // the tracked files that may name the Davenport project: everything but the tests, the docs, markdown and the built page
+  let tracked = [];
+  try { tracked = cp.execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean); } catch (e) { tracked = []; }
+  const NAMING = {};
+  tracked.filter((f) => !/^(test|docs)\//.test(f) && !/\.md$/.test(f) && f !== "index.html" && /\.(js|ts|mjs|html|json|sql|sh|yml|txt)$/.test(f)).forEach((f) => {
+    let t = ""; try { t = rd(f); } catch (e) { return; }
+    if (t.indexOf(DAV_REF) >= 0) NAMING[f] = count(t, DAV_REF);
+  });
+  const Q = {
+    weeks: 'const q = "schedule_weeks?select=week_monday,data&week_monday=gte." + fromMonday + "&week_monday=lte." + toMonday + "&order=week_monday.asc";',
+    blobEf: 'await eastGetJson("call_schedule_data?id=eq.main&select=data");',
+    blobRf: 'await getJson("call_schedule_data?id=eq.main&select=data");',
+    timeOff: 'const tq = "time_off?select=person_id,kind,start_date,end_date&kind=eq.vacation&person_id=in.(" + ids.join(",") + ")&end_date=gte." + fromMonday + "&start_date=lte." + vacationsTo + "&order=start_date.asc";',
+    roster: "${EAST_PROJECT_URL}/rest/v1/call_schedule_data?id=eq.main&select=data`",
+    fcBlob: 'await ef.eastGetJson("call_schedule_data?id=eq.main&select=data,updated_at");',
+    fcTimeOff: 'await ef.eastGetJson("time_off?select=id,person_id,kind,start_date,end_date&order=start_date.asc");',
+    fcWeeks: 'await ef.eastGetJson("schedule_weeks?select=week_monday,data&order=week_monday.asc");',
+    fcFiles: 'for (const f of ["helpers.js", "config.js", "generator.js"]) {',
+    fcNames: 'vm.runInContext("({ generate, getHolidays, fmt, parse, addD, monOf, getMondays, INIT_SURGEONS, COUNTS_1YR, COUNTS_MULTIYEAR })", sandbox);',
+    fcArgs: "const args12 = [surgeons, mondays, availability, backupMondaySet, priorCounts, prefs, fierceBackupSet, holidayAssignments, pendingLocks, prevWeekSeed, vac, year1Counts];",
+  };
+  const NAMERS = { "east-feed.js": 1, "edge-functions/calendar-sync/index.ts": 1, "edge-functions/east-feed-refresh/index.ts": 1, "edge-functions/office-notifications/index.ts": 1, "index-source.html": 1 };
+  const PINS = {
+    XA1: ["east-feed.js reads Davenport three times - the weeks, the roster blob, the vacation rows - with exactly these columns, through eastGetJson only", (s) => {
+      const t = s[EF];
+      return [count(t, Q.weeks), count(t, Q.blobEf), count(t, Q.timeOff), count(t, "eastGetJson("), count(t, 'url: "https://' + DAV_REF + '.supabase.co",')].join() === "1,1,1,4,1";
+    }],
+    XA2: ["edge-functions/east-feed-refresh reads Davenport the same three ways, through davGetJson (one URL) passed to eastFetchWeeks", (s) => {
+      const t = s[RF];
+      return [count(t, Q.weeks), count(t, Q.blobRf), count(t, Q.timeOff), (t.match(/\bgetJson\(/g) || []).length, count(t, "${EAST_PROJECT_URL}"), count(t, "${EAST_PROJECT_URL}/rest/v1/"), count(t, "davGetJson("), count(t, "}, davGetJson);")].join() === "1,1,1,3,1,1,1,3";
+    }],
+    XA3: ["edge-functions/calendar-sync reads Davenport once: call_schedule_data main (the roster codes)", (s) => [count(s[CS], Q.roster), count(s[CS], "${EAST_PROJECT_URL}")].join() === "1,1"],
+    XA4: ["edge-functions/office-notifications reads Davenport once: call_schedule_data main (the roster codes)", (s) => [count(s[ON], Q.roster), count(s[ON], "${EAST_PROJECT_URL}")].join() === "1,1"],
+    XA5: ["scripts/east-forecast.js reads Davenport three times through east-feed's eastGetJson (never naming the project), and loads Davenport's code: helpers.js, config.js, generator.js in that order, the ten names, generate's twelve arguments in args12's order", (s) => {
+      const t = s[FC];
+      return [count(t, Q.fcBlob), count(t, Q.fcTimeOff), count(t, Q.fcWeeks), count(t, "ef.eastGetJson("), count(t, DAV_REF), count(t, Q.fcFiles), count(t, Q.fcNames), count(t, Q.fcArgs), count(t, "dav.generate.apply(null, inp.args12)")].join() === "1,1,1,3,0,2,1,1,1";
+    }],
+    XA6: ["no other file names the Davenport project: the four readers above that name it, and index-source.html's CSP connect-src (once)", (s, naming) => JSON.stringify(naming) === JSON.stringify(NAMERS) && /<meta http-equiv="Content-Security-Policy" content="[^"]*connect-src [^";]*https:\/\/xqongyahdnkozqunpwmu\.supabase\.co/.test(s[IX])],
+    XA7: ["what this app gives Davenport, in sql/schema.sql: schedule_days keeps day, primary_id, backup_id and the three day_cover_ columns; call_schedule_data keeps id and data; both stay in the anon read loop and revision al's explicit grant", (s) => {
+      const t = s[SQL];
+      const days = t.slice(t.indexOf("create table if not exists public.schedule_days ("), t.indexOf(");", t.indexOf("create table if not exists public.schedule_days (")));
+      const blob = t.slice(t.indexOf("create table if not exists public.call_schedule_data ("), t.indexOf(");", t.indexOf("create table if not exists public.call_schedule_data (")));
+      const loop = (t.match(/foreach t in array array\[([^\]]*)\] loop/) || [])[1] || "";
+      const grant = (t.match(/^grant select on table ([^\n;]*) to anon;$/m) || [])[1] || "";
+      return /\n  day\s+date primary key,/.test(days) && /\n  primary_id\s+text,/.test(days) && /\n  backup_id\s+text,/.test(days)
+        && count(t, "alter table public.schedule_days add column if not exists day_cover_id    text;\n") === 1
+        && count(t, "alter table public.schedule_days add column if not exists day_cover_start time;\n") === 1
+        && count(t, "alter table public.schedule_days add column if not exists day_cover_end   time;\n") === 1
+        && /\n  id\s+text primary key,/.test(blob) && /\n  data\s+jsonb not null/.test(blob)
+        && loop.indexOf("'call_schedule_data'") >= 0 && loop.indexOf("'schedule_days'") >= 0
+        && /\bpublic\.call_schedule_data\b/.test(grant) && /\bpublic\.schedule_days\b/.test(grant);
+    }],
+    XA8: ["what this app gives Davenport, the roster: the saved blob carries roster: (buildStateBundle; blobFromBundle drops only the schedule, vacations and availability), and config.js INIT_SURGEONS and the seed's roster are six {id, code} entries with s1 = FAK", (s) => {
+      const t = s[IX];
+      const init = Array.from((s[CF].slice(s[CF].indexOf("const INIT_SURGEONS = ["), s[CF].indexOf("];", s[CF].indexOf("const INIT_SURGEONS = ["))) || "").matchAll(/\{ id:"(s\d+)", name:"[^"]*", code:"([A-Z]{2,4})"/g)).map((m) => m[1] + "=" + m[2]);
+      let seed = []; try { seed = (JSON.parse(s[SEED]).roster || []).map((r) => r.id + "=" + r.code); } catch (e) { seed = []; }
+      return count(t, "    roster: surgeons, surgeonRules, groupRules, holidays, settings, lastPublished,\n") === 1
+        && count(t, "    delete blobData.schedule; delete blobData.vacations; delete blobData.availability;\n") === 1 && count(t, "delete blobData.roster") === 0
+        && init.length === 6 && init[0] === "s1=FAK" && seed.length === 6 && seed[0] === "s1=FAK";
+    }],
+    XA9: ["what this app gives Davenport, the day rows: helpers.assignmentToDayRow writes day, primary_id and backup_id always, and day_cover_id / _start / _end with a cover", (s) => {
+      const t = s[HP];
+      return count(t, "    day: day,\n    primary_id: x.primary || null,\n    backup_id: x.backup || null,\n") === 1
+        && count(t, "  if (c) { row.day_cover_id = c.id; row.day_cover_start = c.start; row.day_cover_end = c.end; }\n") === 1;
+    }],
+    XA10: ["neither app frames the other: no Silvis runtime file opens a frame", (s) => RUNTIME.every((f) => !/<iframe\b|createElement\(\s*["']iframe/i.test(s[f]))],
+  };
+  Object.keys(PINS).forEach((id) => ok(PINS[id][1](SRC, NAMING) === true, "[XA] " + id + " " + PINS[id][0]));
+  ok(tracked.length > 50, "[XA] git ls-files listed the tracked files (" + tracked.length + ")");
+  // the day rows, by behaviour: the six columns Davenport reads, the cover only when one is set
+  const withCover = H.assignmentToDayRow("2026-12-10", { primary: "s2", backup: "s1", dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" });
+  eq([withCover.day, withCover.primary_id, withCover.backup_id, withCover.day_cover_id, withCover.day_cover_start, withCover.day_cover_end], ["2026-12-10", "s2", "s1", "s3", "07:00", "17:00"], "[XA] XA9 behaviour: a covered day's row carries the six columns Davenport reads");
+  ok(!("day_cover_id" in H.assignmentToDayRow("2026-12-11", { primary: "s2", backup: "s1" })), "[XA] XA9 behaviour: an uncovered day's row carries no cover columns");
+  // the mutants: each anchor appears exactly once in its file, and the mutant turns its pin red
+  const MUTANTS = [
+    ["XA1", EF, "select=week_monday,data&week_monday=gte.", "select=week_monday,data,version&week_monday=gte.", "the weeks read takes one more column"],
+    ["XA1", EF, '  const blobRows = await eastGetJson("call_schedule_data?id=eq.main&select=data");', '  await eastGetJson("availability?select=*");\n  const blobRows = await eastGetJson("call_schedule_data?id=eq.main&select=data");', "a fourth read of Davenport"],
+    ["XA2", RF, '    const tq = "time_off?select=person_id,kind,start_date,end_date&kind=eq.vacation', '    const tq = "time_off?select=person_id,start_date,end_date&kind=eq.vacation', "the server's vacation read drops a column"],
+    ["XA2", RF, "async function davGetJson(", "async function davGetJson2(pathAndQuery: string) { return fetch(`${EAST_PROJECT_URL}/rest/v1/${pathAndQuery}`); }\nasync function davGetJson(", "a second Davenport URL in the server refresh"],
+    ["XA3", CS, "${EAST_PROJECT_URL}/rest/v1/call_schedule_data?id=eq.main&select=data`", "${EAST_PROJECT_URL}/rest/v1/call_schedule_data?id=eq.main&select=data,updated_at`", "calendar-sync reads one more column"],
+    ["XA4", ON, "${EAST_PROJECT_URL}/rest/v1/call_schedule_data?id=eq.main&select=data`", "${EAST_PROJECT_URL}/rest/v1/schedule_weeks?select=data`", "office-notifications reads another table"],
+    ["XA5", FC, '  for (const f of ["helpers.js", "config.js", "generator.js"]) {\n    if', '  for (const f of ["config.js", "helpers.js", "generator.js"]) {\n    if', "the forecast loads Davenport's files in another order"],
+    ["XA5", FC, "getMondays, INIT_SURGEONS", "mondaysOf, INIT_SURGEONS", "the forecast takes a renamed Davenport function"],
+    ["XA5", FC, "pendingLocks, prevWeekSeed, vac, year1Counts];", "prevWeekSeed, pendingLocks, vac, year1Counts];", "the forecast passes generate's arguments in another order"],
+    ["XA6", null, null, null, "a sixth file names the Davenport project"],
+    ["XA7", SQL, "alter table public.schedule_days add column if not exists day_cover_start time;\n", "alter table public.schedule_days add column if not exists cover_start time;\n", "a day_cover_ column renamed"],
+    ["XA7", SQL, "public.east_overrides, public.schedule_days, public.time_off to anon;", "public.east_overrides, public.time_off to anon;", "schedule_days leaves revision al's explicit grant"],
+    ["XA8", IX, "    roster: surgeons, surgeonRules, groupRules, holidays, settings, lastPublished,\n", "    surgeons, surgeonRules, groupRules, holidays, settings, lastPublished,\n", "the blob's roster key renamed"],
+    ["XA8", CF, '{ id:"s1", name:"Khan", code:"FAK",', '{ id:"s1", name:"Khan", short:"FAK",', "a roster entry carries its code under another key"],
+    ["XA9", HP, "row.day_cover_start = c.start;", "row.cover_start = c.start;", "the day row writes a cover column under another name"],
+    ["XA10", IX, '  <div id="root"></div>', '  <div id="root"></div>\n  <iframe src="https://fkhan628.github.io/Call-Schedule-App/"></iframe>', "the app opens a frame"],
+  ];
+  MUTANTS.forEach(([id, file, from, to, what]) => {
+    let src = SRC, naming = NAMING;
+    if (id === "XA6") naming = Object.assign({}, NAMING, { "scripts/peek.js": 1 });
+    else {
+      ok(count(SRC[file], from) === 1, "[XA] mutant anchor found exactly once in " + file + " (" + what + ")");
+      src = Object.assign({}, SRC, { [file]: SRC[file].replace(from, to) });
+    }
+    let held; try { held = PINS[id][1](src, naming) === true; } catch (e) { held = false; }
+    ok(!held, "[XA] " + id + " mutant killed: " + what);
+  });
+}
 // fetchEastWeeks with a stubbed fetch: the time_off read is scoped to the
 // resolved ids, kind vacation, the window; its failure is NOT the weeks' failure.
 {
