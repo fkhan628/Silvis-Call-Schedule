@@ -179,9 +179,14 @@ echo "== 5c. PostgREST exposes shift_trade_requests.kind (anon; Prompt 19 give a
 # `notify pgrst, 'reload schema'` refreshes. A client that sends `kind` before PostgREST knows the column fails every
 # insert, so this anon read is the before / after signal: HTTP 400 42703 "column shift_trade_requests.kind does not
 # exist" before sql/migrations/2026-09-24-give-kind.sql, HTTP 200 [] after it (anon reads no trade rows - RLS; limit=0).
+# SEC's proposal 5 (12/6, not applied yet): once anon holds no SELECT on the private tables the same read answers HTTP 401 with
+# 42501 "permission denied for table shift_trade_requests". Postgres resolves the column before it checks the grant (a missing one
+# still answers 400 42703 first), so that answer proves the column too; any other 401 / 403 is a FAIL.
 line=$(curl -s -o $T/vr5c.json -w 'HTTP %{http_code}' "$URL/rest/v1/shift_trade_requests?select=kind&limit=0" -H "apikey: $ANON" -H "Authorization: Bearer $ANON")
 echo "   $line  body: $(head -c 160 $T/vr5c.json)"
-case "$line" in "HTTP 200") ok "PostgREST knows shift_trade_requests.kind (anon select=kind -> 200): the Prompt 19 client may send it";; *) bad "PostgREST does not expose shift_trade_requests.kind yet: $line (expected 200; 400 / 42703 = the give-kind migration is not applied or the schema cache is stale) - do NOT push the Prompt 19 client";; esac
+case "$line" in "HTTP 200") ok "PostgREST knows shift_trade_requests.kind (anon select=kind -> 200): the Prompt 19 client may send it";;
+  "HTTP 401"|"HTTP 403") if grep -q '42501' $T/vr5c.json && grep -q 'permission denied for table shift_trade_requests' $T/vr5c.json; then ok "PostgREST knows shift_trade_requests.kind and anon is refused the table ($line 42501 - a missing column would answer 400 42703 first): the Prompt 19 client may send it"; else bad "anon select=kind on shift_trade_requests: $line without 42501 for the table ($(head -c 160 $T/vr5c.json))"; fi;;
+  *) bad "PostgREST does not expose shift_trade_requests.kind yet: $line (expected 200, or 401 / 403 with 42501 for the table; 400 / 42703 = the give-kind migration is not applied or the schema cache is stale) - do NOT push the Prompt 19 client";; esac
 
 echo "== 6. trade guards over REST (JWT-gated; SILVIS_SURGEON_JWT = a surgeon-role user's access token) =="
 if [ -n "${SILVIS_SURGEON_JWT:-}" ]; then
@@ -446,14 +451,17 @@ echo "== 9. east_vacation_reviews (Prompt 15 part 2: the away/home decision per 
 # 9a. anon READ. The table has no anon policy, so an anon GET is a silent HTTP 200 + [] - exactly the
 #     Davenport-lesson shape; the probe (9c) is what proves rows exist and stay invisible. Before the
 #     migration the table is missing and PostgREST answers 404 (accepted, named). A 200 with a non-empty
-#     body means anon can read decisions: FAIL.
+#     body means anon can read decisions: FAIL. SEC's proposal 5 (12/6, not applied yet): once anon holds no SELECT on
+#     the table the read answers 401 with 42501 "permission denied for table east_vacation_reviews" - a PASS; any other
+#     401 / 403 is a FAIL.
 line=$(curl -s -o $T/vr9a.json -w 'HTTP %{http_code}' "$URL/rest/v1/east_vacation_reviews?select=person_id,start,end,decision&limit=5" -H "apikey: $ANON" -H "Authorization: Bearer $ANON")
 body9a=$(tr -d ' \n\r' < $T/vr9a.json)
 echo "   9a anon GET: $line  body: $(head -c 160 $T/vr9a.json)"
 case "$line" in
   "HTTP 200") if [ "$body9a" = "[]" ]; then ok "anon read of east_vacation_reviews is a silent empty list (no anon policy)"; else bad "anon read of east_vacation_reviews returned rows: $(head -c 120 $T/vr9a.json)"; fi;;
+  "HTTP 401"|"HTTP 403") if grep -q '42501' $T/vr9a.json && grep -q 'permission denied for table east_vacation_reviews' $T/vr9a.json; then ok "anon read of east_vacation_reviews refused ($line 42501 - anon holds no SELECT on the table)"; else bad "anon read of east_vacation_reviews: $line without 42501 for the table ($(head -c 120 $T/vr9a.json))"; fi;;
   "HTTP 404") ok "east_vacation_reviews not created yet (404 - before the migration); apply sql/migrations/2026-09-23-east-vacation-reviews.sql";;
-  *) bad "anon read of east_vacation_reviews: $line (expected 200 + [] after the migration, 404 before)";;
+  *) bad "anon read of east_vacation_reviews: $line (expected 200 + [] after the migration - or 401 / 403 with 42501 once anon holds no SELECT on it - and 404 before)";;
 esac
 # 9b. anon WRITE (nothing can land: no anon insert policy; 404 before the migration)
 line=$(curl -s -o $T/vr9b.json -w 'HTTP %{http_code}' -X POST "$URL/rest/v1/east_vacation_reviews" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d '{"person_id":"s9test","start":"2030-05-01","end":"2030-05-02","decision":"home","decided_by":"verify-rls"}')
@@ -1466,7 +1474,10 @@ case "$line" in
   "HTTP 404") bad "anon rpc push_subscription_status: HTTP 404 (the function exists since the 2026-10-03 apply - or the schema cache is stale)";;
   *) bad "anon rpc push_subscription_status: $line (expected 401/403; anything else - a 200 included - means anon reached the body)";;
 esac
-# 19e. PostgREST knows the two prefs columns (anon reads them: 200 with no row - prefs_own gives anon nothing)
+# 19e. PostgREST knows the two prefs columns (anon reads them: 200 with no row - prefs_own gives anon nothing). SEC's proposal 5 (12/6,
+#     not applied yet): once anon holds no SELECT on the table the read answers 401 with 42501 "permission denied for table
+#     notification_preferences" - a PASS: Postgres resolves the columns before it checks the grant (a missing one still answers 400 42703
+#     first); any other 401 / 403 is a FAIL.
 line=$(curl -s -o $T/vr19e.json -w 'HTTP %{http_code}' "$URL/rest/v1/notification_preferences?select=trade_updates_push,schedule_updates_push&limit=1" -H "apikey: $ANON" -H "Authorization: Bearer $ANON")
 body19e=$(tr -d ' \r\n' < $T/vr19e.json)
 echo "   19e anon GET notification_preferences (the two push columns): $line  body: $(head -c 160 $T/vr19e.json)"
@@ -1475,7 +1486,8 @@ case "$line" in
   "HTTP 400") if grep -q '42703' $T/vr19e.json; then
                 bad "anon GET notification_preferences *_push: HTTP 400 42703 (the two columns exist since the 2026-10-03 apply - or the schema cache is stale) - do NOT push the Prompt 30 client"
               else bad "anon GET notification_preferences *_push: HTTP 400 without 42703 ($(head -c 160 $T/vr19e.json))"; fi;;
-  *) bad "anon GET notification_preferences *_push: $line (expected 200 [])";;
+  "HTTP 401"|"HTTP 403") if grep -q '42501' $T/vr19e.json && grep -q 'permission denied for table notification_preferences' $T/vr19e.json; then ok "PostgREST knows notification_preferences.trade_updates_push / schedule_updates_push and anon is refused the table ($line 42501 - a missing column would answer 400 42703 first): the Prompt 30 client may read and write them"; else bad "anon GET notification_preferences *_push: $line without 42501 for the table ($(head -c 160 $T/vr19e.json))"; fi;;
+  *) bad "anon GET notification_preferences *_push: $line (expected 200 [], or 401 / 403 with 42501 for the table)";;
 esac
 # 19f. as a surgeon (read-only): his own rows' non-secret columns answer 200; the status RPC about an endpoint nobody holds says saved false
 if [ -n "${SILVIS_SURGEON_JWT:-}" ]; then
@@ -2101,7 +2113,8 @@ elif grep -q 'PGRST202' $T/vr22c.json 2>/dev/null; then
 else
   bad "anon rpc replace_push_subscription: no 42501 for the function in the answer ($line: $(head -c 160 $T/vr22c.json)) - the call never reached the database through the five keys"
 fi
-# 22e. PostgREST knows notification_preferences.shift_reminders_push (anon reads it: 200 with no row - prefs_own gives anon nothing)
+# 22e. PostgREST knows notification_preferences.shift_reminders_push (anon reads it: 200 with no row - prefs_own gives anon nothing).
+#     SEC's proposal 5 (12/6, not applied yet): once anon holds no SELECT on the table, 401 with 42501 for the table - a PASS, as in 19e.
 line=$(curl -s -o $T/vr22e.json -w 'HTTP %{http_code}' "$URL/rest/v1/notification_preferences?select=shift_reminders_push&limit=1" -H "apikey: $ANON" -H "Authorization: Bearer $ANON")
 body22e=$(tr -d ' \r\n' < $T/vr22e.json)
 echo "   22e anon GET notification_preferences (shift_reminders_push): $line  body: $(head -c 160 $T/vr22e.json)"
@@ -2110,7 +2123,8 @@ case "$line" in
   "HTTP 400") if grep -q '42703' $T/vr22e.json; then
                 bad "anon GET notification_preferences shift_reminders_push: HTTP 400 42703 (the column exists since the 2026-10-22 apply - or the schema cache is stale; the client hides the third phone switch)"
               else bad "anon GET notification_preferences shift_reminders_push: HTTP 400 without 42703 ($(head -c 160 $T/vr22e.json))"; fi;;
-  *) bad "anon GET notification_preferences shift_reminders_push: $line (expected 200 [])";;
+  "HTTP 401"|"HTTP 403") if grep -q '42501' $T/vr22e.json && grep -q 'permission denied for table notification_preferences' $T/vr22e.json; then ok "PostgREST knows notification_preferences.shift_reminders_push and anon is refused the table ($line 42501 - a missing column would answer 400 42703 first): the client's own probe reads it, so the third phone switch shows"; else bad "anon GET notification_preferences shift_reminders_push: $line without 42501 for the table ($(head -c 160 $T/vr22e.json))"; fi;;
+  *) bad "anon GET notification_preferences shift_reminders_push: $line (expected 200 [], or 401 / 403 with 42501 for the table)";;
 esac
 
 echo "== 23. East reset backstop (2026-10-21, revision aa): east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his - rolled-back probe =="
