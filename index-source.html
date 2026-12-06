@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <!-- Content-Security-Policy (Prompt 16 B8). Scripts: this origin + a hash list - build.js replaces the
+  <!-- Content-Security-Policy (Prompt 16 B8; R3 12/6). Scripts and workers: THIS APP'S FOLDER - build.js writes
+       https://fkhan628.github.io/Silvis-Call-Schedule/ in place of 'self' in script-src and worker-src, since 'self' is the
+       whole fkhan628.github.io origin, which also serves Faraz's other Pages sites; a build for a local serve
+       (node build.js --local-csp, what npm run smoke runs) keeps 'self'. Scripts: that folder + a hash list - build.js replaces the
        hash token below with the sha256 of the three inline scripts it emits; the last hash is the
        printable popup's toolbar script (helpers.js buildPrintableCalendarHTML - the popup inherits this
        policy; re-hash it if that script changes, test/ci.test.js checks both). Styles: inline (JSX style

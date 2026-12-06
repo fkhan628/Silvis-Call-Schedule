@@ -177,7 +177,8 @@ pageRefs.forEach(u => ok(watched(u), "index-source.html references `" + u + "` b
 // c. the build inputs: build.js / bump-version.js default to the JSX source, require nothing local, and npm ci reads
 //    package.json + package-lock.json; every local require of a loader module resolves to a watched file.
 const buildSrc = read("build.js"), bumpSrc = read("bump-version.js");
-const defaultSrcOf = (src) => (src.match(/process\.argv\[2\] \|\| "([^"]+)"/) || [])[1] || "";
+// pin moved deliberately 12/6 (R3): build.js takes its two paths from the arguments that are not flags (ARGS, beside --local-csp)
+const defaultSrcOf = (src) => (src.match(/(?:process\.argv\[2\]|ARGS\[0\]) \|\| "([^"]+)"/) || [])[1] || "";
 ok(defaultSrcOf(buildSrc) === "index-source.html" && watched(defaultSrcOf(buildSrc)), "build.js's default source must be the watched index-source.html (found `" + defaultSrcOf(buildSrc) + "`)");
 ok(defaultSrcOf(bumpSrc) === "index-source.html" && watched(defaultSrcOf(bumpSrc)), "bump-version.js's default file must be the watched index-source.html (found `" + defaultSrcOf(bumpSrc) + "`)");
 ["build.js", "bump-version.js", "package.json", "package-lock.json"].forEach(f => ok(watched(f), "build input `" + f + "` missing from build.yml's paths filter"));
@@ -720,8 +721,32 @@ flush("CSP meta (source)");
     ok(have.filter(h => /^'sha256-/.test(h)).length === want.length + 1, "built script-src must carry exactly the 3 page hashes + the printable toolbar hash, found " + have.filter(h => /^'sha256-/.test(h)).length);
     ok(!/<script[^>]+src="https?:\/\//.test(built), "the built page still loads a remote script");
     ok(/__CSP_SCRIPT_HASHES__/.test(read("build.js")), "build.js does not fill the CSP token");
+    // R3 (12/6, Davenport's release F model): the default build - CI's - takes scripts and workers from this app's folder, never
+    // 'self' (the whole fkhan628.github.io origin, which serves Faraz's other Pages sites too); every other directive is the source's
+    const APP_HOME = "https://fkhan628.github.io/Silvis-Call-Schedule/";
+    const bd = directivesOf(builtCsp);
+    ok((bd["script-src"] || [])[0] === APP_HOME && !(bd["script-src"] || []).includes("'self'"), "built script-src must start with the app folder " + APP_HOME + " and carry no 'self' (have: " + (bd["script-src"] || []).join(" ").slice(0, 120) + ")");
+    ok(JSON.stringify(bd["worker-src"]) === JSON.stringify([APP_HOME, "blob:"]), "built worker-src must be the app folder and blob: (have: " + (bd["worker-src"] || []).join(" ") + ")");
+    Object.keys(srcDirectives).filter((k) => k !== "script-src" && k !== "worker-src").forEach((k) => ok(JSON.stringify(bd[k]) === JSON.stringify(srcDirectives[k]), "built " + k + " must be the source's, unchanged"));
   }
   try { fs.unlinkSync(tmpOut); } catch (e) {}
+}
+// R3: a build for a local serve (--local-csp, or CSP_LOCAL=1) keeps 'self' and says so; npm run smoke builds that way; CI's
+// workflows never do; an unknown flag fails the build
+{
+  const tmpLocal = path.join(os.tmpdir(), "silvis-ci-test-build-local-" + process.pid + ".html");
+  const bl = cp.spawnSync(process.execPath, [path.join(ROOT, "build.js"), "index-source.html", tmpLocal, "--local-csp"], { cwd: ROOT, encoding: "utf8", timeout: 180000 });
+  ok(bl.status === 0 && /LOCAL SERVE BUILD \(--local-csp\)/.test(bl.stdout || ""), "build.js --local-csp exited " + bl.status + " or did not say it is a local-serve build");
+  if (bl.status === 0) {
+    const ld = directivesOf(cspOf(fs.readFileSync(tmpLocal, "utf8")));
+    ok((ld["script-src"] || [])[0] === "'self'" && JSON.stringify(ld["worker-src"]) === JSON.stringify(["'self'", "blob:"]), "the local-serve build keeps 'self' for scripts and workers");
+  }
+  try { fs.unlinkSync(tmpLocal); } catch (e) {}
+  const bad = cp.spawnSync(process.execPath, [path.join(ROOT, "build.js"), "index-source.html", path.join(os.tmpdir(), "silvis-ci-bad-" + process.pid + ".html"), "--locl-csp"], { cwd: ROOT, encoding: "utf8", timeout: 180000 });
+  ok(bad.status !== 0 && /unknown build flag/.test((bad.stderr || "") + (bad.stdout || "")), "build.js refuses an unknown flag (a typo of --local-csp must not ship 'self')");
+  try { fs.unlinkSync(path.join(os.tmpdir(), "silvis-ci-bad-" + process.pid + ".html")); } catch (e) {}
+  ok(JSON.parse(read("package.json")).scripts.smoke === "node build.js --local-csp && node test/ui/smoke.mjs", "npm run smoke builds for its local serve (--local-csp)");
+  [".github/workflows/build.yml", ".github/workflows/test.yml"].forEach((wf) => { const t = read(wf); ok(!/--local-csp|CSP_LOCAL/.test(t), wf + " must never build with --local-csp / CSP_LOCAL (the deployed page names the app folder)"); });
 }
 flush("CSP meta (built)");
 
