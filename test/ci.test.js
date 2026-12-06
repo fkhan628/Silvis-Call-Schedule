@@ -812,4 +812,20 @@ ok(/^permissions:\s*\n {2}contents: read\s*\n {2}pull-requests: read\s*$/m.test(
 ok(!/uses:/.test(gateYml), "ci-owned-files-gate.yml uses no actions (nothing to pin); if one is added, pin it by SHA and add it here");
 flush("lockfile / actions / permissions");
 
+// ---- S1 of the improvement round (12/6, SEC 1410 #3): the schema suite's local opt-out never reaches CI ----
+// test/schema.test.js skips its bash-run blocks under SCHEMA_SKIP_SCRIPTS=1 (a machine where starting a program is slow - Git
+// Bash on Faraz's laptop). That run is not the gate, so no workflow and no package.json script may mention the flag, and the
+// suite reads it once, skipping only on the exact value 1.
+{
+  const wfDir = ".github/workflows";
+  const wfs = fs.readdirSync(path.join(ROOT, wfDir)).filter((f) => /\.ya?ml$/.test(f));
+  ok(wfs.length >= 3, "the workflows are found (" + wfs.join(", ") + ")");
+  wfs.forEach((f) => ok(!/SCHEMA_SKIP_SCRIPTS/.test(read(wfDir + "/" + f)), wfDir + "/" + f + " must not mention SCHEMA_SKIP_SCRIPTS - the bash-run blocks of test/schema.test.js are skipped only on a person's own machine"));
+  ok(!/SCHEMA_SKIP_SCRIPTS/.test(JSON.stringify(pkg.scripts || {})), "package.json's scripts must not mention SCHEMA_SKIP_SCRIPTS");
+  const sch = read("test/schema.test.js");
+  ok(sch.split("process.env.SCHEMA_SKIP_SCRIPTS").length - 1 === 1 && sch.includes('const SKIP_SCRIPTS = process.env.SCHEMA_SKIP_SCRIPTS === "1"'), "test/schema.test.js reads SCHEMA_SKIP_SCRIPTS once, and skips only on the exact value 1");
+  ok(sch.includes("NOT THE GATE"), "test/schema.test.js ends a skipping run by saying it is NOT THE GATE");
+}
+flush("schema's local opt-out");
+
 console.log("ok " + N + " assertions (" + chain.length + " suites in the chain, " + filter.length + " paths in the filter, " + testSteps.length + " test steps)");
