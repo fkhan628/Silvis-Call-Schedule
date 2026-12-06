@@ -6988,11 +6988,15 @@ dated 2026-12-06 or later that grants EXECUTE on one of the four to anon or PUBL
 
 **The proof** (`sql/probes/policy-helpers-anon-probe.sql`, SEC's: the Silvis block of the server repo's
 `sql/2026-12-06-policy-helpers-anon-proof.sql`, server PR #18, with an ASCII dash). It applies the REVOKE inside itself and always
-ends in its own exception, so it writes nothing. SEC reported codes and counts, before the apply (0217) and after it (0247):
-- before the apply: anon may execute 4 definer functions before the block's REVOKE and 0 after it | helpers kept by authenticated and
-service_role: 4 of 4 | anon read fails: 0 of 19 | anon calls silvis_role: 42501 permission denied | member read fails: 0 of 20 |
-member calls: ok, silvis_person_id matches;
-- after the apply: the same, except that anon may execute 0 definer functions before the REVOKE too.
+ends in its own exception, so it writes nothing. AFTER the apply (SEC 0247; the raw line from SEC 0310, after its `PROOF (rolled
+back)` prefix):
+
+> before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |
+> anon read fails: 0 of 19 | anon calls silvis_role: 42501 permission denied for function silvis_role |
+> member read fails: 0 of 20 | member calls: ok, silvis_person_id matches: t
+
+BEFORE the apply (0217) it read the same, except `before: anon may execute 4 definer functions`: the REVOKE inside the block took them
+to 0.
 
 **Rollback** (one transaction): `grant execute on function public.silvis_is_coord(), public.silvis_is_sched(),
 public.silvis_person_id(), public.silvis_role() to public, anon;`

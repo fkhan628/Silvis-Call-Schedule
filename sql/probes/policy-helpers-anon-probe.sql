@@ -11,11 +11,12 @@
 -- back matches).
 -- Run as the owner (postgres): the Supabase SQL editor or the connector's SQL tool.
 --
--- SEC ran it before the apply (note 0217) and after it (note 0247), and reported codes and counts, not the line itself:
--- - before the apply: anon may execute 4 definer functions before the block's REVOKE and 0 after it | helpers kept by authenticated
---   and service_role: 4 of 4 | anon read fails: 0 of 19 | anon calls silvis_role: 42501 permission denied | member read fails: 0 of
---   20 | member calls: ok, silvis_person_id matches;
--- - after the apply: the same, except that anon may execute 0 definer functions before the REVOKE too (a no-op by then).
+-- SEC ran it before the apply (note 0217) and after it (note 0247); SEC 0310 gave the raw lines - the block's RAISE message after its
+-- "PROOF (rolled back) - " prefix. AFTER the apply:
+--   before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |
+--   anon read fails: 0 of 19 | anon calls silvis_role: 42501 permission denied for function silvis_role |
+--   member read fails: 0 of 20 | member calls: ok, silvis_person_id matches: t
+-- BEFORE the apply it read the same, except "before: anon may execute 4 definer functions" (the REVOKE inside took them to 0).
 -- ============================================================================
 DO $proof$
 DECLARE r text := ''; n int; fails int; first text; rel regclass; mem uuid; mpid text;

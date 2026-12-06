@@ -9892,7 +9892,8 @@ step("revision aj: the migration is the applied statement (sha256 and md5 under 
   ok(flat.includes("**Status: APPLIED " + AJ_APPLIED_AT + " by SEC**") && flat.includes("`20261206084431` `policy_helpers_anon_20261206`") && flat.includes(AJ_APPLIED_MD5), "revision aj's status says APPLIED " + AJ_APPLIED_AT + " by SEC, with the platform's migration and its md5");
   ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision aj's section quotes the migration's body verbatim");
   ok(flat.includes("`grant execute on function public.silvis_is_coord(), public.silvis_is_sched(), public.silvis_person_id(), public.silvis_role() to public, anon;`"), "revision aj's section gives the rollback");
-  ok(flat.includes("anon read fails: 0 of 19") && flat.includes("anon calls silvis_role: 42501 permission denied") && flat.includes("member read fails: 0 of 20") && flat.includes("`{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`"), "revision aj's section quotes the proof's counts and the ACL after");
+  ok(flat.includes("> before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |") && flat.includes("anon read fails: 0 of 19") && flat.includes("anon calls silvis_role: 42501 permission denied for function silvis_role") && flat.includes("member read fails: 0 of 20") && flat.includes("member calls: ok, silvis_person_id matches: t") && flat.includes("`{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`"), "revision aj's section quotes the proof's AFTER line (SEC 0310's raw line) and the ACL after");
+  ok(pr.includes("--   before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |\n") && pr.includes("--   member read fails: 0 of 20 | member calls: ok, silvis_person_id matches: t\n"), "the probe's header quotes the AFTER line too");
 }
 
 console.log("schema.test.js: " + N + " assertions passed");
