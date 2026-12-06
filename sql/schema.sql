@@ -219,6 +219,33 @@
 -- RE-CREATED without its DAY_COVER_BACKUP refusal (its clear-on-primary-move is revision ad's, byte for byte); call_pay_logs_guard()
 -- RE-CREATED as the 2026-09-27 body (the day's primary only - the cover logs no call-in); the comment on day_cover_id. No column,
 -- policy, grant, index, row or other function changes. Revision ad was the last applied before it (2026-12-04 14:34:24Z).
+-- Revision 2026-12-06 af (a fixed search_path, sql/migrations/2026-12-06-function-search-path.sql, applied 2026-12-06 06:12:46Z by SEC
+-- through the Supabase connector): security hardening (the advisor's function_search_path_mutable). Six SECURITY INVOKER functions get
+-- `search_path = ''` by ALTER FUNCTION: call_offers_guard(), call_offers_delete_guard(), time_off_no_call_conflict(),
+-- trade_insert_guard(), trade_update_guard() and offer_status(uuid, text). Their bodies name only schema-qualified objects and pg_catalog
+-- built-ins, so nothing they do changes (the probe's answer was the same before and after). The ALTER lines below follow each
+-- function. A `create or replace` of one of them resets its SET clauses, so from 2026-12-06 every function a migration creates
+-- carries a `set search_path` clause (test/schema.test.js). No body, grant, trigger, policy or row changes. ae was the last applied
+-- before it.
+-- Revision 2026-12-06 ag (trigger functions off the RPC route, sql/migrations/2026-12-06-trigger-functions-execute.sql, applied
+-- 2026-12-06 06:30:57Z by SEC through the Supabase connector): security hardening (the advisor's anon_ and
+-- authenticated_security_definer_function_executable). EXECUTE is revoked from public, anon and authenticated on the three SECURITY
+-- DEFINER trigger functions: handle_new_auth_user(), time_off_vacation_guard() and the platform's rls_auto_enable() (its event
+-- trigger ensure_rls is noted before the seed rows; this file does not create either). The owner and service_role keep it. Their
+-- triggers fire as before: EXECUTE is checked when a trigger is created, not when it fires. The REVOKE lines below follow each
+-- trigger. A DROP + CREATE of one of them brings the default grants back, so it must revoke again (test/schema.test.js). No body,
+-- trigger, policy or row changes. af was the last applied before it.
+-- Revision 2026-12-06 ah (anon loses its table write grants, sql/migrations/2026-12-06-anon-write-grants.sql, applied
+-- 2026-12-06 07:02:12Z by SEC through the Supabase connector): a second lock behind RLS. anon loses INSERT, UPDATE, DELETE,
+-- TRUNCATE, REFERENCES and TRIGGER on every public table; authenticated loses TRUNCATE, REFERENCES and TRIGGER; ALTER DEFAULT
+-- PRIVILEGES does the same for every table postgres creates here later. anon's SELECT, authenticated's reads and writes (RLS
+-- decides both), service_role, every policy and every function are unchanged. The four statements are the last of the DDL,
+-- before the seed rows. ag was the last applied before it.
+-- Revision 2026-12-06 ai (MAINTAIN goes too, sql/migrations/2026-12-06-maintain-grants.sql, applied 2026-12-06 08:02:07Z by SEC
+-- through the Supabase connector): anon and authenticated lose PG 17's MAINTAIN on every public table and on every table postgres
+-- creates here later (LOCK TABLE in any mode, VACUUM FULL, CLUSTER would freeze a table for everyone; the grant was the only lock).
+-- The two statements follow revision ah's block, before the seed rows. claim_open_slot and apply_trade are SECURITY DEFINER and lock
+-- as the owner, unchanged. ah was the last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -276,6 +303,9 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert or update of email on auth.users
   for each row execute function public.handle_new_auth_user();
+-- Revision ag (2026-12-06, sql/migrations/2026-12-06-trigger-functions-execute.sql): no RPC route for the API roles; the trigger
+-- fires all the same (EXECUTE on a trigger function is checked when the trigger is created, not when it fires).
+revoke execute on function public.handle_new_auth_user() from public, anon, authenticated;
 
 create or replace function public.silvis_role() returns text
 language sql stable security definer set search_path = public as $$
@@ -446,6 +476,8 @@ drop trigger if exists time_off_no_call_conflict_trg on public.time_off;
 create trigger time_off_no_call_conflict_trg
   before insert or update on public.time_off
   for each row execute function public.time_off_no_call_conflict();
+-- Revision af (2026-12-06, sql/migrations/2026-12-06-function-search-path.sql): a fixed, empty search_path.
+alter function public.time_off_no_call_conflict() set search_path = '';
 
 -- ---------- vacation guard (2026-09-30, Faraz 9/30 - Prompt 27; sql/migrations/2026-09-30-vacation-guard.sql, revision s - report-first; applied 2026-10-01 16:53:33Z)
 -- "Need at least 2 surgeons around": a vacation is refused when, on a day it takes the person off, fewer than
@@ -569,6 +601,9 @@ drop trigger if exists time_off_vacation_guard_trg on public.time_off;
 create trigger time_off_vacation_guard_trg
   before insert or update on public.time_off
   for each row execute function public.time_off_vacation_guard();
+-- Revision ag (2026-12-06, sql/migrations/2026-12-06-trigger-functions-execute.sql): no RPC route for the API roles; the trigger
+-- fires all the same (EXECUTE on a trigger function is checked when the trigger is created, not when it fires).
+revoke execute on function public.time_off_vacation_guard() from public, anon, authenticated;
 
 -- ---------- dated availability statements (Sarkar windows, Burchett lists, Philip weeks, Khan opt-ins…)
 create table if not exists public.availability (
@@ -984,6 +1019,8 @@ drop trigger if exists trade_update_guard_trg on public.shift_trade_requests;
 create trigger trade_update_guard_trg
   before update on public.shift_trade_requests
   for each row execute function public.trade_update_guard();
+-- Revision af (2026-12-06, sql/migrations/2026-12-06-function-search-path.sql): a fixed, empty search_path.
+alter function public.trade_update_guard() set search_path = '';
 
 -- ---------- trade INSERT guard (2026-09-22, Prompt 12 D.1)
 -- Runs BEFORE INSERT for every caller. Non-schedulers cannot choose the lifecycle fields:
@@ -1058,6 +1095,8 @@ drop trigger if exists trade_insert_guard_trg on public.shift_trade_requests;
 create trigger trade_insert_guard_trg
   before insert on public.shift_trade_requests
   for each row execute function public.trade_insert_guard();
+-- Revision af (2026-12-06, sql/migrations/2026-12-06-function-search-path.sql): a fixed, empty search_path.
+alter function public.trade_insert_guard() set search_path = '';
 
 -- Apply an ACCEPTED trade atomically. Members cannot write schedule_days (scheduler-only RLS), so the
 -- swap runs here as security definer with explicit checks: caller must be a party or the scheduler;
@@ -1542,6 +1581,8 @@ revoke execute on function public.offer_status(uuid, text) from public;
 revoke execute on function public.offer_status(uuid, text) from anon;
 grant execute on function public.offer_status(uuid, text) to authenticated;
 grant execute on function public.offer_status(uuid, text) to service_role;
+-- Revision af (2026-12-06, sql/migrations/2026-12-06-function-search-path.sql): a fixed, empty search_path.
+alter function public.offer_status(uuid, text) set search_path = '';
 
 -- ---------- triggers on call_offers (fail closed; the app checks the same things before the button)
 --   OFFER_PAST        the day is before today in America/Chicago
@@ -1583,6 +1624,8 @@ drop trigger if exists call_offers_guard_trg on public.call_offers;
 create trigger call_offers_guard_trg
   before insert or update on public.call_offers
   for each row execute function public.call_offers_guard();
+-- Revision af (2026-12-06, sql/migrations/2026-12-06-function-search-path.sql): a fixed, empty search_path.
+alter function public.call_offers_guard() set search_path = '';
 
 -- Deleting an offer inside a frozen period (by close date or by status) is refused for non-schedulers the same way.
 create or replace function public.call_offers_delete_guard() returns trigger
@@ -1606,6 +1649,8 @@ drop trigger if exists call_offers_delete_guard_trg on public.call_offers;
 create trigger call_offers_delete_guard_trg
   before delete on public.call_offers
   for each row execute function public.call_offers_delete_guard();
+-- Revision af (2026-12-06, sql/migrations/2026-12-06-function-search-path.sql): a fixed, empty search_path.
+alter function public.call_offers_delete_guard() set search_path = '';
 
 -- ============================================================================
 -- set_offer_mode(p_period, p_mode, p_person) + save_offers(p_person, p_rows, p_clear, p_period, p_mode, p_np_add, p_np_clear) - the offer painter
@@ -3186,6 +3231,33 @@ drop policy if exists push_subscriptions_own_read on public.push_subscriptions;
 create policy push_subscriptions_own_read on public.push_subscriptions for select to authenticated using (profile_id = auth.uid());
 drop policy if exists push_subscriptions_own_delete on public.push_subscriptions;
 create policy push_subscriptions_own_delete on public.push_subscriptions for delete to authenticated using (profile_id = auth.uid());
+
+-- ---------- RLS on every new table: the platform's event trigger (revision ag notes it; this file does not create it)
+-- The live project has an event trigger ensure_rls (ddl_command_end on CREATE TABLE, CREATE TABLE AS and SELECT INTO) that calls
+-- public.rls_auto_enable(), a SECURITY DEFINER function owned by postgres with search_path pg_catalog. It turns RLS on for any new
+-- table in public, so a table created without its policies is closed to the API roles instead of open. The platform created both
+-- with the project; this file does not. Revision ag (2026-12-06, sql/migrations/2026-12-06-trigger-functions-execute.sql) took
+-- EXECUTE on the function from the API roles; where the function exists, the block below does the same.
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end $$;
+
+-- ---------- Revision ah (2026-12-06, sql/migrations/2026-12-06-anon-write-grants.sql): a second lock behind RLS
+-- Last of the DDL, after every table and grant above: anon may write no public table and neither API role may TRUNCATE one (TRUNCATE
+-- is not subject to RLS); the same for every table postgres creates here later. anon keeps SELECT, authenticated keeps SELECT /
+-- INSERT / UPDATE / DELETE - RLS decides both. (A re-run puts the platform's default grants back on a table it creates, then this
+-- block takes them away again.)
+revoke insert, update, delete, truncate, references, trigger on all tables in schema public from anon;
+revoke truncate, references, trigger on all tables in schema public from authenticated;
+alter default privileges for role postgres in schema public revoke insert, update, delete, truncate, references, trigger on tables from anon;
+alter default privileges for role postgres in schema public revoke truncate, references, trigger on tables from authenticated;
+-- Revision ai (2026-12-06, sql/migrations/2026-12-06-maintain-grants.sql): and no MAINTAIN for either API role (VACUUM, ANALYZE,
+-- REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, LOCK TABLE) - claim_open_slot and apply_trade lock as the owner (SECURITY DEFINER)
+revoke maintain on all tables in schema public from anon, authenticated;
+alter default privileges for role postgres in schema public revoke maintain on tables from anon, authenticated;
 
 -- ============================================================================
 -- Seed rows
