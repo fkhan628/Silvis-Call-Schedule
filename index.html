@@ -9,7 +9,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-J+cTQG8ruy7vvd5e7W0gSISq4tsOrTuJlJQ/YcDuJ9g=' 'sha256-f9q5WpGoydLzSkL/5S/UapGl7hBzw0Q88FVADciiB7Q=' 'sha256-9Pk2jMZfjDZyf6mUPsL1lUQasRC4cI18RJX0mSfmSpc=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-3dcKT00Z4fI5RGgsvFzE7MKioW2heZhBjuY4ONrupSU=' 'sha256-f9q5WpGoydLzSkL/5S/UapGl7hBzw0Q88FVADciiB7Q=' 'sha256-68/5FBzB/WAaRlIm6F3O5WEWYW79kHebr5GOJzaQa4w=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -275,7 +275,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06a";
+    var APP_VERSION = "2026.12.06b";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -5958,18 +5958,24 @@ function CallSchedule() {
     if (d0.getDay() !== 5 || days[1] !== fmt(addD(d0, 1)) || days[2] !== fmt(addD(d0, 2))) return false;
     return !(rulesCtx && rulesCtx.holidayByDay && days.some(d => rulesCtx.holidayByDay[d]));
   };
-  const tradeEligibilityOver = (days, role, candidateId) => {
+  const tradeRelease = (days, role) => (days || []).filter(suIsIso).map(d => ({
+    date: d,
+    role
+  }));
+  const tradeEligibilityOver = (days, role, candidateId, release) => {
     const soft = [];
     const PR = rulesCtx && rulesCtx.per ? rulesCtx.per[candidateId] : null;
     const asBlock = !!(PR && PR.weekendStyle === "block" && tradeIsFullWeekendBlock(days));
     for (let i = 0; i < days.length; i++) {
-      const r = tradeEligibility(days[i], role, candidateId, _objectSpread({
+      const r = tradeEligibility(days[i], role, candidateId, _objectSpread(_objectSpread({
         assume: days.filter(x => x !== days[i]).map(x => ({
           date: x,
           role
         }))
       }, asBlock ? {
         asBlockMember: true
+      } : {}), release && release.length ? {
+        release
       } : {}));
       if (!r.ok) return _objectSpread(_objectSpread({}, r), {}, {
         day: days[i]
@@ -6048,7 +6054,9 @@ function CallSchedule() {
       offerDays: whole ? unit.days : [day],
       twoWay: !isScheduler && kind !== "give",
       floors: TOTALS_YTD_FLOORS,
-      eligibility: (days, r, cand) => days.length > 1 ? tradeEligibilityOver(days, r, cand) : tradeEligibility(days[0], r, cand),
+      eligibility: (days, r, cand, release) => days.length > 1 ? tradeEligibilityOver(days, r, cand, release) : tradeEligibility(days[0], r, cand, release && release.length ? {
+        release
+      } : undefined),
       unitOf: tradeUnitOf,
       avoidReturnDays: tradeAvoidWindow(day, fromId)
     });
@@ -6170,7 +6178,11 @@ function CallSchedule() {
     }
     const days = whole ? unit.days : [tradeDay];
     const givenLabel = whole ? "the " + unitText(unit) : slotLabel(tradeDay, tradeRole);
-    const elig = whole ? tradeEligibilityOver(days, tradeRole, tradeTo) : tradeEligibility(tradeDay, tradeRole, tradeTo);
+    const plannedRetUnit = !give && tradeReturnDay ? tradeUnitOf(tradeReturnDay, tradeReturnRole, tradeTo) : null;
+    const releaseTo = !give && tradeReturnDay ? tradeRelease(plannedRetUnit && whole && plannedRetUnit.days.length === days.length ? plannedRetUnit.days : [tradeReturnDay], tradeReturnRole) : [];
+    const elig = whole ? tradeEligibilityOver(days, tradeRole, tradeTo, releaseTo) : tradeEligibility(tradeDay, tradeRole, tradeTo, releaseTo.length ? {
+      release: releaseTo
+    } : undefined);
     if (!elig.ok) {
       if (!elig.unknown) {
         showToast(`Blocked: ${nameOf(tradeTo)} can't take ${givenLabel} - ${tradeReasonText(elig)}.`, "error");
@@ -6197,7 +6209,10 @@ function CallSchedule() {
         retDays = [tradeReturnDay];
       } else retDays = [tradeReturnDay];
       const retLabel = retDays.length > 1 ? "the " + unitText(retUnit) : slotLabel(tradeReturnDay, tradeReturnRole);
-      const rElig = retDays.length > 1 ? tradeEligibilityOver(retDays, tradeReturnRole, fromId) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId);
+      const releaseFrom = tradeRelease(days, tradeRole);
+      const rElig = retDays.length > 1 ? tradeEligibilityOver(retDays, tradeReturnRole, fromId, releaseFrom) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId, {
+        release: releaseFrom
+      });
       if (!rElig.ok) {
         if (!rElig.unknown) {
           showToast(`Blocked: ${nameOf(fromId)} can't take ${retLabel} in return - ${tradeReasonText(rElig)}.`, "error");
@@ -6453,7 +6468,11 @@ function CallSchedule() {
     const gDays = group.map(g => g.day);
     const tag = tradeUnitTag(t);
     const what = group.length > 1 ? "the " + (tag ? tag.text : gDays.length + " unit days") : slotLabel(t.day, t.role);
-    const elig = group.length > 1 ? tradeEligibilityOver(gDays, t.role, t.to_surgeon_id) : tradeEligibility(t.day, t.role, t.to_surgeon_id);
+    const retRows = group.filter(g => g.return_day);
+    const releaseTo = retRows.length ? tradeRelease(retRows.map(g => g.return_day), retRows[0].return_role) : [];
+    const elig = group.length > 1 ? tradeEligibilityOver(gDays, t.role, t.to_surgeon_id, releaseTo) : tradeEligibility(t.day, t.role, t.to_surgeon_id, releaseTo.length ? {
+      release: releaseTo
+    } : undefined);
     if (!elig.ok) {
       const why = tradeReasonText(elig);
       if (elig.unknown) {
@@ -6463,12 +6482,14 @@ function CallSchedule() {
         return;
       } else if (!confirm(`The rules say ${nameOf(t.to_surgeon_id)} can't take ${what} (${why}). Accept anyway as the scheduler?`)) return;
     }
-    const retRows = group.filter(g => g.return_day);
     if (retRows.length) {
       const rRole = retRows[0].return_role;
       const retDays = retRows.map(g => g.return_day);
       const rWhat = retRows.length > 1 ? `${roleWordOf(rRole)} ${fmtMD(retDays[0])}-${fmtMD(retDays[retDays.length - 1])} (${retDays.length} days)` : slotLabel(retRows[0].return_day, rRole);
-      const rElig = retRows.length > 1 ? tradeEligibilityOver(retDays, rRole, t.from_surgeon_id) : tradeEligibility(retRows[0].return_day, rRole, t.from_surgeon_id);
+      const releaseFrom = tradeRelease(gDays, t.role);
+      const rElig = retRows.length > 1 ? tradeEligibilityOver(retDays, rRole, t.from_surgeon_id, releaseFrom) : tradeEligibility(retRows[0].return_day, rRole, t.from_surgeon_id, {
+        release: releaseFrom
+      });
       if (!rElig.ok) {
         const why = tradeReasonText(rElig);
         if (rElig.unknown) {
@@ -14975,18 +14996,25 @@ function CallSchedule() {
     const unit = dayOk && holder === fromId ? tradeUnitOf(tradeDay, tradeRole, fromId) : null;
     const whole = !!unit && tradeWholeUnit;
     const offerDays = whole ? unit.days : [tradeDay];
-    const eligOf = cand => whole ? tradeEligibilityOver(offerDays, tradeRole, cand) : tradeEligibility(tradeDay, tradeRole, cand);
+    const give = tradeKind === "give";
+    const retHeld = !give && suIsIso(tradeReturnDay) && tradeTo && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo;
+    const retUnit = retHeld ? tradeUnitOf(tradeReturnDay, tradeReturnRole, tradeTo) : null;
+    const retPaired = !!(retUnit && whole && retUnit.days.length === offerDays.length);
+    const releaseTo = retHeld ? tradeRelease(retPaired ? retUnit.days : [tradeReturnDay], tradeReturnRole) : [];
+    const releaseFrom = dayOk && holder === fromId ? tradeRelease(offerDays, tradeRole) : [];
+    const eligOf = (cand, release) => whole ? tradeEligibilityOver(offerDays, tradeRole, cand, release) : tradeEligibility(tradeDay, tradeRole, cand, release && release.length ? {
+      release
+    } : undefined);
     const cands = poolSurgeons.filter(s => s.id !== fromId).map(s => ({
       s,
-      e: dayOk ? eligOf(s.id) : null
+      e: dayOk ? eligOf(s.id, s.id === tradeTo ? releaseTo : null) : null
     }));
     cands.sort((a, b) => (a.e && !a.e.ok ? 1 : 0) - (b.e && !b.e.ok ? 1 : 0));
-    const toElig = dayOk && tradeTo ? eligOf(tradeTo) : null;
+    const toElig = dayOk && tradeTo ? eligOf(tradeTo, releaseTo) : null;
     const toNotes = toElig && toElig.ok && toElig.soft ? eastMaskedReasons(toElig.soft, eastDetailsVisible) : [];
-    const give = tradeKind === "give";
-    const retUnit = !give && suIsIso(tradeReturnDay) && tradeTo && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeUnitOf(tradeReturnDay, tradeReturnRole, tradeTo) : null;
-    const retPaired = !!(retUnit && whole && retUnit.days.length === offerDays.length);
-    const retElig = !give && suIsIso(tradeReturnDay) && fromId ? retPaired ? tradeEligibilityOver(retUnit.days, tradeReturnRole, fromId) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId) : null;
+    const retElig = !give && suIsIso(tradeReturnDay) && fromId ? retPaired ? tradeEligibilityOver(retUnit.days, tradeReturnRole, fromId, releaseFrom) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId, releaseFrom.length ? {
+      release: releaseFrom
+    } : undefined) : null;
     const unitOfDay = d => rulesCtx && rulesCtx.holidayByDay ? rulesCtx.holidayByDay[d] : null;
     const coverDropOf = (days, role) => role === "primary" ? days.filter(d => !!dayCoverOf(schedule[d])).map(d => fmtMD(d) + " (" + dayCoverLabel(schedule[d], nameOf) + ")") : [];
     const coverDrops = (dayOk && holder === fromId ? coverDropOf(offerDays, tradeRole) : []).concat(!give && suIsIso(tradeReturnDay) && tradeTo && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? coverDropOf(retPaired ? retUnit.days : [tradeReturnDay], tradeReturnRole) : []);
