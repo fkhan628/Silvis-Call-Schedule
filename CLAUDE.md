@@ -172,7 +172,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   apply_trade lock as the owner (SECURITY DEFINER), so nothing they do changes. Revision aj (08:44:31Z) took EXECUTE on the four RLS
   policy helpers (`silvis_role`, `silvis_person_id`, `silvis_is_sched`, `silvis_is_coord`) from PUBLIC and anon: anon may execute no
   SECURITY DEFINER function in public. Every policy that calls one is TO authenticated, which keeps EXECUTE, as service_role does. A
-  migration that grants one back to anon or PUBLIC, or drops one without revoking again, fails the suite.
+  migration that grants one back to anon or PUBLIC, or drops one without revoking again, fails the suite. Revision ak (09:45:29Z)
+  took anon's SELECT on the eleven tables no anon policy reads (`audit_log`, `call_offers`, `call_periods`, `call_schedule_snapshots`,
+  `east_vacation_reviews`, `notification_preferences`, `notifications`, `office_contacts`, `office_notification_state`,
+  `shift_trade_requests`, `user_profiles`): anon reads only the eight anon-readable tables above, and a signed-out read of a private
+  table fails loud (401 / 42501) instead of answering 200 []. The default privileges still give anon SELECT on a new table, so a
+  migration that creates a public table no anon policy reads revokes it in the same file; the suite checks that, and refuses a grant
+  of SELECT on one of the eleven back to anon or PUBLIC.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
   BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.

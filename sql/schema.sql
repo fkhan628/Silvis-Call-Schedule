@@ -250,6 +250,12 @@
 -- 08:44:31Z by SEC through the Supabase connector): EXECUTE on silvis_role(), silvis_person_id(), silvis_is_sched() and
 -- silvis_is_coord() is revoked from public and anon (one REVOKE line after the four definitions); authenticated and service_role keep
 -- it. No policy, body, view or row changes. ai was the last applied before it.
+-- Revision 2026-12-06 ak (anon off the private tables, sql/migrations/2026-12-06-anon-private-select.sql, applied 2026-12-06
+-- 09:45:29Z by SEC through the Supabase connector): anon loses SELECT on the eleven public tables no anon policy reads (audit_log,
+-- call_offers, call_periods, call_schedule_snapshots, east_vacation_reviews, notification_preferences, notifications,
+-- office_contacts, office_notification_state, shift_trade_requests, user_profiles) - one REVOKE after revision ai's block, before
+-- the seed rows. The eight anon-readable tables keep anon's SELECT; authenticated, service_role, every policy and every row are
+-- unchanged. aj was the last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -3267,6 +3273,10 @@ alter default privileges for role postgres in schema public revoke truncate, ref
 -- REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, LOCK TABLE) - claim_open_slot and apply_trade lock as the owner (SECURITY DEFINER)
 revoke maintain on all tables in schema public from anon, authenticated;
 alter default privileges for role postgres in schema public revoke maintain on tables from anon, authenticated;
+-- Revision ak (2026-12-06, sql/migrations/2026-12-06-anon-private-select.sql): anon may not select the eleven tables no anon policy
+-- reads (RLS answered anon 0 rows there; now the grant refuses it too - 401 / 42501). The eight anon-readable tables keep it. The
+-- default privileges still give anon SELECT on a new table, so a new private table's migration revokes it (test/schema.test.js).
+revoke select on table public.audit_log, public.call_offers, public.call_periods, public.call_schedule_snapshots, public.east_vacation_reviews, public.notification_preferences, public.notifications, public.office_contacts, public.office_notification_state, public.shift_trade_requests, public.user_profiles from anon;
 
 -- ============================================================================
 -- Seed rows

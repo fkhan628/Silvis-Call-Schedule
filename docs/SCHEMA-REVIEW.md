@@ -7011,3 +7011,91 @@ SIL's own read-back (08:56Z, the connector's SQL tool, read-only):
 authenticated and service_role may;
 - anon may execute 0 SECURITY DEFINER functions in public;
 - `supabase_migrations.schema_migrations` holds the one statement above (md5 as given), the only migration after revision ai's.
+
+## 2026-12-06 - anon off the private tables (revision ak): SELECT revoked from anon on the eleven public tables no anon policy reads (`sql/migrations/2026-12-06-anon-private-select.sql`)
+
+**Status: APPLIED 2026-12-06 09:45:29Z by SEC**, on the same go as revisions af to aj. This is SEC's proposal 5 (report-first, note
+0313). SIL gave the go for Silvis (0318), with the verify-rls checks widened first (PR #12), and DAV had no objection to Davenport's
+version (0318): ten tables there, because `call_schedule_config` stays anon-readable until Davenport's client reads it signed in.
+- SEC applied it through the Supabase connector's apply, as one transaction. The platform records it as migration `20261206094529`
+`anon_private_select_20261206`; the md5 of its one statement is `f417960b8c31fbc97ecfe289b9e92e23` (1472 bytes).
+- The repo's file is that statement, byte for byte, under a header. `test/schema.test.js` pins its sha256.
+- SIL recorded it. aj was the last letter applied before it.
+
+| grant | before | after |
+|---|---|---|
+| SELECT on `audit_log`, `call_offers`, `call_periods`, `call_schedule_snapshots`, `east_vacation_reviews`, `notification_preferences`, `notifications`, `office_contacts`, `office_notification_state`, `shift_trade_requests`, `user_profiles` | `{postgres=arwdDxtm/postgres,anon=r/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}` | `{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}` |
+| public tables anon may select | 19 | 8: `schedule_days`, `call_schedule_data`, `time_off`, `availability`, `east_feed`, `east_overrides`, `east_forecast`, `client_versions` |
+| every policy, body, view, row and other grant | - | unchanged |
+
+**Why.** No policy lets anon read these eleven, so RLS answered anon with 0 rows, and RLS was their only lock. One mistaken `TO
+public` policy would have handed their rows to anyone holding the public anon key: e-mail addresses in `user_profiles`,
+`office_contacts` and `notification_preferences`, the audit log, the trades, the bell. Revision ah gave writes a second lock; this
+gives reads the same, as the pay tables have had since 9/27. A read of one of them without a session now fails loud (401 / 42501)
+instead of answering a silent 200 + [] - this app family's own rule: a failure is never an empty list.
+
+**Nothing anon does reads them** (SIL 0306 and 0318, read that night; SEC 0313):
+- The client reads them only signed in: through `readAuthOnlyTable` (nothing is sent without a fresh token) or with
+`dbAuthHeaders` on signed-in paths. The push-column probes run only from an open Notification settings card, signed in.
+- The Realtime publication holds no table (`pg_publication_tables` has no row), so the channel's bindings deliver nothing either way.
+- The edge functions read Silvis with the service role; calendar-sync refuses personal feeds without it.
+- No anon policy reads one of them. The eight anon-readable tables' policies are `true`, or client_versions' main-row qual, and
+there are no views in public; the proof's anon reads of the eight run with 0 failures.
+- anon may execute only invoker trigger functions. `call_offers_guard` and `call_offers_delete_guard` read `call_periods`, but they
+fire only on writes, which anon cannot make since revision ah.
+- `scripts/verify-rls.sh`'s checks 5c, 9a, 19e and 22e take the grant's refusal (a 401 / 403 carrying 42501 for their table) beside
+the old 200 [] (PR #12, merged before the apply).
+- The cross-app feeds are untouched. Davenport's silvis-feed reads Silvis's schedule_days, one of the eight; and the east feed's reads
+of the Davenport project go to tables this revision does not name (Davenport's own revoke left them out).
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+REVOKE SELECT ON TABLE public.audit_log, public.call_offers, public.call_periods, public.call_schedule_snapshots, public.east_vacation_reviews, public.notification_preferences, public.notifications, public.office_contacts, public.office_notification_state, public.shift_trade_requests, public.user_profiles FROM anon;
+DO $$
+DECLARE n int; bad text;
+BEGIN
+  SELECT count(*), string_agg(t::text, ', ') INTO n, bad FROM unnest(ARRAY['public.audit_log', 'public.call_offers', 'public.call_periods', 'public.call_schedule_snapshots', 'public.east_vacation_reviews', 'public.notification_preferences', 'public.notifications', 'public.office_contacts', 'public.office_notification_state', 'public.shift_trade_requests', 'public.user_profiles']::regclass[]) AS u(t)
+   WHERE has_table_privilege('anon', t, 'SELECT');
+  IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: anon may still select %', bad; END IF;
+  SELECT count(*) INTO n FROM unnest(ARRAY['public.audit_log', 'public.call_offers', 'public.call_periods', 'public.call_schedule_snapshots', 'public.east_vacation_reviews', 'public.notification_preferences', 'public.notifications', 'public.office_contacts', 'public.office_notification_state', 'public.shift_trade_requests', 'public.user_profiles']::regclass[]) AS u(t)
+   WHERE has_table_privilege('authenticated', t, 'SELECT');
+  IF n <> 11 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: authenticated lost SELECT on a private table (% of 11 kept)', n; END IF;
+END $$;
+```
+
+**`sql/schema.sql`** mirrors it: one revoke line, with revision ak's comment, after revision ai's block and before the seed rows. That
+is after every table's DDL, so a wholesale re-run creates the tables with the default grants first and then takes anon's SELECT away.
+
+**For a later migration.** The default privileges still give anon SELECT on every table postgres creates in public (ensure_rls turns
+RLS on, so it reads nothing until a policy says so). A new table that no anon policy reads therefore revokes anon's SELECT in its own
+migration, as the pay, push and APP tables did. `test/schema.test.js` refuses a migration dated 2026-12-06 or later that creates a
+public table without that revoke or an anon read policy, or that grants SELECT on one of the eleven back to anon or PUBLIC; it reads
+schema.sql the same way (SEC's audit line "public table anon may select with no anon policy", on the file). A fail-closed default
+(SEC's 5b: a new table gives anon nothing until its migration grants it) is a convention change, on Faraz's list.
+
+**The proof** (`sql/probes/anon-private-select-probe.sql`, SEC's: the Silvis block of the server repo's
+`sql/2026-12-06-anon-private-select-proof.sql`, server PR #19, byte for byte). It applies the REVOKE inside itself and always ends
+in its own exception, so it writes nothing. BEFORE the apply (03:13 CT; the raw line from SEC 0348, after its `PROOF (rolled back)`
+prefix):
+
+> before: anon may select 11 of 11 private tables | after: 0 | authenticated keeps SELECT on 11 of 11 |
+> anon reads the 8 tables it may still select: 0 fails | anon refused (42501) on 11 of 11 private tables |
+> member reads the 11 private tables: 0 fails | member sees his own profile: t
+
+AFTER the apply (03:46 CT) it read the same, except that it begins `before: anon may select 0 of 11 private tables`.
+
+**Rollback** (one transaction): `grant select on table public.audit_log, public.call_offers, public.call_periods,
+public.call_schedule_snapshots, public.east_vacation_reviews, public.notification_preferences, public.notifications,
+public.office_contacts, public.office_notification_state, public.shift_trade_requests, public.user_profiles to anon;` RLS still
+answers anon 0 rows on them after a rollback.
+
+**Observed** (12/6; SEC's note 0348, read back by SIL):
+- The postcondition held, and the proof read as above.
+- SEC's audit, with its new line "public table anon may select with no anon policy", returns 0 rows on both projects. The live public
+page (2026.12.06c) renders with 0 errors and 0 CSP violations.
+
+SIL's own read-back (about 10:05Z, the connector's SQL tool, read-only):
+- each of the eleven reads `{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}`;
+- anon may select exactly the eight anon-readable tables, and authenticated all eleven;
+- `supabase_migrations.schema_migrations` holds the one statement above (md5 as given), the only migration after revision aj's.

@@ -123,7 +123,7 @@ function read(p) {
 }
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's.
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -9958,4 +9958,95 @@ step("revision aj: the migration is the applied statement (sha256 and md5 under 
   ok(pr.includes("--   before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |\n") && pr.includes("--   member read fails: 0 of 20 | member calls: ok, silvis_person_id matches: t\n"), "the probe's header quotes the AFTER line too");
 }
 
+
+// ---- Revision ak (12/6, the security pass): anon off the private tables ----
+// SEC applied it on 12/6 at 09:45:29Z through the Supabase connector's apply. The platform records it as migration 20261206094529
+// anon_private_select_20261206, and the md5 of its one statement is f417960b8c31fbc97ecfe289b9e92e23 (1472 bytes).
+const AK_FILE = "2026-12-06-anon-private-select.sql";
+const AK_APPLIED_AT = "2026-12-06 09:45:29Z";
+const AK_APPLIED_SHA256 = "57d02b8d12249971d4eb443847e4c8fcd42edc79fdc57f376df7fcd2cf5075f5";
+const AK_APPLIED_MD5 = "f417960b8c31fbc97ecfe289b9e92e23";
+const AK_TABLES = ["audit_log", "call_offers", "call_periods", "call_schedule_snapshots", "east_vacation_reviews", "notification_preferences", "notifications", "office_contacts", "office_notification_state", "shift_trade_requests", "user_profiles"];
+const AK_ANON_READ = ["availability", "call_schedule_data", "client_versions", "east_feed", "east_forecast", "east_overrides", "schedule_days", "time_off"];
+const AK_REVOKE = "revoke select on table " + AK_TABLES.map((t) => "public." + t).join(", ") + " from anon;";
+step("revision ak: the migration is the applied statement (sha256 and md5 under the header; APPLIED " + AK_APPLIED_AT + "), one REVOKE and the postcondition; schema.sql carries its Revision line and the revoke after revision ai's block, and anon keeps SELECT on exactly the eight anon-readable tables there; a later migration grants SELECT on none of the eleven back to anon or PUBLIC, and a public table it creates revokes anon's SELECT unless an anon policy reads it; the probe always rolls back; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const akMig = read(path.join(ROOT, "sql", "migrations", AK_FILE));
+  ok(!/\r/.test(akMig) && /^[\x0a\x20-\x7e]*$/.test(akMig), AK_FILE + " is LF and ASCII");
+  const bodyAt = akMig.indexOf("REVOKE SELECT ON TABLE public.audit_log,"), body = bodyAt < 0 ? "" : akMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && akMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AK_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AK_APPLIED_SHA256, AK_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AK_APPLIED_MD5, AK_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206094529");
+  const hdr = akMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && hdr.includes("APPLIED " + AK_APPLIED_AT + " by SEC") && hdr.includes("20261206094529 anon_private_select_20261206") && hdr.includes(AK_APPLIED_MD5) && /^-- Rolling back \(one transaction\):/m.test(hdr), AK_FILE + ": a comment header that says when, by whom and as which platform migration, with the rollback");
+  eq(body.split("\n").filter((l) => /^(REVOKE|GRANT|ALTER|CREATE|DROP)\b/i.test(l)).map((l) => l.toLowerCase()), [AK_REVOKE], AK_FILE + ": exactly the one REVOKE at the top level, on the eleven");
+  const lists = Array.from(body.matchAll(/ARRAY\[([^\]]*)\]::regclass\[\]/g)).map((m) => m[1].split(/,\s*/).map((x) => x.replace(/'/g, "")));
+  eq(lists, [AK_TABLES.map((t) => "public." + t), AK_TABLES.map((t) => "public." + t)], AK_FILE + ": the postcondition reads the same eleven, twice");
+  ok(/IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && /IF n <> 11 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && body.includes("WHERE has_table_privilege('anon', t, 'SELECT');") && body.includes("WHERE has_table_privilege('authenticated', t, 'SELECT');") && !/\b(grant|create|drop|alter|policy|insert|update|delete)\b/i.test(body.replace(/'[^']*'/g, "''")), AK_FILE + ": the postcondition raises unless anon may select 0 of the eleven and authenticated keeps all eleven; no GRANT, DDL or row statement");
+  // schema.sql: the Revision line in the header, and the revoke once after revision ai's block (only revision ak's comment between),
+  // after every one of the eleven tables' create and before the seed rows - a wholesale re-run creates them with the default grants
+  // (anon SELECT included) first
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  const akLine = hdrSchema.indexOf("\n-- Revision 2026-12-06 ak (anon off the private tables, sql/migrations/" + AK_FILE + ", applied");
+  ok(akLine > 0 && hdrSchema.slice(akLine, akLine + 400).replace(/\n-- /g, " ").includes(", applied " + AK_APPLIED_AT + " by SEC"), "schema.sql's header carries revision ak's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 ak") > hdrSchema.indexOf("-- Revision 2026-12-06 aj") && hdrSchema.indexOf("-- Revision 2026-12-06 aj") > 0 && hdrSchema.indexOf("-- Revision 2026-12-06 ak") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision ak's line follows aj's, before the same-day rule");
+  const aiLast = "alter default privileges for role postgres in schema public revoke maintain on tables from anon, authenticated;\n";
+  const rv = schema.indexOf("\n" + AK_REVOKE + "\n"), aiAt = schema.indexOf(aiLast), seed = schema.indexOf("-- Seed rows");
+  ok(rv > 0 && schema.indexOf("\n" + AK_REVOKE + "\n", rv + 1) < 0, "schema.sql carries `" + AK_REVOKE + "` once");
+  ok(aiAt > 0 && rv > aiAt && schema.slice(aiAt + aiLast.length, rv + 1).split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && schema.slice(aiAt, rv).includes("-- Revision ak (2026-12-06, sql/migrations/" + AK_FILE + "):") && rv < seed, "schema.sql: the revoke follows revision ai's block (only revision ak's comment between), before the seed rows");
+  AK_TABLES.forEach((t) => { const c = schema.indexOf("create table if not exists public." + t + " ("); ok(c > 0 && c < rv && schema.indexOf("create table if not exists public." + t + " (", c + 1) < 0, "schema.sql: " + t + " is created once, before revision ak's revoke"); });
+  // the readers: the public tables a text creates; the ones it takes anon's SELECT from (a REVOKE of SELECT or ALL naming the table,
+  // or every table in public); the ones an anon read policy reads (FOR SELECT / ALL, TO anon or PUBLIC - no TO clause is PUBLIC)
+  const akCode = (sql) => sql.replace(/^--[^\n]*$/gm, "");
+  const akMade = (sql) => Array.from(new Set(Array.from(akCode(sql).matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z_][a-z0-9_]*)/gi)).map((m) => m[1].toLowerCase())));
+  const akRevoked = (sql, n) => Array.from(akCode(sql).matchAll(/\brevoke\s+([^;]*?)\s+on\s+([^;]*?)\s+from\s+([^;]*);/gi)).some((m) => /\b(select|all)\b/i.test(m[1]) && /\banon\b/i.test(m[3]) && (new RegExp("\\bpublic\\." + n + "\\b", "i").test(m[2]) || /\ball\s+tables\s+in\s+schema\s+public\b/i.test(m[2])));
+  const akAnonPolicy = (sql, n) => Array.from(akCode(sql).matchAll(/\bcreate\s+policy\s+[^;]*?\bon\s+public\.([a-z_][a-z0-9_]*)\b([^;]*);/gi)).some((m) => {
+    if (m[1].toLowerCase() !== n) return false;
+    const head = m[2].split(/\b(?:using|with\s+check)\b/i)[0], f = head.match(/\bfor\s+(all|select|insert|update|delete)\b/i), to = head.match(/\bto\s+([a-z_]+(?:\s*,\s*[a-z_]+)*)/i);
+    const cmd = f ? f[1].toLowerCase() : "all", roles = to ? to[1].toLowerCase().split(/\s*,\s*/) : ["public"];
+    return (cmd === "all" || cmd === "select") && roles.some((r) => r === "anon" || r === "public");
+  });
+  const akNewTablesOpen = (sql) => akMade(sql).filter((n) => !akRevoked(sql, n) && !akAnonPolicy(sql, n));
+  const akGrantsBack = (sql) => Array.from(akCode(sql).matchAll(/\bgrant\s+([^;]*?)\s+on\s+([^;]*?)\s+to\s+([^;]*);/gi)).filter((m) => /\b(select|all)\b/i.test(m[1]) && /\b(public|anon)\b/i.test(m[3]) && (/\ball\s+tables\s+in\s+schema\s+public\b/i.test(m[2]) || AK_TABLES.some((t) => new RegExp("\\bpublic\\." + t + "\\b", "i").test(m[2])))).map((m) => m[0].replace(/\s+/g, " "));
+  eq([akGrantsBack("grant select on table public.user_profiles to anon;"), akGrantsBack("grant all on all tables in schema public to public;"), akGrantsBack("grant select on table public.schedule_days to anon;"), akGrantsBack("grant select on table public.notification_preferences_x to anon;"), akGrantsBack("grant select on table public.user_profiles to authenticated;\n-- grant select on table public.user_profiles to anon;")].map((x) => x.length), [1, 1, 0, 0, 0], "the grant reader flags a planted SELECT on one of the eleven (or on every table) to anon / PUBLIC, and passes an anon-readable table, a longer name, authenticated and a comment line");
+  eq([akNewTablesOpen("create table if not exists public.secrets (id int);\nalter table public.secrets enable row level security;"), akNewTablesOpen("create table public.secrets (id int);\nrevoke select on table public.secrets from anon;"), akNewTablesOpen("create table public.secrets (id int);\nrevoke all on table public.secrets from anon, authenticated;"), akNewTablesOpen("create table public.board (id int);\ncreate policy board_read on public.board for select to anon, authenticated using (true);"), akNewTablesOpen("create table public.board (id int);\ncreate policy board_read on public.board for select using (true);"), akNewTablesOpen("create table public.secrets (id int);\ncreate policy secrets_read on public.secrets for select to authenticated using (exists (select 1 from public.user_profiles p where p.id = auth.uid()));"), akNewTablesOpen("create table public.secrets (id int);\ncreate policy secrets_ins on public.secrets for insert to anon with check (true);"), akNewTablesOpen("create table public.secrets (id int);\n-- revoke select on table public.secrets from anon;")], [["secrets"], [], [], [], [], ["secrets"], ["secrets"], ["secrets"]], "the new-table reader flags a planted private table without the revoke (an authenticated-only policy, an anon INSERT policy or a commented revoke do not count) and passes one with the revoke or with an anon read policy");
+  // schema.sql: SEC's audit line ("public table anon may select with no anon policy"), read on the file - every table it creates is
+  // one of the eight anon-readable ones (their read policies come from a format() loop the reader does not parse, so the list is
+  // stated) or takes anon's SELECT away; and nothing grants it back
+  eq(akMade(schema).filter((n) => !akRevoked(schema, n)).sort(), AK_ANON_READ, "schema.sql: anon keeps SELECT on exactly the eight anon-readable tables (" + AK_ANON_READ.join(", ") + ") - every other public table it creates revokes it");
+  AK_ANON_READ.forEach((t) => ok(akMade(schema).includes(t), "schema.sql creates " + t));
+  eq(akGrantsBack(schema), [], "schema.sql grants SELECT on none of the eleven to anon or PUBLIC");
+  migFiles.filter((f) => f.slice(0, 10) >= "2026-12-06").forEach((f) => {
+    eq(akGrantsBack(migText[f]), [], "sql/migrations/" + f + ": grants SELECT on none of the eleven private tables to anon or PUBLIC (revision ak)");
+    eq(akNewTablesOpen(migText[f]), [], "sql/migrations/" + f + ": every public table it creates revokes anon's SELECT in the same file, unless an anon policy reads it (revision ak: the default privileges still grant it)");
+  });
+  // the smoke harness (test/ui/smoke.mjs): its passthrough reads the live project as anon, which ak refuses on the eleven - so it
+  // answers a signed-in page's read of one of them itself (the pre-ak 200 + []) and passes a read the page sent as anon through
+  const smoke = read(path.join(ROOT, "test", "ui", "smoke.mjs"));
+  const smList = smoke.match(/^const AK_PRIVATE_TABLES = (\[[^\]\n]*\]);$/m);
+  let smTables = null; try { smTables = smList ? JSON.parse(smList[1]) : null; } catch (e) { smTables = null; }
+  eq(smTables, AK_TABLES, "test/ui/smoke.mjs's AK_PRIVATE_TABLES is the eleven");
+  const smServe = 'if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && (req.headers()["authorization"] || "") !== "Bearer " + ANON_KEY) return json(200, []);';
+  const smAt = smoke.indexOf(smServe), smPass = smoke.indexOf("  // Anon READ passthrough: the fake JWT would be rejected by the real project,");
+  ok(smAt > 0 && smoke.indexOf(smServe, smAt + 1) < 0 && smPass > smAt && smoke.slice(smAt + smServe.length, smPass).split("\n").filter((l) => l.trim().length).length === 0, "test/ui/smoke.mjs answers a signed-in read of a private table right before routeSupabase's anon passthrough (once), and lets one sent with the anon key through");
+  // the probe: SEC's, LF / ASCII, one DO block that applies the REVOKE inside itself and always ends in its own exception
+  const pr = read(path.join(ROOT, "sql", "probes", "anon-private-select-probe.sql"));
+  ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision ak (sql/migrations/" + AK_FILE), "the probe is LF / ASCII and names revision ak");
+  const code = pr.replace(/^--[^\n]*\n/gm, "");
+  ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && (code.match(/\$proof\$/g) || []).length === 2 && !/\b(commit|savepoint)\b/i.test(code.replace(/'[^']*'/g, "''")), "the probe is one DO block that always ends in its own exception (everything it did rolls back)");
+  const plist = code.match(/priv regclass\[\] := ARRAY\[([^\]]*)\]::regclass\[\];/);
+  eq(plist ? plist[1].split(/,\s*/).map((x) => x.replace(/'/g, "")) : [], AK_TABLES.map((t) => "public." + t), "the probe's private list is the eleven");
+  ok(code.split("\n").some((l) => l.trim().toLowerCase() === AK_REVOKE) && code.includes("EXECUTE 'SET LOCAL ROLE anon';") && code.includes("EXCEPTION WHEN insufficient_privilege THEN refused := refused + 1;") && code.includes("EXECUTE 'SET LOCAL ROLE authenticated';") && code.includes("SELECT count(*) INTO n FROM public.user_profiles WHERE id = mem;"), "the probe applies the REVOKE, reads every private table as anon (42501 counted) and as a linked member, and reads his own profile");
+  // SCHEMA-REVIEW.md: the section, after revision aj's, quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at5 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[5]), end5 = at5 < 0 ? -1 : review.indexOf("\n## ", at5 + 1);
+  const sec = at5 < 0 ? "" : review.slice(at5 + 1, end5 < 0 ? review.length : end5), flat = sec.replace(/\s+/g, " ");
+  ok(at5 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[4]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[4]) > 0, "SCHEMA-REVIEW.md: revision ak's section follows revision aj's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[5] + ": SELECT revoked from anon on the eleven public tables no anon policy reads (`sql/migrations/" + AK_FILE + "`)\n"), "revision ak's heading names the change and the file");
+  ok(flat.includes("**Status: APPLIED " + AK_APPLIED_AT + " by SEC**") && flat.includes("`20261206094529` `anon_private_select_20261206`") && flat.includes(AK_APPLIED_MD5), "revision ak's status says APPLIED " + AK_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ak's section quotes the migration's body verbatim");
+  ok(flat.includes("`" + AK_REVOKE.replace(/^revoke select on table /, "grant select on table ").replace(/ from anon;$/, " to anon;") + "`"), "revision ak's section gives the rollback");
+  ok(flat.includes("> before: anon may select 11 of 11 private tables | after: 0 | authenticated keeps SELECT on 11 of 11 |") && flat.includes("> anon reads the 8 tables it may still select: 0 fails | anon refused (42501) on 11 of 11 private tables |") && flat.includes("member reads the 11 private tables: 0 fails | member sees his own profile: t") && flat.includes("`before: anon may select 0 of 11 private tables`") && flat.includes("`{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}`"), "revision ak's section quotes the proof's raw line (SEC 0348), the AFTER difference and the ACL after");
+  ok(pr.includes("--   before: anon may select 11 of 11 private tables | after: 0 | authenticated keeps SELECT on 11 of 11 |\n") && pr.includes("--   member reads the 11 private tables: 0 fails | member sees his own profile: t\n") && pr.includes("begins \"before: anon may select 0 of 11 private tables\""), "the probe's header quotes the line too");
+}
 console.log("schema.test.js: " + N + " assertions passed");
