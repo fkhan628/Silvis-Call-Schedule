@@ -12,8 +12,11 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-xGfwvkqfemwUMxKODl6DAlmP9DhXzA/mBKkaoPKCoJI=' 'sha256-f9q5WpGoydLzSkL/5S/UapGl7hBzw0Q88FVADciiB7Q=' 'sha256-8ZOx4kajUlHo3R+ifnhb8C+b5+SvxWnsi6Yl+7UCs48=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-AA1pZYzFWKVJgRz3g8Wsa08u40ZnuoVcrdNRk77r04c=' 'sha256-f9q5WpGoydLzSkL/5S/UapGl7hBzw0Q88FVADciiB7Q=' 'sha256-/akr8TthDbzhpWZaIF3yx7YG/4orUiWdD+AoeD4pTCU=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
+       Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
+       (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -47,9 +50,16 @@
        what shows, so where the status words wrap the chip onto a line of its own (360 px) nothing overlaps the line above;
        that wrap adds the one line (+12 px) and is the only height change. */
     .hdr-errors { min-height: 24px; margin-top: -7px; margin-bottom: -7px; }
+    /* Every field a phone or tablet types into: 16 px, so iOS doesn't zoom the page in when one takes focus (zoom is allowed since
+       12/6). (pointer: coarse) adds a phone held sideways - wider than 600 px, an iPhone is 844 - and a tablet (SEC 1612: Davenport's
+       release H matches). Untyped inputs are text inputs too ([type="text"] alone missed 13), and number, time and textarea joined
+       then (Davenport release G's list). */
+    @media (pointer: coarse), (max-width: 600px) {
+      select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"],
+      input[type="date"], input[type="time"], input[type="search"], input[type="tel"], input[type="url"] { font-size: 16px !important; min-height: 38px; }
+    }
     /* Mobile improvements */
     @media (max-width: 600px) {
-      select, input[type="date"], input[type="text"], input[type="password"], input[type="email"] { font-size: 16px !important; min-height: 38px; }
       button { min-height: 36px; }
       /* A card's open/close title row (Collapsible and the Settings toggles) is a phone tap target too. */
       .cardtoggle { min-height: 36px; }
@@ -315,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06f";
+    var APP_VERSION = "2026.12.06g";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -12523,7 +12533,7 @@ function CallSchedule() {
           className: "cal-pill cal-ext",
           title: ext + " (external cover, outside the roster)",
           style: {
-            color: dk ? "#a0a8b0" : "#6a7a88",
+            color: dk ? "#a0a8b0" : "#677684",
             fontStyle: "italic",
             background: dk ? "#1e2a44" : "#eef1f4",
             borderColor: dk ? "#24406B" : "#d8dee6"
@@ -12595,7 +12605,7 @@ function CallSchedule() {
       color: T.open,
       fontWeight: 800
     } : e.kind === "external" ? {
-      color: dk ? "#a0a8b0" : "#6a7a88",
+      color: dk ? "#a0a8b0" : "#677684",
       fontStyle: "italic"
     } : {
       color: textColorOf(e.id),
@@ -12603,7 +12613,7 @@ function CallSchedule() {
     };
     const chipStyle = (on, c) => ({
       background: on ? c.tg : "transparent",
-      color: on ? c.tx : dk ? "#9FB0C8" : "#6a7a88",
+      color: on ? c.tx : dk ? "#9FB0C8" : "#677684",
       border: "1px solid " + (on ? c.bd : dk ? "#24406B" : "#c8d0d8"),
       borderRadius: 6,
       padding: "3px 8px",
@@ -13188,7 +13198,7 @@ function CallSchedule() {
           background: bg,
           border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder
         }, bracket), {}, {
-          opacity: dim ? 0.28 : inMonth ? 1 : 0.5,
+          opacity: dim ? 0.28 : inMonth ? 1 : 0.7,
           color: dkText,
           boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"
         })
@@ -13205,7 +13215,7 @@ function CallSchedule() {
           fontFamily: mono,
           fontSize: 11,
           fontWeight: isToday ? 800 : 600,
-          color: isToday ? T.accentText : inMonth ? dkText : "#9aa4ae"
+          color: isToday ? T.accentText : inMonth ? dkText : T.muted
         }
       }, dt.getDate()), hol && React.createElement("span", {
         className: "cal-hol",
