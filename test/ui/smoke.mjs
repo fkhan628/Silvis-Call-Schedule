@@ -311,8 +311,10 @@
 //     colours; a signed-in month view per theme (theme-month-light.png,
 //     theme-month-dark.png) is measured: navy header, orange today ring,
 //     Khan pill #1F3A6B, dark page #0B1A33; every token pair of the theme is
-//     printed as a contrast table (test/ui/contrast.mjs: 4.5:1 text, 3:1
-//     bold labels / glyphs) and any failing row fails the run; the source
+//     printed as a contrast table (test/ui/contrast.mjs, WCAG's classes
+//     since 12/6: 4.5:1 text - pill names and bold labels included - 3:1
+//     large text and graphics, and its listed KNOWN rows each at its floor)
+//     and any failing row fails the run; the source
 //     grep for #1a6fa8 / #2488c8 / 1f7a5c / DSG outside comments must be
 //     empty in index-source.html, app-styles.js, manifest.json, config.js
 //     and helpers.js (the share page / printable CSS); the .ics pill buttons,
@@ -13218,10 +13220,10 @@ try {
   // (a) contrast table over every token pair the theme defines (contrast.mjs).
   try {
     const rows = contrastTable();
-    console.log("     theme contrast table (text 4.5:1, label 3:1):\n" + formatTable(rows).split("\n").map(l => "       " + l).join("\n"));
+    console.log("     theme contrast table (WCAG's classes since 12/6: text 4.5:1, large and graphic 3:1; KNOWN = listed below its minimum):\n" + formatTable(rows).split("\n").map(l => "       " + l).join("\n"));
     const bad = rows.filter(r => !r.ok);
     if (bad.length) fail("theme contrast: " + bad.length + " pair(s) below their minimum: " + bad.map(r => `${r.theme} ${r.pair} ${r.fg} on ${r.bg} ${r.ratio}:1 (min ${r.min})`).join("; "));
-    else ok(`theme contrast: all ${rows.length} token pairs meet their minimum (${rows.filter(r => r.klass === "text").length} text pairs at 4.5:1, ${rows.filter(r => r.klass === "label").length} label / glyph pairs at 3:1)`);
+    else ok(`theme contrast: all ${rows.length} token pairs pass (${rows.filter(r => r.klass === "text").length} text pairs at 4.5:1, ${rows.filter(r => r.klass === "large").length} large and ${rows.filter(r => r.klass === "graphic").length} graphic pairs at 3:1; ${rows.filter(r => r.known).length} of them KNOWN below their minimum, each holding its floor)`);
   } catch (e) { fail("theme contrast table: " + errLine(e)); }
   // (b) source grep: the Davenport blues, the old theme green and "DSG" outside comments.
   {
