@@ -176,9 +176,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   took anon's SELECT on the eleven tables no anon policy reads (`audit_log`, `call_offers`, `call_periods`, `call_schedule_snapshots`,
   `east_vacation_reviews`, `notification_preferences`, `notifications`, `office_contacts`, `office_notification_state`,
   `shift_trade_requests`, `user_profiles`): anon reads only the eight anon-readable tables above, and a signed-out read of a private
-  table fails loud (401 / 42501) instead of answering 200 []. The default privileges still give anon SELECT on a new table, so a
-  migration that creates a public table no anon policy reads revokes it in the same file; the suite checks that, and refuses a grant
-  of SELECT on one of the eleven back to anon or PUBLIC.
+  table fails loud (401 / 42501) instead of answering 200 []. A migration that creates a public table no anon policy reads still
+  revokes anon's SELECT in the same file (a no-op since revision al, kept against its rollback); the suite checks that, and refuses
+  a grant of SELECT on one of the eleven back to anon or PUBLIC. Revision al (15:29:28Z) changed the default itself: a table or
+  sequence postgres creates in public gives anon nothing. So an anon-readable table needs its read policy AND a `GRANT SELECT ON
+  TABLE ... TO anon` in the same file (a policy alone is refused 42501), and schema.sql states the eight's grant. The suite refuses
+  an anon read policy without that grant (schema.sql, and migrations from 2026-12-06), any grant to anon or PUBLIC on a sequence,
+  and any ALTER DEFAULT PRIVILEGES that grants anon or PUBLIC a right on tables or sequences.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
   BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.

@@ -123,7 +123,7 @@ function read(p) {
 }
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's.
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -10050,5 +10050,104 @@ step("revision ak: the migration is the applied statement (sha256 and md5 under 
   ok(flat.includes("`" + AK_REVOKE.replace(/^revoke select on table /, "grant select on table ").replace(/ from anon;$/, " to anon;") + "`"), "revision ak's section gives the rollback");
   ok(flat.includes("> before: anon may select 11 of 11 private tables | after: 0 | authenticated keeps SELECT on 11 of 11 |") && flat.includes("> anon reads the 8 tables it may still select: 0 fails | anon refused (42501) on 11 of 11 private tables |") && flat.includes("member reads the 11 private tables: 0 fails | member sees his own profile: t") && flat.includes("`before: anon may select 0 of 11 private tables`") && flat.includes("`{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}`"), "revision ak's section quotes the proof's raw line (SEC 0348), the AFTER difference and the ACL after");
   ok(pr.includes("--   before: anon may select 11 of 11 private tables | after: 0 | authenticated keeps SELECT on 11 of 11 |\n") && pr.includes("--   member reads the 11 private tables: 0 fails | member sees his own profile: t\n") && pr.includes("begins \"before: anon may select 0 of 11 private tables\""), "the probe's header quotes the line too");
+}
+
+// ---- Revision al (12/6, the security pass): new tables and sequences give anon nothing ----
+// SEC applied it on 12/6 at 15:29:28Z through the Supabase connector's apply (proposal 5b). The platform records it as migration
+// 20261206152928 anon_default_privileges_20261206, and the md5 of its one statement is ddf2a9ab59897c170e5075e7f9123e73 (1185 bytes).
+// From now on an anon-readable table needs its read policy AND a GRANT SELECT ... TO anon (SEC's rule; a policy alone is refused
+// 42501). Revision ak's pin above (a new private table revokes anon's SELECT) stays, as insurance against a rollback.
+const AL_FILE = "2026-12-06-anon-default-privileges.sql";
+const AL_APPLIED_AT = "2026-12-06 15:29:28Z";
+const AL_APPLIED_SHA256 = "38c27adad652d1df504da15cebdff66863669e84a245fcd7dd8846435c410f59";
+const AL_APPLIED_MD5 = "ddf2a9ab59897c170e5075e7f9123e73";
+const AL_DEFAULTS = ["alter default privileges for role postgres in schema public revoke select on tables from anon;",
+  "alter default privileges for role postgres in schema public revoke all on sequences from anon;"];
+const AL_GRANT = "grant select on table " + AK_ANON_READ.map((t) => "public." + t).join(", ") + " to anon;";
+step("revision al: the migration is the applied statement (sha256 and md5 under the header; APPLIED " + AL_APPLIED_AT + "), the two ALTER DEFAULT PRIVILEGES and the postcondition; schema.sql carries its Revision line, the two after revision ak's revoke and an explicit GRANT SELECT to anon on exactly the eight after their read policies; every anon read policy has its grant in the same file (schema.sql and migrations from 2026-12-06); no grant to anon on a sequence and no default-privilege grant to anon anywhere; the probe always rolls back; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const alMig = read(path.join(ROOT, "sql", "migrations", AL_FILE));
+  ok(!/\r/.test(alMig) && /^[\x0a\x20-\x7e]*$/.test(alMig), AL_FILE + " is LF and ASCII");
+  const bodyAt = alMig.indexOf("ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE SELECT ON TABLES FROM anon;"), body = bodyAt < 0 ? "" : alMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && alMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AL_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AL_APPLIED_SHA256, AL_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AL_APPLIED_MD5, AL_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206152928");
+  const hdr = alMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && hdr.includes("APPLIED " + AL_APPLIED_AT + " by SEC") && hdr.includes("20261206152928 anon_default_privileges_20261206") && hdr.includes(AL_APPLIED_MD5) && /^-- Rolling back \(one transaction\):/m.test(hdr), AL_FILE + ": a comment header that says when, by whom and as which platform migration, with the rollback");
+  eq(body.split("\n").filter((l) => /^(REVOKE|GRANT|ALTER|CREATE|DROP)\b/i.test(l)).map((l) => l.toLowerCase()), AL_DEFAULTS, AL_FILE + ": exactly the two ALTER DEFAULT PRIVILEGES at the top level, in order");
+  ok(body.includes("IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: the default privileges still give anon % right(s) on new public tables or sequences', n; END IF;") && body.includes("d.defaclnamespace IN (0::oid, 'public'::regnamespace::oid)") && body.includes("AND d.defaclobjtype IN ('r', 'S') AND a.grantee = 'anon'::regrole;") && body.includes("IF n <> 7 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: authenticated''s defaults changed (% of 7 rights kept)', n; END IF;") && !/\b(grant|create|drop|policy|insert|update|delete)\b/i.test(body.replace(/'[^']*'/g, "''")), AL_FILE + ": the postcondition raises unless the defaults give anon 0 rights on new tables or sequences (in public and in every schema) and authenticated keeps its 7; no GRANT, other DDL or row statement");
+  // schema.sql: the Revision line in the header; the two ALTER DEFAULT PRIVILEGES once, right after revision ak's revoke (only revision
+  // al's comment between) and last before the seed rows; the explicit grant once, after the eight tables' creates and read policies and
+  // before revision ah's block (the last grant in the DDL - ah's pin)
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  const alLine = hdrSchema.indexOf("\n-- Revision 2026-12-06 al (new tables give anon nothing, sql/migrations/" + AL_FILE + ", applied");
+  ok(alLine > 0 && hdrSchema.slice(alLine, alLine + 400).replace(/\n-- /g, " ").includes(", applied " + AL_APPLIED_AT + " by SEC"), "schema.sql's header carries revision al's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 al") > hdrSchema.indexOf("-- Revision 2026-12-06 ak") && hdrSchema.indexOf("-- Revision 2026-12-06 ak") > 0 && hdrSchema.indexOf("-- Revision 2026-12-06 al") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision al's line follows ak's, before the same-day rule");
+  const lines = schema.split("\n");
+  AL_DEFAULTS.forEach((l) => eq(lines.filter((x) => x === l).length, 1, "schema.sql carries `" + l + "` once"));
+  const block = AL_DEFAULTS.join("\n") + "\n", at = schema.indexOf(block), rvAk = schema.indexOf("\n" + AK_REVOKE + "\n"), seed = schema.indexOf("-- Seed rows");
+  ok(rvAk > 0 && at > rvAk && schema.slice(rvAk + AK_REVOKE.length + 2, at).split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && schema.slice(rvAk, at).includes("-- Revision al (2026-12-06, sql/migrations/" + AL_FILE + "):") && at < seed && !/\bcreate\s+table\b|\bgrant\b/i.test(schema.slice(at, seed).replace(/^--[^\n]*$/gm, "")), "schema.sql: the two follow revision ak's revoke (only revision al's comment between), last in the DDL before the seed rows");
+  const gAt = schema.indexOf("\n" + AL_GRANT + "\n"), ahAt = schema.indexOf("\n-- ---------- Revision ah (2026-12-06, sql/migrations/");
+  ok(gAt > 0 && schema.indexOf("\n" + AL_GRANT + "\n", gAt + 1) < 0, "schema.sql carries `" + AL_GRANT + "` once");
+  ok(ahAt > gAt, "schema.sql: the explicit grant sits before revision ah's block (which stays the last grant in the DDL)");
+  const above = schema.slice(0, gAt).split("\n"), cmt = [];
+  for (let i = above.length - 1; i >= 0 && above[i].startsWith("--"); i--) cmt.unshift(above[i]);
+  ok(cmt.length > 0 && cmt[0].startsWith("-- Revision al (2026-12-06, sql/migrations/" + AL_FILE + "):"), "schema.sql: revision al's comment sits right above the explicit grant");
+  AK_ANON_READ.forEach((t) => { const c = schema.indexOf("create table if not exists public." + t + " ("); ok(c > 0 && c < gAt, "schema.sql: " + t + " is created before the explicit grant"); });
+  // the readers: the tables an anon read policy reads (FOR SELECT / ALL, TO anon or PUBLIC - no TO clause is PUBLIC); whether a text
+  // grants anon SELECT on one by name; a grant to anon / PUBLIC on a sequence; an ALTER DEFAULT PRIVILEGES granting anon / PUBLIC a
+  // right on tables or sequences, in public or in every schema
+  const alCode = (sql) => sql.replace(/^--[^\n]*$/gm, "");
+  const GRANT_RE = /\bgrant\s+([^;]*?)\s+on\s+([^;]*?)\s+to\s+([^;]*);/gi;
+  const alPolicyTables = (sql) => Array.from(new Set(Array.from(alCode(sql).matchAll(/\bcreate\s+policy\s+[^;]*?\bon\s+public\.([a-z_][a-z0-9_]*)\b([^;]*);/gi)).filter((m) => {
+    const head = m[2].split(/\b(?:using|with\s+check)\b/i)[0], f = head.match(/\bfor\s+(all|select|insert|update|delete)\b/i), to = head.match(/\bto\s+([a-z_]+(?:\s*,\s*[a-z_]+)*)/i);
+    const cmd = f ? f[1].toLowerCase() : "all", roles = to ? to[1].toLowerCase().split(/\s*,\s*/) : ["public"];
+    return (cmd === "all" || cmd === "select") && roles.some((r) => r === "anon" || r === "public");
+  }).map((m) => m[1].toLowerCase())));
+  const alGrantedTo = (sql, n) => Array.from(alCode(sql).matchAll(GRANT_RE)).some((m) => /\b(select|all)\b/i.test(m[1]) && /\banon\b/i.test(m[3]) && new RegExp("\\bpublic\\." + n + "\\b", "i").test(m[2]));
+  const alUngranted = (sql) => alPolicyTables(sql).filter((n) => !alGrantedTo(sql, n));
+  const alSeqGrants = (sql) => Array.from(alCode(sql).matchAll(GRANT_RE)).filter((m) => /^(sequence\s|all\s+sequences\s+in\s+schema\b)/i.test(m[2].trim()) && /\b(anon|public)\b/i.test(m[3])).map((m) => m[0].replace(/\s+/g, " "));
+  const alDefaultGrants = (sql) => Array.from(alCode(sql).matchAll(/\balter\s+default\s+privileges\b([^;]*?)\bgrant\s+([^;]*?)\s+on\s+(tables|sequences)\s+to\s+([^;]*);/gi)).filter((m) => /\b(anon|public)\b/i.test(m[4]) && (!/\bin\s+schema\b/i.test(m[1]) || /\bin\s+schema\s+(?:[a-z_]+\s*,\s*)*public\b/i.test(m[1]))).map((m) => m[0].replace(/\s+/g, " "));
+  eq([alUngranted("create table public.board (id int);\ncreate policy board_read on public.board for select to anon using (true);"), alUngranted("create table public.board (id int);\ncreate policy board_read on public.board for select to anon using (true);\ngrant select on table public.board to anon;"), alUngranted("create policy board_read on public.board for select using (true);"), alUngranted("create policy board_all on public.board for all to anon, authenticated using (true);\ngrant select on public.board to anon;"), alUngranted("create policy board_read on public.board for select to authenticated using (true);"), alUngranted("create policy board_ins on public.board for insert to anon with check (true);"), alUngranted("create policy board_read on public.board for select to anon using (true);\ngrant select on table public.board_x to anon;"), alUngranted("create policy board_read on public.board for select to anon using (true);\n-- grant select on table public.board to anon;"), alUngranted("create policy board_read on public.board for select to anon using (true);\ngrant select on table public.board to authenticated;")], [["board"], [], ["board"], [], [], [], ["board"], ["board"], ["board"]], "the policy reader flags a planted anon / PUBLIC read policy without its grant (a longer name, a comment or a grant to authenticated do not count) and passes one with it, an authenticated-only policy and an anon INSERT policy");
+  eq([alSeqGrants("grant usage on sequence public.x_id_seq to anon;"), alSeqGrants("grant all on all sequences in schema public to public;"), alSeqGrants("grant usage, select on sequence public.x_id_seq to authenticated;"), alSeqGrants("grant select on table public.sequence_log to anon;"), alSeqGrants("-- grant usage on sequence public.x_id_seq to anon;")].map((x) => x.length), [1, 1, 0, 0, 0], "the sequence reader flags a planted grant to anon / PUBLIC on a sequence (by name or all in public) and passes authenticated, a table named like one and a comment line");
+  eq([alDefaultGrants("alter default privileges for role postgres in schema public grant select on tables to anon;"), alDefaultGrants("alter default privileges for role postgres grant usage on sequences to public;"), alDefaultGrants("alter default privileges in schema public grant all on tables to anon, authenticated;"), alDefaultGrants("alter default privileges for role postgres in schema public grant select on tables to authenticated;"), alDefaultGrants("alter default privileges for role postgres in schema public revoke select on tables from anon;"), alDefaultGrants("alter default privileges for role postgres in schema storage grant select on tables to anon;"), alDefaultGrants("-- alter default privileges for role postgres in schema public grant select on tables to anon;")].map((x) => x.length), [1, 1, 1, 0, 0, 0, 0], "the default-privileges reader flags a planted default grant to anon / PUBLIC on tables or sequences (in public or in every schema) and passes authenticated, a revoke, another schema and a comment line");
+  // schema.sql: the anon read policies (the parsed ones, and the six the format() loop makes) are exactly the eight, every one has the
+  // explicit grant, and anon (or PUBLIC) is granted SELECT on no other table
+  const loopM = schema.match(/foreach t in array array\[([^\]]*)\] loop\n    execute format\('drop policy if exists %I on public\.%I', t\|\|'_read_all', t\);\n    execute format\('create policy %I on public\.%I for select using \(true\)', t\|\|'_read_all', t\);\n/);
+  const loopTables = loopM ? loopM[1].split(",").map((x) => x.trim().replace(/'/g, "")) : [];
+  eq(loopTables.slice().sort(), ["availability", "call_schedule_data", "client_versions", "east_feed", "east_forecast", "schedule_days"], "schema.sql's anon-readable loop gives the six their `_read_all` read policies (FOR SELECT, no TO clause - PUBLIC)");
+  ok(loopM && schema.indexOf(loopM[0]) < gAt, "schema.sql: the loop's policies come before the explicit grant");
+  eq(Array.from(new Set(alPolicyTables(schema).concat(loopTables))).sort(), AK_ANON_READ, "schema.sql: the tables an anon read policy reads are exactly the eight anon-readable tables");
+  eq(alUngranted(schema), [], "schema.sql: every table a parsed anon read policy reads (" + alPolicyTables(schema).join(", ") + ") has an explicit GRANT SELECT ... TO anon");
+  loopTables.forEach((t) => ok(alGrantedTo(schema, t), "schema.sql: " + t + " (the loop's anon read policy) has an explicit GRANT SELECT ... TO anon"));
+  alPolicyTables(schema).forEach((t) => { const p = schema.search(new RegExp("\\ncreate policy [a-z_]+ on public\\." + t + " for (select|all)(?! to authenticated)")); ok(p > 0 && p < gAt, "schema.sql: " + t + "'s anon read policy comes before the explicit grant"); });
+  const anonSelect = Array.from(new Set(Array.from(alCode(schema).matchAll(GRANT_RE)).filter((m) => /\b(select|all)\b/i.test(m[1]) && /\b(anon|public)\b/i.test(m[3]) && !/^(function|all\s+functions|sequence|all\s+sequences|schema)\b/i.test(m[2].trim())).flatMap((m) => Array.from(m[2].matchAll(/\bpublic\.([a-z_][a-z0-9_]*)/gi)).map((x) => x[1].toLowerCase())))).sort();
+  eq(anonSelect, AK_ANON_READ, "schema.sql grants SELECT to anon (or PUBLIC) on exactly the eight anon-readable tables");
+  eq(alSeqGrants(schema), [], "schema.sql grants anon or PUBLIC no right on a sequence");
+  eq(alDefaultGrants(schema), [], "schema.sql's ALTER DEFAULT PRIVILEGES grant anon or PUBLIC nothing on tables or sequences");
+  // the migrations: a read policy for anon has its grant in the same file (dated 2026-12-06 or later - before revision al the default
+  // privileges gave it); no grant to anon or PUBLIC on a sequence and no default-privilege grant to them, in any migration
+  migFiles.filter((f) => f.slice(0, 10) >= "2026-12-06").forEach((f) => eq(alUngranted(migText[f]), [], "sql/migrations/" + f + ": every table an anon read policy reads has GRANT SELECT ON TABLE ... TO anon in the same file (revision al: a policy alone is refused 42501; a policy meant for signed-in users says TO authenticated instead)"));
+  migFiles.forEach((f) => {
+    eq(alSeqGrants(migText[f]), [], "sql/migrations/" + f + ": grants anon or PUBLIC no right on a sequence (revision al)");
+    eq(alDefaultGrants(migText[f]), [], "sql/migrations/" + f + ": no ALTER DEFAULT PRIVILEGES grants anon or PUBLIC a right on tables or sequences (revision al)");
+  });
+  // the probe: SEC's, LF / ASCII, one DO block that applies both ALTERs inside itself and always ends in its own exception
+  const pr = read(path.join(ROOT, "sql", "probes", "anon-default-privileges-probe.sql"));
+  ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision al (sql/migrations/" + AL_FILE), "the probe is LF / ASCII and names revision al");
+  const code = pr.replace(/^--[^\n]*\n/gm, "");
+  ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && (code.match(/\$proof\$/g) || []).length === 2 && !/\b(commit|savepoint)\b/i.test(code.replace(/'[^']*'/g, "''")), "the probe is one DO block that always ends in its own exception (everything it did rolls back)");
+  ok(AL_DEFAULTS.every((l) => code.split("\n").some((x) => x.trim().toLowerCase() === l)) && code.includes("EXECUTE 'CREATE TABLE public._probe_5b_before (") && code.includes("EXECUTE 'CREATE TABLE public._probe_5b_after (") && code.includes("  EXCEPTION WHEN insufficient_privilege THEN r := r || 'anon read of the new table refused 42501 | ';") && code.includes("  EXCEPTION WHEN insufficient_privilege THEN r := r || 'policy alone: refused 42501 | ';") && code.includes("  EXECUTE 'GRANT SELECT ON TABLE public._probe_5b_after TO anon';"), "the probe applies both ALTERs, makes a table before and after them, and reads anon's refusal (42501) and the recipe (a policy alone refused, policy + GRANT)");
+  ok(pr.includes("--   a table made now: anon SELECT / INSERT / UPDATE / DELETE f f f f, its sequence f f f; RLS on; anon's read refused 42501;\n") && pr.includes("--   a TO anon policy alone 42501, policy + GRANT reads 1 row; existing anon-readable tables 8 before, 8 after;\n"), "the probe's header quotes SEC's AFTER run");
+  // SCHEMA-REVIEW.md: the section, after revision ak's, quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at6 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[6]), end6 = at6 < 0 ? -1 : review.indexOf("\n## ", at6 + 1);
+  const sec = at6 < 0 ? "" : review.slice(at6 + 1, end6 < 0 ? review.length : end6), flat = sec.replace(/\s+/g, " ");
+  ok(at6 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[5]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[5]) > 0, "SCHEMA-REVIEW.md: revision al's section follows revision ak's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[6] + ": postgres's default privileges in public give anon no SELECT on a new table and no right on a new sequence (`sql/migrations/" + AL_FILE + "`)\n"), "revision al's heading names the change and the file");
+  ok(flat.includes("**Status: APPLIED " + AL_APPLIED_AT + " by SEC**") && flat.includes("`20261206152928` `anon_default_privileges_20261206`") && flat.includes(AL_APPLIED_MD5), "revision al's status says APPLIED " + AL_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision al's section quotes the migration's body verbatim");
+  ok(flat.includes("`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO anon;`") && flat.includes("`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO anon;`"), "revision al's section gives the rollback");
+  ok(flat.includes("`{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}`") && flat.includes("`{postgres=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}`") && flat.includes("| a `TO anon` policy alone / policy + GRANT | 42501 / reads 1 row | 42501 / reads 1 row |") && flat.includes("`" + AL_GRANT + "`"), "revision al's section gives the defaults after, the proof's recipe line and schema.sql's explicit grant");
 }
 console.log("schema.test.js: " + N + " assertions passed");

@@ -7099,3 +7099,115 @@ SIL's own read-back (about 10:05Z, the connector's SQL tool, read-only):
 - each of the eleven reads `{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}`;
 - anon may select exactly the eight anon-readable tables, and authenticated all eleven;
 - `supabase_migrations.schema_migrations` holds the one statement above (md5 as given), the only migration after revision aj's.
+
+## 2026-12-06 - new tables give anon nothing (revision al): postgres's default privileges in public give anon no SELECT on a new table and no right on a new sequence (`sql/migrations/2026-12-06-anon-default-privileges.sql`)
+
+**Status: APPLIED 2026-12-06 15:29:28Z by SEC**, on Faraz's 12/5 go and his 12/6 08:28 word on new tables ("New table - your
+choice"; SEC chose yes). This is SEC's proposal 5b (report-first, note 0856). SIL had no objection for Silvis (0919) and DAV none for
+Davenport (0928); each re-checked read-only and found no pending branch that creates a table.
+- SEC applied it through the Supabase connector's apply, as one transaction, Davenport first. The platform records it as migration
+`20261206152928` `anon_default_privileges_20261206`; the md5 of its one statement is `ddf2a9ab59897c170e5075e7f9123e73` (1185 bytes).
+- The repo's file is that statement, byte for byte, under a header: the Silvis block of the server repo's
+`sql/2026-12-06-anon-default-privileges.sql` (server PR #22), uncommented. `test/schema.test.js` pins its sha256.
+- Davenport's version also revokes anon's rights on its three existing sequences. Silvis has no sequence in public.
+- SIL recorded it. ak was the last letter applied before it.
+
+| postgres's default privileges in public | before | after |
+|---|---|---|
+| tables | `{postgres=arwdDxtm/postgres,anon=r/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}` | `{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}` |
+| sequences | `{postgres=rwU/postgres,anon=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}` | `{postgres=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}` |
+| public tables anon may select | 8 | the same 8 |
+| sequences in public | 0 | 0 |
+| every existing grant, policy, body and row | - | unchanged |
+
+**Why.** Revision ak took anon's SELECT off the eleven private tables, but the defaults still gave it to every table postgres
+creates in public, and USAGE / SELECT / UPDATE on its sequence with it. ensure_rls turns RLS on, so anon read nothing (the silent
+200 + []), but RLS stayed a new private table's only lock until its migration remembered the REVOKE. Now the default is the second
+lock: anon holds no right on a new table or sequence until a migration grants one, and a read without the grant fails loud (42501),
+not empty. A forgotten grant breaks loudly; a forgotten revoke no longer leaks.
+
+**What it asks of a later migration** (SEC's rule, now in the server repo's FACT-OWNERSHIP): an anon-readable table needs BOTH its
+anon read policy AND `GRANT SELECT ON TABLE public.<t> TO anon`. The proof shows both halves: a `TO anon` policy alone is refused
+42501, and policy + grant reads the row. A private table needs nothing extra; revision ak's REVOKE becomes a harmless no-op.
+
+**Not in it.**
+- authenticated's and service_role's defaults.
+- Functions. postgres's default for a new function in public still reads
+`{postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres}`, and PostgreSQL's built-in default gives
+EXECUTE to PUBLIC, which a per-schema REVOKE cannot take back. Each migration that creates a function revokes anon's and PUBLIC's
+EXECUTE itself (the data-layer rule in CLAUDE.md), and a SECURITY DEFINER function anon could call is an audit line (proposal 4).
+- supabase_admin's own defaults. postgres cannot alter them, and they still give anon everything on what that role creates. Every
+public table here is postgres's (24 of 24), and the audit's anon-select line would flag one that was not.
+
+**`sql/schema.sql`** mirrors it: the two ALTER DEFAULT PRIVILEGES lines (lower-cased, under revision al's comment) after revision
+ak's revoke, before the seed rows. One addition, for a fresh build: an explicit
+`grant select on table public.availability, public.call_schedule_data, public.client_versions, public.east_feed, public.east_forecast, public.east_overrides, public.schedule_days, public.time_off to anon;`
+right after the eight tables' read policies. It sits before revision ah's block, which stays the last grant in the DDL (ah's pin).
+On the live tables it is a no-op, since they hold anon=r. In the file it makes the anon-readable set a stated grant rather than a
+platform default, so a build where the defaults no longer hand SELECT out still matches the live grants, and schema.sql follows the
+rule it asks of a migration.
+
+**The pins** (`test/schema.test.js`, revision al's step):
+- The migration is the applied statement (sha256 and md5), with its postcondition.
+- schema.sql carries the two revokes once, after ak's revoke. It carries the explicit grant once, naming exactly the eight, after
+their creates and read policies (the six the format() loop gives `_read_all` policies included) and before revision ah's block.
+- Every table an anon read policy reads (FOR SELECT / ALL, TO anon or PUBLIC; no TO clause is PUBLIC) has an explicit
+`GRANT SELECT ... TO anon` in the same file. This is checked on schema.sql and on every migration dated 2026-12-06 or later. A
+policy meant for signed-in users says `TO authenticated` instead of taking the grant.
+- No migration and no line of schema.sql grants anon or PUBLIC a right on a sequence (one by name, or all sequences in public).
+- No ALTER DEFAULT PRIVILEGES in a migration or in schema.sql grants anon or PUBLIC a right on tables or sequences, in public or in
+every schema.
+- Revision ak's pin stays (a new private table revokes anon's SELECT), as insurance against a rollback (SEC 0932).
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE SELECT ON TABLES FROM anon;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon;
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+   WHERE d.defaclrole = 'postgres'::regrole AND d.defaclnamespace IN (0::oid, 'public'::regnamespace::oid)
+     AND d.defaclobjtype IN ('r', 'S') AND a.grantee = 'anon'::regrole;
+  IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: the default privileges still give anon % right(s) on new public tables or sequences', n; END IF;
+  SELECT count(*) INTO n FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+   WHERE d.defaclrole = 'postgres'::regrole AND d.defaclnamespace = 'public'::regnamespace AND a.grantee = 'authenticated'::regrole
+     AND ((d.defaclobjtype = 'r' AND a.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))
+       OR (d.defaclobjtype = 'S' AND a.privilege_type IN ('SELECT', 'UPDATE', 'USAGE')));
+  IF n <> 7 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: authenticated''s defaults changed (% of 7 rights kept)', n; END IF;
+END $$;
+```
+
+**The proof** (`sql/probes/anon-default-privileges-probe.sql`, SEC's: the Silvis block of the server repo's
+`sql/2026-12-06-anon-default-privileges-proof.sql`, server PR #22, byte for byte; the file's round-trip block stays there). It makes
+two probe tables, and applies both ALTER DEFAULT PRIVILEGES, a probe policy and a probe grant inside itself. It always ends in its
+own exception, so it writes nothing. SEC's notes give its results as tables of codes and counts, with no raw line:
+
+| the proof (rolled back) | run before the apply, ~14:55Z (SEC 0856) | run after it (SEC 0932) |
+|---|---|---|
+| a table made before the change: anon SELECT / sequence USAGE / RLS; anon's read | t / t / t; 0 rows (silent) | - |
+| a table made after it: anon SELECT INSERT UPDATE DELETE / its sequence | f f f f / f f f | f f f f / f f f |
+| its RLS / anon's read | on / refused 42501 | on / refused 42501 |
+| authenticated SELECT INSERT UPDATE DELETE / sequence USAGE | t t t t / t | t t t t / t |
+| a `TO anon` policy alone / policy + GRANT | 42501 / reads 1 row | 42501 / reads 1 row |
+| existing tables anon may select, before / after | 8 / 8 | 8 / 8 |
+| the audit's new default-privileges line | 0 | 0 |
+| the round trip (the apply, then the ROLLBACK) | every ACL restored exactly | - |
+
+**Rollback** (one transaction): `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO anon;` and
+`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO anon;` (the server repo's
+`sql/2026-12-06-anon-default-privileges-ROLLBACK.sql`). A table made in between keeps no anon right; grant it per table if it must be
+anon-readable. RLS still answers anon 0 rows on any table without an anon policy.
+
+**Observed** (12/6; SEC's note 0932, read back by SIL):
+- The platform md5 matched the server file's Silvis block, and the postcondition held.
+- SEC's audit, with its two new lines, returns 0 rows on both projects. The live public page (2026.12.06d) renders with 0 errors and
+0 CSP violations.
+
+SIL's own read-back (15:57Z, the connector's SQL tool, read-only):
+- the platform statement's md5 (`ddf2a9ab59897c170e5075e7f9123e73`) and sha256
+(`38c27adad652d1df504da15cebdff66863669e84a245fcd7dd8846435c410f59`) match the repo file's body;
+- postgres's defaults in public read as the after column above, for tables and for sequences;
+- anon may select exactly the eight anon-readable tables. public holds 24 tables and no sequence, view or materialized view;
+- `supabase_migrations.schema_migrations` holds revision al's migration as the latest, right after revision ak's.
