@@ -116,8 +116,12 @@ jobs:
     # test/ci.test.js pins the same SHAs. Bump: `gh api repos/actions/checkout/git/ref/tags/v4`
     # (and setup-node), update both places, keep the `# v4` comment on the tag it pins.
     steps:
+      # persist-credentials: false (12/6, SEC 1446 ask 1): no write token in .git/config while npm, the suites, the build
+      # and the render check run third-party code here. The last step, "Push the build", is the only one that holds it.
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0, 2026-09-23)
+        with:
+          persist-credentials: false
 
       # Node 24 (current LTS): the Babel 8 packages declare engines
       # ^22.18.0 || >=24.11.0, and on Node 20 npm printed EBADENGINE for every
@@ -133,8 +137,11 @@ jobs:
       # npm ci: installs exactly what the committed package-lock.json resolves
       # (Prompt 16 B8) and refuses if the lockfile and package.json disagree -
       # a dependency change is a lockfile change in the same commit.
+      # --ignore-scripts (12/6, SEC 1446): no package's install script runs here;
+      # nothing needs one (Babel, Playwright - its browser comes from the explicit
+      # `playwright install` step below).
       - name: Install build deps
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts
 
       # Guard the rules engine and the generator's hard rules BEFORE anything
       # is bumped or committed - a regression here fails the build and nothing
@@ -315,6 +322,24 @@ jobs:
       - name: Build index.html
         run: node build.js
 
+      # The render check (12/6 - SEC 1410 #2, the Silvis half of DAV 1358's C1; SEC 1446's GO): the page this run just
+      # built, loaded at its REAL URL in headless Chromium under its production CSP, every request answered by the check
+      # itself - the app folder from this checkout, the database from fixtures, the Realtime socket closed, every other
+      # host aborted: nothing reaches a live host. It fails on a page error, a CSP violation, the ErrorBoundary, or no
+      # "On call now" naming a fixture surgeon - then nothing is pushed and Pages keeps the last build. Its --self-test
+      # plants each of those failures (a top-level throw, an unhashed inline script, a render error, fixtures without
+      # the names) and must see each caught for its own reason. Chromium comes from Playwright's CDN at the version the
+      # lockfile pins (npx --no-install: the lockfile's playwright, never a fresh download of the package); the binary
+      # itself is not hashed by the lockfile - it only runs here and never ships.
+      - name: Install Chromium for the render check
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Render check (the built page, fixture-only, production CSP)
+        run: node scripts/render-check.mjs
+
+      - name: Render check self-test (each failure it exists for, planted and caught)
+        run: node scripts/render-check.mjs --self-test
+
       # Commit back. main may have moved while this run was queued or running
       # (audit T3, 9/23): the concurrency group serialises runs but does not
       # rebase them, so a push from the checked-out sha would be non-fast-forward.
@@ -356,6 +381,7 @@ jobs:
                 EXPORTS_OFFLINE=1 npm test || { echo "::error::the test chain failed on origin/main ($(git rev-parse --short origin/main)) after main moved with unwatched paths only - nothing is pushed from this run. Recovery: fix main, then re-run 'Build & deploy' from the Actions tab (workflow_dispatch) or push any watched file; the live site stays on the previous build until then."; exit 1; }
                 node bump-version.js
                 node build.js
+                node scripts/render-check.mjs || { echo "::error::the render check failed on the page rebuilt on origin/main ($(git rev-parse --short origin/main)) - nothing is pushed from this run. Recovery: fix main, then re-run 'Build & deploy' from the Actions tab (workflow_dispatch) or push any watched file; the live site stays on the previous build until then."; exit 1; }
                 ;;
               1)
                 echo "::notice::main moved with a watched change; the queued run for $(git rev-parse --short origin/main) owns this deploy - nothing pushed from this run (re-run 'Build & deploy' from the Actions tab if no run follows)."
@@ -372,5 +398,21 @@ jobs:
             echo "Nothing to commit (source unchanged)."
           else
             git commit -m "Build: compile index.html + bump version [skip ci]"
-            git push || { echo "::error::push to main rejected (main moved again during the build). Recovery: re-run 'Build & deploy' from the Actions tab (workflow_dispatch) or push any watched file; the live site stays on the previous build until then."; exit 1; }
+            # the push is the next step's - the only one that holds the write token (12/6, SEC 1446 ask 1)
+            touch "$RUNNER_TEMP/silvis-push-needed"
           fi
+
+      # The push, and the write token, alone (12/6, SEC 1446 ask 1): the checkout keeps no credentials, so npm, the suites,
+      # the build and the render check above ran with no write token on disk or in their environment. This step runs only
+      # git: it pushes the commit the step above made (a marker in RUNNER_TEMP says there is one), with the token as the
+      # one-command http header actions/checkout would have stored, masked in the log. A rejected push (main moved again
+      # during the build) fails here.
+      - name: Push the build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/silvis-push-needed" ]; then echo "Nothing to push."; exit 0; fi
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" push origin HEAD:main || { echo "::error::push to main rejected (main moved again during the build). Recovery: re-run 'Build & deploy' from the Actions tab (workflow_dispatch) or push any watched file; the live site stays on the previous build until then."; exit 1; }

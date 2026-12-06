@@ -272,7 +272,8 @@ ok(/^permissions:[ \t]*\n {2}contents: read[ \t]*\n(?! )/m.test(tymlCode + "\n")
 ok(!/write/.test(tymlCode) && !/^ {4}permissions:/m.test(tymlCode), "test.yml must grant no write permission (no job-level permissions block either)");
 ok(/^concurrency:[ \t]*\n {2}group: test-\$\{\{ github\.ref \}\}[ \t]*\n {2}cancel-in-progress: true[ \t]*$/m.test(tymlCode), "test.yml must set `concurrency: group: test-${{ github.ref }}` with `cancel-in-progress: true` (a newer push to the ref cancels the superseded run)");
 const tRuns = Array.from(tymlCode.matchAll(/^\s*run:\s*(.+?)\s*$/gm)).map(m => m[1]);
-ok(JSON.stringify(tRuns) === JSON.stringify(["npm ci --no-audit --no-fund", "npm test"]), "test.yml must run exactly `npm ci --no-audit --no-fund` then `npm test` (the chain itself; no step of its own), found " + JSON.stringify(tRuns));
+// pin moved deliberately 12/6 (the render check's PR - SEC 1446): npm ci runs with --ignore-scripts here as in build.yml
+ok(JSON.stringify(tRuns) === JSON.stringify(["npm ci --no-audit --no-fund --ignore-scripts", "npm test"]), "test.yml must run exactly `npm ci --no-audit --no-fund --ignore-scripts` then `npm test` (the chain itself; no step of its own), found " + JSON.stringify(tRuns));
 const tTestStep = tymlCode.split(/\n(?=\s*-\s*name:)/).find(b => /run:\s*npm test\s*$/m.test(b)) || "";
 ok(/env:\s*\n\s+EXPORTS_OFFLINE:\s*"1"/.test(tTestStep), "test.yml's npm test step must set env EXPORTS_OFFLINE: \"1\" (a runner never reads the live project)");
 ok(!/SILVIS_GEN_BUDGET_MS\s*:/.test(tymlCode) && !/SILVIS_RULES_BUDGET_MS\s*:/.test(tymlCode), "test.yml must not set SILVIS_GEN_BUDGET_MS / SILVIS_RULES_BUDGET_MS - the default budgets are the gate");
@@ -567,10 +568,36 @@ const bTimeout = Number((ymlCode.slice(ymlCode.indexOf("\njobs:")).match(/^ {4}t
 ok(bTimeout >= 10 && bTimeout <= 60, "build.yml's build job must set `timeout-minutes:` between 10 and 60 (found " + bTimeout + ")");
 const commitStep = stepBlocks.find(b => /name:\s*Commit built files/.test(b)) || "";
 ok(commitStep.length > 0, "no 'Commit built files' step in build.yml");
-ok(/git fetch(?: --quiet)? origin main/.test(commitStep) && commitStep.indexOf("git fetch") < commitStep.indexOf("git push"), "the commit step must fetch origin/main before it pushes");
+// pins moved deliberately 12/6 (the render check's PR - SEC 1446 ask 1): the push left the commit step for a step of its own,
+// the only one that holds the write token. The commit step still fetches origin/main and commits; it pushes nothing and
+// leaves a marker when it committed; "Push the build", after it, pushes that commit - git only, the token in its env alone.
+const pushStep = stepBlocks.find(b => /name:\s*Push the build/.test(b)) || "";
+const commitCode = commitStep.split("\n").filter(l => !/^\s*#/.test(l)).join("\n"), pushCode = pushStep.split("\n").filter(l => !/^\s*#/.test(l)).join("\n");
+ok(/git fetch(?: --quiet)? origin main/.test(commitStep) && !/git push/.test(commitCode) && /git commit -m [^\n]*\n\s*(?:#[^\n]*\n\s*)?touch "\$RUNNER_TEMP\/silvis-push-needed"/.test(commitStep), "the commit step must fetch origin/main, push nothing, and touch $RUNNER_TEMP/silvis-push-needed right after its git commit");
+ok(pushStep.length > 0 && ymlCode.indexOf("name: Push the build") > ymlCode.indexOf("name: Commit built files"), "a 'Push the build' step must follow 'Commit built files'");
+ok(/if \[ ! -f "\$RUNNER_TEMP\/silvis-push-needed" \]; then echo "Nothing to push\."; exit 0; fi/.test(pushCode) && /git -c http\.https:\/\/github\.com\/\.extraheader="AUTHORIZATION: basic \$auth" push origin HEAD:main \|\| \{ echo "::error::[^\n]*workflow_dispatch[^\n]*"; exit 1; \}/.test(pushCode), "the push step pushes only when the commit step left its marker, with the token as a one-command header, and a rejected push fails with an ::error:: naming the workflow_dispatch recovery");
+ok(/echo "::add-mask::\$auth"/.test(pushCode) && !/\b(npm|npx|node)\b/.test(pushCode.split("run: |")[1] || ""), "the push step masks the header in the log and runs no npm, npx or node - git only");
+ok((yml.match(/secrets\.GITHUB_TOKEN|github\.token/g) || []).length === 1 && /env:\s*\n\s+GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/.test(pushStep), "the write token appears once in build.yml: the push step's env (no other step holds it)");
+ok(/name: Checkout\s*\n\s+uses: actions\/checkout@\S+[^\n]*\n\s+with:[ \t]*\n\s+persist-credentials: false[ \t]*$/m.test(ymlCode), "build.yml's checkout must set `with: persist-credentials: false` (no write token in .git/config while third-party code runs)");
+ok(/run:\s*npm ci --no-audit --no-fund --ignore-scripts\s*$/m.test(ymlCode), "build.yml's npm ci must run with --ignore-scripts (no package's install script runs in the job)");
 ok(/scripts\/ci-watched-paths\.js/.test(commitStep) && /git reset --hard(?: --quiet)? origin\/main/.test(commitStep), "the commit step must ask scripts/ci-watched-paths.js whether main's move is watched and rebuild on top of origin/main when it is not");
 ok(!/git pull --rebase/.test(yml.split("\n").filter(l => !/^\s*#/.test(l)).join("\n")), "build.yml must never `git pull --rebase` a compiled index.html over a changed source (a comment may say why not)");
-ok(/::error::/.test(commitStep) && /workflow_dispatch/.test(commitStep), "a rejected push must fail with an ::error:: naming the workflow_dispatch recovery");
+ok(/::error::/.test(commitStep) && /workflow_dispatch/.test(commitStep), "the commit step's failures must print an ::error:: naming the workflow_dispatch recovery");
+// the render check (12/6 - SEC 1410 #2; SEC 1446's GO): after the build and before the commit, Chromium from the lockfile's
+// playwright, the check and its self-test; the 0) arm checks its rebuilt page before anything is added; playwright is an
+// exact devDependency (the lockfile pins carry its integrity)
+{
+  const at = (s) => ymlCode.indexOf(s);
+  const iChrome = at("run: npx --no-install playwright install --with-deps chromium"), iCheck = at("run: node scripts/render-check.mjs\n"), iSelf = at("run: node scripts/render-check.mjs --self-test"), iBuild = at("run: node build.js"), iCommit = at("name: Commit built files");
+  ok(iBuild > 0 && iChrome > iBuild && iCheck > iChrome && iSelf > iCheck && iCommit > iSelf, "build.yml must install Chromium (npx --no-install playwright), run scripts/render-check.mjs and then its --self-test after `node build.js` and before 'Commit built files' (" + [iBuild, iChrome, iCheck, iSelf, iCommit].join(", ") + ")");
+  const zero = (commitStep.split(/^\s*0\)\s*$/m)[1] || "").split(/^\s*1\)\s*$/m)[0];
+  ok(/node build\.js\n\s*node scripts\/render-check\.mjs \|\| \{ echo "::error::[^\n]*"; exit 1; \}/.test(zero), "the commit step's 0) arm must run `node scripts/render-check.mjs || { echo \"::error::...\"; exit 1; }` right after its rebuild");
+  ok(commitStep.indexOf("node scripts/render-check.mjs") < commitStep.indexOf("git add index-source.html index.html version.json"), "the 0) arm's render check comes before the commit step adds the built files");
+  ok(/^\d+\.\d+\.\d+$/.test(String((pkg.devDependencies || {}).playwright || "")), "package.json pins playwright as an exact devDependency (found " + JSON.stringify((pkg.devDependencies || {}).playwright) + ")");
+  const rc = read("scripts/render-check.mjs");
+  ok(rc.includes('serviceWorkers: "block"') && rc.includes("ctx.routeWebSocket(/.*/, (ws) => { ws.close(); })") && rc.includes('return route.abort("blockedbyclient");') && rc.includes('const APP = "https://fkhan628.github.io/Silvis-Call-Schedule/";') && rc.includes('const DB_HOST = "bzhsroegtagqhutbnsrp.supabase.co";'), "scripts/render-check.mjs answers only the app folder and the database host (fixtures), closes the Realtime socket, aborts every other host and blocks service workers");
+  ok(!/route\.continue\(|route\.fetch\(/.test(rc), "scripts/render-check.mjs never passes a request through to a live host (no route.continue / route.fetch)");
+}
 // review 9/23 (major): the matcher's exit code is captured and switched on - 0 rebuild, 1 step aside, anything
 // else (usage / parse error, node missing) FAILS the step. `set -e` ignores a command inside an `if`, and an
 // `if ... || node scripts/ci-watched-paths.js` would read a matcher crash as "watched": a green run, nothing pushed.

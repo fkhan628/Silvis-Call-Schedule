@@ -50,9 +50,10 @@ jobs:
         with:
           node-version: "24"
 
-      # npm ci against the committed lockfile, as build.yml installs.
+      # npm ci against the committed lockfile, as build.yml installs - with no
+      # package's install script run (--ignore-scripts, 12/6: SEC 1446).
       - name: Install deps
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts
 
       # The whole chain. EXPORTS_OFFLINE=1 skips only the exports suite's live
       # ER-panel read (a runner never reads the live project; build.yml's exports
