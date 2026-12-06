@@ -123,7 +123,7 @@ function read(p) {
 }
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's.
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -9833,6 +9833,67 @@ step("revision ai: the migration is the applied statement (sha256 and md5 under 
   ok(flat.includes("**Status: APPLIED " + AI_APPLIED_AT + " by SEC**") && flat.includes("`20261206080207` `maintain_grants_20261206`") && flat.includes(AI_APPLIED_MD5), "revision ai's status says APPLIED " + AI_APPLIED_AT + " by SEC, with the platform's migration and its md5");
   ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ai's section quotes the migration's body verbatim");
   ok(flat.includes("tables the API roles may maintain (lock / vacuum): 0") && flat.includes("member claims an open primary: done"), "revision ai's section quotes the proof, the claim included");
+}
+
+// ---- Revision aj (12/6, the security pass): the four RLS policy helpers off anon ----
+// SEC applied it on 12/6 at 08:44:31Z through the Supabase connector's apply. The platform records it as migration 20261206084431
+// policy_helpers_anon_20261206, and the md5 of its one statement is 53e08de2679dfcf6f19c9b9c1f293a88.
+const AJ_FILE = "2026-12-06-policy-helpers-anon.sql";
+const AJ_APPLIED_AT = "2026-12-06 08:44:31Z";
+const AJ_APPLIED_SHA256 = "125551d0e9aeaf9c27c0781a73d72be3976355e775119ce7e3dbe9eb40300edd";
+const AJ_APPLIED_MD5 = "53e08de2679dfcf6f19c9b9c1f293a88";
+const AJ_HELPERS = ["silvis_is_coord", "silvis_is_sched", "silvis_person_id", "silvis_role"];
+const AJ_REVOKE = "revoke execute on function public.silvis_is_coord(), public.silvis_is_sched(), public.silvis_person_id(), public.silvis_role() from public, anon;";
+step("revision aj: the migration is the applied statement (sha256 and md5 under the header; APPLIED " + AJ_APPLIED_AT + "), one REVOKE and the postcondition; schema.sql carries its Revision line and the revoke right after the four helpers' definitions; a later migration may not grant EXECUTE on one of the four to anon or PUBLIC, and one that drops one revokes again; the probe always rolls back; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const ajMig = read(path.join(ROOT, "sql", "migrations", AJ_FILE));
+  ok(!/\r/.test(ajMig) && /^[\x0a\x20-\x7e]*$/.test(ajMig), AJ_FILE + " is LF and ASCII");
+  const bodyAt = ajMig.indexOf("REVOKE EXECUTE ON FUNCTION public.silvis_is_coord()"), body = bodyAt < 0 ? "" : ajMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && ajMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AJ_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AJ_APPLIED_SHA256, AJ_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AJ_APPLIED_MD5, AJ_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206084431");
+  const hdr = ajMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && hdr.includes("APPLIED " + AJ_APPLIED_AT + " by SEC") && hdr.includes("20261206084431 policy_helpers_anon_20261206") && hdr.includes(AJ_APPLIED_MD5) && /^-- Rolling back \(one transaction\):/m.test(hdr), AJ_FILE + ": a comment header that says when, by whom and as which platform migration, with the rollback");
+  eq(body.split("\n").filter((l) => /^(REVOKE|GRANT|ALTER|CREATE|DROP)\b/i.test(l)).map((l) => l.toLowerCase()), [AJ_REVOKE], AJ_FILE + ": exactly the one REVOKE at the top level");
+  ok(/IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && /IF n <> 4 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && /has_function_privilege\('authenticated', p\.oid, 'EXECUTE'\) AND has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)/.test(body) && !/\b(grant|create|drop|alter|policy|insert|update|delete)\b/i.test(body.replace(/'[^']*'/g, "''")), AJ_FILE + ": the postcondition raises unless anon may execute 0 definer functions and authenticated plus service_role keep all four; no GRANT, DDL or row statement");
+  // schema.sql: the Revision line in the header, and the revoke once, right after the four definitions (only revision aj's comment
+  // between it and silvis_is_coord(), the last of them) - a wholesale re-run creates them with the default EXECUTE first
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  const ajLine = hdrSchema.indexOf("\n-- Revision 2026-12-06 aj (the policy helpers off anon, sql/migrations/" + AJ_FILE + ", applied");
+  ok(ajLine > 0 && hdrSchema.slice(ajLine, ajLine + 400).replace(/\n-- /g, " ").includes(", applied " + AJ_APPLIED_AT + " by SEC"), "schema.sql's header carries revision aj's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 aj") > hdrSchema.indexOf("-- Revision 2026-12-06 ai") && hdrSchema.indexOf("-- Revision 2026-12-06 ai") > 0 && hdrSchema.indexOf("-- Revision 2026-12-06 aj") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision aj's line follows ai's, before the same-day rule");
+  const rv = schema.indexOf("\n" + AJ_REVOKE + "\n"), coordAt = schema.indexOf(COORD_HELPER), coordEnd = coordAt + COORD_HELPER.length;
+  ok(rv > 0 && schema.indexOf("\n" + AJ_REVOKE + "\n", rv + 1) < 0, "schema.sql carries `" + AJ_REVOKE + "` once");
+  ok(coordAt > 0 && rv > coordEnd && schema.slice(coordEnd + 1, rv + 1).split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && schema.slice(coordEnd, rv).includes("-- Revision aj (2026-12-06, sql/migrations/" + AJ_FILE + "):"), "schema.sql: the revoke follows silvis_is_coord()'s definition, with only revision aj's comment between");
+  AJ_HELPERS.forEach((h) => { const d = schema.indexOf("create or replace function public." + h + "("); ok(d > 0 && d < rv && schema.indexOf("create or replace function public." + h + "(", d + 1) < 0, "schema.sql: " + h + "() is created once, before revision aj's revoke"); });
+  // a later migration may not hand EXECUTE on one of the four back to anon or PUBLIC, and one that drops one must revoke again (a
+  // re-create brings the default EXECUTE back: Supabase's default privileges grant it to anon, and PostgreSQL's to PUBLIC)
+  const ajGrantsBack = (sql) => Array.from(sql.replace(/^--[^\n]*$/gm, "").matchAll(/\bgrant\s+([^;]*?)\s+on\s+([^;]*?)\s+to\s+([^;]*);/gi)).filter((m) => /\b(execute|all)\b/i.test(m[1]) && /\b(public|anon)\b/i.test(m[3]) && (/\ball\s+functions\s+in\s+schema\s+public\b/i.test(m[2]) || AJ_HELPERS.some((h) => new RegExp("\\bpublic\\." + h + "\\s*\\(", "i").test(m[2])))).map((m) => m[0].replace(/\s+/g, " "));
+  const ajDropsUnrevoked = (sql) => { const t = sql.replace(/^--[^\n]*$/gm, ""); return AJ_HELPERS.filter((h) => new RegExp("\\bdrop\\s+function\\s+(if\\s+exists\\s+)?(public\\.)?" + h + "\\s*\\(", "i").test(t) && !new RegExp("\\brevoke\\s+(execute|all)\\s+on\\s+function\\s+[^;]*\\bpublic\\." + h + "\\s*\\(\\s*\\)[^;]*\\bfrom\\s+(public\\s*,\\s*anon|anon\\s*,\\s*public)\\b", "i").test(t)); };
+  eq([ajGrantsBack("grant execute on function public.silvis_role() to anon;"), ajGrantsBack("grant all on all functions in schema public to public;"), ajGrantsBack("grant execute on function public.silvis_is_app() to anon;"), ajGrantsBack("grant execute on function public.silvis_role() to authenticated, service_role;\n-- grant execute on function public.silvis_role() to anon;")].map((x) => x.length), [1, 1, 0, 0], "the grant reader flags a planted grant to anon / PUBLIC on one of the four (or on every function), and passes another function, authenticated / service_role and a comment line");
+  eq([ajDropsUnrevoked("drop function if exists public.silvis_role();\ncreate function public.silvis_role() returns text language sql stable security definer set search_path = public as $$ select 'anon' $$;"), ajDropsUnrevoked("drop function public.silvis_role() cascade;\nrevoke execute on function public.silvis_is_coord(), public.silvis_role() from public, anon;")], [["silvis_role"], []], "the drop reader flags a planted drop without the revoke and passes one with it");
+  eq(ajGrantsBack(schema), [], "schema.sql grants EXECUTE on none of the four to anon or PUBLIC");
+  migFiles.filter((f) => f.slice(0, 10) >= "2026-12-06").forEach((f) => {
+    eq(ajGrantsBack(migText[f]), [], "sql/migrations/" + f + ": grants EXECUTE on none of " + AJ_HELPERS.join(" / ") + " to anon or PUBLIC (revision aj)");
+    eq(ajDropsUnrevoked(migText[f]), [], "sql/migrations/" + f + ": a drop of one of the four helpers revokes EXECUTE from public, anon again (revision aj)");
+  });
+  // the probe: SEC's, LF / ASCII, one DO block that applies the REVOKE inside itself and always ends in its own exception
+  const pr = read(path.join(ROOT, "sql", "probes", "policy-helpers-anon-probe.sql"));
+  ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision aj (sql/migrations/" + AJ_FILE), "the probe is LF / ASCII and names revision aj");
+  const code = pr.replace(/^--[^\n]*\n/gm, "");
+  ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && (code.match(/\$proof\$/g) || []).length === 2 && !/\b(commit|savepoint)\b/i.test(code.replace(/'[^']*'/g, "''")), "the probe is one DO block that always ends in its own exception (everything it did rolls back)");
+  ok(code.split("\n").some((l) => l.trim().toLowerCase() === AJ_REVOKE) && code.includes("BEGIN PERFORM public.silvis_role();") && code.includes("public.silvis_person_id() IS NOT DISTINCT FROM mpid"), "the probe applies the REVOKE, calls silvis_role() as anon and reads the member's person id back");
+  // SCHEMA-REVIEW.md: the section, after revision ai's, quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at4 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[4]), end4 = at4 < 0 ? -1 : review.indexOf("\n## ", at4 + 1);
+  const sec = at4 < 0 ? "" : review.slice(at4 + 1, end4 < 0 ? review.length : end4), flat = sec.replace(/\s+/g, " ");
+  ok(at4 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[3]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[3]) > 0, "SCHEMA-REVIEW.md: revision aj's section follows revision ai's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[4] + ": EXECUTE revoked from public and anon on silvis_role(), silvis_person_id(), silvis_is_sched() and silvis_is_coord() (the advisor's anon_security_definer_function_executable; `sql/migrations/" + AJ_FILE + "`)\n"), "revision aj's heading names the change and the file");
+  ok(flat.includes("**Status: APPLIED " + AJ_APPLIED_AT + " by SEC**") && flat.includes("`20261206084431` `policy_helpers_anon_20261206`") && flat.includes(AJ_APPLIED_MD5), "revision aj's status says APPLIED " + AJ_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision aj's section quotes the migration's body verbatim");
+  ok(flat.includes("`grant execute on function public.silvis_is_coord(), public.silvis_is_sched(), public.silvis_person_id(), public.silvis_role() to public, anon;`"), "revision aj's section gives the rollback");
+  ok(flat.includes("> before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |") && flat.includes("anon read fails: 0 of 19") && flat.includes("anon calls silvis_role: 42501 permission denied for function silvis_role") && flat.includes("member read fails: 0 of 20") && flat.includes("member calls: ok, silvis_person_id matches: t") && flat.includes("`{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}`"), "revision aj's section quotes the proof's AFTER line (SEC 0310's raw line) and the ACL after");
+  ok(pr.includes("--   before: anon may execute 0 definer functions | after: 0 | helpers kept by authenticated + service_role: 4 of 4 |\n") && pr.includes("--   member read fails: 0 of 20 | member calls: ok, silvis_person_id matches: t\n"), "the probe's header quotes the AFTER line too");
 }
 
 console.log("schema.test.js: " + N + " assertions passed");
