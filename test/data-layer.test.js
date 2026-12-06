@@ -896,14 +896,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const dayVersionsRef = ref(s.versions || { "2026-11-02": 1, "2026-11-03": 1, "2026-11-04": 1, "2026-11-05": 1 }); // Prompt 41: exposed, so a test can move a version under the loop
       // review 9/27 Do first 2 (deliberate harness change): the span now also reads the failure-streak refs and the
       // day leg's own status setter - passed as stubs here (the Do first 2 section runs them for real)
-      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
+      // the day-sync release (12/6, deliberate harness change): + daySyncRef (the own-write ledger) and fmtMD (the conflict
+      // toast's day names); the auth stub answers getSession (a write with no stored session is refused before it goes out)
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef", "daySyncRef", "fmtMD"];
       const fns = new Function(...params, body + "\nreturn { syncScheduleDays, syncScheduleDaysNow };")(
         intentionalScheduleWipeRef, ref(0), ref(Promise.resolve()), lastSyncRef, dayVersionsRef, ref(lastSyncRef.current),
         H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
         s.postDayRow || (async () => ({ version: 1 })), async (row, ver) => { state.patched.push(row.day); state.patchedAgainst.push(ver); return s.patchDayRow ? s.patchDayRow(row, ver) : { version: ver + 1 }; }, s.fetchDayRow || (async () => { state.fetched = (state.fetched || 0) + 1; return null; }),
-        () => {}, () => {}, (m) => state.toasts.push(m), () => {}, async () => ({ sched: {}, vers: {} }), () => {}, null, null, () => "write failed", () => 0, { warn: () => {} }, { sessionExpired: false },
+        () => {}, () => {}, (m) => state.toasts.push(m), () => {}, async () => ({ sched: {}, vers: {} }), () => {}, null, null, () => "write failed", () => 0, { warn: () => {} }, { sessionExpired: false, getSession: () => ({ access_token: "t" }) },
         H.undoNoteWrite, scheduleHistoryRef, (h) => { scheduleHistoryRef.current = h; state.historySets++; },
-        ref(0), ref(null), () => {}, ref(null));
+        ref(0), ref(null), () => {}, ref(null), ref(H.makeDaySync()), H.fmtMD);
       return { ...fns, state, intentionalScheduleWipeRef, lastSyncRef, scheduleHistoryRef, dayVersionsRef };
     };
     const wipe = { "2026-11-02": {}, "2026-11-03": {}, "2026-11-04": {}, "2026-11-05": {} };
@@ -2805,7 +2807,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const end = src.indexOf("let rtChannel = null;", fn);
     const body = src.slice(fn, end);
     assert.ok(fn > 0 && end > fn);
-    assert.ok(body.includes("mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a)"));
+    // pin moved deliberately 12/6 (the day-sync release - the 12/5 review's S2 / S131 / S132): the merge takes the own-write
+    // verdict of the ledger, and the version / lastSync follow the row only when it says so (m.takeVersion)
+    assert.ok(body.includes("mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a))"));
+    assert.ok(body.includes("if (m.takeVersion) { dayVersionsRef.current[day] = nw.version;") && body.includes("if (lastSyncRef.current && m.takeVersion) lastSyncRef.current[day] = JSON.parse(JSON.stringify(m.lastSync));"), "the version and lastSync advance only when the merge takes the row");
     assert.ok(body.includes("if (m.localChanged) {"));
     assert.strictEqual(body.includes("setSchedule(p => { const n = { ...p, [day]: a }"), false, "the unconditional adopt is gone");
     assert.ok(body.indexOf("dayVersionsRef.current[day] = nw.version;") < body.indexOf("if (m.localChanged) {"), "the version map advances regardless");
@@ -4548,7 +4553,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(body.includes("const keepHeld = pv.fillOpenOnly === true;") && body.includes("const next = suMergePreview(cur, pv.schedule, pv.respectLocks, keepHeld);") && body.includes("suMergePreview(cur2, pv.schedule, pv.respectLocks, keepHeld)"), "a fill-open-only preview keeps every held slot at Accept, in both merges");
     assert.ok(src.includes("suMergePreview(schedule || {}, preview.schedule, preview.respectLocks !== false, preview.fillOpenOnly === true)"), "the 'With preview' view merges as Accept does");
     const am = src.slice(src.indexOf("const acceptMerged = async (pv, cur, next, snap) => {"), src.indexOf("const acceptHolidayPlan = async"));
-    assert.ok(am.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pv.base, pv.start, pv.end) });") && am.split("syncScheduleDays(").length === 2, "the 11/30 re-review: acceptMerged's one sync goes out against the versions the run read");
+    // pin moved deliberately 12/6 (the day-sync release - the 12/5 review's S18): the pins are read from the preview as it stands
+    // at Accept (previewGenRef) - its versions followed this session's own writes that landed after the run; a foreign write
+    // still misses
+    assert.ok(am.includes("const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;") && am.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });") && am.split("syncScheduleDays(").length === 2, "the 11/30 re-review: acceptMerged's one sync goes out against the versions the run read (moved only by our own landed writes - S18)");
     const sn = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {"), src.indexOf("  const scheduleDaySyncRetry = () => {"));
     assert.ok(sn.includes("const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);") && sn.includes("const ver = pinned ? (pins[day] === null ? undefined : pins[day]) : dayVersionsRef.current[day];") && sn.includes("if (r.duplicate && pinned) {\n            r = { conflict: true };"), "...the sync reads a pinned day's version from its pin, and a pinned row-less day that gained a row is a conflict");
     assert.ok(src.includes("const reroll = keepsHeld ? \"Re-roll it (it runs over the rows on file now and keeps every held day)\" : \"Re-roll it with 'Fill open slots only' ticked to keep every held day\";"), "the 11/30 re-review: the refusal's re-roll advice follows the preview's own mode");
@@ -7259,14 +7267,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const lastSyncRef = ref({ "2026-11-02": { primary: "s1" } });
         // review 9/27 Do first 2 (deliberate harness change): the day leg's failure text now goes to its own line
         // (setDaySyncFail) - captured into the same statuses list the checks below read
-        const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef"];
+        // the day-sync release (12/6, deliberate harness change): + daySyncRef and fmtMD; the auth stub answers getSession
+        const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef", "daySyncRef", "fmtMD"];
         const fns = new Function(...params, body + "\nreturn { syncScheduleDays, syncScheduleDaysNow };")(
           ref(false), ref(0), ref(Promise.resolve()), lastSyncRef, ref({ "2026-11-02": 1 }), ref(lastSyncRef.current),
           H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
           async () => ({ version: 1 }), async () => ({ error: status === 401 ? "JWT expired" : status === 403 ? "row-level security" : "boom", status }), async () => null,
-          () => {}, (s) => state.statuses.push(s), (m) => state.toasts.push(m), () => { state.retries++; }, async () => ({ sched: {}, vers: {} }), () => {}, null, null, (st) => "write failed " + st, () => 0, { warn: () => {} }, { sessionExpired },
+          () => {}, (s) => state.statuses.push(s), (m) => state.toasts.push(m), () => { state.retries++; }, async () => ({ sched: {}, vers: {} }), () => {}, null, null, (st) => "write failed " + st, () => 0, { warn: () => {} }, { sessionExpired, getSession: () => ({ access_token: "t" }) },
           H.undoNoteWrite, ref([]), () => {},
-          ref(0), ref(null), (s) => state.statuses.push(s), ref(null)); // review of Do first 2 (9/30): + the streak's failure kind
+          ref(0), ref(null), (s) => state.statuses.push(s), ref(null), ref(H.makeDaySync()), H.fmtMD); // review of Do first 2 (9/30): + the streak's failure kind
         const r = await fns.syncScheduleDays({ "2026-11-02": { primary: "s3" } });
         return { r, state };
       };
@@ -9089,8 +9098,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const rows = { "2026-11-02": { primary: "s1" }, "2026-11-03": { primary: "s2" }, "2026-11-04": { primary: "s3" } };
         const lastSyncRef = ref(JSON.parse(JSON.stringify(rows))), scheduleRef = ref(JSON.parse(JSON.stringify(rows)));
         const lastDaysCountRef = ref(lastCount), warnedRef = ref(false);
-        const fn = new Function("lastSyncRef", "scheduleRef", "sameAssignment", "dayVersionsRef", "setSchedule", "lastDaysCountRef", "daysTripwireWarnedRef", "daysReadTripped", "showToast", "console", body + "\nreturn mergeLoadedDays;")(
-          lastSyncRef, scheduleRef, sameAssignment, ref({ "2026-11-02": 1, "2026-11-03": 1, "2026-11-04": 1 }), (m) => s.sets.push(m), lastDaysCountRef, warnedRef, H.daysReadTripped, (m, tone) => s.toasts.push({ m, tone }), { warn: () => { s.warns++; } });
+        // the day-sync release (12/6, deliberate harness change): + daySyncRef (the ledger, the landed marks, the stamps)
+        const fn = new Function("lastSyncRef", "scheduleRef", "sameAssignment", "dayVersionsRef", "setSchedule", "lastDaysCountRef", "daysTripwireWarnedRef", "daysReadTripped", "showToast", "console", "daySyncRef", body + "\nreturn mergeLoadedDays;")(
+          lastSyncRef, scheduleRef, sameAssignment, ref({ "2026-11-02": 1, "2026-11-03": 1, "2026-11-04": 1 }), (m) => s.sets.push(m), lastDaysCountRef, warnedRef, H.daysReadTripped, (m, tone) => s.toasts.push({ m, tone }), { warn: () => { s.warns++; } }, ref(H.makeDaySync()));
         return { fn, s, scheduleRef, lastSyncRef, lastDaysCountRef, warnedRef };
       };
       check("B9h: an empty read after 3 rows keeps the map (no setSchedule, lastSyncRef untouched), warns once with a toast, and a second empty read warns in the console only", () => {
@@ -9506,20 +9516,20 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       if (liftErr) throw liftErr;
       const opt = o || {};
       const st = { toasts: [], statuses: [], dayFail: [], timers: [], cleared: [], writes: [] };
-      const refs = { intentionalScheduleWipeRef: ref(false), lastSyncRef: ref({ "2026-11-02": { primary: "s1" } }), scheduleRef: ref({ "2026-11-02": { primary: "s1" } }), dayVersionsRef: ref(opt.versions || { "2026-11-02": 1 }), daySyncChainRef: ref(Promise.resolve()), daySyncBusyRef: ref(0), daySyncStreakRef: ref(0), daySyncFailKindRef: ref(null), daySyncRetryRef: ref(null), loadFailedRef: ref(false) };
+      const refs = { intentionalScheduleWipeRef: ref(false), lastSyncRef: ref({ "2026-11-02": { primary: "s1" } }), scheduleRef: ref({ "2026-11-02": { primary: "s1" } }), dayVersionsRef: ref(opt.versions || { "2026-11-02": 1 }), daySyncChainRef: ref(Promise.resolve()), daySyncBusyRef: ref(0), daySyncStreakRef: ref(0), daySyncFailKindRef: ref(null), daySyncRetryRef: ref(null), loadFailedRef: ref(false), daySyncRef: ref(H.makeDaySync()) };
       let tid = 0;
       const setTimeoutF = (fn, ms) => { const t = { id: ++tid, fn, ms }; st.timers.push(t); return t.id; };
       const clearTimeoutF = (id) => { st.cleared.push(id); };
       st.net = { patch: opt.patch || (async (row, ver) => ({ version: ver + 1 })), post: opt.post || (async () => ({ version: 1 })), get: opt.get || (async () => null) };
-      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "loadFailedRef", "isPublicMode", "syncRetryDelay", "daySyncFailKindRef"];
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "loadFailedRef", "isPublicMode", "syncRetryDelay", "daySyncFailKindRef", "daySyncRef", "fmtMD"]; // the day-sync release (12/6, deliberate harness change): + daySyncRef, fmtMD
       const fns = new Function(...params, dayBody + "\nreturn { syncScheduleDays, syncScheduleDaysNow, scheduleDaySyncRetry, writeFailToast };")(
         refs.intentionalScheduleWipeRef, refs.daySyncBusyRef, refs.daySyncChainRef, refs.lastSyncRef, refs.dayVersionsRef, refs.scheduleRef, H.scheduleWipeCheck, sameAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
         async (row, by, ts) => { st.writes.push({ method: "POST", day: row.day, row }); return st.net.post(row); },
         async (row, ver, by, ts) => { st.writes.push({ method: "PATCH", day: row.day, ver, row }); return st.net.patch(row, ver); },
         async (day) => { st.writes.push({ method: "GET", day }); return st.net.get(day); },
         (v) => { st.saveError = v; }, (s) => st.statuses.push(s), (m) => st.toasts.push(m), async () => ({ sched: {}, vers: {}, count: 0 }), () => {}, null, null,
-        setTimeoutF, clearTimeoutF, { warn: () => {} }, { sessionExpired: !!opt.sessionExpired }, H.undoNoteWrite, ref([]), () => {},
-        refs.daySyncStreakRef, refs.daySyncRetryRef, (s) => st.dayFail.push(s), refs.loadFailedRef, false, H.syncRetryDelay, refs.daySyncFailKindRef);
+        setTimeoutF, clearTimeoutF, { warn: () => {} }, { sessionExpired: !!opt.sessionExpired, getSession: () => (opt.noSession ? null : { access_token: "t" }) }, H.undoNoteWrite, ref([]), () => {},
+        refs.daySyncStreakRef, refs.daySyncRetryRef, (s) => st.dayFail.push(s), refs.loadFailedRef, false, H.syncRetryDelay, refs.daySyncFailKindRef, refs.daySyncRef, H.fmtMD);
       // the retry timers (the "Saved" line's own 2 s clear-timer is not one)
       st.retryTimers = () => st.timers.filter(t => t.ms !== 2000);
       // fire the last retry timer and wait for the run it enqueued
@@ -11247,15 +11257,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const adopt = between("  const adoptSignedInUser = async (user) => {", "  // --- Auth: Check session on mount ---");
       const i = adopt.indexOf("    if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), j = adopt.indexOf("    if (user) lastAuthUidRef.current = user.id;");
       assert.ok(i > 0 && j > i, "the switched branch");
-      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", "sessionEpochRef", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
+      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", "sessionEpochRef", "daySyncRef", adopt.slice(i, j)); // the day-sync release (12/6, deliberate harness change): + daySyncRef (reset at the switch) // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
       const TABLE = { "2026-11-15": { primary: "s2", backup: "s4" } };
       const run = (prevUid, uid, persisted) => {
-        const st = { set: [], chained: 0, errLog: [], showErr: [], dropped: [], pushResets: 0, audit: [], eastAudit: [], auditState: [], notifs: [], trades: [], refs: { switchedUserRef: ref(false), pendingSaveRef: ref({ schedule: A_MAP }), lastSyncRef: ref(persisted), scheduleRef: ref(A_MAP), sessionEpochRef: ref(0) } };
+        const st = { set: [], chained: 0, errLog: [], showErr: [], dropped: [], pushResets: 0, audit: [], eastAudit: [], auditState: [], notifs: [], trades: [], refs: { switchedUserRef: ref(false), pendingSaveRef: ref({ schedule: A_MAP }), lastSyncRef: ref(persisted), scheduleRef: ref(A_MAP), sessionEpochRef: ref(0), daySyncRef: ref(H.makeDaySync()) } };
         const pushStub = { dropForeign: (uid) => { st.dropped.push(uid); return Promise.resolve({ action: "unsubscribed" }); } };
         // review 2 (10/1): an idle day-sync queue (nothing in flight) - the switch must not wait on it
         // review of the merge (10/2): the Recent-errors setters record, so Do first 8's clear on a switch is run, not only pinned
         fn(ref(prevUid), { id: uid }, st.refs.switchedUserRef, st.refs.pendingSaveRef, () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, (m) => st.set.push(m), () => {}, () => {},
-          ref(0), ref({ then: () => { st.chained++; } }), (v) => st.errLog.push(v), (v) => st.showErr.push(v), pushStub, () => { st.pushResets++; }, () => {}, () => {}, (v) => st.audit.push(v), (v) => st.eastAudit.push(v), (v) => st.auditState.push(v), (v) => st.notifs.push(v), (v) => st.trades.push(v), st.refs.sessionEpochRef);
+          ref(0), ref({ then: () => { st.chained++; } }), (v) => st.errLog.push(v), (v) => st.showErr.push(v), pushStub, () => { st.pushResets++; }, () => {}, () => {}, (v) => st.audit.push(v), (v) => st.eastAudit.push(v), (v) => st.auditState.push(v), (v) => st.notifs.push(v), (v) => st.trades.push(v), st.refs.sessionEpochRef, st.refs.daySyncRef);
         return st;
       };
       const sw = run("uA", "uB", TABLE);
@@ -11284,14 +11294,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     await acheckD("DF4 review 2 (10/1): a day write of the previous account still IN FLIGHT at the switch (lifted switched branch) - once its queue drains, the map follows lastSyncRef (the landed value), so a later merge cannot keep the old value as a local edit and write it back under the new JWT; a map replaced meanwhile (the re-run's adoption, a merge, an edit) is left alone", async () => {
       const adopt = between("  const adoptSignedInUser = async (user) => {", "  // --- Auth: Check session on mount ---");
       const i = adopt.indexOf("    if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), j = adopt.indexOf("    if (user) lastAuthUidRef.current = user.id;");
-      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", "sessionEpochRef", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
+      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", "sessionEpochRef", "daySyncRef", adopt.slice(i, j)); // the day-sync release (12/6, deliberate harness change): + daySyncRef (reset at the switch) // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
       const BEFORE = { "2026-11-15": { primary: "s2", backup: "s4" } }, LANDED = { "2026-11-15": { primary: "s1", backup: "s3" } };
       const go = () => {
         let release; const chain = new Promise(r => { release = r; });
         const st = { cur: A_MAP, sets: 0, release, errLog: [], showErr: [], refs: { lastSyncRef: ref(BEFORE), scheduleRef: ref(A_MAP) } };
         // setSchedule as React runs it: a value, or an updater handed the latest state
         const setSchedule = (m) => { st.cur = typeof m === "function" ? m(st.cur) : m; st.sets++; };
-        fn(ref("uA"), { id: "uB" }, ref(false), ref(null), () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, setSchedule, () => {}, () => {}, ref(1), ref(chain), (v) => st.errLog.push(v), (v) => st.showErr.push(v), { dropForeign: () => Promise.resolve({}) }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, ref(0));
+        fn(ref("uA"), { id: "uB" }, ref(false), ref(null), () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, setSchedule, () => {}, () => {}, ref(1), ref(chain), (v) => st.errLog.push(v), (v) => st.showErr.push(v), { dropForeign: () => Promise.resolve({}) }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, ref(0), ref(H.makeDaySync()));
         return st;
       };
       const a = go();
@@ -17958,7 +17968,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(l0 > 0 && l1 > l0, "loadScheduleDays is where the test expects it");
       const run = async (rows) => {
         const said = [];
-        const load = new Function("fetch", "SUPABASE_URL", "DAY_PAGE", "dbReadHeaders", "dayRowToAssignment", "setDayCoverReady", "everHadRealDataRef", src.slice(l0, l1) + "\nreturn loadScheduleDays;")(async () => resp(200, rows), "https://x.supabase.co", 1000, () => ({}), H.dayRowToAssignment, (v) => said.push(v), { current: false });
+        // the day-sync release (12/6, deliberate harness change): + daySyncRef (the read notes the landed-write count it left at)
+        const load = new Function("fetch", "SUPABASE_URL", "DAY_PAGE", "dbReadHeaders", "dayRowToAssignment", "setDayCoverReady", "everHadRealDataRef", "daySyncRef", src.slice(l0, l1) + "\nreturn loadScheduleDays;")(async () => resp(200, rows), "https://x.supabase.co", 1000, () => ({}), H.dayRowToAssignment, (v) => said.push(v), { current: false }, { current: H.makeDaySync() });
         return { out: await load(), said };
       };
       const row = (day, extra) => Object.assign({ day, primary_id: "s5", backup_id: "s4", primary_locked: false, backup_locked: false, source: "manual", external_cover: null, note: null, version: 2 }, extra || {});
@@ -17976,14 +17987,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const mkSync = (last, vers, patchImpl, fresh) => {
       const st = { patches: [], posts: [], toasts: [], reloads: 0, retries: 0 };
       const lastSyncRef = ref(JSON.parse(JSON.stringify(last))), dayVersionsRef = ref(Object.assign({}, vers)), scheduleRef = ref(JSON.parse(JSON.stringify(last)));
-      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef", "daysReadTripped", "lastDaysCountRef"];
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "scheduleDaySyncRetry", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "writeFailToast", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "daySyncFailKindRef", "daysReadTripped", "lastDaysCountRef", "daySyncRef", "fmtMD"]; // the day-sync release (12/6, deliberate harness change): + daySyncRef, fmtMD
       const fns = new Function(...params, syncSrc + "\nreturn { syncScheduleDays };")(
         ref(false), ref(0), ref(Promise.resolve()), lastSyncRef, dayVersionsRef, scheduleRef, H.scheduleWipeCheck, H.sameDayAssignment, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
         async (row) => { st.posts.push(JSON.parse(JSON.stringify(row))); return { version: 1 }; },
         async (row, ver) => { st.patches.push({ row: JSON.parse(JSON.stringify(row)), ver }); return patchImpl ? patchImpl(row, ver, st.patches.length) : { version: ver + 1 }; },
         async () => null, () => {}, () => {}, (m) => st.toasts.push(m), () => { st.retries++; },
-        async () => { st.reloads++; return fresh || { sched: {}, vers: {}, count: 0 }; }, (s) => { st.adopted = s; }, { person_id: "s1" }, null, (status) => "write failed " + status, () => 0, () => {}, { warn: () => {} }, { sessionExpired: false },
-        H.undoNoteWrite, ref([]), () => {}, ref(0), ref(null), () => {}, ref(null), () => false, ref(0));
+        async () => { st.reloads++; return fresh || { sched: {}, vers: {}, count: 0 }; }, (s) => { st.adopted = s; }, { person_id: "s1" }, null, (status) => "write failed " + status, () => 0, () => {}, { warn: () => {} }, { sessionExpired: false, getSession: () => ({ access_token: "t" }) },
+        H.undoNoteWrite, ref([]), () => {}, ref(0), ref(null), () => {}, ref(null), () => false, ref(0), ref(H.makeDaySync()), H.fmtMD);
       return { syncScheduleDays: fns.syncScheduleDays, st, lastSyncRef, dayVersionsRef };
     };
     await acheck43("P43 sync (lifted and run): a new primary on a covered day with the cover named again goes out as TWO compare-and-swap writes - the primary with the three cover columns null against the version on file, then the cover against the version the first set; the map and the version follow both", async () => {
@@ -18031,8 +18042,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const st = { calls: [], warns: [], pendingSaveRef: ref(null), payload: { schedule: cur } };
       const hdrs = { "Content-Type": "application/json", apikey: "anon", Authorization: "Bearer t" };
       const fetchRec = (url, init) => { st.calls.push({ url: String(url), method: init.method, keepalive: init.keepalive, prefer: init.headers.Prefer, body: JSON.parse(init.body) }); return fetchImpl(st.calls.length); };
-      st.sent = new Function("base", "cur", "payload", "source", "sameAssignment", "dayVersionsRef", "dayCoverWriteSteps", "emptyDayAssignment", "pendingSaveRef", "fetch", "SUPABASE_URL", "hdrs", "dayHdrs", "by", "ts", "console", fl.slice(f0, f1) + "\nreturn sent;")(
-        base, cur, st.payload, "pagehide", H.sameDayAssignment, ref(vers), H.dayCoverWriteSteps, H.emptyDayAssignment, st.pendingSaveRef, fetchRec, "https://x.supabase.co", hdrs, Object.assign({}, hdrs, { Prefer: "return=minimal" }), "s1", "2026-12-04T03:00:00.000Z", { warn: (...a) => st.warns.push(a.join(" ")) });
+      st.ledger = H.makeDaySync(); // the day-sync release (12/6, deliberate harness change): the loop notes each body in daySyncRef's ledger
+      st.sent = new Function("base", "cur", "payload", "source", "sameAssignment", "dayVersionsRef", "dayCoverWriteSteps", "emptyDayAssignment", "pendingSaveRef", "fetch", "SUPABASE_URL", "hdrs", "dayHdrs", "by", "ts", "console", "daySyncRef", fl.slice(f0, f1) + "\nreturn sent;")(
+        base, cur, st.payload, "pagehide", H.sameDayAssignment, ref(vers), H.dayCoverWriteSteps, H.emptyDayAssignment, st.pendingSaveRef, fetchRec, "https://x.supabase.co", hdrs, Object.assign({}, hdrs, { Prefer: "return=minimal" }), "s1", "2026-12-04T03:00:00.000Z", { warn: (...a) => st.warns.push(a.join(" ")) }, ref(st.ledger));
       for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
       return st;
     };
@@ -18362,6 +18374,270 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const ec = src.slice(src.indexOf("function EastFeedCard("), src.indexOf("const state = (k) => (loadState || {})[k] || \"pending\";", src.indexOf("function EastFeedCard(")));
     assert.ok(ec.includes("const ovBusyRef = React.useRef(false);") && ec.includes('setOvMsg(""); ovBusyRef.current = true; setOvBusy(true);') && !ec.includes("if (ovBusy) return;"), "the ref is the guard");
   });
+
+  // ---- The day-sync release (12/6 - the 12/5 review's S2, S11, S18, S20, S78, S97, with DAV 0330's three points) ----
+  // helpers.makeDaySync (the own-write ledger, the landed marks, the stamps, the epoch), the new mergeRealtimeDay contract and
+  // suPreviewNoteWrite as units; then mergeLoadedDays + writeFailToast + syncScheduleDays .. scheduleDaySyncRetry lifted verbatim
+  // and run against a fake schedule_days that really compares-and-swaps (a PATCH against a version that moved matches no row).
+  console.log("\n[DS] the day-sync release (S2 / S11 / S18 / S20 / S78 / S97)");
+  const acheckDS = async (name, fn) => { try { await fn(); pass++; console.log("ok   " + name); } catch (e) { fail++; console.log("FAIL " + name + "\n     -> " + (e && e.message ? e.message : e)); } };
+  {
+    const refDS = (v) => ({ current: v });
+    const D = "2026-12-10", E = "2026-12-11";
+    const A = (p, b, src) => ({ primary: p, backup: b || null, primaryLocked: false, backupLocked: false, source: src || "manual", externalCover: null, note: null });
+    const T1 = "2026-12-06T09:00:00.000Z", T2 = "2026-12-06T09:30:00.000Z";
+    check("DS helpers: makeDaySync's ledger - a body is 'own' only at exactly the version its write leaves and with the same row; settle keeps a body sent against the version read (it may still land) and drops older ones; the same body sent twice (the keepalive flush, then the autosave) survives one drop", () => {
+      const ds = H.makeDaySync();
+      ds.note(D, 3, A("s1"));
+      assert.deepStrictEqual([ds.own(D, 4, A("s1")), ds.own(D, 4, A("s2")), ds.own(D, 5, A("s1")), ds.own(D, 3, A("s1")), ds.own(E, 4, A("s1")), ds.own(D, undefined, A("s1"))], [true, false, false, false, false, false]);
+      ds.settle(D, 3); assert.strictEqual(ds.own(D, 4, A("s1")), true, "a read at 3: the body sent against 3 may still land");
+      ds.settle(D, 4); assert.strictEqual(ds.own(D, 4, A("s1")), false, "a read at 4: settled"); assert.deepStrictEqual(ds.sent, {});
+      ds.note(D, 3, A("s1")); ds.note(D, 3, A("s1")); ds.drop(D, 3, A("s1"));
+      assert.strictEqual(ds.own(D, 4, A("s1")), true, "the first of two identical sends survives the second's refusal");
+      ds.drop(D, 3, A("s1")); assert.strictEqual(ds.own(D, 4, A("s1")), false);
+      ds.note(D, undefined, A("s1")); assert.strictEqual(ds.own(D, 1, A("s1")), true, "a POST is noted against 0 and leaves version 1");
+      for (let i = 0; i < 12; i++) ds.note(E, i, A("s" + (i % 6 + 1)));
+      assert.strictEqual(ds.sent[E].length, H.DAY_SYNC_SENT_MAX, "the list per day is capped");
+    });
+    check("DS helpers: landed / landedSince / stamps / bump / reset - a landed write is counted per day, stamps the day, settles it and tells the listener (a throwing listener never stops the loop); a newer updated_at than the one held is a re-created row; reset drops the session's ledger and moves the epoch, and keeps the landed marks, the stamps and seq (DAV 0505)", () => {
+      const ds = H.makeDaySync(), told = [];
+      ds.onLanded = (d, f, t) => told.push([d, f, t]);
+      ds.note(D, 3, A("s1")); ds.landed(D, 3, 4, T1);
+      assert.deepStrictEqual([ds.seq, ds.landedAt[D], ds.stamps[D], ds.sent[D], told], [1, 1, T1, undefined, [[D, 3, 4]]]);
+      assert.deepStrictEqual([ds.landedSince(D, 0), ds.landedSince(D, 1), ds.landedSince(E, 0), ds.landedSince(D, null)], [true, false, false, false]);
+      assert.deepStrictEqual([ds.newerStamp(D, T2), ds.newerStamp(D, T1), ds.newerStamp(D, "2026-12-06T08:00:00Z"), ds.newerStamp(D, undefined), ds.newerStamp(E, T1)], [true, false, false, false, true]);
+      ds.onLanded = () => { throw new Error("listener"); };
+      ds.landed(E, undefined, 1, T2); assert.strictEqual(ds.landedAt[E], 2);
+      const e0 = ds.epoch; ds.bump(); assert.strictEqual(ds.epoch, e0 + 1);
+      const marks = { ...ds.landedAt }, stamps = { ...ds.stamps }, seq = ds.seq;
+      ds.note(D, 7, A("s3")); ds.reset();
+      assert.deepStrictEqual([ds.sent, ds.epoch, ds.own(D, 8, A("s3"))], [{}, e0 + 2, false], "DAV 0330 point 3: nothing of the previous account's ledger survives, and the epoch moves");
+      assert.deepStrictEqual([ds.landedAt, ds.stamps, ds.seq], [marks, stamps, seq], "DAV 0505: the landed marks, the stamps and seq stay - they describe this browser's view of the rows, not the account");
+    });
+    check("DS helpers: mergeRealtimeDay - someone else's row over a pending edit moves neither lastSync nor the version (takeVersion false); our own row, or a row that already holds the edit, does; no pending edit adopts (the datalayer-001 replay above stands unchanged)", () => {
+      const X = A("s1"), Y = A("s2"), Z = A("s3");
+      assert.deepStrictEqual(H.mergeRealtimeDay(D, Y, X, Z, false), { localChanged: true, next: Y, lastSync: X, takeVersion: false });
+      assert.deepStrictEqual(H.mergeRealtimeDay(D, Y, X, Y, false), { localChanged: true, next: Y, lastSync: Y, takeVersion: true });
+      assert.deepStrictEqual(H.mergeRealtimeDay(D, Y, X, Y, true), { localChanged: true, next: Y, lastSync: Y, takeVersion: true });
+      assert.deepStrictEqual(H.mergeRealtimeDay(D, X, X, Z, false), { localChanged: false, next: Z, lastSync: Z, takeVersion: true });
+    });
+    check("DS helpers: suPreviewNoteWrite (S18) - the preview's version of a day follows our own write only from the version it recorded (null = no row then); anything else leaves the preview object as it was", () => {
+      const pv = { ranAt: "r1", base: { versions: { [D]: 3, [E]: null } } };
+      assert.deepStrictEqual(H.suPreviewNoteWrite(pv, D, 3, 4).base.versions, { [D]: 4, [E]: null });
+      assert.strictEqual(H.suPreviewNoteWrite(pv, D, 2, 4), pv, "a write from another version: unchanged");
+      assert.deepStrictEqual(H.suPreviewNoteWrite(pv, E, undefined, 1).base.versions, { [D]: 3, [E]: 1 });
+      assert.strictEqual(H.suPreviewNoteWrite(pv, "2026-12-12", 3, 4), pv, "a day outside the preview: unchanged");
+      assert.strictEqual(H.suPreviewNoteWrite(null, D, 3, 4), null);
+      assert.strictEqual(pv.base.versions[D], 3, "never changed in place");
+    });
+
+    // The lifted day leg (mergeLoadedDays .. writeFailToast, syncScheduleDays .. scheduleDaySyncRetry) over a fake table.
+    const dsBetween = (a, b) => { const i = src.indexOf(a); const j = i < 0 ? -1 : src.indexOf(b, i + a.length); if (i < 0 || j < 0) throw new Error("lift: '" + a.slice(0, 60) + "' not found"); return src.slice(i, j); };
+    let dsBody = "", dsLiftErr = null;
+    try { dsBody = dsBetween("  const mergeLoadedDays = (fresh, sink) => {", "  // Both day writes go out through authFetch") + dsBetween("  const syncScheduleDays = (nextSchedule, opts) => {", "  // Adopt the config blob field-by-field"); } catch (e) { dsLiftErr = e; }
+    const sameDS = (day, a, b) => JSON.stringify(H.assignmentToDayRow(day, a || H.emptyDayAssignment())) === JSON.stringify(H.assignmentToDayRow(day, b || H.emptyDayAssignment()));
+    // rows: { day: { a, v, at } } on the server; base: what this session last persisted (lastSyncRef and its versions)
+    const mkDS = (rows, o) => {
+      if (dsLiftErr) throw dsLiftErr;
+      const opt = o || {};
+      const srv = { rows: JSON.parse(JSON.stringify(rows)), log: [], rls: false };
+      Object.keys(srv.rows).forEach(d => { if (!srv.rows[d].at) srv.rows[d].at = T1; }); // every row carries its updated_at, as the table's do
+      const st = { toasts: [], statuses: [], dayFail: [], timers: [], loads: 0, srv };
+      const base = {}, vers = {}, stamps = {};
+      Object.keys(rows).forEach(d => { base[d] = JSON.parse(JSON.stringify(rows[d].a)); vers[d] = rows[d].v; stamps[d] = rows[d].at || T1; });
+      const ds = H.makeDaySync(); ds.stamps = stamps;
+      const refs = { intentionalScheduleWipeRef: refDS(false), lastSyncRef: refDS(JSON.parse(JSON.stringify(base))), scheduleRef: refDS(JSON.parse(JSON.stringify(base))), dayVersionsRef: refDS(vers), daySyncChainRef: refDS(Promise.resolve()), daySyncBusyRef: refDS(0), daySyncStreakRef: refDS(0), daySyncFailKindRef: refDS(null), daySyncRetryRef: refDS(null), loadFailedRef: refDS(false), lastDaysCountRef: refDS(Object.keys(rows).length), daysTripwireWarnedRef: refDS(false), daySyncRef: refDS(ds) };
+      const rowOf = (day) => { const c = srv.rows[day]; return c ? Object.assign(H.assignmentToDayRow(day, c.a), { version: c.v, updated_at: c.at }) : null; };
+      srv.load = () => { const sched = {}, vs = {}, sts = {}; Object.keys(srv.rows).forEach(d => { sched[d] = JSON.parse(JSON.stringify(srv.rows[d].a)); vs[d] = srv.rows[d].v; sts[d] = srv.rows[d].at; }); return { sched, vers: vs, count: Object.keys(srv.rows).length, stamps: sts }; };
+      // another device / a claim / a trade writes the day on the server: the version moves by one
+      srv.foreign = (day, a, at) => { const c = srv.rows[day]; srv.rows[day] = { a, v: c ? c.v + 1 : 1, at: at || T2 }; };
+      const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "loadFailedRef", "isPublicMode", "syncRetryDelay", "daySyncFailKindRef", "daySyncRef", "fmtMD", "lastDaysCountRef", "daysTripwireWarnedRef", "daysReadTripped"];
+      const fns = new Function(...params, dsBody + "\nreturn { mergeLoadedDays, syncScheduleDays };")(
+        refs.intentionalScheduleWipeRef, refs.daySyncBusyRef, refs.daySyncChainRef, refs.lastSyncRef, refs.dayVersionsRef, refs.scheduleRef, H.scheduleWipeCheck, sameDS, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
+        async (row) => { srv.log.push(["POST", row.day]); if (srv.rows[row.day]) return { duplicate: true }; srv.rows[row.day] = { a: H.dayRowToAssignment(row), v: 1, at: T2 }; return { version: 1 }; },
+        async (row, ver) => { srv.log.push(["PATCH", row.day, ver]); const c = srv.rows[row.day]; if (srv.rls || !c || c.v !== ver) return { conflict: true }; srv.rows[row.day] = { a: H.dayRowToAssignment(row), v: ver + 1, at: T2 }; return { version: ver + 1 }; },
+        async (day) => { srv.log.push(["GET", day]); return rowOf(day); },
+        () => {}, (s) => st.statuses.push(s), (m) => st.toasts.push(m),
+        async () => { st.loads++; const seq = refs.daySyncRef.current.seq; const f = srv.load(); f.readSeq = seq; return f; },
+        () => {}, { person_id: "s1" }, null,
+        (fn, ms) => { st.timers.push({ fn, ms }); return st.timers.length; }, () => {}, { warn: () => {} },
+        { sessionExpired: false, getSession: () => (opt.noSession ? null : { access_token: "t" }) },
+        H.undoNoteWrite, refDS([]), () => {}, refs.daySyncStreakRef, refs.daySyncRetryRef, (s) => st.dayFail.push(s), refs.loadFailedRef, false, H.syncRetryDelay, refs.daySyncFailKindRef,
+        refs.daySyncRef, H.fmtMD, refs.lastDaysCountRef, refs.daysTripwireWarnedRef, H.daysReadTripped);
+      // a poll: the read leaves now (seq noted), the table may change before it answers (between), then it is merged
+      const poll = (between) => { const seq = refs.daySyncRef.current.seq; const f = srv.load(); f.readSeq = seq; if (typeof between === "function") between(); return fns.mergeLoadedDays(f); };
+      const edit = (day, a) => { refs.scheduleRef.current = Object.assign({}, refs.scheduleRef.current, { [day]: a }); };
+      return { st, srv, refs, fns, ds, poll, edit, sync: () => fns.syncScheduleDays(refs.scheduleRef.current) };
+    };
+    const retries = (st) => st.timers.filter(t => t.ms !== 2000).length;
+
+    await acheckDS("DS S2: someone else's write over a pending edit - the poll takes neither its version nor its row; the edit's write then misses (the version moved), the conflict reload lets the newer row win and NAMES the dropped edit; the table keeps the other change (no silent clobber)", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      t.edit(D, A("s2"));                       // the scheduler's edit, still unsaved (debounce, a failed save)
+      t.srv.foreign(D, A("s4", null, "claim")); // a claim lands on the server: v4
+      assert.strictEqual(t.poll(), true);
+      assert.deepStrictEqual([t.refs.dayVersionsRef.current[D], t.refs.lastSyncRef.current[D].primary, t.refs.scheduleRef.current[D].primary], [3, "s1", "s2"], "the edit keeps the version it was made on; the base stays");
+      const r = await t.sync();
+      assert.strictEqual(r.conflict, true, JSON.stringify(r));
+      assert.deepStrictEqual(t.srv.log.filter(x => x[0] === "PATCH"), [["PATCH", D, 3]], "one write, against the version the edit was made on");
+      assert.strictEqual(t.srv.rows[D].a.primary, "s4", "the claim stands on the table");
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D]], ["s4", 4], "the newer row wins in the map");
+      assert.ok(t.st.toasts.some(m => m.startsWith("Changed by someone else - reloaded; your change to 12/10 was not saved - the newer change stands")), JSON.stringify(t.st.toasts));
+      const again = await t.sync();
+      assert.ok(again.ok && t.srv.log.filter(x => x[0] === "PATCH").length === 1, "nothing is re-sent over it");
+    });
+    await acheckDS("DS S2 (own echo): a pending edit whose row the poll reads back as OUR write (the ledger), or that already holds the edit, is adopted as persisted - no conflict, nothing re-sent; a second pending edit on top of our first landed write survives the echo (datalayer-001)", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      t.edit(D, A("s2"));
+      t.ds.note(D, 3, A("s2"));                 // sent (the keepalive flush) - the answer never read
+      t.srv.rows[D] = { a: A("s2"), v: 4, at: T2 };
+      t.poll();
+      assert.deepStrictEqual([t.refs.dayVersionsRef.current[D], t.refs.lastSyncRef.current[D].primary], [4, "s2"], "our own row: adopted as persisted");
+      const r = await t.sync();
+      assert.ok(r.ok && t.srv.log.filter(x => x[0] === "PATCH").length === 0 && !t.st.toasts.length, "nothing owed, no toast: " + JSON.stringify([r, t.st.toasts]));
+      // the row already holds the edit (no ledger entry): adopted too
+      const u = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      u.edit(D, A("s2")); u.srv.foreign(D, A("s2"));
+      u.poll();
+      assert.deepStrictEqual([u.refs.dayVersionsRef.current[D], u.refs.lastSyncRef.current[D].primary], [4, "s2"]);
+      // datalayer-001 through the poll: edit 1 landed (v4), edit 2 pending, the poll reads v4 - the pending backup stays
+      const w = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      w.edit(D, A("s2")); await w.sync();
+      w.edit(D, A("s2", "s5"));
+      w.poll();
+      assert.deepStrictEqual([w.refs.scheduleRef.current[D].backup, w.refs.dayVersionsRef.current[D]], ["s5", 4]);
+      const r2 = await w.sync();
+      assert.ok(r2.ok && w.srv.rows[D].a.backup === "s5" && w.srv.rows[D].v === 5, JSON.stringify(w.srv.rows[D]));
+    });
+    await acheckDS("DS S11: a poll that left before our own write of a day landed skips that day (no flip back, no version lowered) and still adopts someone else's change on ANOTHER day (DAV 0330 point 2: a busy editor is never starved); a read answering out of order never lowers a held version", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 }, [E]: { a: A("s2"), v: 7 } });
+      const stale = t.srv.load(); stale.readSeq = t.ds.seq;                 // the poll leaves
+      t.edit(D, A("s3")); await t.sync();                                   // our write of D lands meanwhile (v4)
+      t.srv.foreign(E, A("s6"));                                            // and someone else changes E
+      const fresh2 = t.srv.load(); fresh2.readSeq = 0;
+      stale.sched[E] = fresh2.sched[E]; stale.vers[E] = fresh2.vers[E]; stale.stamps[E] = fresh2.stamps[E]; // the answer carries E's new row and D's old one
+      t.fns.mergeLoadedDays(stale);
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D]], ["s3", 4], "D: no flip back, the version not lowered");
+      assert.deepStrictEqual([t.refs.scheduleRef.current[E].primary, t.refs.dayVersionsRef.current[E]], ["s6", 8], "E: someone else's change is adopted");
+      // out of order: a held version above the read's, the read's stamp older - skipped
+      const o = mkDS({ [D]: { a: A("s1"), v: 5, at: T2 } });
+      const old = { sched: { [D]: A("s9") }, vers: { [D]: 4 }, count: 1, stamps: { [D]: T1 }, readSeq: 0 };
+      o.fns.mergeLoadedDays(old);
+      assert.deepStrictEqual([o.refs.scheduleRef.current[D].primary, o.refs.dayVersionsRef.current[D]], ["s1", 5]);
+    });
+    await acheckDS("DS S11 (a new day): a poll that left before our write CREATED a day answers without that row - the day stays in the map and on file (landedSince; a version floor cannot see a row that is not in the answer); the next read takes the row as it is", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      const stale = t.srv.load(); stale.readSeq = t.ds.seq;    // the poll leaves
+      t.edit(E, A("s2")); await t.sync();                      // our POST of E lands meanwhile (v1)
+      assert.deepStrictEqual([t.srv.log.filter(x => x[0] === "POST").length, t.srv.rows[E].v], [1, 1]);
+      assert.strictEqual(t.fns.mergeLoadedDays(stale), true);
+      const sc = t.refs.scheduleRef.current[E], ls = t.refs.lastSyncRef.current[E];
+      assert.deepStrictEqual([sc && sc.primary, ls && ls.primary, t.refs.dayVersionsRef.current[E]], ["s2", "s2", 1], "no flip: the day is neither dropped nor owed again");
+      t.poll();
+      assert.deepStrictEqual([t.refs.scheduleRef.current[E].primary, t.refs.dayVersionsRef.current[E]], ["s2", 1]);
+      const r = await t.sync();
+      assert.ok(r.ok && t.srv.log.filter(x => x[0] === "POST" || x[0] === "PATCH").length === 1, "nothing re-sent: " + JSON.stringify(t.srv.log));
+    });
+    await acheckDS("DS DAV 0505: a poll read that left before our write of a day landed and lands after a sign-out (reset) still skips that day - the landed marks and the stamps survive the session boundary, so the day neither flips back nor loses its version", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      const stale = t.srv.load(); stale.readSeq = t.ds.seq;   // the poll leaves
+      t.edit(D, A("s2")); await t.sync();                     // our write of D lands meanwhile (v4)
+      t.ds.reset();                                           // the user signs out (handleSignOut's reset)
+      assert.strictEqual(t.fns.mergeLoadedDays(stale), true); // the stale read lands after it
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D], t.refs.lastSyncRef.current[D].primary], ["s2", 4, "s2"], "no flip back, no lowered version");
+    });
+    await acheckDS("DS DAV 0330 point 1: a re-created row (the importer's delete and re-insert: a LOWER version with a NEWER updated_at) is adopted on a day with no local edit; with a local edit it is not, and the edit's write then misses into the conflict path, where the newer row wins", async () => {
+      const t = mkDS({ [D]: { a: A("s1", null, "import"), v: 3, at: T1 } });
+      t.srv.rows[D] = { a: A("s2", null, "import"), v: 1, at: T2 };
+      t.poll();
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D]], ["s2", 1], "re-created row adopted");
+      const u = mkDS({ [D]: { a: A("s1", null, "import"), v: 3, at: T1 } });
+      u.edit(D, A("s4"));
+      u.srv.rows[D] = { a: A("s2", null, "import"), v: 1, at: T2 };
+      u.poll();
+      assert.deepStrictEqual([u.refs.scheduleRef.current[D].primary, u.refs.dayVersionsRef.current[D]], ["s4", 3], "a local edit keeps its version");
+      const r = await u.sync();
+      assert.ok(r.conflict && u.refs.scheduleRef.current[D].primary === "s2" && u.srv.rows[D].a.primary === "s2", JSON.stringify(r));
+    });
+    await acheckDS("DS S78: a write that misses because our OWN earlier send of the same body landed (the keepalive flush - its answer never read) is no conflict: no 'Changed by someone else', the run answers ok, the map and the version follow the row", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      t.edit(D, A("s2"));
+      t.ds.note(D, 3, A("s2"));                       // the flush sent it against 3 ...
+      t.srv.rows[D] = { a: A("s2"), v: 4, at: T2 };   // ... and it landed (v4)
+      const r = await t.sync();                       // the debounced autosave sends the same body against 3 again
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.ok(!t.st.toasts.some(m => /Changed by someone else/.test(m)), JSON.stringify(t.st.toasts));
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D], t.refs.lastSyncRef.current[D].primary], ["s2", 4, "s2"]);
+    });
+    await acheckDS("DS S78 (edited since): the flush's own row landed and the map holds a later edit - no conflict, the run answers ok without counting that day, and the later edit goes out on the next pass against the row's version", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      t.ds.note(D, 3, A("s2"));                       // the flush sent s2 against 3 ...
+      t.srv.rows[D] = { a: A("s2"), v: 4, at: T2 };   // ... it landed (v4)
+      t.edit(D, A("s3"));                             // and the day was edited again since
+      const r = await t.sync();                       // s3 goes out against 3: zero rows
+      assert.ok(r.ok && r.changed === 0, JSON.stringify(r));
+      assert.ok(!t.st.toasts.some(m => /Changed by someone else/.test(m)), JSON.stringify(t.st.toasts));
+      assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.lastSyncRef.current[D].primary, t.refs.dayVersionsRef.current[D]], ["s3", "s2", 4], "the edit stays owed, over the row it missed on");
+      const r2 = await t.sync();
+      assert.ok(r2.ok && t.srv.rows[D].a.primary === "s3" && t.srv.rows[D].v === 5, JSON.stringify([r2, t.srv.rows[D]]));
+    });
+    await acheckDS("DS S20: zero rows over a row whose version did NOT move (row-level security - another account signed in on this browser, a demoted role) takes the no-permission path - red line, one toast, no reload, no retry timer - instead of 'Changed by someone else' on every run; with no session stored nothing is sent at all (the 401 kind: 'Save failed - sign in again', no timer)", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      t.srv.rls = true;
+      t.edit(D, A("s2"));
+      const r = await t.sync();
+      assert.ok(!r.ok && !r.conflict, JSON.stringify(r));
+      assert.deepStrictEqual([t.st.dayFail[t.st.dayFail.length - 1], t.st.loads, retries(t.st)], ["Not saved - no permission", 0, 0]);
+      assert.deepStrictEqual(t.st.toasts, ["Couldn't save the schedule - your account doesn't have permission."]);
+      assert.deepStrictEqual(t.srv.log, [["PATCH", D, 3], ["GET", D]], "one write, one re-read - nothing else");
+      await t.sync();
+      assert.strictEqual(t.st.toasts.length, 1, "the streak toasts once");
+      const n = mkDS({ [D]: { a: A("s1"), v: 3 } }, { noSession: true });
+      n.edit(D, A("s2"));
+      const rn = await n.sync();
+      assert.ok(!rn.ok && n.srv.log.length === 0 && retries(n.st) === 0 && n.st.dayFail[n.st.dayFail.length - 1] === "Save failed - sign in again", JSON.stringify([rn, n.srv.log, n.st.dayFail]));
+      assert.strictEqual(n.refs.scheduleRef.current[D].primary, "s2", "the edit stays pending for the sign-in");
+    });
+    await acheckDS("DS S97: a run enqueued BEFORE a conflict reload re-bases on the reloaded map - it never writes its older copy (a generated holder) over the claim the reload took in", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 }, [E]: { a: A("s1"), v: 2 } });
+      const gen = Object.assign({}, t.refs.scheduleRef.current, { [D]: A("s5", null, "generated"), [E]: A("s5", null, "generated") });
+      t.refs.scheduleRef.current = gen;
+      t.srv.foreign(D, A("s4", null, "claim"));       // a claim lands on D before the Accept's write
+      const p1 = t.fns.syncScheduleDays(gen);          // the Accept's run
+      const p2 = t.fns.syncScheduleDays(gen);          // the queued autosave, armed with the same (generated) map
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.strictEqual(r1.conflict, true, JSON.stringify(r1));
+      assert.strictEqual(t.srv.rows[D].a.primary, "s4", "the claim stands");
+      assert.deepStrictEqual(t.srv.log.filter(x => x[0] === "PATCH" && x[1] === D), [["PATCH", D, 3]], "D is written once (the Accept's miss) - never again over the claim");
+      assert.ok(r2.ok && t.srv.rows[E].a.primary === "s5", "E (no conflict) is on file: " + JSON.stringify([r2, t.srv.rows[E]]));
+    });
+    await acheckDS("DS S18: a Generate preview recorded the version BEFORE our own save of the day landed - the save advances the preview's version (daySyncRef.onLanded + suPreviewNoteWrite), so Accept's pinned write lands instead of missing on our own write; a foreign write still misses", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      let preview = { ranAt: "r1", base: { versions: { [D]: 3 } } };   // the run read D at 3, while our edit was still saving
+      t.ds.onLanded = (day, from, to) => { preview = H.suPreviewNoteWrite(preview, day, from, to); };
+      t.edit(D, A("s2")); await t.sync();                                // our save lands: 3 -> 4
+      assert.strictEqual(preview.base.versions[D], 4);
+      t.refs.scheduleRef.current = Object.assign({}, t.refs.scheduleRef.current, { [D]: A("s6", null, "generated") });
+      const r = await t.fns.syncScheduleDays(t.refs.scheduleRef.current, { pins: H.suPreviewPins(preview.base, D, D) });
+      assert.ok(r.ok && t.srv.rows[D].a.primary === "s6", JSON.stringify([r, t.srv.rows[D]]));
+      const u = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      let pv2 = { ranAt: "r2", base: { versions: { [D]: 3 } } };
+      u.ds.onLanded = (day, from, to) => { pv2 = H.suPreviewNoteWrite(pv2, day, from, to); };
+      u.srv.foreign(D, A("s4", null, "trade"));
+      u.refs.scheduleRef.current = Object.assign({}, u.refs.scheduleRef.current, { [D]: A("s6", null, "generated") });
+      const r2 = await u.fns.syncScheduleDays(u.refs.scheduleRef.current, { pins: H.suPreviewPins(pv2.base, D, D) });
+      assert.ok(r2.conflict && u.srv.rows[D].a.primary === "s4", "a foreign write still misses the pin: " + JSON.stringify(r2));
+    });
+    check("DS pins: the ledger is reset with every sessionEpochRef move (both of the sign-out's, the account switch); the keepalive flush notes each body; loadScheduleDays notes the landed-write count it left at and returns the stamps; the conflict toast keeps its pinned head", () => {
+      assert.strictEqual(src.split("daySyncRef.current.reset();").length - 1, 3, "three resets");
+      assert.strictEqual(src.split("sessionEpochRef.current++;").length - 1, 3, "three epoch moves");
+      src.split("sessionEpochRef.current++;").slice(1).forEach((part, i) => assert.ok(/^\s*\n\s*daySyncRef\.current\.reset\(\);/.test(part), "a reset right after epoch move " + (i + 1)));
+      assert.ok(src.includes("daySyncRef.current.note(day, typeof ver === \"number\" ? ver : 0, steps[0].state);") && src.includes("daySyncRef.current.note(day, ver + 1, steps[1].state);"), "the flush notes both steps");
+      assert.ok(src.includes("const readSeq = daySyncRef.current.seq;") && src.includes("return { sched, vers, count, stamps, readSeq };"), "loadScheduleDays");
+      assert.ok(src.includes("const refusedNotMoved = async (day, sentVer) => { try { const cur = await fetchDayRow(day); return !!cur && cur.version === sentVer; } catch (e) { return false; } };"), "S20's re-read");
+      assert.ok(src.includes('showToast("Changed by someone else - reloaded" + (dropped.length ? `; your change to ${named} was not saved - the newer change stands` : "")'), "the named toast");
+    });
+  }
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

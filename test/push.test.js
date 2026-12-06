@@ -973,9 +973,13 @@ const fetches = (b, re) => b.calls.filter(c => re.test(c.path));
     const authStub = { signOut: async () => { b.log.push("auth.signOut"); }, getSession: () => ({ access_token: fakeJwt(UID) }) };
     // R1b (12/6): the sign-out bumps the session epoch before its first wait (sessionEpochRef)
     const base = { pushDevice: c.pushDevice, auth: authStub, biometric: { unenroll() {} }, clearWriteRetryTimers() {}, dismissToast() {}, pushArmedRef: { current: UID }, console: quiet, jwtClaims: c.jwtClaims, sessionEpochRef: { current: 0 } };
+    // the day-sync release (12/6; DAV 0330 point 3): the own-write ledger (helpers.makeDaySync) is reset with each epoch move
+    const dsResets = [];
+    base.daySyncRef = { current: { reset: () => dsResets.push(base.sessionEpochRef.current) } };
     const hs = runLifted(liftHandler(S, "  const handleSignOut = async () => {"), Object.assign({ authUser: { id: UID } }, base));
     await hs();
     assert.strictEqual(base.sessionEpochRef.current, 2, "handleSignOut moved the session epoch twice (before its waits, and with the clears - DAV's review of PR 10)");
+    assert.deepStrictEqual(dsResets, [1, 2], "the day ledger is reset right after each epoch move (" + JSON.stringify(dsResets) + ")");
     // DAV's case: a poll read that LEAVES during the teardown wait takes the epoch then; by the time the sign-out has cleared the
     // lists the epoch has moved past it, so that read - landing after the clears - sets nothing
     {

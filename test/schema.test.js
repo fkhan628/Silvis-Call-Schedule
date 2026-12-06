@@ -10026,7 +10026,9 @@ step("revision ak: the migration is the applied statement (sha256 and md5 under 
   const smList = smoke.match(/^const AK_PRIVATE_TABLES = (\[[^\]\n]*\]);$/m);
   let smTables = null; try { smTables = smList ? JSON.parse(smList[1]) : null; } catch (e) { smTables = null; }
   eq(smTables, AK_TABLES, "test/ui/smoke.mjs's AK_PRIVATE_TABLES is the eleven");
-  const smServe = 'if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && (req.headers()["authorization"] || "") !== "Bearer " + ANON_KEY) return json(200, []);';
+  // SEC 0446 (taken in the day-sync PR): only a request that carries an authorization header other than the anon bearer is answered
+  // here - one with no header is anon to PostgREST, so it passes through like the anon key
+  const smServe = 'const akAuthz = req.headers()["authorization"] || "";\n  if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && akAuthz && akAuthz !== "Bearer " + ANON_KEY) return json(200, []);';
   const smAt = smoke.indexOf(smServe), smPass = smoke.indexOf("  // Anon READ passthrough: the fake JWT would be rejected by the real project,");
   ok(smAt > 0 && smoke.indexOf(smServe, smAt + 1) < 0 && smPass > smAt && smoke.slice(smAt + smServe.length, smPass).split("\n").filter((l) => l.trim().length).length === 0, "test/ui/smoke.mjs answers a signed-in read of a private table right before routeSupabase's anon passthrough (once), and lets one sent with the anon key through");
   // the probe: SEC's, LF / ASCII, one DO block that applies the REVOKE inside itself and always ends in its own exception

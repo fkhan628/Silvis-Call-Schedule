@@ -650,6 +650,12 @@ function CallSchedule() {
   // previewGen: a generator result shown on the calendar with a dashed outline;
   // NOTHING is written until acceptPreview (snapshot -> CAS sync -> publish dialog).
   const [previewGen, setPreviewGen] = useState(null); // { schedule, diagnostics, base, start, end, seed, bestOf, respectLocks, fillOpenOnly, ranAt, ms }
+  // The day-sync release (12/6 - the 12/5 review's S18): the open preview's recorded versions follow this session's OWN landed
+  // day writes (helpers.suPreviewNoteWrite, called from daySyncRef's onLanded) - a Generate run while our saves were still
+  // going out recorded the versions before them, and Accept's pins then missed on our own writes ("Changed by someone else",
+  // no publish dialog). previewGenRef carries the advanced preview through Accept's awaits (acceptMerged reads its pins there).
+  const previewGenRef = useRef(null);
+  previewGenRef.current = previewGen;
   const [genBusy, setGenBusy] = useState(false);
   // Prompt 41 (11/30): "Fill open slots only" is ON by default - every held day of the range stays as it is; a full
   // regenerate (unlocked held days replaced) is the explicit untick, and Accept then takes REPLACE typed (acceptPreview)
@@ -735,6 +741,18 @@ function CallSchedule() {
   // dayVersionsRef: { day: version } last seen from the table, for the
   // per-day compare-and-swap writes.
   const dayVersionsRef = useRef({});
+  // daySyncRef (the day-sync release, 12/6 - the 12/5 review's S2, S11, S18, S78, S97): helpers.js makeDaySync - the
+  // schedule_days bodies this session sent and has not seen settled (an own-write ledger: a row read back is "ours" only
+  // when it holds a body we sent, at exactly the version that write leaves), when our writes landed (a read that left
+  // before one of them may predate it), the last updated_at seen per day, and the re-base epoch. Memory only; its ledger is
+  // reset at every session boundary (handleSignOut's two moves, the account switch) - the marks and stamps stay (DAV 0505).
+  const daySyncRef = useRef(null);
+  if (!daySyncRef.current) daySyncRef.current = makeDaySync();
+  // S18: an own landed write moves the open preview's version of that day with it (previewGenRef / suPreviewNoteWrite)
+  daySyncRef.current.onLanded = (day, from, to) => {
+    const p = previewGenRef.current, q = suPreviewNoteWrite(p, day, from, to);
+    if (q !== p) { previewGenRef.current = q; setPreviewGen(cur => suPreviewNoteWrite(cur, day, from, to)); }
+  };
   // blobTsRef: call_schedule_data.updated_at of the last blob read/write -
   // the self-echo check for the background refresh AND (Prompt 16 A4) the
   // compare-and-swap stamp of the next blob write: PATCH ?id=eq.main&updated_at=eq.<blobTsRef>.
@@ -1264,6 +1282,7 @@ function CallSchedule() {
       // first signed-in read fills them; until then they are empty, never the previous person's rows. R1b (12/6): a read of
       // them still out for the previous account is dropped when it lands (sessionEpochRef).
       sessionEpochRef.current++;
+      daySyncRef.current.reset(); // the day-sync release (DAV 0330 point 3): no ledger entry of the previous account carries over (the marks and stamps stay - DAV 0505)
       setNotifications([]); setTradeRequests([]);
       // review of Do first 8 (10/2): the previous account's Recent errors go too (names, override reasons, HTTP bodies) -
       // the in-place card is a sign-in without a sign-out
@@ -1447,6 +1466,7 @@ function CallSchedule() {
     // R1b (12/6): the session ends here, before the awaits below - a bell or trades read still out for this account is dropped
     // when it lands (sessionEpochRef); the second bump, with the clears at the end, drops one that leaves during the awaits
     sessionEpochRef.current++;
+    daySyncRef.current.reset(); // the day-sync release (DAV 0330 point 3): the own-write ledger goes with the session (the marks and stamps stay - DAV 0505)
     // Prompt 30 (Cowork 10/2 6:30 PM item 1): a signed-out phone must stop getting this person's schedule - while the session
     // is still valid, this device's push row goes, THEN the browser's subscription (capped at 4 s; a failure never blocks
     // the sign-out - the server drops a dead endpoint on its next 404 / 410).
@@ -1467,6 +1487,7 @@ function CallSchedule() {
     // that left during the waits above (the push teardown, the sign-out itself: the token was still stored and fresh) took the
     // first bump's value and would land after the clears with it; this one drops it. No await between it and the clears.
     sessionEpochRef.current++;
+    daySyncRef.current.reset();
     setNotifications([]); setNotifsRead("unread"); setTradeRequests([]);
     dismissToast(); // review of Do first 8 (10/2): an error toast (up to 22 s now) does not stay over the sign-in card
     setSessionUnreached(""); // review of Do first 7 (10/2): a stale "Still couldn't reach" notice does not greet the next sign-in
@@ -2453,26 +2474,30 @@ function CallSchedule() {
   // Load every row. Throws on any non-2xx (an RLS-blocked read is 200 + [] and
   // is data, not failure). Returns { sched, vers, count }.
   const loadScheduleDays = async () => {
-    const sched = {}, vers = {};
+    const sched = {}, vers = {}, stamps = {};
+    // the day-sync release (S11): the count of our landed day writes when this read leaves - a day written after it is
+    // skipped by the merge (its row in this answer may predate our write)
+    const readSeq = daySyncRef.current.seq;
     let offset = 0, count = 0, coverColumns = false;
     for (;;) {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/schedule_days?select=*&order=day.asc&limit=${DAY_PAGE}&offset=${offset}`, { headers: dbReadHeaders() });
       if (!res.ok) throw new Error(`schedule_days load failed: HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
       const rows = await res.json();
       if (!Array.isArray(rows)) throw new Error("schedule_days load: unexpected response body");
-      rows.forEach(r => { sched[r.day] = dayRowToAssignment(r); vers[r.day] = r.version; if (r && Object.prototype.hasOwnProperty.call(r, "day_cover_id")) coverColumns = true; });
+      rows.forEach(r => { sched[r.day] = dayRowToAssignment(r); vers[r.day] = r.version; stamps[r.day] = r.updated_at; if (r && Object.prototype.hasOwnProperty.call(r, "day_cover_id")) coverColumns = true; });
       count += rows.length;
       if (rows.length < DAY_PAGE) break;
       offset += DAY_PAGE;
     }
     if (count > 0) setDayCoverReady(coverColumns); // Prompt 43: select=* answers the day-cover columns once revision ad is applied
     if (count > 0) everHadRealDataRef.current = true; // real data confirmed -> arm the empty-save guard
-    return { sched, vers, count };
+    return { sched, vers, count, stamps, readSeq };
   };
   const adoptLoadedDays = (loadedDays) => {
     setSchedule(loadedDays.sched);
     scheduleRef.current = loadedDays.sched;
     dayVersionsRef.current = loadedDays.vers;
+    daySyncRef.current.stamps = { ...(loadedDays.stamps || {}) }; // the day-sync release: the stamps the version floor reads
     lastSyncRef.current = JSON.parse(JSON.stringify(loadedDays.sched));
     lastDaysCountRef.current = loadedDays.count; // Prompt 16 B9 (h): the tripwire's baseline
     daysTripwireWarnedRef.current = false;
@@ -2481,9 +2506,21 @@ function CallSchedule() {
   const sameAssignment = (day, a, b) => JSON.stringify(assignmentToDayRow(day, a || emptyDayAssignment())) === JSON.stringify(assignmentToDayRow(day, b || emptyDayAssignment()));
   // Merge a freshly loaded table into the live map (the background refresh, and - Prompt 16 A3 - every re-run of
   // the data load after a sign-in): adopt only days that differ from what we last persisted AND that we have not
-  // edited locally since (an unsaved local edit is the truth; it re-syncs as a CAS write against the fresh version).
+  // edited locally since (an unsaved local edit is the truth; it re-syncs as a CAS write against the version it was made on).
   // Review of Do first 4 (10/1): sink (optional) - the mount load's collector (key daysEmpty): the tripwire's sentence then
   // joins the load's ONE combined toast instead of toasting on its own and being replaced by it; the poll toasts as before.
+  // The day-sync release (12/6; the 12/5 review's S2 and S11, with DAV's three points):
+  //   - S11: a day one of our own writes landed on after this read left (fresh.readSeq, daySyncRef.landedSince) is skipped -
+  //     its row here may predate the write - and every other day is taken as usual (per day, never the whole answer: a
+  //     busy editor still adopts someone else's change on another day). A version this session holds is never lowered by
+  //     a read (two reads can answer out of order - refreshAll has no in-flight guard), except for a day with no local edit
+  //     whose row carries a NEWER updated_at than the one held: a re-created row (the importer's delete and re-insert).
+  //     Before this the day flipped back to its old holder for a minute and its next edit failed as a conflict.
+  //   - S2: a day with an unsaved edit keeps the version the edit was made on, unless the row read is our own write (the
+  //     ledger, daySyncRef.own) or already holds the edit - then it is adopted as persisted and the edit re-diffs against
+  //     it. Someone else's row is left to the edit's write, which misses the compare-and-swap into the conflict reload,
+  //     where the newer row wins, named. Before this every read's version was taken, so the pending write went out
+  //     against it and silently undid a claim, a trade or another device's write ("Saved" in the header).
   const mergeLoadedDays = (fresh, sink) => {
     // Prompt 16 B9 (h): zero rows after N > 0 is a failed read, not an empty table (helpers.daysReadTripped) - keep
     // the map and the persisted base exactly as they are, say so once, and report false so the caller does not
@@ -2501,21 +2538,42 @@ function CallSchedule() {
     daysTripwireWarnedRef.current = false;
     const base = lastSyncRef.current || {};
     const local = scheduleRef.current || {};
-    let changedAny = false;
+    const ds = daySyncRef.current;
+    const readSeq = typeof fresh.readSeq === "number" ? fresh.readSeq : null;
+    const stamps = fresh.stamps || {};
+    const vers = { ...dayVersionsRef.current };
+    let changedAny = false, adoptedRow = false;
     const merged = { ...local };
     const allDays = Object.keys(Object.assign({}, base, fresh.sched));
     for (const day of allDays) {
+      if (readSeq !== null && ds.landedSince(day, readSeq)) continue; // S11: our write of this day landed after this read left
+      const held = vers[day], got = fresh.vers[day];
       const serverChanged = !sameAssignment(day, fresh.sched[day], base[day]);
       const localChanged = !sameAssignment(day, local[day], base[day]);
-      if (serverChanged && !localChanged) {
+      // S11: never lower a held version - but a day with no local edit takes a lower-versioned row with a newer stamp (re-created)
+      if (typeof held === "number" && typeof got === "number" && got < held && (localChanged || !ds.newerStamp(day, stamps[day]))) continue;
+      if (localChanged) {
+        // S2: the edit keeps its version - unless the row is ours, or already holds the edit
+        if (typeof got === "number" && got !== held && (ds.own(day, got, fresh.sched[day]) || sameAssignment(day, fresh.sched[day], local[day]))) {
+          base[day] = JSON.parse(JSON.stringify(fresh.sched[day]));
+          vers[day] = got;
+          ds.stamp(day, stamps[day]);
+          ds.settle(day, got);
+          changedAny = true;
+        }
+        continue;
+      }
+      if (typeof got === "number") { vers[day] = got; ds.stamp(day, stamps[day]); ds.settle(day, got); }
+      if (serverChanged) {
         if (fresh.sched[day]) merged[day] = fresh.sched[day]; else delete merged[day];
         base[day] = fresh.sched[day] ? JSON.parse(JSON.stringify(fresh.sched[day])) : undefined;
         if (!fresh.sched[day]) delete base[day];
-        changedAny = true;
+        changedAny = true; adoptedRow = true;
       }
     }
-    dayVersionsRef.current = { ...dayVersionsRef.current, ...fresh.vers };
+    dayVersionsRef.current = vers;
     if (changedAny) { lastSyncRef.current = base; scheduleRef.current = merged; setSchedule(merged); }
+    if (adoptedRow) ds.bump(); // S97: a sync run enqueued before this read re-bases on the merged map
     return true;
   };
   const writeFailToast = (status, body) => {
@@ -2579,7 +2637,11 @@ function CallSchedule() {
     intentionalScheduleWipeRef.current = false;
     daySyncBusyRef.current += 1;
     const pins = opts && opts.pins && typeof opts.pins === "object" ? opts.pins : null;
-    const run = daySyncChainRef.current.then(() => syncScheduleDaysNow(nextSchedule, grant, pins)).catch(e => {
+    // The day-sync release (12/6 - the 12/5 review's S97): a read that changed the map after this run was enqueued (a
+    // conflict reload, a poll adopting a row - daySyncRef.bump) makes this run's copy older than the map: it re-bases on the
+    // current map, so it never writes an older holder back over a claim or a trade it never saw.
+    const enqEpoch = daySyncRef.current.epoch;
+    const run = daySyncChainRef.current.then(() => { if (enqEpoch !== daySyncRef.current.epoch) nextSchedule = scheduleRef.current || nextSchedule; return syncScheduleDaysNow(nextSchedule, grant, pins); }).catch(e => {
       console.warn("schedule_days sync error", e);
       showToast("Couldn't save schedule changes - check your connection.", "error");
       return { ok: false, error: String(e) };
@@ -2622,10 +2684,30 @@ function CallSchedule() {
     // Nothing differs from what was last persisted: nothing is owed, so an earlier failure streak is over (the day
     // was changed back, or a conflict reload adopted the table's row).
     if (changed.length === 0) { daySyncSettled(); return { ok: true, changed: 0 }; }
+    // The day-sync release (12/6 - the 12/5 review's S20): with no session stored (a sign-out in another tab of this browser)
+    // nothing is sent - the 401 kind's line, no timer, the days stay pending and the sign-in's re-run re-sends them. (Since
+    // revision ah such a write could not land as anon anyway; this keeps it from going out at all.)
+    if (!auth.getSession()) {
+      daySyncStreakRef.current = daySyncFailKindRef.current === "401" ? daySyncStreakRef.current + 1 : 1;
+      daySyncFailKindRef.current = "401";
+      setSaveError(false); setSaveStatus("");
+      setDaySyncFail("Save failed - sign in again");
+      if (daySyncStreakRef.current === 1) showToast("Couldn't save the schedule - this browser is signed out. Sign in again; the change goes out then.", "error");
+      return { ok: false, error: "no session", failed: changed.length };
+    }
     const ts = new Date().toISOString();
     const by = userProfile?.person_id || authUser?.id || null;
     const persisted = JSON.parse(JSON.stringify(prev));
     let conflict = false, failed = 0, failMsg = "", written = 0, authFail = 0;
+    // The day-sync release: the own-write ledger (daySyncRef) - each body is noted before it goes out and settled by its answer;
+    // missedDays: the days whose compare-and-swap matched no row in this run (the conflict reload names the ones it drops).
+    const ds = daySyncRef.current;
+    const missedDays = [];
+    // S20: zero rows over a row whose version did NOT move is the database refusing the write (row-level security - another
+    // account signed in on this browser, a demoted role), not someone else's change: the no-permission path (red line, no
+    // reload, no retry) instead of "Changed by someone else" every time the sync runs. A moved version is the real conflict.
+    const refusedNotMoved = async (day, sentVer) => { try { const cur = await fetchDayRow(day); return !!cur && cur.version === sentVer; } catch (e) { return false; } };
+    const RLS_REFUSED = "row-level security: the write matched no row this account may change (the row did not move)";
     for (const day of changed) {
       const a = next[day] || emptyDayAssignment();
       // Prompt 43 (12/3): the day-cover columns go out only when the day has a cover, or as nulls when the row last
@@ -2646,6 +2728,7 @@ function CallSchedule() {
       // even updated for the days that had landed, and the header went on saying "Synced".
       try {
         if (ver === undefined) {
+          ds.note(day, 0, steps[0].state);
           r = await postDayRow(row, by, ts);
           if (r.duplicate && pinned) {
             r = { conflict: true }; // a pinned day had no row when its run read it: a row there now is someone else's - never retried over
@@ -2656,6 +2739,7 @@ function CallSchedule() {
             // "no row" must NOT follow it - that day reads as "changed since").
             const cur = await fetchDayRow(day);
             if (cur && typeof cur.version === "number") {
+              ds.note(day, cur.version, steps[0].state);
               dayVersionsRef.current[day] = cur.version;
               sentAgainst = cur.version;
               r = await patchDayRow(row, cur.version, by, ts);
@@ -2664,22 +2748,26 @@ function CallSchedule() {
             }
           }
         } else {
+          ds.note(day, ver, steps[0].state);
           r = await patchDayRow(row, ver, by, ts);
         }
+        if (r.conflict && typeof sentAgainst === "number" && await refusedNotMoved(day, sentAgainst)) r = { error: RLS_REFUSED, status: 403 }; // S20
       } catch (e) {
         r = { error: "network error: " + String((e && e.message) || e), status: 0 };
       }
       if (r.error !== undefined) {
         failed++; failMsg = writeFailToast(r.status, r.error);
         if (r.status === 401 || r.status === 403) authFail = r.status;
+        if (r.status >= 400 && r.status < 500) ds.drop(day, sentAgainst, steps[0].state); // a refusal: it did not land (a 5xx / network error may have)
         console.warn("schedule_days write failed", day, r.status, String(r.error).slice(0, 200));
         continue; // this day stays un-advanced in lastSyncRef -> retried next pass
       }
-      if (r.conflict) { conflict = true; continue; }
+      if (r.conflict) { missedDays.push(day); conflict = true; continue; } // its ledger entry stays: the reload may read an identical earlier send of ours (S78)
       dayVersionsRef.current[day] = r.version;
       const nh = undoNoteWrite(scheduleHistoryRef.current, day, sentAgainst, r.version);
       if (nh !== scheduleHistoryRef.current) setHistory(nh);
       persisted[day] = JSON.parse(JSON.stringify(a));
+      ds.landed(day, sentAgainst, r.version, ts); // the day-sync release: counted, stamped, settled; the open preview's version follows (S18)
       if (steps.length > 1) {
         // Prompt 43: the second write of a two-step day - the cover, against the version the first write just set. Until
         // it lands only the first step is on file (the new primary, no cover), and that is what is marked persisted: a
@@ -2687,19 +2775,25 @@ function CallSchedule() {
         // cover the table does not hold.
         persisted[day] = JSON.parse(JSON.stringify(steps[0].state));
         let r2;
-        try { r2 = await patchDayRow(steps[1].row, r.version, by, ts); }
+        try {
+          ds.note(day, r.version, steps[1].state);
+          r2 = await patchDayRow(steps[1].row, r.version, by, ts);
+          if (r2.conflict && await refusedNotMoved(day, r.version)) r2 = { error: RLS_REFUSED, status: 403 }; // S20
+        }
         catch (e) { r2 = { error: "network error: " + String((e && e.message) || e), status: 0 }; }
         if (r2.error !== undefined) {
           failed++; failMsg = writeFailToast(r2.status, r2.error);
           if (r2.status === 401 || r2.status === 403) authFail = r2.status;
+          if (r2.status >= 400 && r2.status < 500) ds.drop(day, r.version, steps[1].state);
           console.warn("schedule_days write failed (day cover step)", day, r2.status, String(r2.error).slice(0, 200));
           continue;
         }
-        if (r2.conflict) { conflict = true; continue; }
+        if (r2.conflict) { missedDays.push(day); conflict = true; continue; }
         dayVersionsRef.current[day] = r2.version;
         const nh2 = undoNoteWrite(scheduleHistoryRef.current, day, r.version, r2.version);
         if (nh2 !== scheduleHistoryRef.current) setHistory(nh2);
         persisted[day] = JSON.parse(JSON.stringify(steps[1].state));
+        ds.landed(day, r.version, r2.version, ts);
       }
       written++;
     }
@@ -2747,6 +2841,11 @@ function CallSchedule() {
       // Someone else wrote one of these days first. Pull the authoritative
       // table, keep our non-colliding local edits (they re-sync on the next
       // pass), adopt theirs where both sides changed - never a silent clobber.
+      // The day-sync release (12/6 - the 12/5 review's S2, S78, S97): a missed day whose row is our OWN earlier write (the
+      // ledger - the keepalive flush's, whose answer this page never read) is no conflict: it counts as landed, is not named,
+      // and when every miss was ours there is no "Changed by someone else" at all. Every other missed day takes the newer
+      // row and is NAMED in the toast ("the toast names the dropped edit"). The map changed under any run still queued:
+      // daySyncRef.bump() makes it re-base on the reloaded map instead of writing its older copy.
       try {
         const fresh = await loadScheduleDays();
         const local = scheduleRef.current || {};
@@ -2759,17 +2858,30 @@ function CallSchedule() {
         }
         lastDaysCountRef.current = fresh.count;
         const merged = { ...fresh.sched };
-        let kept = 0;
+        let kept = 0, ownMissed = 0, ownOwed = 0;
+        const dropped = [];
         for (const day of Object.keys(local)) {
           const localChanged = !sameAssignment(day, local[day], prev[day]);
           const serverChanged = !sameAssignment(day, fresh.sched[day], prev[day]);
+          const missed = missedDays.includes(day);
+          // S78: our own earlier write of the day had landed - no conflict. An edit made since (the map differs from that row)
+          // is still owed: it goes out on the next pass, against this row's version.
+          if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) { ownMissed++; if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++; merged[day] = local[day]; continue; }
           if (localChanged && !serverChanged) { merged[day] = local[day]; kept++; }
+          else if (localChanged && missed && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
         }
+        Object.keys(fresh.vers).forEach(d => { ds.stamp(d, (fresh.stamps || {})[d]); ds.settle(d, fresh.vers[d]); });
         dayVersionsRef.current = fresh.vers;
         lastSyncRef.current = JSON.parse(JSON.stringify(fresh.sched));
         scheduleRef.current = merged;
         setSchedule(merged);
-        showToast("Changed by someone else - reloaded" + (kept ? ` (kept ${kept} of your edits)` : "") + ".", "error");
+        ds.bump();
+        if (ownMissed === missedDays.length) {
+          console.warn(`schedule_days: ${ownMissed} write(s) matched no row because this session's own earlier write of the day had already landed - taken as ours, no conflict` + (ownOwed ? `; ${ownOwed} day(s) edited since go out on the next pass.` : "."));
+          return failed ? { ok: false, error: failMsg, failed } : { ok: true, changed: written + ownMissed - ownOwed };
+        }
+        const named = dropped.slice(0, 4).map(fmtMD).join(", ") + (dropped.length > 4 ? ", ..." : "");
+        showToast("Changed by someone else - reloaded" + (dropped.length ? `; your change to ${named} was not saved - the newer change stands` : "") + (kept ? ` (kept ${kept} of your edits)` : "") + ".", "error");
       } catch (e) {
         console.warn("conflict reload failed", e);
         showToast("A day was changed by someone else and the reload failed - reload the app.", "error");
@@ -3058,18 +3170,22 @@ function CallSchedule() {
           // An unsaved local edit on this day (inside the 800ms debounce or
           // with its write in flight) is the truth, exactly as in refreshDays
           // and the CAS conflict path: adopt the row only when local still
-          // equals what we last persisted. The version map and lastSyncRef
-          // always advance, so the pending edit re-syncs as a PATCH against
-          // the fresh version (helpers.js mergeRealtimeDay, pinned in
-          // test/data-layer.test.js).
+          // equals what we last persisted. The day-sync release (12/6 - the 12/5 review's S2, S131, S132): the version map
+          // and lastSyncRef advance only when the edit is not pending, the row is this session's own write (the ledger,
+          // daySyncRef.own) or already holds the edit - someone else's row leaves them where the edit was made, so the
+          // pending write misses into the conflict reload, where the newer row wins (helpers.js mergeRealtimeDay, pinned in
+          // test/data-layer.test.js). A frame below the version held is older than what this session has: ignored.
+          const ds = daySyncRef.current, held = dayVersionsRef.current[day];
+          if (typeof held === "number" && typeof nw.version === "number" && nw.version < held) return;
           const base = lastSyncRef.current || {};
-          const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a);
-          dayVersionsRef.current[day] = nw.version;
-          if (lastSyncRef.current) lastSyncRef.current[day] = JSON.parse(JSON.stringify(m.lastSync));
+          const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a));
+          if (m.takeVersion) { dayVersionsRef.current[day] = nw.version; ds.stamp(day, nw.updated_at); ds.settle(day, nw.version); }
+          if (lastSyncRef.current && m.takeVersion) lastSyncRef.current[day] = JSON.parse(JSON.stringify(m.lastSync));
           if (m.localChanged) {
-            console.warn(`Realtime: ${day} changed in the table (v${nw.version}) while a local edit is unsaved - keeping the local edit; it re-syncs on the next pass.`);
+            console.warn(`Realtime: ${day} changed in the table (v${nw.version}) while a local edit is unsaved - keeping the local edit; ${m.takeVersion ? "it re-syncs on the next pass" : "its write goes out against the version it was made on, and the newer row wins"}.`);
           } else {
             setSchedule(p => { const n = { ...p, [day]: m.next }; scheduleRef.current = n; return n; });
+            ds.bump(); // S97: a run enqueued before this frame re-bases on the map
           }
           if (a.primary || a.backup || a.externalCover) everHadRealDataRef.current = true;
         }
@@ -3494,6 +3610,10 @@ function CallSchedule() {
             // pending payload so the next foreground re-syncs it - never a
             // silent "sent" (Prompt 11 hardening).
             const checkDay = (res) => { if (!res.ok) { console.warn(`Keepalive flush (${source}): schedule_days ${day} rejected with HTTP ${res.status} - re-armed for the next sync`); pendingSaveRef.current = payload; } };
+            // The day-sync release (12/6 - the 12/5 review's S78): every body is noted in the own-write ledger before it goes out -
+            // these answers are never read into the version map, so the next read (or the conflict reload of a write that then
+            // misses) recognises the row as ours instead of "Changed by someone else".
+            daySyncRef.current.note(day, typeof ver === "number" ? ver : 0, steps[0].state);
             if (typeof ver === "number" && steps.length > 1) {
               // The first write (the new primary, the cover cleared) is read back: one row = it landed against this version.
               // Only then does the second - the cover - follow, against the version the first left; a first write that
@@ -3503,7 +3623,7 @@ function CallSchedule() {
               const casPatch = (r, v, prefer) => fetch(`${SUPABASE_URL}/rest/v1/schedule_days?day=eq.${day}&version=eq.${v}`, { method: "PATCH", keepalive: true, headers: { ...hdrs, "Prefer": prefer }, body: JSON.stringify({ ...r, version: v + 1, updated_by: by, updated_at: ts }) });
               casPatch(row, ver, "return=representation")
                 .then((res) => { checkDay(res); return res.ok ? res.json() : null; })
-                .then((rows) => { if (Array.isArray(rows) && rows.length === 1) return casPatch(steps[1].row, ver + 1, "return=minimal").then(checkDay); })
+                .then((rows) => { if (Array.isArray(rows) && rows.length === 1) { daySyncRef.current.note(day, ver + 1, steps[1].state); return casPatch(steps[1].row, ver + 1, "return=minimal").then(checkDay); } })
                 .catch(rearm);
             } else if (typeof ver === "number") {
               fetch(`${SUPABASE_URL}/rest/v1/schedule_days?day=eq.${day}&version=eq.${ver}`, { method: "PATCH", keepalive: true, headers: dayHdrs, body: JSON.stringify({ ...row, version: ver + 1, updated_by: by, updated_at: ts }) }).then(checkDay).catch(rearm);
@@ -4597,6 +4717,9 @@ function CallSchedule() {
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     const covers = suDayCoverFate(cur, next, Object.keys(pv.schedule || {})); // Prompt 43: the day covers on the generated days - kept with their primary, or removed with it
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
+    // the day-sync release (S18): the pins come from the preview as it stands now - its versions moved with this session's own
+    // writes that landed since the run (previewGenRef, before setPreviewGen(null) below clears it)
+    const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;
     pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
@@ -4606,7 +4729,7 @@ function CallSchedule() {
     // the 11/30 re-review: the days go out against the versions the run READ (suPreviewPins) - a claim, a trade or another
     // device's write that lands while the CAS loop is still writing fails the compare-and-swap into the conflict reload
     // (the newer row wins) instead of being written over
-    const r = await syncScheduleDays(next, { pins: suPreviewPins(pv.base, pv.start, pv.end) });
+    const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });
     // Audited AFTER the CAS sync with its outcome (Prompt 11): a wipe-blocked
     // or failed write must not leave a row saying the schedule was accepted.
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";
