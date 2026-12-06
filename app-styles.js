@@ -127,7 +127,7 @@ const SURGEON_COLOR_BY_ID = {
   s2: { tx: "#D9561A", bd: "#F2BFA4", tg: "#FDEBE1", dk: "#FF9A66" }, // orange
   s3: { tx: "#0F766E", bd: "#9FD6CF", tg: "#E3F4F1", dk: "#5ED3C6" }, // teal
   s4: { tx: "#6B3FA0", bd: "#CDB8E8", tg: "#F1EAF9", dk: "#C2A3EC" }, // plum
-  s5: { tx: "#6B7F1A", bd: "#CCD69A", tg: "#F1F4E0", dk: "#C5D66A" }, // olive
+  s5: { tx: "#687B19", bd: "#CCD69A", tg: "#F1F4E0", dk: "#C5D66A" }, // olive (12/6: one shade darker than #6B7F1A - 4.73:1 on white, SEC 1410 #4)
   s6: { tx: "#475569", bd: "#B9C2CF", tg: "#EDF0F4", dk: "#B6C2D3" }, // slate
 };
 // Roster type "external" (item M): grey, dashed border, in both themes.

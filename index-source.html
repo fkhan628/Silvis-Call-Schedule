@@ -8658,7 +8658,7 @@ function CallSchedule() {
             // Unassigned before today (Central): a blank pill-height line - no text, no red (Faraz 9/22).
             else if (!holder && !slotIsOpen(day, holder, todayStr)) body = <span className="cal-pill cal-blank" aria-hidden="true">&nbsp;</span>;
             else if (!holder) body = <span className="cal-pill cal-open" style={{color:T.open,fontWeight:800,letterSpacing:0.4}}>OPEN</span>;
-            else if (isExt) { const ext = holder.slice(4); body = <span className="cal-pill cal-ext" title={ext + " (external cover, outside the roster)"} style={{color:dk?"#a0a8b0":"#6a7a88",fontStyle:"italic",background:dk?"#1e2a44":"#eef1f4",borderColor:dk?"#24406B":"#d8dee6"}}><span className="cal-name">{ext}</span><span className="cal-code">{ext.slice(0, 3).toUpperCase()}</span></span>; }
+            else if (isExt) { const ext = holder.slice(4); body = <span className="cal-pill cal-ext" title={ext + " (external cover, outside the roster)"} style={{color:dk?"#a0a8b0":"#677684",fontStyle:"italic",background:dk?"#1e2a44":"#eef1f4",borderColor:dk?"#24406B":"#d8dee6"}}><span className="cal-name">{ext}</span><span className="cal-code">{ext.slice(0, 3).toUpperCase()}</span></span>; }
             else { const c = colorOf(holder), mine = isMine(holder); body = <span className="cal-pill" data-mine={mine ? "1" : undefined} title={nameOf(holder)} style={{background:c.tg,color:c.tx,borderColor:c.bd,borderStyle:c.dashed?"dashed":"solid",...(mine ? mineRing : {}),...(mine && locked && isScheduler ? { marginRight: 2 } : {})}}><span className="cal-name">{nameOf(holder)}</span><span className="cal-code">{codeOf(holder)}</span></span>; }
             return <div className="cal-line"><span className="cal-role">{role}</span>{body}{locked && !isPublicMode && (isScheduler || (!holder && slotIsOpen(day, holder, todayStr))) ? <Padlock className="cal-lock" title={(role === "P" ? "Primary" : "Backup") + " locked"}/> : null}</div>;
           };
@@ -8669,8 +8669,8 @@ function CallSchedule() {
           const overSoftBadgeStyle = { display:"inline-flex",alignItems:"center",height:13,borderRadius:3,padding:"0 3px",fontSize:8,fontWeight:800,lineHeight:1,whiteSpace:"nowrap",background:"transparent",color:T.accentText,border:"1px solid " + T.accentText };
           // Week-row text sits directly on the page background, so dark mode
           // uses the lightened per-code text palette (vis-003), not the pill's tx.
-          const entryStyle = (e) => e.kind === "open" ? { color:T.open, fontWeight:800 } : e.kind === "external" ? { color: dk ? "#a0a8b0" : "#6a7a88", fontStyle:"italic" } : { color: textColorOf(e.id), fontWeight:600 };
-          const chipStyle = (on, c) => ({ background: on ? c.tg : "transparent", color: on ? c.tx : (dk ? "#9FB0C8" : "#6a7a88"), border: "1px solid " + (on ? c.bd : (dk ? "#24406B" : "#c8d0d8")), borderRadius: 6, padding: "3px 8px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: mono, letterSpacing: 0.3 });
+          const entryStyle = (e) => e.kind === "open" ? { color:T.open, fontWeight:800 } : e.kind === "external" ? { color: dk ? "#a0a8b0" : "#677684", fontStyle:"italic" } : { color: textColorOf(e.id), fontWeight:600 };
+          const chipStyle = (on, c) => ({ background: on ? c.tg : "transparent", color: on ? c.tx : (dk ? "#9FB0C8" : "#677684"), border: "1px solid " + (on ? c.bd : (dk ? "#24406B" : "#c8d0d8")), borderRadius: 6, padding: "3px 8px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: mono, letterSpacing: 0.3 });
           // 10/30 (Faraz: "less written in the legend"): a legend line shows only while this month's grid draws its mark - read
           // from the rows the cells read (a generator preview overlays them)
           const gridRow = (gd) => (previewGen && previewGen.schedule && previewGen.schedule[gd]) || schedule[gd] || null;
