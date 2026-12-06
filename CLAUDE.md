@@ -159,6 +159,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   An RLS-blocked read returns HTTP 200 + `[]` — **silent**. Reads must distinguish failure from empty (`db.query` throws on
   non-2xx; keep that). **The service-role key is server-side only — never in client code or a URL.** RLS changes apply to
   the live DB instantly — always report-first with blast radius.
+- **Function hardening (revisions af and ag, applied 2026-12-06 by SEC, the security session, on Faraz's 12/5 go; recorded in
+  `docs/SCHEMA-REVIEW.md`):** every function in `public` has a fixed search_path. A `create or replace` resets a function's SET
+  clauses, so a migration dated 2026-12-06 or later that creates a function without a `set search_path` clause fails
+  `test/schema.test.js`. The SECURITY DEFINER trigger functions `handle_new_auth_user`, `time_off_vacation_guard` and the platform's
+  `rls_auto_enable` are not executable by anon or authenticated; their triggers fire all the same. (`rls_auto_enable`'s event trigger,
+  `ensure_rls`, turns RLS on for every new public table.) A drop and re-create brings the default grants back, so such a migration
+  must revoke again; the suite checks it.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
   BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.

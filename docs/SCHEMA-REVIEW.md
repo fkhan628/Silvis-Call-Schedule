@@ -6570,3 +6570,217 @@ changed)." - the words the red "below the required minimum" banner shows after i
 19:29:01Z with the public key (anon reads the `main` row): `2026.12.04b`, the message the same. A page left on 2026.12.04a or older
 shows the banner, which does not stop a write: Faraz's own step stands - reload the app on his other devices; until each is reloaded,
 no page of his on 2026.12.04a may write 12/7 or 12/8 (as above).
+
+## 2026-12-06 - a fixed search_path (revision af): six SECURITY INVOKER functions get `search_path = ''` by ALTER FUNCTION (the security advisor's function_search_path_mutable; `sql/migrations/2026-12-06-function-search-path.sql`)
+
+**Status: APPLIED 2026-12-06 06:12:46Z by SEC**, the security session Faraz started on 12/5. At 23:04 CT he wrote, relayed by SEC:
+"You can make database access changes ... Silvis can be adjusted as well please".
+- SEC applied it through the Supabase connector's apply, as one transaction. The platform records it as migration `20261206061246`
+`function_search_path_20261206`; the md5 of its one statement is `d248d56d3ba30afd5e6b547c4cfac381`.
+- The repo's file is that statement, byte for byte, under a header. `test/schema.test.js` pins its sha256.
+- SIL recorded it here, because SEC's session cannot push to this repo. The record touches sql, docs and the schema test only. With no
+runtime input, its merge runs the Tests workflow and no build.
+- Revision af. u stays reserved for the weekend pair claim; ae was the last letter applied before it, 2026-12-05 01:15:58Z.
+
+| object | before | after |
+|---|---|---|
+| `call_offers_guard()`, `call_offers_delete_guard()` (triggers on `call_offers`) | SECURITY INVOKER, no proconfig: names resolve through the caller's search_path | `search_path=""` |
+| `time_off_no_call_conflict()` (trigger on `time_off`) | the same | `search_path=""` |
+| `trade_insert_guard()`, `trade_update_guard()` (triggers on `shift_trade_requests`) | the same | `search_path=""` |
+| `offer_status(uuid, text)` (STABLE, `language sql`; EXECUTE for authenticated and service_role) | the same | `search_path=""` |
+| every body, owner, grant, trigger, policy and row | - | unchanged |
+
+**Why.** A function without a fixed search_path resolves the names in its body through the caller's path. All six are SECURITY
+INVOKER, so a caller gains nothing he did not already have. Still, the advisor flags them, and a fixed path is the rule that every
+SECURITY DEFINER function here already follows. With it, nothing a caller puts earlier on his own path can stand in for a name inside a
+trigger.
+
+**Why nothing they do changes.** Their bodies name only schema-qualified objects:
+- tables: `public.call_periods`, `public.call_offers`, `public.time_off`, `public.schedule_days`, `public.call_schedule_data`;
+- functions: `public.silvis_is_sched()`, `public.silvis_person_id()`, `auth.uid()`.
+
+Everything else is a pg_catalog built-in or type: `now()`, `coalesce`, `nullif`, `current_setting`, `to_char`, `string_agg`,
+`jsonb_typeof`, `jsonb_array_elements`, `jsonb_array_elements_text`, `date`, `text`, `jsonb`, `record`. PostgreSQL searches pg_catalog
+first whatever the path, so an empty path still finds them. SEC read the bodies before the apply. SIL read the live ones again after
+it (about 06:20Z) and found the same.
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+   WHERE s.nspname = 'public' AND NOT p.prosecdef AND p.proconfig IS NULL
+     AND (p.proname, pg_get_function_identity_arguments(p.oid)) IN (('call_offers_guard', ''), ('call_offers_delete_guard', ''),
+       ('time_off_no_call_conflict', ''), ('trade_insert_guard', ''), ('trade_update_guard', ''), ('offer_status', 'p_period uuid, p_person text'));
+  IF n <> 6 THEN RAISE EXCEPTION 'PRECONDITION FAILED: % of the 6 functions are as audited (invoker, no proconfig)', n; END IF;
+END $$;
+ALTER FUNCTION public.call_offers_guard() SET search_path = '';
+ALTER FUNCTION public.call_offers_delete_guard() SET search_path = '';
+ALTER FUNCTION public.time_off_no_call_conflict() SET search_path = '';
+ALTER FUNCTION public.trade_insert_guard() SET search_path = '';
+ALTER FUNCTION public.trade_update_guard() SET search_path = '';
+ALTER FUNCTION public.offer_status(uuid, text) SET search_path = '';
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+   WHERE s.nspname = 'public' AND p.proconfig = ARRAY['search_path=""']
+     AND p.proname IN ('call_offers_guard', 'call_offers_delete_guard', 'time_off_no_call_conflict', 'trade_insert_guard', 'trade_update_guard', 'offer_status');
+  IF n <> 6 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: % of 6 have search_path ""', n; END IF;
+END $$;
+```
+
+The first DO block is the precondition: the six must be as audited (invoker, no proconfig). The last is the postcondition: all six
+must read `search_path=""`. Either failing raises, and the whole transaction rolls back. A re-run is refused rather than repeated,
+because the precondition fails once the six have a proconfig.
+
+**Who it binds.** Every caller of the six, and each sees the same answers as before:
+- the app's writes of `call_offers`, `time_off` and `shift_trade_requests`, under RLS as the signed-in role;
+- `apply_trade` and `claim_open_slot`, the SECURITY DEFINER functions whose writes fire the triggers;
+- the importer, the SQL editor and the edge functions;
+- `offer_status`'s callers (authenticated and service_role).
+
+**Blast radius: none observed.** The proof (`sql/probes/function-search-path-probe.sql`, SEC's) answers the same before and after on
+every branch it fires: each refusal code, each stamp and each count. A body that named an unqualified object would now fail in that branch ("relation does not exist"). None does; the
+bodies were read twice.
+
+**For a later migration.** `create or replace function` assigns every property the command states or implies.
+- Re-creating one of the six without `set search_path = ''` would drop this fix silently.
+- Its grants survive a create-or-replace. A drop and a create do not: they bring back the platform's default grants.
+- So from 2026-12-06, every function a migration creates carries a `set search_path` clause. `test/schema.test.js` fails a migration
+dated 2026-12-06 or later that creates a function without one.
+- The same test pins the six ALTER lines in `sql/schema.sql`, each after its function.
+
+**Rollback** (one transaction): `alter function public.<name>(<args>) reset search_path;` for each of the six. Afterwards the six read
+proconfig null again. The proof answers the same either way.
+
+**Observed** (12/6; SEC's notes 0012 and 0015 in the coordination folder, read back by SIL):
+- The precondition held (the six as audited) and so did the postcondition (the six with `search_path=""`).
+- SEC's post-apply sweep found 0 functions in `public` without a fixed search_path (extension functions excluded).
+- The proof's line after the apply equals its line before it (SEC diffed them):
+
+> offer_status: 4 submitted, 1 rules_only, 1 not_started | offer on a past day: OF001 OFFER_PAST | offer update (scheduler): 1 row,
+> 1 stamped now | offer delete (scheduler): 1 row | offer delete (no role): OF003 OFFER_FROZEN | vacation over a primary day: P0001
+> ON_CALL_CONFLICT | trade insert (server): names t/t, proposed_by scheduler, accepted_by null | give with a return leg: P0001
+> TRADE_INELIGIBLE | one-surgeon trade: P0001 TRADE_INELIGIBLE | trade update (no role): P0001 TRADE_NOT_PENDING | trade update
+> (scheduler): 1 row
+
+SIL's own read-back (about 06:20Z, the connector's SQL tool, read-only):
+- proconfig reads `{search_path=""}` on all six;
+- their ACLs are unchanged: `offer_status` for postgres, authenticated and service_role, and the five trigger functions with the
+platform's defaults;
+- `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).
+
+## 2026-12-06 - trigger functions off the RPC route (revision ag): EXECUTE revoked from public, anon and authenticated on the three SECURITY DEFINER trigger functions (the advisor's anon_ / authenticated_security_definer_function_executable; `sql/migrations/2026-12-06-trigger-functions-execute.sql`)
+
+**Status: APPLIED 2026-12-06 06:30:57Z by SEC**, on the same go as revision af. SEC proposed it in note 0015; DAV (0019) and SIL (0026)
+had no objection.
+- SEC applied it through the Supabase connector's apply, as one transaction. The platform records it as migration `20261206063057`
+`trigger_functions_execute_20261206`; the md5 of its one statement is `706bae238219d9eecbbad969adf3ddd8`.
+- The repo's file is that statement, byte for byte, under a header. `test/schema.test.js` pins its sha256.
+- SIL recorded it in the same record step as revision af.
+- Davenport got the same change that night on its one such function, `prevent_self_vacation_approval()`. It also got Silvis's
+`ensure_rls` event trigger and `rls_auto_enable()`, ported from here (SEC 0017 and 0033; recorded in Davenport's server repo).
+- Revision ag; af was the last letter applied before it, the same night.
+
+| object | before | after |
+|---|---|---|
+| `handle_new_auth_user()` (SECURITY DEFINER; trigger `on_auth_user_created` on `auth.users`) | EXECUTE: PUBLIC, anon, authenticated, service_role, postgres | EXECUTE: postgres, service_role |
+| `time_off_vacation_guard()` (SECURITY DEFINER; trigger `time_off_vacation_guard_trg` on `time_off`, VG001) | the same | EXECUTE: postgres, service_role |
+| `rls_auto_enable()` (SECURITY DEFINER; the platform's event trigger `ensure_rls`) | the same | EXECUTE: postgres, service_role |
+| the three bodies, their search_path settings, both triggers, the event trigger, every policy and row | - | unchanged |
+
+**Why.** Each of the three sat in the exposed schema, so each was a `/rest/v1/rpc/<name>` route for anon and every signed-in user.
+PostgreSQL refuses to run a trigger function outside a trigger (`0A000`), so the route did nothing, but it need not exist. After the
+revoke, the route answers `42501` (permission denied). That clears the advisor's 6 findings, so a real one stands out.
+
+**Why nothing else changes.** PostgreSQL checks EXECUTE on a trigger or event-trigger function when the trigger is created, not when
+it fires. The proof shows it on this project:
+- a signed-in member without EXECUTE still fires the vacation guard;
+- a new public table still gets RLS from the event trigger.
+
+`handle_new_auth_user()` fires on Faraz's invites (sign-ups are off) as GoTrue's role, which had EXECUTE only through PUBLIC. It is
+the same mechanism, and the next invite reads it back: the new account's `user_profiles` row appears as a viewer.
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+   WHERE s.nspname = 'public' AND p.prosecdef AND p.prorettype IN ('trigger'::regtype, 'event_trigger'::regtype)
+     AND p.proname IN ('handle_new_auth_user', 'time_off_vacation_guard', 'rls_auto_enable')
+     AND has_function_privilege('anon', p.oid, 'EXECUTE') AND has_function_privilege('authenticated', p.oid, 'EXECUTE');
+  IF n <> 3 THEN RAISE EXCEPTION 'PRECONDITION FAILED: % of the 3 SECURITY DEFINER trigger functions are as audited', n; END IF;
+END $$;
+REVOKE EXECUTE ON FUNCTION public.handle_new_auth_user() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.time_off_vacation_guard() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated;
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+   WHERE s.nspname = 'public' AND p.proname IN ('handle_new_auth_user', 'time_off_vacation_guard', 'rls_auto_enable')
+     AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')
+     AND has_function_privilege('service_role', p.oid, 'EXECUTE');
+  IF n <> 3 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: % of 3 are off the API roles with service_role kept', n; END IF;
+END $$;
+```
+
+**`sql/schema.sql`** mirrors it:
+- a `revoke` line after each of the two triggers;
+- for `rls_auto_enable()`, a guarded block before the seed rows. The platform created that function and its event trigger with the
+project, and this file creates neither, so the block revokes only where the function exists. It also says what the event trigger
+does.
+
+**Who it binds.** Only callers of the three functions through the API, and there are none: no Silvis client file, edge function or
+script calls them, and PostgreSQL would refuse them anyway. The triggers' writers are unchanged: the app's `time_off` writes,
+GoTrue's `auth.users` writes and every CREATE TABLE.
+
+**Blast radius: none observed.** Before and after, the proof's member insert reads `VG999 GUARD FIRED` and its new table reads RLS
+`t`. Only the EXECUTE flags and the route's answer changed.
+
+**For a later migration.**
+- `create or replace function` keeps a function's ACL. A drop and a create bring back the default EXECUTE grants (PUBLIC, plus the
+platform's default privileges for anon and authenticated).
+- So a migration that drops and re-creates one of the three must revoke again.
+- `test/schema.test.js` pins the revoke lines in `sql/schema.sql`. It also refuses a migration dated after this one that grants
+EXECUTE on the three, or that drops one without revoking again.
+
+**The proof** (`sql/probes/trigger-functions-execute-probe.sql`, SEC's). It writes nothing: the block always ends in its own
+exception. Inside the block it swaps the vacation guard's body for one that only raises `VG999 'GUARD FIRED'`, so the answer shows
+the trigger ran whatever the member's day. BEFORE:
+
+> execute (anon/authenticated/service_role): handle_new_auth_user t/t/t, time_off_vacation_guard t/t/t, rls_auto_enable t/t/t |
+> anon calls the guard directly: 0A000 | event trigger: a new public table has RLS t | member inserts a vacation: VG999 GUARD FIRED
+
+AFTER:
+
+> execute (anon/authenticated/service_role): handle_new_auth_user f/f/t, time_off_vacation_guard f/f/t, rls_auto_enable f/f/t |
+> anon calls the guard directly: 42501 | event trigger: a new public table has RLS t | member inserts a vacation: VG999 GUARD FIRED
+
+**Rollback** (one transaction), back to the default ACL the three had: `grant execute on function public.handle_new_auth_user(),
+public.time_off_vacation_guard(), public.rls_auto_enable() to public, anon, authenticated;`
+
+**Left as they are (SEC 0012 and 0033), documented here:**
+- **The SECURITY DEFINER helpers** (`silvis_role`, `silvis_person_id`, `silvis_is_sched`, `silvis_is_coord`, `silvis_is_app`):
+the authenticated policies call them as the requesting role. No anon policy uses them, and anon gets `'anon'` / null / false from
+them, which is no data.
+- **`pg_net` in `public`:** it is not relocatable, and the cron jobs call `net.*`.
+- **Two Auth settings, Faraz's in the dashboard:** the OTP expiry is over an hour, and leaked-password protection is off.
+
+**Observed** (12/6; SEC's notes 0015 and 0033 in the coordination folder, read back by SIL):
+- The precondition held (the three as audited) and so did the postcondition (off the API roles, service_role kept).
+- The proof read as quoted above.
+- After it, the advisors list on this project only the `silvis_*` helpers, `pg_net` in public and the two Auth settings.
+
+SIL's own read-back (about 06:37Z, the connector's SQL tool, read-only):
+- The three ACLs read `{postgres=X/postgres,service_role=X/postgres}`; anon and authenticated may not execute, service_role may.
+- `on_auth_user_created` and `time_off_vacation_guard_trg` are in place, and `ensure_rls` is enabled.
+- The bodies are as before: `time_off_vacation_guard` is 4765 characters, md5 `2c81df20b98b3eb78a1d5b94fe8c30cf`, and
+`handle_new_auth_user` is md5 `2c6f6e82441a7c3feb345186e6659895`. Both are the bodies in `sql/schema.sql`, byte for byte, so the
+proof's stand-in body was rolled back.
+- `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).

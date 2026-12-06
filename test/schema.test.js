@@ -121,6 +121,9 @@ function read(p) {
   if (!fs.existsSync(p)) fail("missing file " + path.relative(ROOT, p));
   return fs.readFileSync(p, "utf8");
 }
+// Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
+// section" pin of an earlier revision lets exactly these follow it, after revision ae's.
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -5786,7 +5789,7 @@ step("Prompt 31 Part A (A5): docs - SCHEMA-REVIEW.md section (APPLIED 2026-10-19
     // widened 10/25: then revision ab's (locked trades, prepared after aa's record); widened 11/17: then revision ac's (APP shifts and
     // APP vacations, Prompt 35 - prepared after ab's record)
     // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
-    const XV_FOLLOWERS = ["## 2026-10-18 - apply_trade writes the receiver's offer (revision y)", "## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)"];
+    const XV_FOLLOWERS = ["## 2026-10-18 - apply_trade writes the receiver's offer (revision y)", "## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)", ...SECURITY_PASS_HEADINGS];
     const after = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
     ok(at > review.indexOf("## 2026-10-03 - phone push:") && after.length <= XV_FOLLOWERS.length && after.every((l, i) => l.startsWith(XV_FOLLOWERS[i])), "the section is the last one after the Prompt 30 record (revision y's, 10/18, then revision z's, 10/20, then revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, then revision ae's, 12/4, alone may follow it): " + after.map((l) => l.slice(0, 60)).join(" | "));
   }
@@ -6431,7 +6434,7 @@ step("revision y: schema.sql's header revision y line (after x, before the same-
   const yNext2 = yNext < 0 ? -1 : review.indexOf("\n## ", yNext + 1);
   // widened 11/17: then revision ac's (APP shifts and APP vacations, Prompt 35 - prepared after ab's record)
   // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
-  { const Y_FOLLOWERS = ["## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)"], afterY = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+  { const Y_FOLLOWERS = ["## 2026-10-20 - phone push follow-ups (revision z)", "## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)", ...SECURITY_PASS_HEADINGS], afterY = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
     ok(at > review.indexOf("## 2026-10-14 - East vacations:") && afterY.length <= Y_FOLLOWERS.length && afterY.every((l, i) => l.startsWith(Y_FOLLOWERS[i])), "the revision y section is the last one, after Part A's (revision z's, 10/20, then revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, then revision ae's, 12/4, alone may follow it): " + afterY.map((l) => l.slice(0, 60)).join(" | ")); }
   ok(yr.includes("x - Part A - went first (applied 2026-10-19 22:53:18Z)") && !/x - Part A - is prepared and goes first/.test(yr), "revision y's sentence on the order reads as run: x - Part A - went first (applied 2026-10-19 22:53:18Z)");
   // pin moved deliberately (revision y's record step): the status reads APPLIED with the script, the clone and the order; was PREPARED until then
@@ -7139,7 +7142,7 @@ step("revision z: docs - SCHEMA-REVIEW.md's revision z section (followed only by
   const zrFlat = zr.replace(/\s+/g, " ");
   // widened 11/17: then revision ac's (APP shifts and APP vacations, Prompt 35 - prepared after ab's record)
   // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
-  { const Z_FOLLOWERS = ["## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)"], afterZ = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+  { const Z_FOLLOWERS = ["## 2026-10-21 - east_vacation_reset_stale keeps a person's reviews when the cache holds no range of his (revision aa)", "## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)", ...SECURITY_PASS_HEADINGS], afterZ = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
     ok(at > review.indexOf("## 2026-10-18 - apply_trade writes the receiver's offer (revision y)") && afterZ.length <= Z_FOLLOWERS.length && afterZ.every((l, i) => l.startsWith(Z_FOLLOWERS[i])), "the revision z section is the last one, after revision y's (revision aa's, 10/21, then revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, then revision ae's, 12/4, alone may follow it): " + afterZ.map((l) => l.slice(0, 60)).join(" | ")); }
   // pin moved deliberately 10/22 (revision z's record step): the status reads APPLIED with the script, the clone and the order; was PREPARED until then
   ok(/^\*\*Status: APPLIED 2026-10-22 04:33:15Z\*\* \(Faraz - `apply-push-followups\.sh`, its CLI in agent mode \(`AI_AGENT=1`\), from the main clone at `cc4cecc`; the observed lines at the end\)\. Was PREPARED - report-first, NOT applied until then\.$/m.test(zr) && !/^\*\*Status: PREPARED/m.test(zr), "the status line reads APPLIED 2026-10-22 04:33:15Z (Faraz - apply-push-followups.sh, its CLI in agent mode, from the main clone at cc4cecc; the observed lines at the end). Was PREPARED - report-first, NOT applied until then.");
@@ -7573,7 +7576,7 @@ step("revision aa: docs - SCHEMA-REVIEW.md's section (APPLIED 2026-10-22 04:50:5
   // widened 10/25: revision ab's section (locked trades, prepared after aa's record) alone may follow it
   // widened 11/17: then revision ac's (APP shifts and APP vacations, Prompt 35 - prepared after ab's record)
   // widened 12/3: revision ad's section (the day cover, Prompt 43 - prepared, NOT applied) follows revision ac's
-  { const AA_FOLLOWERS = ["## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)"], afterAa = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
+  { const AA_FOLLOWERS = ["## 2026-10-25 - apply_trade moves a locked slot once the trade is accepted (revision ab)", "## 2026-11-17 - APP shifts and APP vacations:", "## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)", ...SECURITY_PASS_HEADINGS], afterAa = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
     ok(at > review.indexOf("## 2026-10-20 - phone push follow-ups (revision z)") && afterAa.length <= AA_FOLLOWERS.length && afterAa.every((l, i) => l.startsWith(AA_FOLLOWERS[i])), "the revision aa section is the last one, after revision z's (revision ab's, 10/25, then revision ac's, 11/17, then revision ad's, 12/3, then revision ae's, 12/4, alone may follow it): " + afterAa.map((l) => l.slice(0, 60)).join(" | ")); }
   // pin moved deliberately 10/22 (the record step): the status reads APPLIED with the script, the clone and the order; was PREPARED until then
   ok(/^\*\*Status: APPLIED 2026-10-22 04:50:53Z\*\* \(Faraz - `apply-east-reset-backstop\.sh`, its CLI in agent mode \(`AI_AGENT=1`\), from the main clone at `cc4cecc`; the observed lines at the end\)\. Was PREPARED - report-first, NOT applied until then\.$/m.test(ar) && !/^\*\*Status: PREPARED/m.test(ar), "the status line reads APPLIED 2026-10-22 04:50:53Z (Faraz - apply-east-reset-backstop.sh, its CLI in agent mode, from the main clone at cc4cecc; the observed lines at the end). Was PREPARED - report-first, NOT applied until then.");
@@ -8829,7 +8832,7 @@ const AC_OBSERVED_SHA256 = "695c6467734068d9e98e5e070b591dfdd87414f891ac7d4e41d9
   // kept intent: nothing else comes after it (the section's own text still ends at the next heading - its frozen paragraph is unchanged)
   { const afterAc = end < 0 ? [] : review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "));
     // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): revision ae's section, 12/4, follows revision ad's
-    ok(afterAc.length <= 2 && afterAc.every((l, i) => l.startsWith(["## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)"][i])), "the revision ac section is the last section of SCHEMA-REVIEW.md (revision ad's, 12/3, then revision ae's, 12/4, alone may follow it): " + afterAc.map((l) => l.slice(0, 60)).join(" | ")); }
+    ok(afterAc.length <= 2 + SECURITY_PASS_HEADINGS.length && afterAc.every((l, i) => l.startsWith(["## 2026-12-03 - the day cover (revision ad)", "## 2026-12-04 - the day cover swap (revision ae)", ...SECURITY_PASS_HEADINGS][i])), "the revision ac section is the last section of SCHEMA-REVIEW.md (revision ad's, 12/3, then revision ae's, 12/4, alone may follow it): " + afterAc.map((l) => l.slice(0, 60)).join(" | ")); }
   // pin moved deliberately 11/18 (the record step, revision ab's form): the status reads APPLIED (it read `**Status: PREPARED - report-first,
   // NOT APPLIED** (revision ac; ...` before); its client sentence holds before and after the client push, the prepared text kept under
   // *As prepared:*
@@ -9155,7 +9158,7 @@ step("revision ad: schema.sql - the header's revision ad line after ac's (before
   const at = review.indexOf(AD_HEADING), end = review.indexOf("\n## ", at + 1);
   const sec = at < 0 ? "" : review.slice(at, end < 0 ? review.length : end), flat = sec.replace(/\s+/g, " ");
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): revision ae's section follows revision ad's (it read "end < 0" - the last section)
-  ok(at > review.indexOf("## 2026-11-17 - APP shifts and APP vacations:") && end > at && review.slice(end + 1).split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(0, 48)).join("|") === "## 2026-12-04 - the day cover swap (revision ae)", "the revision ad section follows revision ac's, and revision ae's section alone follows it");
+  ok(at > review.indexOf("## 2026-11-17 - APP shifts and APP vacations:") && end > at && review.slice(end + 1).split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(0, 48)).join("|") === ["## 2026-12-04 - the day cover swap (revision ae)"].concat(SECURITY_PASS_HEADINGS).map((h) => h.slice(0, 48)).join("|"), "the revision ad section follows revision ac's, and revision ae's section alone follows it (then the security pass's, SECURITY_PASS_HEADINGS)");
   // pin moved deliberately 12/4 (the record step): the status reads APPLIED (it read `**Status: PREPARED - report-first, NOT APPLIED**` before)
   ok(flat.includes("**Status: APPLIED " + AD_APPLIED_AT + "** (revision ad; u stays reserved for the weekend pair claim; ac was the last letter applied before it, 2026-11-18 03:04:10Z). Applied by hand by Claude Code through the linked CLI, on Faraz's instruction in chat that day (\"you can do the apply\"): Claude Code ran his apply script `apply-day-cover.sh` (kept outside the repo) with `--dry-run` only, then ran the script's steps 3-6 by hand, one at a time. So the script's `APPLY` question was not used: the script was never run to it and was not changed, and Faraz's instruction in chat stood in for it (the observed lines at the end of this section say what was the script's own and what was restated by hand). Was PREPARED - report-first, NOT applied until then.") && flat.includes("main `4dc864d`, pushed on Faraz's go the same day at 14:28:33Z and live as 2026.12.04a") && !/\*\*Status: PREPARED/.test(sec), "the section's status reads APPLIED " + AD_APPLIED_AT + ": by hand on Faraz's instruction, the script's dry run only, the APPLY question not used (his instruction stood in for it), the client live the same day");
   ok(flat.includes("**The decisions (Faraz 12/3):** who covers the day part is one of the six - a roster id, checked like any primary pick, never a free-text name; the day counts half each - 0.5 to the primary and 0.5 to the day cover, in Totals and in call pay; the hours are 7a-5p by default and editable on each day"), "the section states the decisions");
@@ -9410,8 +9413,11 @@ step("revision ae: the docs - SCHEMA-REVIEW.md's section (APPLIED 2026-12-05 01:
   eq(["the 12/4 stipend rule", "the whole stipend (12/4)", "stipend only - day cover for Fierce 7a-5p", "stipend 12/4", "the stipend (Prompt 44)", "stipend days (item 34 e)", "the stipend - 2026-12-05 01:15 UTC", "stipend per primary shift (9/27)", "the stipend 07:00", "a stipend, 7a-5p"].filter((t) => AE_PAY_FIGURE.test(t)), [], "the pay-figure shape passes dates, times, hours and references;");
   // SCHEMA-REVIEW.md: the section, the last one
   const AE_HEADING = "## 2026-12-04 - the day cover swap (revision ae): schedule_days_day_cover_backup dropped + schedule_days_day_cover_guard and call_pay_logs_guard re-created (Faraz 12/4, Prompt 44; `sql/migrations/" + AE_FILE + "`)";
-  const at = review.indexOf("\n" + AE_HEADING + "\n"), sec = at < 0 ? "" : review.slice(at + 1), flat = flatOf(sec);
-  ok(at > review.indexOf("\n## 2026-12-03 - the day cover (revision ad)") && review.indexOf("\n## ", at + 1) < 0, "SCHEMA-REVIEW.md: revision ae's section follows revision ad's and is the last section");
+  const at = review.indexOf("\n" + AE_HEADING + "\n"), aeEnd = at < 0 ? -1 : review.indexOf("\n## ", at + 1), sec = at < 0 ? "" : review.slice(at + 1, aeEnd < 0 ? review.length : aeEnd), flat = flatOf(sec);
+  // pin moved deliberately 12/6 (revision af, the security pass): revision ae's section is followed by the security pass's sections
+  // (SECURITY_PASS_HEADINGS) and nothing else; it read `review.indexOf("\n## ", at + 1) < 0` - the last section. Its own text ends at the
+  // next heading (sec above), so every pin on it reads revision ae's section only.
+  ok(at > review.indexOf("\n## 2026-12-03 - the day cover (revision ad)") && aeEnd > at && JSON.stringify(review.slice(aeEnd + 1).split("\n").filter((l) => l.startsWith("## ")).map((l, i) => l.startsWith(SECURITY_PASS_HEADINGS[i] || "\u0000"))) === JSON.stringify(SECURITY_PASS_HEADINGS.map(() => true)), "SCHEMA-REVIEW.md: revision ae's section follows revision ad's, and only the security pass's sections (SECURITY_PASS_HEADINGS, in order) follow it");
   // pin moved deliberately 12/4 (revision ae's record step): the status reads APPLIED (it read `**Status: PREPARED - report-first, NOT APPLIED**` before)
   ok(flat.includes("**Status: APPLIED " + AE_APPLIED_AT + "** (revision ae; u stays reserved for the weekend pair claim; ad was the last letter applied before it, 2026-12-04 14:34:24Z). Applied by Claude Code through the Supabase connector - its SQL tool, each step one batch - on Faraz's go in chat the evening of 12/4 (19:14 CST, \"Go ahead\", his answer to the plan that listed the apply, the push, the swaps and this record). Revision ae has no apply script: the steps are the migration header's and the apply order below (the observed lines at the end of this section have each answer). Was PREPARED - report-first, NOT applied until then. The client that makes a swap is Prompt 44's build (build guide section 29), main `59d2291`, pushed on the same go AFTER the apply, at 01:33:33Z, and live as 2026.12.04b - the order Blast radius gives.") && !/\*\*Status: PREPARED/.test(sec), "the section's status reads APPLIED " + AE_APPLIED_AT + ": by Claude Code through the connector on Faraz's go in chat, no apply script, the client pushed after the apply and live as 2026.12.04b");
   ok(flat.includes("The pre-check read them again at the apply (the observed lines at the end).") && !flat.includes("The pre-check reads them again at the apply."), "the live facts paragraph says the pre-check read them again at the apply");
@@ -9443,7 +9449,8 @@ step("revision ae: the docs - SCHEMA-REVIEW.md's section (APPLIED 2026-12-05 01:
   // pin moved deliberately 12/5 (the minimum version's record step): the minimum version's observed paragraph, whole, ends the file -
   // it read ok(review.endsWith(" and the review's read above.\n"), "the observed paragraph ends SCHEMA-REVIEW.md")
   eq(flatOf(sec.slice(minvAt + 2)), "**Observed** (the minimum version, 2026-12-05 - another session's PASTE THIS BACK block, which Faraz pasted back, read again by Claude Code): `min_version` of the `client_versions` `main` row raised from `2026.09.25c` to `2026.12.04b`, run once in a separate session from a prompt Claude Code wrote at Faraz's ask (\"Send me the prompt for Claude code to do this sql\"), which he sent to that session: the prompt calls itself his go for exactly its statements - this one, two dry runs (`edge-functions/README.md` section 3, \"2026-12-04 - the day cover in the calendars, the reminder and the digest\") and read-only reads - and names the Supabase connector's `execute_sql` (the block does not say which tool ran them). The statement, the apply order's with a guard: `update public.client_versions set min_version = '2026.12.04b' where id = 'main' and (min_version is null or min_version < '2026.12.04b') returning id, min_version, message;`. That session's clock read 19:25:15Z at its first read (the row) and 19:25:32Z at step 1 (the update); the row's `message` was left as it was, \"Please reload to get the latest version (calendar and notification settings changed).\" - the words the red \"below the required minimum\" banner shows after its first sentence. Read again by Claude Code at 19:29:01Z with the public key (anon reads the `main` row): `2026.12.04b`, the message the same. A page left on 2026.12.04a or older shows the banner, which does not stop a write: Faraz's own step stands - reload the app on his other devices; until each is reloaded, no page of his on 2026.12.04a may write 12/7 or 12/8 (as above). ", "revision ae's section: the minimum version's observed paragraph, whole (12/5);");
-  ok(flatOf(review).endsWith(" no page of his on 2026.12.04a may write 12/7 or 12/8 (as above). ") && review.endsWith("above).\n"), "the minimum version's observed paragraph ends SCHEMA-REVIEW.md");
+  // pin moved deliberately 12/6 (revision af): it read on the whole file (`review.endsWith(...)`); the security pass's sections follow now
+  ok(flatOf(sec).endsWith(" no page of his on 2026.12.04a may write 12/7 or 12/8 (as above). ") && sec.endsWith("above).\n"), "the minimum version's observed paragraph ends revision ae's section");
   // pin added 12/5 (the minimum version's record step): no line of the two observed paragraphs starts like a list item - a line that
   // began "- Faraz's step" rendered as a bullet inside the apply's paragraph (CommonMark); rewrapped 12/5, the words unchanged
   ok(!/\n {0,3}(?:[-*+]|\d{1,9}[.)]) /.test(sec.slice(obsAt)), "revision ae's observed paragraphs: no line starts like a list item (up to three spaces, then -, *, + or a number with . or ))");
@@ -9594,6 +9601,140 @@ step("revision ae: the docs - SCHEMA-REVIEW.md's section (APPLIED 2026-12-05 01:
   });
   ok(!AE_PAY_FIGURE.test(flatOf(review)), "SCHEMA-REVIEW.md carries no pay figure");
   [["the probe", aeProbe], ["the pre-check", read(AE_PRECHECK)], ["SCHEMA-REVIEW's table (a)", tblAe]].forEach(([n, t]) => ok(!/\bcall[_-]ins?\s*[:=]\s*\d|\bvacations?\s*[:=]\s*\d/i.test(t) && !/\b\d+\s+(?:call-ins?|vacations?)\b/i.test(flatOf(t)), "revision ae's " + n + " quotes no vacation or call-in count"));
+}
+
+// ---- Revision af (12/6, the security pass): a fixed search_path on six SECURITY INVOKER functions ----
+// SEC applied it on 12/6 at 06:12:46Z through the Supabase connector's apply, on Faraz's 12/5 23:04 go for database access changes.
+// The platform records it as migration 20261206061246 function_search_path_20261206, and the md5 of its one statement is
+// d248d56d3ba30afd5e6b547c4cfac381. The repo copy is that statement, byte for byte, under a header: the file that ran is the file
+// that is kept (the Prompt 14 P1 form).
+const AF_FILE = "2026-12-06-function-search-path.sql";
+const AF_MIGRATION = path.join(ROOT, "sql", "migrations", AF_FILE);
+const AF_APPLIED_AT = "2026-12-06 06:12:46Z";
+const AF_APPLIED_SHA256 = "a9ab8b15e17d5ca7a7d032aa22794a76d3d71ce6f9efdbe7f1992d8f2dbab249";
+const AF_APPLIED_MD5 = "d248d56d3ba30afd5e6b547c4cfac381";
+const AF_BODY_START = "DO $$\nDECLARE n int;\nBEGIN\n";
+// [name, the signature as ALTER FUNCTION names it]
+const AF_FUNCTIONS = [["call_offers_guard", "call_offers_guard()"], ["call_offers_delete_guard", "call_offers_delete_guard()"],
+  ["time_off_no_call_conflict", "time_off_no_call_conflict()"], ["trade_insert_guard", "trade_insert_guard()"],
+  ["trade_update_guard", "trade_update_guard()"], ["offer_status", "offer_status(uuid, text)"]];
+step("revision af: the migration is the applied statement (sha256 and md5 of the body under the header; APPLIED " + AF_APPLIED_AT + "), six ALTER FUNCTION ... SET search_path = '' lines and nothing else; schema.sql carries its Revision line and the six ALTER lines, each after its function; from 2026-12-06 every function a migration creates carries a set search_path clause; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const afMig = read(AF_MIGRATION);
+  ok(!/\r/.test(afMig) && /^[\x0a\x20-\x7e]*$/.test(afMig), AF_FILE + " is LF and ASCII");
+  const bodyAt = afMig.indexOf(AF_BODY_START), body = bodyAt < 0 ? "" : afMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && afMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AF_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AF_APPLIED_SHA256, AF_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AF_APPLIED_MD5, AF_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206061246");
+  const hdr = afMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")), AF_FILE + ": everything above the body is a comment");
+  ok(hdr.includes("APPLIED " + AF_APPLIED_AT + " by SEC") && hdr.includes("20261206061246 function_search_path_20261206") && hdr.includes(AF_APPLIED_MD5), AF_FILE + ": the header says when, by whom and as which platform migration it was applied");
+  ok(/^-- Rolling back \(one transaction\): `alter function public\.<name>\(<args>\) reset search_path;`/m.test(hdr), AF_FILE + ": the header gives the rollback");
+  // the statements: the two DO blocks and exactly the six ALTER lines
+  const alters = body.split("\n").filter((l) => /^ALTER /.test(l));
+  eq(alters, AF_FUNCTIONS.map(([, sig]) => "ALTER FUNCTION public." + sig + " SET search_path = '';"), AF_FILE + ": exactly the six ALTER FUNCTION ... SET search_path = '' lines, in order");
+  ok(!/\b(create|drop|grant|revoke|policy|insert|update|delete)\b/i.test(body.replace(/'[^']*'/g, "''").replace(/pg_get_function_identity_arguments/g, "")), AF_FILE + ": no CREATE / DROP / GRANT / REVOKE / policy or row statement in the body");
+  ok(/IF n <> 6 THEN RAISE EXCEPTION 'PRECONDITION FAILED/.test(body) && /IF n <> 6 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body), AF_FILE + ": the pre- and post-condition DO blocks raise unless all six match");
+  // schema.sql: the Revision line in the header, and each ALTER line once, after its function's create statement
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  ok(hdrSchema.includes("-- Revision 2026-12-06 af (a fixed search_path, sql/migrations/" + AF_FILE + ", applied " + AF_APPLIED_AT + " by SEC"), "schema.sql's header carries revision af's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 af") > hdrSchema.indexOf("-- Revision 2026-12-04 ae") && hdrSchema.indexOf("-- Revision 2026-12-06 af") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision af's line follows ae's, before the same-day rule");
+  AF_FUNCTIONS.forEach(([name, sig]) => {
+    const line = "alter function public." + sig + " set search_path = '';";
+    const at = schema.indexOf("\n" + line + "\n"), def = schema.indexOf("create or replace function public." + name + "(");
+    ok(at > 0 && schema.indexOf("\n" + line + "\n", at + 1) < 0, "schema.sql carries `" + line + "` once");
+    ok(def > 0 && at > def && schema.indexOf("create or replace function public." + name + "(", def + 1) < 0, "schema.sql: `" + line + "` comes after the one create statement of " + name + "() (a re-run re-creates it, then fixes its path)");
+    ok(schema.slice(Math.max(0, at - 120), at).includes("-- Revision af (2026-12-06, sql/migrations/" + AF_FILE + "): a fixed, empty search_path."), "schema.sql: `" + line + "` has revision af's comment line above it");
+  });
+  // the offer_status grants stay one block (the P16 A1 pin), and revision af's line follows them
+  ok(schema.indexOf(OFFER_STATUS_GRANTS + "\n-- Revision af (2026-12-06") >= 0, "schema.sql: offer_status's revision af lines follow its four grant lines");
+  // from 2026-12-06 every function a migration creates carries a `set search_path` clause: a create-or-replace without one resets
+  // the path (and the advisor flags it again)
+  const createsWithoutPath = (sql) => Array.from(sql.replace(/^--[^\n]*$/gm, "").matchAll(/create\s+(?:or\s+replace\s+)?function\s+[a-z_.]+\s*\([^)]*\)[\s\S]*?\bas\s+\$[a-z_]*\$/gi)).map((m) => m[0]).filter((t) => !/\bset\s+search_path\b/i.test(t)).map((t) => t.split("(")[0].replace(/\s+/g, " "));
+  eq(createsWithoutPath("create or replace function public.f() returns int language sql as $$ select 1 $$;"), ["create or replace function public.f"], "the forward rule's reader flags a planted create without a set search_path clause");
+  eq(createsWithoutPath("create or replace function public.f(p int) returns int language sql security invoker set search_path = '' as $$ select 1 $$;\n-- create or replace function public.g() returns int as $$"), [], "the forward rule's reader passes a create with the clause, and ignores a comment line");
+  migFiles.filter((f) => f.slice(0, 10) >= "2026-12-06").forEach((f) => eq(createsWithoutPath(migText[f]), [], "sql/migrations/" + f + ": every function it creates carries a `set search_path` clause (revision af's rule: a create without one resets the path)"));
+  // SCHEMA-REVIEW.md: the section, after revision ae's, quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at = review.indexOf("\n" + SECURITY_PASS_HEADINGS[0]), end = at < 0 ? -1 : review.indexOf("\n## ", at + 1);
+  const sec = at < 0 ? "" : review.slice(at + 1, end < 0 ? review.length : end), flat = sec.replace(/\s+/g, " ");
+  ok(at > review.indexOf("\n## 2026-12-04 - the day cover swap (revision ae)"), "SCHEMA-REVIEW.md: revision af's section follows revision ae's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[0] + ": six SECURITY INVOKER functions get `search_path = ''` by ALTER FUNCTION (the security advisor's function_search_path_mutable; `sql/migrations/" + AF_FILE + "`)\n"), "revision af's heading names the change and the file");
+  ok(flat.includes("**Status: APPLIED " + AF_APPLIED_AT + " by SEC**") && flat.includes("`20261206061246` `function_search_path_20261206`") && flat.includes(AF_APPLIED_MD5), "revision af's status says APPLIED " + AF_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision af's section quotes the migration's body verbatim");
+  ok(flat.includes("`alter function public.<name>(<args>) reset search_path;`"), "revision af's section gives the rollback");
+  ok(flat.includes("from 2026-12-06, every function a migration creates carries a `set search_path` clause"), "revision af's section states the forward rule the suite enforces");
+}
+
+// ---- Revision ag (12/6, the security pass): the three SECURITY DEFINER trigger functions off the RPC route ----
+// SEC applied it on 12/6 at 06:30:57Z through the Supabase connector's apply. The platform records it as migration 20261206063057
+// trigger_functions_execute_20261206, and the md5 of its one statement is 706bae238219d9eecbbad969adf3ddd8.
+const AG_FILE = "2026-12-06-trigger-functions-execute.sql";
+const AG_MIGRATION = path.join(ROOT, "sql", "migrations", AG_FILE);
+const AG_APPLIED_AT = "2026-12-06 06:30:57Z";
+const AG_APPLIED_SHA256 = "a59884528287e7b21a83c1c45e09e2fff93998c5ccf5c8dcb77963da4052424a";
+const AG_APPLIED_MD5 = "706bae238219d9eecbbad969adf3ddd8";
+const AG_FUNCTIONS = ["handle_new_auth_user", "time_off_vacation_guard", "rls_auto_enable"];
+step("revision ag: the migration is the applied statement (sha256 and md5 of the body under the header; APPLIED " + AG_APPLIED_AT + "), three REVOKE lines and nothing else; schema.sql carries its Revision line, a revoke after each trigger and the guarded block for the platform's rls_auto_enable(); a later migration may not grant EXECUTE on the three, and one that drops one revokes again; both probes are LF / ASCII and always roll back; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const agMig = read(AG_MIGRATION);
+  ok(!/\r/.test(agMig) && /^[\x0a\x20-\x7e]*$/.test(agMig), AG_FILE + " is LF and ASCII");
+  const bodyAt = agMig.indexOf("DO $$\nDECLARE n int;\nBEGIN\n"), body = bodyAt < 0 ? "" : agMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && agMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AG_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AG_APPLIED_SHA256, AG_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AG_APPLIED_MD5, AG_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206063057");
+  const hdr = agMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")), AG_FILE + ": everything above the body is a comment");
+  ok(hdr.includes("APPLIED " + AG_APPLIED_AT + " by SEC") && hdr.includes("20261206063057 trigger_functions_execute_20261206") && hdr.includes(AG_APPLIED_MD5), AG_FILE + ": the header says when, by whom and as which platform migration it was applied");
+  ok(/^-- Rolling back \(one transaction\), back to the default ACL they had: `grant execute on function public\.handle_new_auth_user\(\),$/m.test(hdr), AG_FILE + ": the header gives the rollback");
+  eq(body.split("\n").filter((l) => /^REVOKE /.test(l)), AG_FUNCTIONS.map((f) => "REVOKE EXECUTE ON FUNCTION public." + f + "() FROM PUBLIC, anon, authenticated;"), AG_FILE + ": exactly the three REVOKE lines, in order");
+  ok(!/\b(create|drop|grant|alter|policy|insert|update|delete)\b/i.test(body.replace(/'[^']*'/g, "''")), AG_FILE + ": no CREATE / DROP / GRANT / ALTER / policy or row statement in the body");
+  ok(/IF n <> 3 THEN RAISE EXCEPTION 'PRECONDITION FAILED/.test(body) && /IF n <> 3 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && /has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)/.test(body), AG_FILE + ": the pre- and post-condition DO blocks raise unless all three match, and the post-condition keeps service_role");
+  // schema.sql: the Revision line, a revoke after each trigger, and the guarded block for the function this file does not create
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  ok(hdrSchema.includes("-- Revision 2026-12-06 ag (trigger functions off the RPC route, sql/migrations/" + AG_FILE + ", applied\n-- " + AG_APPLIED_AT + " by SEC"), "schema.sql's header carries revision ag's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 ag") > hdrSchema.indexOf("-- Revision 2026-12-06 af") && hdrSchema.indexOf("-- Revision 2026-12-06 ag") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision ag's line follows af's, before the same-day rule");
+  [["handle_new_auth_user", "create trigger on_auth_user_created\n  after insert or update of email on auth.users\n  for each row execute function public.handle_new_auth_user();\n"],
+   ["time_off_vacation_guard", "create trigger time_off_vacation_guard_trg\n  before insert or update on public.time_off\n  for each row execute function public.time_off_vacation_guard();\n"]].forEach(([fn, trig]) => {
+    const line = "revoke execute on function public." + fn + "() from public, anon, authenticated;";
+    const at = schema.indexOf("\n" + line + "\n"), t = schema.indexOf(trig);
+    ok(at > 0 && schema.indexOf("\n" + line + "\n", at + 1) < 0, "schema.sql carries `" + line + "` once");
+    ok(t > 0 && at > t && at - (t + trig.length) < 260 && schema.indexOf("create or replace function public." + fn + "(") < t, "schema.sql: `" + line + "` follows " + fn + "()'s trigger (with revision ag's comment between)");
+    ok(schema.slice(t + trig.length, at).startsWith("-- Revision ag (2026-12-06, sql/migrations/" + AG_FILE + "): no RPC route for the API roles; the trigger\n"), "schema.sql: revision ag's comment sits between " + fn + "()'s trigger and its revoke");
+  });
+  const RLS_BLOCK = "do $$\nbegin\n  if to_regprocedure('public.rls_auto_enable()') is not null then\n    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;\n  end if;\nend $$;\n";
+  const rb = schema.indexOf(RLS_BLOCK);
+  ok(rb > 0 && schema.indexOf(RLS_BLOCK, rb + 1) < 0 && rb < schema.indexOf("-- Seed rows"), "schema.sql: the guarded revoke on the platform's rls_auto_enable() sits once, before the seed rows");
+  ok(!/create (or replace )?function public\.rls_auto_enable\(|create event trigger/i.test(schema), "schema.sql creates neither rls_auto_enable() nor an event trigger (the platform's; the block only revokes where the function exists)");
+  ok(schema.slice(Math.max(0, rb - 900), rb).includes("The live project has an event trigger ensure_rls (ddl_command_end on CREATE TABLE, CREATE TABLE AS and SELECT INTO) that calls"), "schema.sql: the note above the block says what the platform's event trigger does");
+  // a later migration may not hand EXECUTE back, and one that drops one of the three must revoke again
+  const grantsBack = (sql) => AG_FUNCTIONS.filter((f) => new RegExp("\\bgrant\\s+(execute|all)[^;]*\\bon\\s+function\\s+[^;]*\\bpublic\\." + f + "\\s*\\(", "i").test(sql.replace(/^--[^\n]*$/gm, "")));
+  const dropsUnrevoked = (sql) => { const s = sql.replace(/^--[^\n]*$/gm, ""); return AG_FUNCTIONS.filter((f) => new RegExp("\\bdrop\\s+function\\s+(if\\s+exists\\s+)?public\\." + f + "\\s*\\(", "i").test(s) && !new RegExp("\\brevoke\\s+execute\\s+on\\s+function\\s+public\\." + f + "\\s*\\(\\s*\\)\\s+from\\s+public\\s*,\\s*anon\\s*,\\s*authenticated\\b", "i").test(s)); };
+  eq([grantsBack("grant execute on function public.time_off_vacation_guard() to authenticated;"), grantsBack("-- grant execute on function public.time_off_vacation_guard() to anon;")], [["time_off_vacation_guard"], []], "the grant reader flags a planted grant on one of the three and ignores a comment line");
+  eq([dropsUnrevoked("drop function if exists public.handle_new_auth_user();\ncreate function public.handle_new_auth_user() returns trigger language plpgsql security definer set search_path = public as $$ begin return new; end $$;"), dropsUnrevoked("drop function public.handle_new_auth_user();\nrevoke execute on function public.handle_new_auth_user() from public, anon, authenticated;")], [["handle_new_auth_user"], []], "the drop reader flags a planted drop without the revoke and passes one with it");
+  migFiles.filter((f) => f > AG_FILE).forEach((f) => {
+    eq(grantsBack(migText[f]), [], "sql/migrations/" + f + ": grants no EXECUTE on " + AG_FUNCTIONS.join(" / ") + " (revision ag took it from the API roles)");
+    eq(dropsUnrevoked(migText[f]), [], "sql/migrations/" + f + ": a drop of one of the three revokes EXECUTE again (a re-create brings the default grants back)");
+  });
+  // the two probes: LF / ASCII, one DO block that always ends in its own exception, never committed
+  [["function-search-path-probe.sql", "revision af"], ["trigger-functions-execute-probe.sql", "revision ag"]].forEach(([f, rev]) => {
+    const t = read(path.join(ROOT, "sql", "probes", f));
+    ok(!/\r/.test(t) && /^[\x0a\x20-\x7e]*$/.test(t), "sql/probes/" + f + " is LF and ASCII");
+    ok(t.includes("PROOF for " + rev + " (sql/migrations/"), "sql/probes/" + f + ": the header names " + rev + " and its file");
+    const code = t.replace(/^--[^\n]*\n/gm, "");
+    ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && (code.match(/\$proof\$/g) || []).length === 2, "sql/probes/" + f + ": one DO block that always ends in its own exception (everything it did rolls back)");
+    ok(!/\b(commit|begin\s*;|savepoint|release)\b/i.test(code.replace(/'[^']*'/g, "''")), "sql/probes/" + f + ": no COMMIT, BEGIN; or SAVEPOINT of its own");
+  });
+  // SCHEMA-REVIEW.md: the section, after revision af's, quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at = review.indexOf("\n" + SECURITY_PASS_HEADINGS[1]), end = at < 0 ? -1 : review.indexOf("\n## ", at + 1);
+  const sec = at < 0 ? "" : review.slice(at + 1, end < 0 ? review.length : end), flat = sec.replace(/\s+/g, " ");
+  ok(at > review.indexOf("\n" + SECURITY_PASS_HEADINGS[0]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[0]) > 0, "SCHEMA-REVIEW.md: revision ag's section follows revision af's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[1] + ": EXECUTE revoked from public, anon and authenticated on the three SECURITY DEFINER trigger functions (the advisor's anon_ / authenticated_security_definer_function_executable; `sql/migrations/" + AG_FILE + "`)\n"), "revision ag's heading names the change and the file");
+  ok(flat.includes("**Status: APPLIED " + AG_APPLIED_AT + " by SEC**") && flat.includes("`20261206063057` `trigger_functions_execute_20261206`") && flat.includes(AG_APPLIED_MD5), "revision ag's status says APPLIED " + AG_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ag's section quotes the migration's body verbatim");
+  ok(flat.includes("`grant execute on function public.handle_new_auth_user(), public.time_off_vacation_guard(), public.rls_auto_enable() to public, anon, authenticated;`"), "revision ag's section gives the rollback");
+  ok(flat.includes("anon calls the guard directly: 0A000") && flat.includes("anon calls the guard directly: 42501") && (flat.match(/member inserts a vacation: VG999 GUARD FIRED/g) || []).length === 2, "revision ag's section quotes the proof before (0A000) and after (42501), the guard firing both times");
 }
 
 console.log("schema.test.js: " + N + " assertions passed");
