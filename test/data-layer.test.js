@@ -3415,7 +3415,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(appCode.includes("const soft = eastMaskedReasons(o.soft, eastDetailsVisible); return <span key={o.id} data-eligible-id={o.id} title={soft.length ? \"allowed - \" + soft.map(x => reasonLabel(x.reason, nameOf)).join(\"; \") : \"no rule warnings\"}"), "the board's eligible chip hover");
     assert.ok(appCode.includes('const takeTitle = (me) => !rulesCtx ? reasonLabel("rules-unavailable") : me ? reasonsText(me.hard) : reasonLabel("unknown-surgeon");'), "the Take button's title (every reason, 11/2)");
     assert.ok(appCode.includes("setClaimSheet({ day: slot.day, role: slot.role, unit: slot.unit, soft: me ? eastMaskedReasons(me.soft, eastDetailsVisible) : [], mates: obUnitMates(boardSlots, slot) });") && (appCode.match(/setClaimSheet\(\{/g) || []).length === 1, "the claim sheet's list is masked where the sheet is opened (its one setClaimSheet({...}))");
-    assert.ok(appCode.includes('eastMaskedReasons(e.hard, eastDetailsVisible)[0]) : ""}</option>;'), "the trade card's greyed counter-party option (its raw code)");
+    assert.ok(appCode.includes('reasonLabel(eastMaskedReasons(e.hard, eastDetailsVisible)[0], nameOf)) : ""}</option>;'), "the trade card's greyed counter-party option (its reason, in words since R1 S45 12/5)");
     assert.ok(appCode.includes("const toNotes = toElig && toElig.ok && toElig.soft ? eastMaskedReasons(toElig.soft, eastDetailsVisible) : [];") && appCode.includes("Allowed with a note: {toNotes.map(softTag).join(\", \")}."), "the trade card's 'Allowed with a note'");
     // pin moved deliberately 11/2: tradeReasonText, the claim gate and the Take title read reasonsText (ONE call site) - 7 became 5
     assert.strictEqual((appCode.match(/eastMaskedReasons\(/g) || []).length, 5, "five call sites in the App (reasonsText - for tradeReasonText, the claim gate and the Take title -, the chip, the claim sheet, the option, the note) - a new one needs its pin here");
@@ -11240,20 +11240,22 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const adopt = between("  const adoptSignedInUser = async (user) => {", "  // --- Auth: Check session on mount ---");
       const i = adopt.indexOf("    if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), j = adopt.indexOf("    if (user) lastAuthUidRef.current = user.id;");
       assert.ok(i > 0 && j > i, "the switched branch");
-      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
+      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
       const TABLE = { "2026-11-15": { primary: "s2", backup: "s4" } };
       const run = (prevUid, uid, persisted) => {
-        const st = { set: [], chained: 0, errLog: [], showErr: [], dropped: [], pushResets: 0, audit: [], eastAudit: [], auditState: [], refs: { switchedUserRef: ref(false), pendingSaveRef: ref({ schedule: A_MAP }), lastSyncRef: ref(persisted), scheduleRef: ref(A_MAP) } };
+        const st = { set: [], chained: 0, errLog: [], showErr: [], dropped: [], pushResets: 0, audit: [], eastAudit: [], auditState: [], notifs: [], trades: [], refs: { switchedUserRef: ref(false), pendingSaveRef: ref({ schedule: A_MAP }), lastSyncRef: ref(persisted), scheduleRef: ref(A_MAP) } };
         const pushStub = { dropForeign: (uid) => { st.dropped.push(uid); return Promise.resolve({ action: "unsubscribed" }); } };
         // review 2 (10/1): an idle day-sync queue (nothing in flight) - the switch must not wait on it
         // review of the merge (10/2): the Recent-errors setters record, so Do first 8's clear on a switch is run, not only pinned
         fn(ref(prevUid), { id: uid }, st.refs.switchedUserRef, st.refs.pendingSaveRef, () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, (m) => st.set.push(m), () => {}, () => {},
-          ref(0), ref({ then: () => { st.chained++; } }), (v) => st.errLog.push(v), (v) => st.showErr.push(v), pushStub, () => { st.pushResets++; }, () => {}, () => {}, (v) => st.audit.push(v), (v) => st.eastAudit.push(v), (v) => st.auditState.push(v));
+          ref(0), ref({ then: () => { st.chained++; } }), (v) => st.errLog.push(v), (v) => st.showErr.push(v), pushStub, () => { st.pushResets++; }, () => {}, () => {}, (v) => st.audit.push(v), (v) => st.eastAudit.push(v), (v) => st.auditState.push(v), (v) => st.notifs.push(v), (v) => st.trades.push(v));
         return st;
       };
       const sw = run("uA", "uB", TABLE);
       // Prompt 38 (review, 11/27): the switch also drops the previous account's Activity log / East refresh rows; the same account keeps them
       assert.deepStrictEqual([sw.audit, sw.eastAudit, sw.auditState], [[[]], [{ state: "unread", rows: [] }], ["unread"]], "the switch empties the Activity log rows and the East refresh rows (and the log's read state - Prompt 38 review 2)");
+      // R1 (12/5): the switch also empties the previous account's bell and trades list (Davenport's release C follow-up, ported); the same account keeps them
+      assert.deepStrictEqual([sw.notifs, sw.trades], [[[]], [[]]], "the switch empties the bell and the trades list");
       assert.deepStrictEqual(sw.refs.scheduleRef.current, TABLE, "the map is the last persisted one");
       assert.ok(sw.refs.scheduleRef.current !== TABLE && sw.set.length === 1 && sw.set[0] === sw.refs.scheduleRef.current, "a copy, set as the state");
       assert.ok(sw.refs.switchedUserRef.current === true && sw.refs.pendingSaveRef.current === null, "the flag and the dropped payload as before");
@@ -11262,6 +11264,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(same.refs.scheduleRef.current === A_MAP && same.set.length === 0, "the same account keeps its edit (it re-syncs)");
       assert.ok(same.errLog.length === 0 && same.showErr.length === 0, "the same account keeps its Recent errors: " + JSON.stringify([same.errLog, same.showErr]));
       assert.ok(same.audit.length === 0 && same.eastAudit.length === 0, "the same account keeps its Activity log / East refresh rows");
+      assert.ok(same.notifs.length === 0 && same.trades.length === 0, "the same account keeps its bell and trades list");
       const none = run("uA", "uB", null);
       assert.ok(none.refs.scheduleRef.current === A_MAP && none.set.length === 0, "no persisted map: nothing to fall back to");
       assert.deepStrictEqual([none.errLog, none.showErr], [[[]], [false]], "Do first 8: a switch with no persisted map empties Recent errors too");
@@ -11274,14 +11277,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     await acheckD("DF4 review 2 (10/1): a day write of the previous account still IN FLIGHT at the switch (lifted switched branch) - once its queue drains, the map follows lastSyncRef (the landed value), so a later merge cannot keep the old value as a local edit and write it back under the new JWT; a map replaced meanwhile (the re-run's adoption, a merge, an edit) is left alone", async () => {
       const adopt = between("  const adoptSignedInUser = async (user) => {", "  // --- Auth: Check session on mount ---");
       const i = adopt.indexOf("    if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), j = adopt.indexOf("    if (user) lastAuthUidRef.current = user.id;");
-      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
+      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
       const BEFORE = { "2026-11-15": { primary: "s2", backup: "s4" } }, LANDED = { "2026-11-15": { primary: "s1", backup: "s3" } };
       const go = () => {
         let release; const chain = new Promise(r => { release = r; });
         const st = { cur: A_MAP, sets: 0, release, errLog: [], showErr: [], refs: { lastSyncRef: ref(BEFORE), scheduleRef: ref(A_MAP) } };
         // setSchedule as React runs it: a value, or an updater handed the latest state
         const setSchedule = (m) => { st.cur = typeof m === "function" ? m(st.cur) : m; st.sets++; };
-        fn(ref("uA"), { id: "uB" }, ref(false), ref(null), () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, setSchedule, () => {}, () => {}, ref(1), ref(chain), (v) => st.errLog.push(v), (v) => st.showErr.push(v), { dropForeign: () => Promise.resolve({}) }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+        fn(ref("uA"), { id: "uB" }, ref(false), ref(null), () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, setSchedule, () => {}, () => {}, ref(1), ref(chain), (v) => st.errLog.push(v), (v) => st.showErr.push(v), { dropForeign: () => Promise.resolve({}) }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
         return st;
       };
       const a = go();
@@ -18228,6 +18231,66 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(!src.includes("const vacationConflicts = "), "the words-only reader the edit path used is gone");
     });
   })();
+
+  /* ---------------- R1 (SIL, 12/5): the quick safe fixes ---------------- */
+  console.log("\n[R1] quick safe fixes (12/5)");
+  check("R1 (12/5): sign-out and the in-place account switch empty the bell and the trades list (Davenport's release C follow-up, ported)", () => {
+    const so = src.slice(src.indexOf("const handleSignOut = async () => {"), src.indexOf("// Prompt 16 B7: the pair from a recovery / invite hash."));
+    assert.ok(so.includes('setNotifications([]); setNotifsRead("unread"); setTradeRequests([]);'), "sign-out empties both and the bell's read state");
+    assert.ok(so.indexOf("setNotifications([]);") > so.indexOf("await auth.signOut();"), "after the sign-out itself");
+    const sw = src.slice(src.indexOf("if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), src.indexOf("if (user) lastAuthUidRef.current = user.id;"));
+    assert.ok(sw.includes('setNotifsRead("unread");') && sw.includes("setNotifications([]); setTradeRequests([]);"), "the in-place account switch empties both too");
+  });
+  check("R1 S4 (review 12/5): Add vacation and an Edit row's Save are one save at a time - set after the early refusals, just before the first wait, cleared in finally", () => {
+    const av = src.slice(src.indexOf("const addVac = async () => {"), src.indexOf("const rmVac = "));
+    const set = av.indexOf("vacAddBusyRef.current = true; setVacAddBusy(true);");
+    assert.ok(av.startsWith("const addVac = async () => {\n    if (vacAddBusyRef.current) return;"), "a tap while the first save runs is ignored, first thing");
+    ['showToast("Pick a person and both dates.", "error"); return;', 'showToast("You can only enter your own vacations.", "error"); return;', "if (vacNote && SU_NOTE_DENYLIST.test(vacNote))"].forEach(n => assert.ok(av.indexOf(n) > 0 && av.indexOf(n) < set, "an early refusal never sets the flag: " + n));
+    assert.ok(set > 0 && set < av.indexOf("const r = await toAdd(vacSurgeon, vacStart, vacEnd, vacNote);") && av.includes("} finally { vacAddBusyRef.current = false; setVacAddBusy(false); }"), "set before the wait, cleared on every exit");
+    const se = src.slice(src.indexOf("const saveEditVac = async () => {"), src.indexOf("// --- Month painter (bulk vacation entry)"));
+    assert.ok(se.includes("if (vacEditBusyRef.current) return;") && se.indexOf("vacEditBusyRef.current = true; setVacEditBusy(true);") < se.indexOf("const r = await toEdit(") && se.includes("} finally { vacEditBusyRef.current = false; setVacEditBusy(false); }"), "the Edit row's Save the same way");
+    assert.ok(src.includes('<button data-testid="vac-add" onClick={addVac} disabled={vacAddBusy}') && src.includes('{vacAddBusy ? "Saving" : "Add vacation"}</button>'), "the Add button is disabled and says Saving");
+    assert.ok(src.includes('<button onClick={saveEditVac} disabled={vacEditBusy}') && src.includes('{vacEditBusy ? "Saving" : "Save"}</button>'), "the Edit row's Save too");
+  });
+  check("R1 S74 (review 12/5): while Send runs, Skip and the backdrop do nothing, so the open-shifts notice cannot go out twice", () => {
+    const close = src.slice(src.indexOf("const closePublishDialog = "), src.indexOf("const triggerPublishNotify = async"));
+    const g = close.indexOf("if (publishSendingRef.current) return;");
+    assert.ok(g > 0 && g < close.indexOf("setShowPublishDialog(false);") && g < close.indexOf("announceOpenShiftsAfterPublish(false);"), "the guard comes first");
+    const fn = src.slice(src.indexOf("const triggerPublishNotify = async"), src.indexOf("const triggerDigestTest = async"));
+    const s = fn.indexOf("publishSendingRef.current = true;");
+    assert.ok(s > fn.indexOf("if (!confirm(") && s < fn.indexOf("await authFetch("), "set after the confirm, before the office POST");
+    assert.ok(fn.includes("finally { publishSendingRef.current = false; setOfficeNotifBusy(false); }"), "cleared on every exit (a failed POST keeps the dialog open, Skip works again)");
+    assert.ok(src.includes('<button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy}'), "Skip is disabled while sending");
+  });
+  check("R1 S45 (review 12/5): the Trade with picker's greyed option reads words through reasonLabel, still masked by eastMaskedReasons", () => {
+    assert.strictEqual(count("reasonLabel(eastMaskedReasons(e.hard, eastDetailsVisible)[0], nameOf)"), 1, "words, through the mask");
+    assert.ok(!src.includes('"rules not loaded" : eastMaskedReasons(e.hard, eastDetailsVisible)[0])'), "no raw code in the option");
+  });
+  check("R1 S89 (review 12/5): East override Save says why it did nothing and is busy while it saves", () => {
+    const ec = src.slice(src.indexOf("function EastFeedCard("), src.indexOf("const state = (k) => (loadState || {})[k] || \"pending\";", src.indexOf("function EastFeedCard(")));
+    assert.ok(ec.includes('if (!suIsIso(ov.day) || !ov.person_id) { setOvMsg("Pick a day and a surgeon first."); return; }') && ec.includes("if (ovBusy) return;") && ec.includes("try { await onSaveOverride(") && ec.includes("finally { setOvBusy(false); }"), "the message, the guard and the busy flag");
+    assert.ok(src.includes('<button data-testid="east-override-save" onClick={saveOv} disabled={ovBusy}') && src.includes('{ovMsg && <div data-testid="east-override-msg" role="status"'), "the button and the line");
+    assert.ok(!src.includes("if (!suIsIso(ov.day) || !ov.person_id) return; onSaveOverride("), "no silent return left");
+  });
+  check("R1 S87 (review 12/5): Users' display name is trimmed, the box shows the trimmed text, and an unchanged name is not saved again", () => {
+    const c0 = src.indexOf("  const commitName = (p) => {"), line = src.slice(c0, src.indexOf("\n", c0));
+    assert.ok(c0 > 0, "commitName is where the test expects it");
+    const run = (names, stored) => {
+      const saves = [], shown = [];
+      const commitName = new Function("names", "setNames", "onSave", line + "\nreturn commitName;")(names, (f) => shown.push(f(names)), (p, patch) => saves.push(patch));
+      commitName({ id: "u1", display_name: stored });
+      return { saves, shown: shown.length ? shown[shown.length - 1].u1 : undefined };
+    };
+    assert.deepStrictEqual(run({ u1: "Khan " }, "Khan"), { saves: [], shown: "Khan" }, "a trailing space: no save, the box trimmed");
+    assert.deepStrictEqual(run({ u1: "Dr Khan  " }, "Khan"), { saves: [{ display_name: "Dr Khan" }], shown: "Dr Khan" }, "a real change saves the trimmed text");
+    assert.deepStrictEqual(run({ u1: "   " }, "Khan"), { saves: [{ display_name: null }], shown: "" }, "blank clears the name");
+    assert.deepStrictEqual(run({ u1: "Khan" }, "Khan"), { saves: [], shown: undefined }, "unchanged: nothing");
+    assert.deepStrictEqual(run({}, "Khan"), { saves: [], shown: undefined }, "never typed: nothing");
+  });
+  check("R1 S57 (review 12/5): the day editor's Override panel scrolls into view when it opens", () => {
+    assert.ok(src.includes("const pendingPanelRef = React.useRef(null);") && src.includes('try { pendingPanelRef.current.scrollIntoView({ block: "nearest" }); } catch (e) {') && src.includes("}, [pending]);"), "the ref and the effect");
+    assert.ok(src.includes('<div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog"'), "on the panel");
+  });
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -1251,6 +1251,9 @@ function CallSchedule() {
         if (daySyncBusyRef.current > 0) daySyncChainRef.current.then(() => setSchedule(cur => { if (cur !== persisted || !lastSyncRef.current) return cur; const landed = JSON.parse(JSON.stringify(lastSyncRef.current)); scheduleRef.current = landed; return landed; }));
       }
       setNotifsRead("unread"); // review 9/28: the new account's feed has not been read yet ("No notifications yet" waits for it)
+      // 12/5 (Davenport's release C follow-up, ported): the previous account's bell and trades list go too - the new account's
+      // first signed-in read fills them; until then they are empty, never the previous person's rows
+      setNotifications([]); setTradeRequests([]);
       // review of Do first 8 (10/2): the previous account's Recent errors go too (names, override reasons, HTTP bodies) -
       // the in-place card is a sign-in without a sign-out
       setErrorLog([]); setShowErrorLog(false);
@@ -1443,6 +1446,10 @@ function CallSchedule() {
     setErrorLog([]); setShowErrorLog(false); // review 9/27 Do first 8: the next person on this device never reads this one's errors
     // Prompt 38 (review, 11/27): nor this account's Activity log rows / East refresh rows (only a load set them before)
     setAuditEntries([]); setEastRefreshAudit({ state: "unread", rows: [] }); setAuditState("unread");
+    // 12/5 (Davenport's release C follow-up, ported): the bell and the trades list go too. Signed out, the 60 s poll reads
+    // neither (readAuthOnlyTable answers null without a fresh token, and the lists are kept), so they stayed in memory for
+    // the next person on this device until that person's first signed-in read replaced them.
+    setNotifications([]); setNotifsRead("unread"); setTradeRequests([]);
     dismissToast(); // review of Do first 8 (10/2): an error toast (up to 22 s now) does not stay over the sign-in card
     setSessionUnreached(""); // review of Do first 7 (10/2): a stale "Still couldn't reach" notice does not greet the next sign-in
   };
@@ -5895,7 +5902,11 @@ function CallSchedule() {
   // The header's "Publish and notify office" does not arm it: only Send
   // announces there (a publish), a mere look at the diff sends nothing.
   const pendingOpenShiftsNoticeRef = useRef(false);
+  // S74 (review 12/5): while Send runs, Skip and the backdrop do nothing. The ref above is consumed only after the office
+  // POST lands, so a Skip or backdrop tap in between announced the open shifts once here and Send announced them again.
+  const publishSendingRef = useRef(false);
   const closePublishDialog = () => {
+    if (publishSendingRef.current) return; // S74: Send is running - it closes the dialog itself when it is done
     setShowPublishDialog(false);
     if (!pendingOpenShiftsNoticeRef.current) return;
     pendingOpenShiftsNoticeRef.current = false;
@@ -5904,6 +5915,7 @@ function CallSchedule() {
   const triggerPublishNotify = async () => {
     const active = officeContacts.filter(c => c.active).length;
     if (!confirm(`Send the publish notice (${publishChanges.length} change(s)) to ${active} active office contact(s) and post it in the app?`)) return;
+    publishSendingRef.current = true; // S74: Skip and the backdrop wait for this Send
     setOfficeNotifBusy(true);
     try {
       const lines = publishChanges.map(c => formatDayChange(c, nameOf));
@@ -5941,7 +5953,7 @@ function CallSchedule() {
       showToast(`Published. Sent ${body.sent ?? 0} office email(s).${os ? " " + os.text : ""}`, os && os.tone === "error" ? "error" : "success");
       setShowPublishDialog(false);
     } catch(e) { console.warn("Publish error:", e); showToast("Publish error: " + (e?.message || e), "error"); }
-    finally { setOfficeNotifBusy(false); }
+    finally { publishSendingRef.current = false; setOfficeNotifBusy(false); }
   };
   const triggerDigestTest = async () => {
     if (!confirm("Manually fire the weekly digest now? This will send emails if any changes are detected since the last digest snapshot.")) return;
@@ -5956,28 +5968,44 @@ function CallSchedule() {
   };
 
   // --- Vacation form handlers ---
+  // S4 (review 12/5): one save at a time. On a slow phone nothing changed for a second after the tap, so a second tap
+  // inserted a second identical vacation and mailed the scheduler twice. The Add form and an Edit row's Save each hold a
+  // flag (a ref for the tap itself, a state for the button): set just before the first wait - the early refusals above it
+  // never set it - and cleared in finally, on every exit. A tap while it is set is ignored; the button reads "Saving".
+  const vacAddBusyRef = useRef(false);
+  const [vacAddBusy, setVacAddBusy] = useState(false);
+  const vacEditBusyRef = useRef(false);
+  const [vacEditBusy, setVacEditBusy] = useState(false);
   const addVac = async () => {
+    if (vacAddBusyRef.current) return; // S4: the first tap's save is still running
     if(!vacSurgeon||!vacStart||!vacEnd) { showToast("Pick a person and both dates.", "error"); return; }
     if (!isScheduler && !isCoordinator && vacSurgeon !== mySurgeon) { showToast("You can only enter your own vacations.", "error"); return; }
     // The note standard (guide 3.1): operational only - the same denylist the importer / Setup apply (anon-readable table).
     if (vacNote && SU_NOTE_DENYLIST.test(vacNote)) { showToast("Notes are operational only (the whole group and the shareable page read them) - leave the reason out.", "error"); return; }
     setVacLeadNote(null);
-    const r = await toAdd(vacSurgeon, vacStart, vacEnd, vacNote);
-    if (r.ok) {
-      // Lead-time advisory (inline, non-blocking - never a confirm on the add path): a surgeon's own vacation that starts
-      // inside the offers freeze window (groupRules.offerPeriods.closeWeeksBeforeStart) lands on a schedule already being built.
-      // Never for the scheduler (Faraz 9/27: he builds that schedule), the office or a viewer.
-      if (!isScheduler && !isCoordinator && !isViewer && vacSurgeon === mySurgeon) { const lead = vacationLeadNote(vacStart, todayStr, groupRules && groupRules.offerPeriods); if (lead) setVacLeadNote({ ...lead, start: vacStart }); }
-      setVacStart(todayCentral()); setVacEnd(todayCentral()); setVacNote("");
-      // review 10/1 item 5: the scheduler's override is said, not only logged
-      showToast(r.override ? "Vacation saved " + vacationGuardOverrideText(r.override) + " - your override is in the audit log." : "Vacation saved.", "success");
-    }
+    vacAddBusyRef.current = true; setVacAddBusy(true);
+    try {
+      const r = await toAdd(vacSurgeon, vacStart, vacEnd, vacNote);
+      if (r.ok) {
+        // Lead-time advisory (inline, non-blocking - never a confirm on the add path): a surgeon's own vacation that starts
+        // inside the offers freeze window (groupRules.offerPeriods.closeWeeksBeforeStart) lands on a schedule already being built.
+        // Never for the scheduler (Faraz 9/27: he builds that schedule), the office or a viewer.
+        if (!isScheduler && !isCoordinator && !isViewer && vacSurgeon === mySurgeon) { const lead = vacationLeadNote(vacStart, todayStr, groupRules && groupRules.offerPeriods); if (lead) setVacLeadNote({ ...lead, start: vacStart }); }
+        setVacStart(todayCentral()); setVacEnd(todayCentral()); setVacNote("");
+        // review 10/1 item 5: the scheduler's override is said, not only logged
+        showToast(r.override ? "Vacation saved " + vacationGuardOverrideText(r.override) + " - your override is in the audit log." : "Vacation saved.", "success");
+      }
+    } finally { vacAddBusyRef.current = false; setVacAddBusy(false); } // S4: cleared on every exit, a thrown wait included
   };
   const rmVac = (sid, rowId) => { if (confirm("Remove this vacation?")) { setVacLeadNote(null); toRemove(sid, rowId); } };   // the lead-time note names an add - a removal retires it
   const saveEditVac = async () => {
     if (!editVac || !editVac.start || !editVac.end) return;
-    const r = await toEdit(editVac.sid, editVac.rowId, editVac.start, editVac.end);
-    if (r.ok) { setEditVac(null); if (r.override) showToast("Vacation changed " + vacationGuardOverrideText(r.override) + " - your override is in the audit log.", "success"); }
+    if (vacEditBusyRef.current) return; // S4: the Edit row's Save is one save at a time too
+    vacEditBusyRef.current = true; setVacEditBusy(true);
+    try {
+      const r = await toEdit(editVac.sid, editVac.rowId, editVac.start, editVac.end);
+      if (r.ok) { setEditVac(null); if (r.override) showToast("Vacation changed " + vacationGuardOverrideText(r.override) + " - your override is in the audit log.", "success"); }
+    } finally { vacEditBusyRef.current = false; setVacEditBusy(false); }
   };
 
   // --- Month painter (bulk vacation entry) - full-screen sheet ---
@@ -7574,7 +7602,7 @@ function CallSchedule() {
                   <>
                     <input type="date" value={editVac.start} onChange={e=>setEditVac(v=>({...v,start:e.target.value}))} style={{...inp,width:140}}/>
                     <input type="date" value={editVac.end} onChange={e=>setEditVac(v=>({...v,end:e.target.value}))} style={{...inp,width:140}}/>
-                    <button onClick={saveEditVac} style={{...css.btn(true),padding:"4px 10px",fontSize:11}}>Save</button>
+                    <button onClick={saveEditVac} disabled={vacEditBusy} style={{...css.btn(true),padding:"4px 10px",fontSize:11,opacity:vacEditBusy?0.6:1}}>{vacEditBusy ? "Saving" : "Save"}</button>
                     <button onClick={()=>{ setEditVac(null); setVacEditGuardRefusal(null); }} style={{...css.btn(false),padding:"4px 10px",fontSize:11}}>Cancel</button>
                     {renderVacGuard("vac-edit", vacEditGuardPreview, vacRefusalShown(vacEditGuardRefusal && vacEditGuardRefusal.rowId === editVac.rowId ? vacEditGuardRefusal : null, editVac.sid, editVac.start, editVac.end, vacEditGuardPreview), () => setVacEditGuardRefusal(null))}
                   </>
@@ -7611,7 +7639,7 @@ function CallSchedule() {
       <div><label style={label}>Start</label><input type="date" value={vacStart} onChange={e=>setVacStart(e.target.value)} style={{...inp,width:145}}/></div>
       <div><label style={label}>End</label><input type="date" value={vacEnd} onChange={e=>setVacEnd(e.target.value)} style={{...inp,width:145}}/></div>
       <div style={{flex:"1 1 160px"}}><label style={label}>Note (optional, operational)</label><input data-testid="vac-note" value={vacNote} onChange={e=>setVacNote(e.target.value)} placeholder="e.g. conference - notes are visible to the whole group" title="Operational notes only (visible to the whole group and the shareable page) - no personal reasons" style={{...inp,width:"100%"}}/></div>
-      <button data-testid="vac-add" onClick={addVac} style={{...css.btn(true),padding:"7px 16px"}}>Add vacation</button>
+      <button data-testid="vac-add" onClick={addVac} disabled={vacAddBusy} data-busy={vacAddBusy ? "1" : undefined} style={{...css.btn(true),padding:"7px 16px",opacity:vacAddBusy?0.6:1}}>{vacAddBusy ? "Saving" : "Add vacation"}</button>
       {/* Prompt 27 (Faraz 9/30): the vacation guard's line and refusal box (renderVacGuard - the Edit rows show the same) */}
       {renderVacGuard("vac", vacGuardPreview, vacRefusalShown(vacGuardRefusal, vacSurgeon, vacStart, vacEnd, vacGuardPreview), () => setVacGuardRefusal(null))}
       {vacConflict && vacConflict.items && vacConflict.items.length > 0 && (
@@ -7910,7 +7938,7 @@ function CallSchedule() {
             <input value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
             <p style={{fontSize:11.5,color:T.muted,margin:"0 0 10px",lineHeight:1.5}}>The changes listed above are already saved for every viewer; this dialog only sends the office notice. Skipping it does not undo anything (use Undo or a snapshot restore for that). After an Accept &amp; Publish the group's open-shifts note (in-app + e-mail to those who accept schedule updates) goes out either way when the published range leaves a slot open.</p>
             <div style={{display:"flex",justifyContent:"flex-end",gap:8}}>
-              <button data-testid="publish-skip" onClick={closePublishDialog} style={{...css.btn(false),padding:"7px 14px",fontSize:12}}>Skip the notice</button>
+              <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip the notice</button>
               <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send"}</button>
             </div>
           </div>
@@ -9382,8 +9410,9 @@ function CallSchedule() {
                         <option value="">Select</option>
                         {cands.map(({ s, e }) => {
                           const bad = e && !e.ok;
-                          // Item E4 (Faraz 9/26): the greyed option's raw code through eastMaskedReasons ("not available" for an East one, the scheduler excepted)
-                          return <option key={s.id} value={s.id} data-eligible={e ? (e.unknown ? "unknown" : String(!bad)) : "unknown"} style={bad ? {color:"#a0a8b0"} : undefined}>{s.name}{bad ? " - " + (e.unknown ? "rules not loaded" : eastMaskedReasons(e.hard, eastDetailsVisible)[0]) : ""}</option>;
+                          // Item E4 (Faraz 9/26): the greyed option's reason through eastMaskedReasons ("not available" for an East one, the scheduler excepted);
+                          // S45 (review 12/5): in words (reasonLabel, as the trade card's reason line), never the raw code
+                          return <option key={s.id} value={s.id} data-eligible={e ? (e.unknown ? "unknown" : String(!bad)) : "unknown"} style={bad ? {color:"#a0a8b0"} : undefined}>{s.name}{bad ? " - " + (e.unknown ? "rules not loaded" : reasonLabel(eastMaskedReasons(e.hard, eastDetailsVisible)[0], nameOf)) : ""}</option>;
                         })}
                       </select>
                     </div>
@@ -11663,6 +11692,13 @@ function DayEditor(props) {
   const [draft, setDraft] = React.useState(opened);
   const [overrides, setOverrides] = React.useState([]);   // [{ id, role, reasons }]
   const [pending, setPending] = React.useState(null);     // { id, role, reasons } awaiting the Override confirm
+  // S57 (review 12/5): the Override panel opens under the role pickers - on a phone below the fold, so a pick looked as if
+  // it did nothing. When it opens it is scrolled into view ("nearest": no jump when it is already on screen).
+  const pendingPanelRef = React.useRef(null);
+  React.useEffect(() => {
+    if (!pending || !pendingPanelRef.current) return;
+    try { pendingPanelRef.current.scrollIntoView({ block: "nearest" }); } catch (e) { console.warn("Override panel: scrollIntoView failed", e); }
+  }, [pending]);
   const [hint, setHint] = React.useState("");
   const [info, setInfo] = React.useState("");   // M: the hand-written outside-surgeon note (an info line, never the red error hint)
   // Prompt 29: the scheduler's APP line - its pick, a busy flag and the inline status / error. Saved at once through onSetApp;
@@ -12276,7 +12312,7 @@ function DayEditor(props) {
         {appEditorBlock()}
 
         {pending && (
-          <div data-testid="override-confirm" role="alertdialog" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
+          <div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
             <div style={{fontSize:13,fontWeight:800,color:"#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible {pending.role === "dayCover" ? "as the day cover" : "for " + pending.role} on {fmtMD(day)}</div>
             <ul style={{margin:"0 0 8px",paddingLeft:18,fontSize:12,color: dk ? "#e0b0b0" : "#8a3030",lineHeight:1.5}}>
               {pending.reasons.map(r => <li key={r}><span style={{fontFamily:mono}}>{r}</span> - {reasonLabel(r, nameOf)}</li>)}
@@ -13193,7 +13229,9 @@ function UsersCard({ css, roster, profiles, error, loading, onSave, nameOf, myId
   const inp = { ...css.inp, padding: "3px 6px", fontSize: 12 };
   const [names, setNames] = React.useState({});
   const admins = (profiles || []).filter(p => p.role === "admin").length;
-  const commitName = (p) => { const v = names[p.id]; if (v === undefined || v === (p.display_name || "")) return; onSave(p, { display_name: v.trim() || null }); };
+  // S87 (review 12/5): the typed name is trimmed and the box shows the trimmed text, so a trailing space no longer differs
+  // from the stored name on every blur (which re-saved it, with a users.link audit row, each time)
+  const commitName = (p) => { const v = names[p.id]; if (v === undefined) return; const t = v.trim(); if (t !== v) setNames(n => ({ ...n, [p.id]: t })); if (t === (p.display_name || "")) return; onSave(p, { display_name: t || null }); };
   // Prompt 20 F2: Follows - a viewer / coordinator account receives what the followed surgeons receive, read-only. One
   // chip per ACTIVE roster surgeon in roster order (plus any id the row follows that the active roster no longer lists,
   // so it can be cleared); one save per row at a time, each through onSave (saveUserProfile, audit users.link).
@@ -14365,6 +14403,17 @@ function EastFeedCard({ css, dk, feedRows, forecastRows, overrideRows, loadState
   const fcDays = Object.keys(forecast).filter(d => d >= today && d <= horizon && forecast[d] >= (threshold || 0.5)).sort();
   const monthKey = String(calYear) + "-" + String(calMonth + 1).padStart(2, "0");
   const [ov, setOv] = React.useState({ day: today, person_id: busyIds[0] || "", busy: "true", note: "" });
+  // S89 (review 12/5): Save says why it did nothing (no day or no surgeon picked) instead of doing nothing silently, and it
+  // is busy while the override saves (one save at a time; onSaveOverride is the app's saveEastOverride, which toasts)
+  const [ovMsg, setOvMsg] = React.useState("");
+  const [ovBusy, setOvBusy] = React.useState(false);
+  const saveOv = async () => {
+    if (ovBusy) return;
+    if (!suIsIso(ov.day) || !ov.person_id) { setOvMsg("Pick a day and a surgeon first."); return; }
+    setOvMsg(""); setOvBusy(true);
+    try { await onSaveOverride({ day: ov.day, person_id: ov.person_id, busy: ov.busy === "true", note: ov.note.trim() || null }); }
+    finally { setOvBusy(false); }
+  };
   const state = (k) => (loadState || {})[k] || "pending";
   const tone = (k) => state(k) === "ok" ? "#1a8040" : state(k) === "failed" ? "#a83232" : "#8a5a10";
   // Prompt 31 Part A (A3, decision 5): the newest east.refresh audit row (the daily server refresh writes one per run, the in-app
@@ -14432,11 +14481,12 @@ function EastFeedCard({ css, dk, feedRows, forecastRows, overrideRows, loadState
                 <td><select value={ov.person_id} onChange={e => setOv(o => ({ ...o, person_id: e.target.value }))} style={{ ...inp, width: 120 }}><option value="">Select</option>{(roster || []).filter(s => busyIds.indexOf(s.id) >= 0).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
                 <td><select value={ov.busy} onChange={e => setOv(o => ({ ...o, busy: e.target.value }))} style={{ ...inp, width: 150 }}><option value="true">busy (on East call)</option><option value="false">free (force clear)</option></select></td>
                 <td><input type="text" value={ov.note} placeholder="operational note" onChange={e => setOv(o => ({ ...o, note: e.target.value }))} style={{ ...inp, width: 180 }} /></td>
-                <td><button data-testid="east-override-save" onClick={() => { if (!suIsIso(ov.day) || !ov.person_id) return; onSaveOverride({ day: ov.day, person_id: ov.person_id, busy: ov.busy === "true", note: ov.note.trim() || null }); }} style={css.mini(true)}>Save</button></td>
+                <td><button data-testid="east-override-save" onClick={saveOv} disabled={ovBusy} style={{ ...css.mini(true), opacity: ovBusy ? 0.6 : 1 }}>{ovBusy ? "Saving" : "Save"}</button></td>
               </tr>
             </tbody>
           </table>
         </div>
+        {ovMsg && <div data-testid="east-override-msg" role="status" style={{ fontSize: 11, color: dk ? "#F0A0A0" : "#a83232", marginTop: 4 }}>{ovMsg}</div>}
       </div>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 260px", border: "1px solid #e8ecf0", borderRadius: 8, padding: "8px 10px" }}>
