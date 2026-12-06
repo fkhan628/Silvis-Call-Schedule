@@ -803,6 +803,11 @@ flush("CSP meta (source)");
   const throwsS2 = (code) => { try { BJ.scriptSafe(code, "t"); return false; } catch (e) { return true; } };
   ok(throwsS2("var s = String.raw`</script>`;"), "`</script` in a tagged template's text fails the build (its raw text would change)");
   ok(throwsS2("var s = '<!--';"), "`<!--` anywhere fails the build");
+  // DAV 1712's two planted cases: an escape the build cannot make safely must refuse the build, never write it
+  ok(throwsS2("var r = /<!--/u;"), "`<!--` in a u-flag regex fails the build (`\\!` would be a SyntaxError there)");
+  ok(throwsS2("var s = String.raw`a</script>b`;"), "`</script` in a String.raw template fails the build (the backslash would survive in its raw text)");
+  const e3 = BJ.scriptSafe("var r = /<\\/script>/;", "t");
+  ok(e3 === "var r = /<\\/script>/;" && runS2(e3, "r.test('</script>')") === true, "a regex holds `</script` only escaped (`<\\/script`, no `</` for the HTML parser) - it passes through unchanged");
   flush("S2 stripper and escape");
 }
 // R3: a build for a local serve (--local-csp, or CSP_LOCAL=1) keeps 'self' and says so; npm run smoke builds that way; CI's
