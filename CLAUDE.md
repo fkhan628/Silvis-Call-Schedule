@@ -144,7 +144,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   the top to load the page and, once the body exists, show ONE static notice with a link that opens the app in its own tab
   (Faraz 11:43 via DAV: not a blank page); the mount at the end of the JSX block runs only when not framed. data-layer [FG]
   (with its mutants) and the smoke's framing-guard step (cross-origin and sandboxed frames: the notice, nothing mounted, 0
-  reads; a same-origin frame: the top moves to the app) pin it.
+  reads; a same-origin frame: the top moves to the app) pin it. Since 2026-12-06 19:12:42Z the `client_versions` `main` row's
+  `min_version` is 2026.12.06e, the frame guard's build (from 2026.12.04b; SEC's one guarded UPDATE on Faraz's word, the message
+  kept - `docs/SCHEMA-REVIEW.md` "2026-12-06 - the minimum version raised to 2026.12.06e"): a page on an older build shows the
+  reload banner, which forces nothing.
 - Branch + PR for anything touching destructive paths, sync/state, RLS, or many call sites. **A push to `main` is a live deploy.**
 - localStorage keys are prefixed `silvis-` (Davenport uses `dsg-`) so both PWAs coexist in one browser.
 

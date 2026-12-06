@@ -122,8 +122,9 @@ function read(p) {
   return fs.readFileSync(p, "utf8");
 }
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
-// section" pin of an earlier revision lets exactly these follow it, after revision ae's.
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)"];
+// section" pin of an earlier revision lets exactly these follow it, after revision ae's. The eighth (12/6, the C record step) is
+// the pass's one data change, not a revision: SEC's raise of the minimum version to the frame guard's build (its pins at the end).
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -10149,5 +10150,37 @@ step("revision al: the migration is the applied statement (sha256 and md5 under 
   ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision al's section quotes the migration's body verbatim");
   ok(flat.includes("`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO anon;`") && flat.includes("`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, UPDATE, USAGE ON SEQUENCES TO anon;`"), "revision al's section gives the rollback");
   ok(flat.includes("`{postgres=arwdDxtm/postgres,authenticated=arwd/postgres,service_role=arwdDxtm/postgres}`") && flat.includes("`{postgres=rwU/postgres,authenticated=rwU/postgres,service_role=rwU/postgres}`") && flat.includes("| a `TO anon` policy alone / policy + GRANT | 42501 / reads 1 row | 42501 / reads 1 row |") && flat.includes("`" + AL_GRANT + "`"), "revision al's section gives the defaults after, the proof's recipe line and schema.sql's explicit grant");
+}
+
+// ---- C (12/6, the security pass): the minimum version raised to 2026.12.06e - a data change, not a revision ----
+// SEC raised the client_versions `main` row's min_version from 2026.12.04b to 2026.12.06e (Silvis PR #16, the frame guard's build)
+// at 2026-12-06 19:12:42.738726Z with one UPDATE guarded on the old value, on Faraz's word in SEC's chat at 10:53 CT ("You can
+// raise the minimum version for everyone."); the message kept. One row's data, no schema change: no migration, no schema.sql line
+// and no probe. The record is SCHEMA-REVIEW.md's section (SECURITY_PASS_HEADINGS' eighth) and CLAUDE.md's sentence after the frame
+// guard's. The 12/5 raise's record (revision ae's section and CLAUDE.md's Prompt 44 lines) stays as written, pinned above.
+const C_RAISED_AT = "2026-12-06 19:12:42Z", C_FROM = "2026.12.04b", C_MIN = "2026.12.06e";
+const C_MESSAGE = "Please reload to get the latest version (calendar and notification settings changed).";
+const C_MESSAGE_MD5 = "0a5607b2f363d72e42ff4dc4c164d74c";
+step("C (the minimum version, 12/6): SCHEMA-REVIEW.md's section follows revision al's - DONE " + C_RAISED_AT + " by SEC on Faraz's word, SEC's guarded statement as its note gives it, the row before and after with the kept message and its md5, SEC's live check and the rollback; no migration or schema.sql line carries the new minimum; CLAUDE.md gives it after the frame guard's sentence");
+{
+  eq([C_MESSAGE.length, crypto.createHash("md5").update(C_MESSAGE).digest("hex")], [85, C_MESSAGE_MD5], "the kept message is 85 characters and its md5 is the recorded one");
+  ok(C_MESSAGE_MD5.startsWith("0a5607b2"), "the recorded md5 has SEC's prefix (note 1314: md5 0a5607b2...)");
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at7 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[7]), end7 = at7 < 0 ? -1 : review.indexOf("\n## ", at7 + 1);
+  const sec = at7 < 0 ? "" : review.slice(at7 + 1, end7 < 0 ? review.length : end7), flat = sec.replace(/\s+/g, " ");
+  ok(at7 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[6]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[6]) > 0, "SCHEMA-REVIEW.md: C's section follows revision al's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[7] + ": the `client_versions` `main` row's `min_version`, from " + C_FROM + " to the frame guard's build (the security pass's C)\n"), "C's heading names the row, the two versions and the item");
+  ok(flat.includes("**Status: DONE " + C_RAISED_AT + " by SEC**, on Faraz's word in SEC's chat at 10:53 CT: \"You can raise the minimum version for everyone.\"") && flat.includes("Silvis PR #16 (merge `65b9d26`, CI's build `1fb4228`)"), "C's status: DONE " + C_RAISED_AT + " by SEC, on Faraz's word quoted, for the frame guard's build");
+  ok(sec.includes("\n```sql\nUPDATE public.client_versions SET min_version = '" + C_MIN + "', updated_at = now()\n WHERE id = 'main' AND min_version = '" + C_FROM + "' RETURNING ...;\n```\n"), "C's section quotes SEC's guarded statement as SEC's note gives it");
+  ok(flat.includes("It updated 1 row, at 2026-12-06 19:12:42.738726Z.") && flat.includes("no migration file, no `sql/schema.sql` line and no probe"), "C's section gives the row count and the exact time, and says no migration, schema.sql line or probe carries it");
+  ok(flat.includes("| `min_version` | `" + C_FROM + "` (the 12/5 raise) | `" + C_MIN + "` |") && flat.includes("md5 `" + C_MESSAGE_MD5 + "`") && flat.includes("| `updated_at` | 2026-09-25 20:16:18Z | 2026-12-06 19:12:42.738726Z |") && flat.includes("| rows in `client_versions` | 12: `main` and the heartbeats | the same 12, the heartbeats untouched (SEC) |"), "C's row table: the minimum, the message's md5, updated_at and the row count, before and after");
+  ok(flat.includes("the message \"" + C_MESSAGE + "\""), "C's section quotes the kept message whole");
+  ok(flat.includes("\"This app version (2026.12.06c) is below the required minimum (" + C_MIN + "). " + C_MESSAGE + "\""), "C's live check quotes the banner an older page showed");
+  ok(flat.includes("Nothing is forced: the banner neither reloads the page nor stops a write."), "C's section says the banner forces nothing");
+  ok(flat.includes("`UPDATE public.client_versions SET min_version = '" + C_FROM + "', updated_at = now() WHERE id = 'main' AND min_version = '" + C_MIN + "';`"), "C's section gives the rollback, guarded the same way");
+  migFiles.forEach((f) => ok(!migText[f].includes(C_MIN), "sql/migrations/" + f + " does not carry " + C_MIN + " - the minimum is data, set by C's one UPDATE"));
+  ok(!schema.includes(C_MIN) && schema.includes("insert into public.client_versions (id, min_version, message) values ('main', null, null) on conflict (id) do nothing;"), "schema.sql does not carry " + C_MIN + ": a fresh build seeds `main` with no minimum, as before");
+  const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
+  ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C_MIN + ", the frame guard's build (from " + C_FROM + "; SEC's one guarded UPDATE on Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` \"2026-12-06 - the minimum version raised to " + C_MIN + "\"): a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md gives the minimum now, right after the frame guard's sentence, and names C's section");
 }
 console.log("schema.test.js: " + N + " assertions passed");
