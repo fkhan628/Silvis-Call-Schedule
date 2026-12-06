@@ -1892,7 +1892,7 @@ step("Prompt 19 review follow-up: verify-rls.sh section 5c proves PostgREST expo
 const s5c = vr.slice(vr.indexOf('echo "== 5c.'), vr.indexOf('echo "== 6.'));
 ok(vr.indexOf('echo "== 5c.') > vr.indexOf('echo "== 5.') && s5c.length > 0, "verify-rls.sh must carry section 5c between section 5 and section 6");
 ok(/curl -s -o \$T\/vr5c\.json -w 'HTTP %\{http_code\}' "\$URL\/rest\/v1\/shift_trade_requests\?select=kind&limit=0" -H "apikey: \$ANON" -H "Authorization: Bearer \$ANON"/.test(s5c), "section 5c must GET shift_trade_requests?select=kind&limit=0 with the anon key (the PostgREST schema cache, which the SQL probe never touches)");
-ok(/case "\$line" in "HTTP 200"\) ok /.test(s5c) && /bad "PostgREST does not expose shift_trade_requests\.kind yet/.test(s5c), "section 5c must PASS on HTTP 200 only and FAIL otherwise (400 / 42703 before the apply)");
+ok(/case "\$line" in "HTTP 200"\) ok /.test(s5c) && /bad "PostgREST does not expose shift_trade_requests\.kind yet/.test(s5c), "section 5c must PASS on HTTP 200 and FAIL otherwise (400 / 42703 before the apply) - but for its 401 / 403 branch, which PASSes only on 42501 for the table (SEC's proposal 5, prepared 12/6; graded in the proposal 5 step)");
 ok(!/\bif linked\b|SILVIS_SURGEON_JWT|SILVIS_JWT/.test(s5c), "section 5c must run for every caller (an anon read: no linked-CLI or JWT gate)");
 ok(/^#   bash scripts\/verify-rls\.sh +anon checks \(1-2, 5c, /m.test(vr), "verify-rls.sh usage header must list 5c among the anon checks");
 
@@ -6542,9 +6542,63 @@ step("revision y: schema.sql's header revision y line (after x, before the same-
 // pin moved deliberately 12/6 (revision ah's record step, SEC's proposal 3: anon holds no INSERT grant on public tables): section 8's
 // I-insert accepts "permission denied for table call_offers" (the grant refuses first now) beside the RLS words - 42501 either way - with
 // a two-line comment above it; every other byte as at revision ac's record-step bytes (3aa0f1bd...)
-eq(ySha(fs.readFileSync(VERIFY, "utf8")), "bdfec79e0feb060d82c5c4c8a0943ef049f88bda1023369cc3faa797c2782ee8", "scripts/verify-rls.sh must stay at revision ah's record-step bytes (section 8's I-insert widened; before it revision ac's - section 25 strict - SILVIS_APP_SHIFTS_APPLIED dropped) until its next deliberate change;");
+// pin moved deliberately 12/6 (SEC's proposal 5, prepared before its window - anon to lose SELECT on the private tables): the four anon
+// reads of a private table - 5c (shift_trade_requests select=kind), 9a (east_vacation_reviews), 19e and 22e (notification_preferences'
+// push columns) - also PASS on 401 / 403 carrying 42501 "permission denied for table <that table>" (a missing column still answers 400
+// 42703 first, so the column checks keep their meaning), and any other 401 / 403 FAILs; each has a comment line saying so and its
+// catch-all names the second answer; every other byte as at revision ah's record-step bytes (bdfec79e...)
+eq(ySha(fs.readFileSync(VERIFY, "utf8")), "56e7924509e667688db950149077ab276e7e3ef589e84b8de981fd9c7b65c4d5", "scripts/verify-rls.sh must stay at proposal 5's prepared bytes (5c, 9a, 19e and 22e take the revoke's 401 / 42501 beside today's answer; before it revision ah's - section 8's I-insert widened) until its next deliberate change;");
 ok(vr.indexOf('echo "== 21. ') > 0 && vr.indexOf("trade-offer-probe.sql") > vr.indexOf('echo "== 21. '), "verify-rls.sh runs revision y's probe in section 21 only (its record step added it)");
 ok(!fs.existsSync(path.join(ROOT, "scripts", "apply-trade-offer.sh")) && !/bash scripts\/apply-/.test(yMig + yProbe + yPre), "the apply script lives outside the repo (Faraz 10/1): no scripts/apply-trade-offer.sh, and no y file points at one");
+
+// ---- SEC's proposal 5 (12/6, prepared before its window): verify-rls.sh's four anon reads of a private table ----
+// SEC 0247 proposes revoking anon's SELECT on the eleven private tables (RLS gives anon 0 rows there; the grant would be a second
+// lock, as revision ah's are for writes). Four anon checks read one of them: 5c (shift_trade_requests select=kind), 9a
+// (east_vacation_reviews), 19e and 22e (notification_preferences' push columns). After the revoke PostgREST answers 401 with 42501
+// "permission denied for table <t>"; Postgres resolves a column before it checks the grant (read live 12/6, as anon with no table grant:
+// a missing column 42703, an existing one 42501), so that answer still proves the column. Each block runs here against a faked curl.
+step("SEC's proposal 5 (prepared): verify-rls.sh's anon reads of a private table (5c, 9a, 19e, 22e) PASS on today's answer and on the revoke's 401 / 403 with 42501 for that table, and FAIL on any other refusal, a 42703 or a 500 - each block run against a faked curl");
+{
+  const blockOf = (start) => { const a = vr.indexOf(start), b = a < 0 ? -1 : vr.indexOf("esac\n", a); return a < 0 || b < 0 ? "" : vr.slice(a, b + 5); };
+  const sqP5 = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
+  const P5 = [["5c", "line=$(curl -s -o $T/vr5c.json", "shift_trade_requests"], ["9a", "line=$(curl -s -o $T/vr9a.json", "east_vacation_reviews"],
+    ["19e", "line=$(curl -s -o $T/vr19e.json", "notification_preferences"], ["22e", "line=$(curl -s -o $T/vr22e.json", "notification_preferences"]];
+  const runP5 = (code, st, body) => {
+    const script = "set -u\npass=0; fail=0; T=$(mktemp -d); URL=http://verify.invalid; ANON=x\n" +
+      "ok() { echo \"PASS  $1\"; pass=$((pass+1)); }\nbad() { echo \"FAIL  $1\"; fail=$((fail+1)); }\n" +
+      "curl() { local of='' prev='' a; for a in \"$@\"; do [ \"$prev\" = '-o' ] && of=\"$a\"; prev=\"$a\"; done; [ -n \"$of\" ] && printf '%s' " + sqP5(body) + " > \"$of\"; printf 'HTTP %s' " + st + "; }\n" +
+      fakesGuard(["curl"]) + code + "\nrm -rf \"$T\"\necho \"RESULT $pass $fail\"\n";
+    const r = require("child_process").spawnSync("bash", ["-s"], { cwd: ROOT, encoding: "utf8", input: script });
+    ok(!r.error && !/ABORT-FAKES/.test(r.stdout || ""), "the proposal 5 faked run could not start, or its curl fake did not resolve");
+    return { out: r.stdout || "", result: ((r.stdout || "").match(/^RESULT (\d+) (\d+)$/m) || []).slice(1).map(Number) };
+  };
+  const e42501 = (t) => '{"code":"42501","details":null,"hint":null,"message":"permission denied for table ' + t + '"}';
+  P5.forEach(([k, start, table]) => {
+    const code = blockOf(start);
+    ok(code.length > 0 && (code.match(/\bcurl /g) || []).length === 1 && code.includes("-H \"apikey: $ANON\" -H \"Authorization: Bearer $ANON\""), "verify-rls.sh " + k + " could not be sliced out as one anon read");
+    ok(code.includes("if grep -q '42501' $T/vr" + k + ".json && grep -q 'permission denied for table " + table + "' $T/vr" + k + ".json; then ok "), k + ": its 401 / 403 branch PASSes only on 42501 for " + table);
+    eq(runP5(code, "200", "[]").result, [1, 0], k + ": today's answer (200 []) PASSes;");
+    ["401", "403"].forEach((st) => {
+      const r = runP5(code, st, e42501(table));
+      eq(r.result, [1, 0], k + ": the revoke's HTTP " + st + " with 42501 for " + table + " PASSes;");
+      ok(/^PASS  [^\n]*\(HTTP 40[13] 42501 - /m.test(r.out), "... naming the refusal: " + r.out.split("\n").filter((l) => /^(PASS|FAIL)/.test(l)).join(" | ").slice(0, 200));
+    });
+    [["401", '{"message":"Invalid API key"}', "a gateway's 401"], ["401", "[]", "a 401 with an empty body"], ["401", e42501("call_pay_settings"), "a 42501 for another table"], ["403", '{"code":"42501","message":"permission denied for function silvis_role"}', "a 42501 for a function"], ["500", "{}", "a 500"]].forEach(([st, body, what]) => {
+      const r = runP5(code, st, body);
+      eq(r.result, [0, 1], k + ": " + what + " FAILs;");
+    });
+    const r401 = runP5(code, "401", "[]");
+    ok(/^FAIL  [^\n]*: HTTP 401 without 42501 for the table \(/m.test(r401.out), k + ": a 401 without the table's 42501 FAILs as a refusal that is not the table's");
+    if (k !== "9a") {
+      const col = '{"code":"42703","details":null,"hint":null,"message":"column ' + table + '.x does not exist"}';
+      eq(runP5(code, "400", col).result, [0, 1], k + ": a 400 42703 (the column unknown) still FAILs - it comes before the grant check;");
+    }
+  });
+  // what stays: 9a's 200 with a row FAILs, its 404 is still named as 'before the migration'; 19e / 22e's 200 with a row FAILs
+  eq(runP5(blockOf(P5[1][1]), "200", '[{"person_id":"s1"}]').result, [0, 1], "9a: a 200 WITH a row still FAILs;");
+  eq(runP5(blockOf(P5[1][1]), "404", "{}").result, [1, 0], "9a: a 404 is still named as 'before the migration' (a PASS);");
+  [P5[2], P5[3]].forEach(([k, start]) => eq(runP5(blockOf(start), "200", '[{"x":true}]').result, [0, 1], k + ": a 200 WITH a row still FAILs;"));
+}
 console.log("- revision y (2026-10-18): the trade offer migration, its mirror, the bodies undone to m / p / n, the loop, the stamps, the probe (32 cases), the pre-check, the docs (APPLIED 2026-10-20 00:41:25Z), the trailer and verify-rls.sh section 21");
 
 /* ---------------------------------------------- revision z (2026-10-20): phone push follow-ups */
@@ -7124,10 +7178,18 @@ eq(Z_LIVE_LINES.slice().sort(), Z_CASES.map((k) => k + "=" + Z_AFTER[k]).sort(),
   const r200 = run22(msgOf(Z_AFTER), { c: "200", cBody: '{"ok":true,"action":"added","devices":1,"audit":true,"replaced":0}' });
   eq(r200.result, [N22 - 2, 2], "22c / 22d: a 200 (anon ran the function) FAILs both (" + fails(r200) + ");");
   ok(/^FAIL  anon rpc replace_push_subscription: HTTP 200 \(expected 401\/403; anything else - a 200 or a 400 included - means anon reached the body\)$/m.test(r200.out) && !/^PASS  anon rpc replace_push_subscription refused/m.test(r200.out), "... 22c names the 200 and never passes it");
-  for (const st of ["401", "404", "206", "000"]) {
+  // pin moved deliberately 12/6 (SEC's proposal 5, prepared): a 401 / 403 is graded by its own branch now - with 42501 for the table it
+  // PASSes (anon holds no SELECT on it), without it it FAILs as a refusal that is not the table's (the proposal 5 step below runs both);
+  // every other answer still FAILs, and the catch-all names both expected answers. Kept intent: a 401 with an empty body still FAILs.
+  for (const st of ["404", "206", "000"]) {
     const re = run22(msgOf(Z_AFTER), { e: st, eBody: "[]" });
-    eq(re.result, [N22 - 1, 1], "22e: an HTTP " + st + " (neither 200 nor 400) FAILs;");
-    ok(new RegExp("^FAIL  anon GET notification_preferences shift_reminders_push: HTTP " + st + " \\(expected 200 \\[\\]\\)$", "m").test(re.out), "... and says it expected 200 []");
+    eq(re.result, [N22 - 1, 1], "22e: an HTTP " + st + " (neither 200, 400, 401 nor 403) FAILs;");
+    ok(new RegExp("^FAIL  anon GET notification_preferences shift_reminders_push: HTTP " + st + " \\(expected 200 \\[\\], or 401 / 403 with 42501 for the table\\)$", "m").test(re.out), "... and says it expected 200 [], or 401 / 403 with 42501 for the table");
+  }
+  {
+    const r401 = run22(msgOf(Z_AFTER), { e: "401", eBody: "[]" });
+    eq(r401.result, [N22 - 1, 1], "22e: an HTTP 401 without 42501 for the table FAILs;");
+    ok(/^FAIL  anon GET notification_preferences shift_reminders_push: HTTP 401 without 42501 for the table \(\[\]\)$/m.test(r401.out), "... as a refusal that is not the table's");
   }
   // the not-applied picture over REST too (both 2026-10-22 logs' BEFORE: no function, no column): every graded part FAILs
   eq(run22(setup, { c: "404", cBody: Z_PGRST202, e: "400", eBody: Z_COL42703 }).result, [1, 4], "the not-applied picture (PROBE_SETUP absent, 22c 404 / 22d PGRST202, 22e 400 42703): four FAILs, the leftover check PASS;");
