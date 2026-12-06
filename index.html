@@ -9,7 +9,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-X35yAHXKm7ykoSBzBLzDs7da/lTq1o2n4vwm0sdkEG4=' 'sha256-f9q5WpGoydLzSkL/5S/UapGl7hBzw0Q88FVADciiB7Q=' 'sha256-EJXaYviLUtg9TApIqv4ZX7YxVICDKcMXVXeifeSk7gY=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-J+cTQG8ruy7vvd5e7W0gSISq4tsOrTuJlJQ/YcDuJ9g=' 'sha256-f9q5WpGoydLzSkL/5S/UapGl7hBzw0Q88FVADciiB7Q=' 'sha256-9Pk2jMZfjDZyf6mUPsL1lUQasRC4cI18RJX0mSfmSpc=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -275,7 +275,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.05a";
+    var APP_VERSION = "2026.12.06a";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -1011,6 +1011,8 @@ function CallSchedule() {
         }));
       }
       setNotifsRead("unread");
+      setNotifications([]);
+      setTradeRequests([]);
       setErrorLog([]);
       setShowErrorLog(false);
       setAuditEntries([]);
@@ -1235,6 +1237,9 @@ function CallSchedule() {
       rows: []
     });
     setAuditState("unread");
+    setNotifications([]);
+    setNotifsRead("unread");
+    setTradeRequests([]);
     dismissToast();
     setSessionUnreached("");
   };
@@ -7079,7 +7084,9 @@ function CallSchedule() {
   };
   publishRef.current = openPublishDialog;
   const pendingOpenShiftsNoticeRef = useRef(false);
+  const publishSendingRef = useRef(false);
   const closePublishDialog = () => {
+    if (publishSendingRef.current) return;
     setShowPublishDialog(false);
     if (!pendingOpenShiftsNoticeRef.current) return;
     pendingOpenShiftsNoticeRef.current = false;
@@ -7088,6 +7095,7 @@ function CallSchedule() {
   const triggerPublishNotify = async () => {
     const active = officeContacts.filter(c => c.active).length;
     if (!confirm(`Send the publish notice (${publishChanges.length} change(s)) to ${active} active office contact(s) and post it in the app?`)) return;
+    publishSendingRef.current = true;
     setOfficeNotifBusy(true);
     try {
       var _body$sent, _body$sent2;
@@ -7132,6 +7140,7 @@ function CallSchedule() {
       console.warn("Publish error:", e);
       showToast("Publish error: " + ((e === null || e === void 0 ? void 0 : e.message) || e), "error");
     } finally {
+      publishSendingRef.current = false;
       setOfficeNotifBusy(false);
     }
   };
@@ -7159,7 +7168,12 @@ function CallSchedule() {
       setOfficeNotifBusy(false);
     }
   };
+  const vacAddBusyRef = useRef(false);
+  const [vacAddBusy, setVacAddBusy] = useState(false);
+  const vacEditBusyRef = useRef(false);
+  const [vacEditBusy, setVacEditBusy] = useState(false);
   const addVac = async () => {
+    if (vacAddBusyRef.current) return;
     if (!vacSurgeon || !vacStart || !vacEnd) {
       showToast("Pick a person and both dates.", "error");
       return;
@@ -7173,18 +7187,25 @@ function CallSchedule() {
       return;
     }
     setVacLeadNote(null);
-    const r = await toAdd(vacSurgeon, vacStart, vacEnd, vacNote);
-    if (r.ok) {
-      if (!isScheduler && !isCoordinator && !isViewer && vacSurgeon === mySurgeon) {
-        const lead = vacationLeadNote(vacStart, todayStr, groupRules && groupRules.offerPeriods);
-        if (lead) setVacLeadNote(_objectSpread(_objectSpread({}, lead), {}, {
-          start: vacStart
-        }));
+    vacAddBusyRef.current = true;
+    setVacAddBusy(true);
+    try {
+      const r = await toAdd(vacSurgeon, vacStart, vacEnd, vacNote);
+      if (r.ok) {
+        if (!isScheduler && !isCoordinator && !isViewer && vacSurgeon === mySurgeon) {
+          const lead = vacationLeadNote(vacStart, todayStr, groupRules && groupRules.offerPeriods);
+          if (lead) setVacLeadNote(_objectSpread(_objectSpread({}, lead), {}, {
+            start: vacStart
+          }));
+        }
+        setVacStart(todayCentral());
+        setVacEnd(todayCentral());
+        setVacNote("");
+        showToast(r.override ? "Vacation saved " + vacationGuardOverrideText(r.override) + " - your override is in the audit log." : "Vacation saved.", "success");
       }
-      setVacStart(todayCentral());
-      setVacEnd(todayCentral());
-      setVacNote("");
-      showToast(r.override ? "Vacation saved " + vacationGuardOverrideText(r.override) + " - your override is in the audit log." : "Vacation saved.", "success");
+    } finally {
+      vacAddBusyRef.current = false;
+      setVacAddBusy(false);
     }
   };
   const rmVac = (sid, rowId) => {
@@ -7195,10 +7216,18 @@ function CallSchedule() {
   };
   const saveEditVac = async () => {
     if (!editVac || !editVac.start || !editVac.end) return;
-    const r = await toEdit(editVac.sid, editVac.rowId, editVac.start, editVac.end);
-    if (r.ok) {
-      setEditVac(null);
-      if (r.override) showToast("Vacation changed " + vacationGuardOverrideText(r.override) + " - your override is in the audit log.", "success");
+    if (vacEditBusyRef.current) return;
+    vacEditBusyRef.current = true;
+    setVacEditBusy(true);
+    try {
+      const r = await toEdit(editVac.sid, editVac.rowId, editVac.start, editVac.end);
+      if (r.ok) {
+        setEditVac(null);
+        if (r.override) showToast("Vacation changed " + vacationGuardOverrideText(r.override) + " - your override is in the audit log.", "success");
+      }
+    } finally {
+      vacEditBusyRef.current = false;
+      setVacEditBusy(false);
     }
   };
   const [paintSheet, setPaintSheet] = useState(false);
@@ -9627,11 +9656,13 @@ function CallSchedule() {
       })
     }), React.createElement("button", {
       onClick: saveEditVac,
+      disabled: vacEditBusy,
       style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
         padding: "4px 10px",
-        fontSize: 11
+        fontSize: 11,
+        opacity: vacEditBusy ? 0.6 : 1
       })
-    }, "Save"), React.createElement("button", {
+    }, vacEditBusy ? "Saving" : "Save"), React.createElement("button", {
       onClick: () => {
         setEditVac(null);
         setVacEditGuardRefusal(null);
@@ -9745,10 +9776,13 @@ function CallSchedule() {
   })), React.createElement("button", {
     "data-testid": "vac-add",
     onClick: addVac,
+    disabled: vacAddBusy,
+    "data-busy": vacAddBusy ? "1" : undefined,
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
-      padding: "7px 16px"
+      padding: "7px 16px",
+      opacity: vacAddBusy ? 0.6 : 1
     })
-  }, "Add vacation"), renderVacGuard("vac", vacGuardPreview, vacRefusalShown(vacGuardRefusal, vacSurgeon, vacStart, vacEnd, vacGuardPreview), () => setVacGuardRefusal(null)), vacConflict && vacConflict.items && vacConflict.items.length > 0 && React.createElement("div", {
+  }, vacAddBusy ? "Saving" : "Add vacation"), renderVacGuard("vac", vacGuardPreview, vacRefusalShown(vacGuardRefusal, vacSurgeon, vacStart, vacEnd, vacGuardPreview), () => setVacGuardRefusal(null)), vacConflict && vacConflict.items && vacConflict.items.length > 0 && React.createElement("div", {
     "data-testid": "vac-conflict",
     role: "alert",
     style: _objectSpread(_objectSpread({}, css.errBox), {}, {
@@ -10628,9 +10662,11 @@ function CallSchedule() {
   }, React.createElement("button", {
     "data-testid": "publish-skip",
     onClick: closePublishDialog,
+    disabled: officeNotifBusy,
     style: _objectSpread(_objectSpread({}, css.btn(false)), {}, {
       padding: "7px 14px",
-      fontSize: 12
+      fontSize: 12,
+      opacity: officeNotifBusy ? 0.6 : 1
     })
   }, "Skip the notice"), React.createElement("button", {
     "data-testid": "publish-send",
@@ -15189,7 +15225,7 @@ function CallSchedule() {
         style: bad ? {
           color: "#a0a8b0"
         } : undefined
-      }, s.name, bad ? " - " + (e.unknown ? "rules not loaded" : eastMaskedReasons(e.hard, eastDetailsVisible)[0]) : "");
+      }, s.name, bad ? " - " + (e.unknown ? "rules not loaded" : reasonLabel(eastMaskedReasons(e.hard, eastDetailsVisible)[0], nameOf)) : "");
     }))), toElig && !toElig.ok && React.createElement("div", {
       "data-testid": "trade-to-reason",
       style: _objectSpread(_objectSpread({}, css.errBox), {}, {
@@ -21052,6 +21088,17 @@ function DayEditor(props) {
   const [draft, setDraft] = React.useState(opened);
   const [overrides, setOverrides] = React.useState([]);
   const [pending, setPending] = React.useState(null);
+  const pendingPanelRef = React.useRef(null);
+  React.useEffect(() => {
+    if (!pending || !pendingPanelRef.current) return;
+    try {
+      pendingPanelRef.current.scrollIntoView({
+        block: "nearest"
+      });
+    } catch (e) {
+      console.warn("Override panel: scrollIntoView failed", e);
+    }
+  }, [pending]);
   const [hint, setHint] = React.useState("");
   const [info, setInfo] = React.useState("");
   const appHoldKey = appList.map(e => e.type + ":" + e.profileId).join(",");
@@ -22496,6 +22543,7 @@ function DayEditor(props) {
     "data-testid": "editor-source"
   }, "Source: ", entry.source === "east-derived" && !eastDetailsVisible ? "generated" : entry.source)), roleBlock("primary"), coverBlock(), roleBlock("backup"), appSummaryLine(), appEditorBlock(), pending && React.createElement("div", {
     "data-testid": "override-confirm",
+    ref: pendingPanelRef,
     role: "alertdialog",
     style: {
       border: "1px solid #c05050",
@@ -25119,9 +25167,14 @@ function UsersCard({
   const admins = (profiles || []).filter(p => p.role === "admin").length;
   const commitName = p => {
     const v = names[p.id];
-    if (v === undefined || v === (p.display_name || "")) return;
+    if (v === undefined) return;
+    const t = v.trim();
+    if (t !== v) setNames(n => _objectSpread(_objectSpread({}, n), {}, {
+      [p.id]: t
+    }));
+    if (t === (p.display_name || "")) return;
     onSave(p, {
-      display_name: v.trim() || null
+      display_name: t || null
     });
   };
   const [busy, setBusy] = React.useState({});
@@ -28811,6 +28864,27 @@ function EastFeedCard({
     busy: "true",
     note: ""
   });
+  const [ovMsg, setOvMsg] = React.useState("");
+  const [ovBusy, setOvBusy] = React.useState(false);
+  const saveOv = async () => {
+    if (ovBusy) return;
+    if (!suIsIso(ov.day) || !ov.person_id) {
+      setOvMsg("Pick a day and a surgeon first.");
+      return;
+    }
+    setOvMsg("");
+    setOvBusy(true);
+    try {
+      await onSaveOverride({
+        day: ov.day,
+        person_id: ov.person_id,
+        busy: ov.busy === "true",
+        note: ov.note.trim() || null
+      });
+    } finally {
+      setOvBusy(false);
+    }
+  };
   const state = k => (loadState || {})[k] || "pending";
   const tone = k => state(k) === "ok" ? "#1a8040" : state(k) === "failed" ? "#a83232" : "#8a5a10";
   const refreshStatus = eastRefreshStatus(refreshAudit && refreshAudit.rows || []);
@@ -29088,17 +29162,20 @@ function EastFeedCard({
     })
   })), React.createElement("td", null, React.createElement("button", {
     "data-testid": "east-override-save",
-    onClick: () => {
-      if (!suIsIso(ov.day) || !ov.person_id) return;
-      onSaveOverride({
-        day: ov.day,
-        person_id: ov.person_id,
-        busy: ov.busy === "true",
-        note: ov.note.trim() || null
-      });
-    },
-    style: css.mini(true)
-  }, "Save"))))))), React.createElement("div", {
+    onClick: saveOv,
+    disabled: ovBusy,
+    style: _objectSpread(_objectSpread({}, css.mini(true)), {}, {
+      opacity: ovBusy ? 0.6 : 1
+    })
+  }, ovBusy ? "Saving" : "Save")))))), ovMsg && React.createElement("div", {
+    "data-testid": "east-override-msg",
+    role: "status",
+    style: {
+      fontSize: 11,
+      color: dk ? "#F0A0A0" : "#a83232",
+      marginTop: 4
+    }
+  }, ovMsg)), React.createElement("div", {
     style: {
       display: "flex",
       gap: 12,
