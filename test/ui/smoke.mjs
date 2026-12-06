@@ -488,6 +488,13 @@ const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 const configSrc = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
 const ANON_KEY = (configSrc.match(/const SUPABASE_ANON_KEY = "([^"]+)"/) || [])[1];
 if (!ANON_KEY) { console.error("FAIL: could not read SUPABASE_ANON_KEY from config.js"); process.exit(1); }
+// Revision ak (2026-12-06, SEC's proposal 5, applied 09:45:29Z; sql/migrations/2026-12-06-anon-private-select.sql): anon has no
+// SELECT on these eleven tables any more, so the live project answers an anon read of one 401 (42501) where RLS answered 200 + []
+// before. routeSupabase's passthrough reads as anon (it cannot use the fake session's JWT), so it answers a signed-in page's read of
+// one of them itself, with the pre-ak answer (below, before the passthrough). Kept in step with the migration's list by
+// test/schema.test.js's revision ak step.
+const AK_PRIVATE_TABLES = ["audit_log", "call_offers", "call_periods", "call_schedule_snapshots", "east_vacation_reviews", "notification_preferences", "notifications", "office_contacts", "office_notification_state", "shift_trade_requests", "user_profiles"];
+const AK_PRIVATE_PATHS = new Set(AK_PRIVATE_TABLES.map((t) => "/rest/v1/" + t));
 const APP_VERSION = (fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").match(/var APP_VERSION = "([^"]+)"/) || [])[1];
 if (!fs.existsSync(path.join(ROOT, "index.html"))) { console.error("FAIL: index.html missing - run node build.js first"); process.exit(1); }
 
@@ -2574,6 +2581,12 @@ const routeSupabase = async (route, scope, asProfile) => {
     if (status >= 400) payForcedLines.push({ path: url.pathname, status });
     return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
   }
+  // Revision ak (12/6): a page's SIGNED-IN read of one of the eleven private tables that no step above served gets 200 + [] here
+  // - the answer the anon passthrough gave until ak (RLS), standing in for the account's own rows - and is never forwarded: the
+  // live project now answers an anon read of these 401 (42501). A read the page itself sent as anon (the anon key in its
+  // authorization: signed out, or an expired session's anon fallback) still passes through, so a signed-out read of a private
+  // table shows up as the live 401 - an unexpected console error - instead of being hidden.
+  if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && (req.headers()["authorization"] || "") !== "Bearer " + ANON_KEY) return json(200, []);
   // Anon READ passthrough: the fake JWT would be rejected by the real project,
   // so swap it for the anon key (what dbReadHeaders does for an expired token).
   const headers = { ...req.headers() };

@@ -10020,6 +10020,15 @@ step("revision ak: the migration is the applied statement (sha256 and md5 under 
     eq(akGrantsBack(migText[f]), [], "sql/migrations/" + f + ": grants SELECT on none of the eleven private tables to anon or PUBLIC (revision ak)");
     eq(akNewTablesOpen(migText[f]), [], "sql/migrations/" + f + ": every public table it creates revokes anon's SELECT in the same file, unless an anon policy reads it (revision ak: the default privileges still grant it)");
   });
+  // the smoke harness (test/ui/smoke.mjs): its passthrough reads the live project as anon, which ak refuses on the eleven - so it
+  // answers a signed-in page's read of one of them itself (the pre-ak 200 + []) and passes a read the page sent as anon through
+  const smoke = read(path.join(ROOT, "test", "ui", "smoke.mjs"));
+  const smList = smoke.match(/^const AK_PRIVATE_TABLES = (\[[^\]\n]*\]);$/m);
+  let smTables = null; try { smTables = smList ? JSON.parse(smList[1]) : null; } catch (e) { smTables = null; }
+  eq(smTables, AK_TABLES, "test/ui/smoke.mjs's AK_PRIVATE_TABLES is the eleven");
+  const smServe = 'if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && (req.headers()["authorization"] || "") !== "Bearer " + ANON_KEY) return json(200, []);';
+  const smAt = smoke.indexOf(smServe), smPass = smoke.indexOf("  // Anon READ passthrough: the fake JWT would be rejected by the real project,");
+  ok(smAt > 0 && smoke.indexOf(smServe, smAt + 1) < 0 && smPass > smAt && smoke.slice(smAt + smServe.length, smPass).split("\n").filter((l) => l.trim().length).length === 0, "test/ui/smoke.mjs answers a signed-in read of a private table right before routeSupabase's anon passthrough (once), and lets one sent with the anon key through");
   // the probe: SEC's, LF / ASCII, one DO block that applies the REVOKE inside itself and always ends in its own exception
   const pr = read(path.join(ROOT, "sql", "probes", "anon-private-select-probe.sql"));
   ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision ak (sql/migrations/" + AK_FILE), "the probe is LF / ASCII and names revision ak");
