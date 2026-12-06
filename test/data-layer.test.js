@@ -18382,6 +18382,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   console.log("\n[DS] the day-sync release (S2 / S11 / S18 / S20 / S78 / S97)");
   const acheckDS = async (name, fn) => { try { await fn(); pass++; console.log("ok   " + name); } catch (e) { fail++; console.log("FAIL " + name + "\n     -> " + (e && e.message ? e.message : e)); } };
   {
+    // The section's checks are BUILT by dsSuite(H, src) - the helpers module and the page source it reads - and run below
+    // against the real files (the same names and output as before). The mutant battery at the end (12/6, the shortlist's [DS]
+    // battery - DAV 1121; PR #14's mutants were run by hand then) re-runs every one of them against one anchored mutant of
+    // helpers.js or of the page at a time: at least one must fail with an assertion. Inside dsSuite, check() and acheckDS()
+    // collect; the check bodies keep their indentation.
+    const dsSuite = async (H, src) => {
+    const dsList = [], check = (name, fn) => { dsList.push([name, fn]); }, acheckDS = async (name, fn) => { dsList.push([name, fn]); };
     const refDS = (v) => ({ current: v });
     const D = "2026-12-10", E = "2026-12-11";
     const A = (p, b, src) => ({ primary: p, backup: b || null, primaryLocked: false, backupLocked: false, source: src || "manual", externalCover: null, note: null });
@@ -18420,6 +18427,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(H.mergeRealtimeDay(D, Y, X, Y, false), { localChanged: true, next: Y, lastSync: Y, takeVersion: true });
       assert.deepStrictEqual(H.mergeRealtimeDay(D, Y, X, Y, true), { localChanged: true, next: Y, lastSync: Y, takeVersion: true });
       assert.deepStrictEqual(H.mergeRealtimeDay(D, X, X, Z, false), { localChanged: false, next: Z, lastSync: Z, takeVersion: true });
+      // added 12/6 (the [DS] battery): our OWN row under a newer pending edit (datalayer-001 - the echo of an earlier write): the
+      // version and lastSync follow it, the edit stays - the one case that reads `own` (without it the "ignores own" mutant lived)
+      assert.deepStrictEqual(H.mergeRealtimeDay(D, Y, X, Z, true), { localChanged: true, next: Y, lastSync: Z, takeVersion: true });
     });
     check("DS helpers: suPreviewNoteWrite (S18) - the preview's version of a day follows our own write only from the version it recorded (null = no row then); anything else leaves the preview object as it was", () => {
       const pv = { ranAt: "r1", base: { versions: { [D]: 3, [E]: null } } };
@@ -18440,7 +18450,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const mkDS = (rows, o) => {
       if (dsLiftErr) throw dsLiftErr;
       const opt = o || {};
-      const srv = { rows: JSON.parse(JSON.stringify(rows)), log: [], rls: false };
+      // lose (12/6, the [DS] battery): a queue of "POST" / "PATCH" - that method's next write lands, then its answer is lost (a throw)
+      const srv = { rows: JSON.parse(JSON.stringify(rows)), log: [], rls: false, lose: [] };
       Object.keys(srv.rows).forEach(d => { if (!srv.rows[d].at) srv.rows[d].at = T1; }); // every row carries its updated_at, as the table's do
       const st = { toasts: [], statuses: [], dayFail: [], timers: [], loads: 0, srv };
       const base = {}, vers = {}, stamps = {};
@@ -18454,8 +18465,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const params = ["intentionalScheduleWipeRef", "daySyncBusyRef", "daySyncChainRef", "lastSyncRef", "dayVersionsRef", "scheduleRef", "scheduleWipeCheck", "sameAssignment", "assignmentToDayRow", "emptyDayAssignment", "dayCoverWriteSteps", "postDayRow", "patchDayRow", "fetchDayRow", "setSaveError", "setSaveStatus", "showToast", "loadScheduleDays", "setSchedule", "userProfile", "authUser", "setTimeout", "clearTimeout", "console", "auth", "undoNoteWrite", "scheduleHistoryRef", "setHistory", "daySyncStreakRef", "daySyncRetryRef", "setDaySyncFail", "loadFailedRef", "isPublicMode", "syncRetryDelay", "daySyncFailKindRef", "daySyncRef", "fmtMD", "lastDaysCountRef", "daysTripwireWarnedRef", "daysReadTripped"];
       const fns = new Function(...params, dsBody + "\nreturn { mergeLoadedDays, syncScheduleDays };")(
         refs.intentionalScheduleWipeRef, refs.daySyncBusyRef, refs.daySyncChainRef, refs.lastSyncRef, refs.dayVersionsRef, refs.scheduleRef, H.scheduleWipeCheck, sameDS, H.assignmentToDayRow, H.emptyDayAssignment, H.dayCoverWriteSteps,
-        async (row) => { srv.log.push(["POST", row.day]); if (srv.rows[row.day]) return { duplicate: true }; srv.rows[row.day] = { a: H.dayRowToAssignment(row), v: 1, at: T2 }; return { version: 1 }; },
-        async (row, ver) => { srv.log.push(["PATCH", row.day, ver]); const c = srv.rows[row.day]; if (srv.rls || !c || c.v !== ver) return { conflict: true }; srv.rows[row.day] = { a: H.dayRowToAssignment(row), v: ver + 1, at: T2 }; return { version: ver + 1 }; },
+        async (row) => { srv.log.push(["POST", row.day]); if (srv.rows[row.day]) return { duplicate: true }; srv.rows[row.day] = { a: H.dayRowToAssignment(row), v: 1, at: T2 }; if (srv.lose[0] === "POST") { srv.lose.shift(); throw new Error("the answer was lost"); } return { version: 1 }; },
+        async (row, ver) => { srv.log.push(["PATCH", row.day, ver]); const c = srv.rows[row.day]; if (srv.rls || !c || c.v !== ver) return { conflict: true }; srv.rows[row.day] = { a: H.dayRowToAssignment(row), v: ver + 1, at: T2 }; if (srv.lose[0] === "PATCH") { srv.lose.shift(); throw new Error("the answer was lost"); } return { version: ver + 1 }; },
         async (day) => { srv.log.push(["GET", day]); return rowOf(day); },
         () => {}, (s) => st.statuses.push(s), (m) => st.toasts.push(m),
         async () => { st.loads++; const seq = refs.daySyncRef.current.seq; const f = srv.load(); f.readSeq = seq; return f; },
@@ -18483,6 +18494,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(t.srv.rows[D].a.primary, "s4", "the claim stands on the table");
       assert.deepStrictEqual([t.refs.scheduleRef.current[D].primary, t.refs.dayVersionsRef.current[D]], ["s4", 4], "the newer row wins in the map");
       assert.ok(t.st.toasts.some(m => m.startsWith("Changed by someone else - reloaded; your change to 12/10 was not saved - the newer change stands")), JSON.stringify(t.st.toasts));
+      assert.strictEqual(t.ds.sent[D], undefined, "the reload settles the ledger: the send against 3 can no longer land"); // added 12/6 (the [DS] battery)
       const again = await t.sync();
       assert.ok(again.ok && t.srv.log.filter(x => x[0] === "PATCH").length === 1, "nothing is re-sent over it");
     });
@@ -18590,6 +18602,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual([t.st.dayFail[t.st.dayFail.length - 1], t.st.loads, retries(t.st)], ["Not saved - no permission", 0, 0]);
       assert.deepStrictEqual(t.st.toasts, ["Couldn't save the schedule - your account doesn't have permission."]);
       assert.deepStrictEqual(t.srv.log, [["PATCH", D, 3], ["GET", D]], "one write, one re-read - nothing else");
+      assert.strictEqual(t.ds.sent[D], undefined, "the refusal (a 4xx) leaves no ledger entry - it did not land"); // added 12/6 (the [DS] battery)
       await t.sync();
       assert.strictEqual(t.st.toasts.length, 1, "the streak toasts once");
       const n = mkDS({ [D]: { a: A("s1"), v: 3 } }, { noSession: true });
@@ -18611,6 +18624,44 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(t.srv.log.filter(x => x[0] === "PATCH" && x[1] === D), [["PATCH", D, 3]], "D is written once (the Accept's miss) - never again over the claim");
       assert.ok(r2.ok && t.srv.rows[E].a.primary === "s5", "E (no conflict) is on file: " + JSON.stringify([r2, t.srv.rows[E]]));
     });
+    // added 12/6 (the [DS] battery): the two scenarios below bind four mutants the ten above let live - the poll's bump, the
+    // POST's note, the duplicate re-read's note (and with the two asserts added to S2 and S20, the reload's settle and the drop)
+    await acheckDS("DS S97 (a poll): a run enqueued BEFORE a poll adopted someone else's row re-bases on the merged map (the poll's bump) - it never writes its older copy over that row, which would land silently: the version had moved with the poll", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      const older = Object.assign({}, t.refs.scheduleRef.current, { [D]: A("s5", null, "generated") }); // the queued run's copy (its edit since undone)
+      const p = t.fns.syncScheduleDays(older);   // enqueued - it starts after this tick
+      t.srv.foreign(D, A("s4", null, "trade"));  // a trade lands ...
+      t.poll();                                  // ... and the poll adopts it (no local edit on the day): v4
+      const r = await p;
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.strictEqual(t.srv.rows[D].a.primary, "s4", "the trade stands");
+      assert.deepStrictEqual(t.srv.log.filter(x => x[0] === "PATCH" || x[0] === "POST"), [], "nothing written over it");
+    });
+    await acheckDS("DS lost answers: a write that landed but whose answer was lost (a network error after the row changed) stays in the ledger - the next read takes the row as ours, so a later edit goes out against it: no second POST, no 'Changed by someone else', nothing dropped (a POST; a duplicate's re-read PATCH)", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      t.srv.lose.push("POST");
+      t.edit(E, A("s2"));
+      const r1 = await t.sync();                 // the POST lands (v1); its answer is lost
+      assert.ok(!r1.ok && t.srv.rows[E] && t.srv.rows[E].v === 1, JSON.stringify([r1, t.srv.rows[E]]));
+      t.edit(E, A("s3"));                        // a later edit of the day
+      t.poll();                                  // the read finds our own POSTed row
+      assert.deepStrictEqual([t.refs.dayVersionsRef.current[E], (t.refs.lastSyncRef.current[E] || {}).primary], [1, "s2"], "the row is ours: the version and the base follow it");
+      const r2 = await t.sync();
+      assert.ok(r2.ok && t.srv.rows[E].a.primary === "s3" && t.srv.rows[E].v === 2, JSON.stringify([r2, t.srv.rows[E]]));
+      assert.strictEqual(t.srv.log.filter(x => x[0] === "POST").length, 1, "never POSTed again");
+      // a duplicate: the day's row already existed (someone else's, v1 - never read here); the re-read PATCH lands (v2), its answer is lost
+      const u = mkDS({ [D]: { a: A("s1"), v: 3 } });
+      u.srv.rows[E] = { a: A("s6"), v: 1, at: T2 };
+      u.srv.lose.push("PATCH");
+      u.edit(E, A("s2"));
+      const q1 = await u.sync();                 // POST -> duplicate -> GET v1 -> PATCH against 1 (lands v2, the answer lost)
+      assert.ok(!q1.ok && u.srv.rows[E].v === 2 && u.srv.rows[E].a.primary === "s2", JSON.stringify([q1, u.srv.rows[E]]));
+      u.edit(E, A("s3"));
+      u.poll();
+      const q2 = await u.sync();
+      assert.ok(q2.ok && u.srv.rows[E].a.primary === "s3" && u.srv.rows[E].v === 3, JSON.stringify([q2, u.srv.rows[E]]));
+      assert.ok(!u.st.toasts.some(m => /Changed by someone else/.test(m)), JSON.stringify(u.st.toasts));
+    });
     await acheckDS("DS S18: a Generate preview recorded the version BEFORE our own save of the day landed - the save advances the preview's version (daySyncRef.onLanded + suPreviewNoteWrite), so Accept's pinned write lands instead of missing on our own write; a foreign write still misses", async () => {
       const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
       let preview = { ranAt: "r1", base: { versions: { [D]: 3 } } };   // the run read D at 3, while our edit was still saving
@@ -18628,7 +18679,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const r2 = await u.fns.syncScheduleDays(u.refs.scheduleRef.current, { pins: H.suPreviewPins(pv2.base, D, D) });
       assert.ok(r2.conflict && u.srv.rows[D].a.primary === "s4", "a foreign write still misses the pin: " + JSON.stringify(r2));
     });
-    check("DS pins: the ledger is reset with every sessionEpochRef move (both of the sign-out's, the account switch); the keepalive flush notes each body; loadScheduleDays notes the landed-write count it left at and returns the stamps; the conflict toast keeps its pinned head", () => {
+    check("DS pins: the ledger is reset with every sessionEpochRef move (both of the sign-out's, the account switch); the keepalive flush notes each body; loadScheduleDays notes the landed-write count it left at and returns the stamps; the conflict toast keeps its pinned head; the realtime merge takes the ledger's own verdict and moves the version only on takeVersion; our own landed writes move the open preview, and Accept pins from it (pvNow)", () => {
       assert.strictEqual(src.split("daySyncRef.current.reset();").length - 1, 3, "three resets");
       assert.strictEqual(src.split("sessionEpochRef.current++;").length - 1, 3, "three epoch moves");
       src.split("sessionEpochRef.current++;").slice(1).forEach((part, i) => assert.ok(/^\s*\n\s*daySyncRef\.current\.reset\(\);/.test(part), "a reset right after epoch move " + (i + 1)));
@@ -18636,7 +18687,86 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes("const readSeq = daySyncRef.current.seq;") && src.includes("return { sched, vers, count, stamps, readSeq };"), "loadScheduleDays");
       assert.ok(src.includes("const refusedNotMoved = async (day, sentVer) => { try { const cur = await fetchDayRow(day); return !!cur && cur.version === sentVer; } catch (e) { return false; } };"), "S20's re-read");
       assert.ok(src.includes('showToast("Changed by someone else - reloaded" + (dropped.length ? `; your change to ${named} was not saved - the newer change stands` : "")'), "the named toast");
+      // added 12/6 (the [DS] battery): the pieces outside the lifted write loop - the realtime merge, the preview hook, Accept's
+      // pins - pinned here too, so a mutant of each is caught inside this section (the realtime pins also stand at line ~2805)
+      assert.ok(src.includes("const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a));") && src.includes("if (m.takeVersion) { dayVersionsRef.current[day] = nw.version; ds.stamp(day, nw.updated_at); ds.settle(day, nw.version); }"), "the realtime merge: the ledger's own verdict, the version moved only on takeVersion");
+      assert.ok(src.includes("if (typeof held === \"number\" && typeof nw.version === \"number\" && nw.version < held) return;"), "the realtime merge: a frame below the version held is ignored");
+      assert.ok(src.includes("const p = previewGenRef.current, q = suPreviewNoteWrite(p, day, from, to);\n    if (q !== p) { previewGenRef.current = q; setPreviewGen(cur => suPreviewNoteWrite(cur, day, from, to)); }"), "S18: onLanded moves the open preview");
+      assert.ok(src.includes("const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;") && src.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });"), "S18: Accept pins from the preview as it stands now");
     });
+    return dsList;
+    };
+    for (const [name, fn] of await dsSuite(H, src)) await acheckDS(name, fn);
+
+    // ---- The [DS] mutant battery (12/6) ----
+    // Each mutant: [label, "helpers" | "src", anchor, replacement]. The anchor is found exactly once in helpers.js or in the page
+    // source; the mutated helpers are compiled fresh as a module (the real helpers.js text compiled the same way is the
+    // control: it must pass every check); then every DS check above runs against the mutant, and at least one must fail with
+    // an assertion (a crash alone would prove nothing). PR #14's sixteen (12/6, run by hand) are here, each by its name in that
+    // PR, with DAV 0505's reset and more found while baking them in. DS_VERBOSE=1 prints which checks each one turned red.
+    const DS_HELPERS_FILE = path.join(ROOT, "helpers.js"), DS_HTXT = fs.readFileSync(DS_HELPERS_FILE, "utf8");
+    const dsLoadHelpers = (text) => { const Mod = require("module"); const m = new Mod(DS_HELPERS_FILE, module); m.filename = DS_HELPERS_FILE; m.paths = Mod._nodeModulePaths(ROOT); m._compile(text, DS_HELPERS_FILE); return m.exports; };
+    const dsRunAll = async (Hx, srcx) => { const failed = []; for (const [n, f] of await dsSuite(Hx, srcx)) { try { await f(); } catch (e) { failed.push([n, e]); } } return failed; };
+    await acheckDS("DS battery control: helpers.js compiled fresh (the battery's loader) and the page as it is pass every DS check", async () => {
+      const failed = await dsRunAll(dsLoadHelpers(DS_HTXT), src);
+      assert.deepStrictEqual(failed.map(([n, e]) => n.slice(0, 60) + ": " + String(e && e.message).slice(0, 120)), []);
+    });
+    const DS_MUTANTS = [
+      // helpers.js - the ledger (makeDaySync)
+      ["own off by one (a row at the version its write was SENT against reads as ours)", "helpers", "return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);", "return (s.sent[day] || []).some(e => e.ver === version && e.key === key);"],
+      ["settle drops a send that may still land (the entry sent against the version read)", "helpers", "const list = s.sent[day].filter(e => e.ver + 1 > version);", "const list = s.sent[day].filter(e => e.ver > version);"],
+      ["a repeated send is not counted (the flush, then the autosave: one refusal clears both)", "helpers", "if (e) { e.n += 1; return; }", "if (e) { return; }"],
+      ["no landedSince (the ledger never says a write landed after a read left)", "helpers", "s.landedSince = (day, seq) => typeof seq === \"number\" && (s.landedAt[day] || 0) > seq;", "s.landedSince = (day, seq) => false;"],
+      ["reset clears the landed marks and stamps (DAV 0505)", "helpers", "s.reset = () => { s.sent = {}; s.epoch += 1; };", "s.reset = () => { s.sent = {}; s.epoch += 1; s.landedAt = {}; s.stamps = {}; };"],
+      ["reset keeps the previous account's ledger (DAV 0330 point 3)", "helpers", "s.reset = () => { s.sent = {}; s.epoch += 1; };", "s.reset = () => { s.epoch += 1; };"],
+      ["reset does not move the epoch (a queued run writes its old map)", "helpers", "s.reset = () => { s.sent = {}; s.epoch += 1; };", "s.reset = () => { s.sent = {}; };"],
+      ["no stamp exception in newerStamp (any dated row reads as re-created)", "helpers", "return isFinite(t) && (!isFinite(h) || t > h); };", "return isFinite(t); };"],
+      ["no landed call to the listener (onLanded never told)", "helpers", "if (typeof s.onLanded === \"function\") { try { s.onLanded(day, from, to); } catch (e) { /* a listener never stops the write loop */ } }", ""],
+      // helpers.js - the realtime merge and the preview
+      ["realtime always taking the version (someone else's row over a pending edit)", "helpers", "return { localChanged: true, next: localDay, lastSync: lastSyncDay, takeVersion: false };", "return { localChanged: true, next: localDay, lastSync: incoming, takeVersion: true };"],
+      ["the realtime merge ignores own (our echo under a newer edit leaves the version behind)", "helpers", "if (!localChanged || own || sameDayAssignment(day, localDay, incoming))", "if (!localChanged || sameDayAssignment(day, localDay, incoming))"],
+      ["the preview follows anybody's write (no from check)", "helpers", "  if (cur !== f) return preview;\n", "\n"],
+      // the page - the poll (mergeLoadedDays)
+      ["take every version (the poll adopts someone else's row under a pending edit)", "src", "if (typeof got === \"number\" && got !== held && (ds.own(day, got, fresh.sched[day]) || sameAssignment(day, fresh.sched[day], local[day]))) {", "if (typeof got === \"number\" && got !== held) {"],
+      ["no landedSince in the poll (S11)", "src", "if (readSeq !== null && ds.landedSince(day, readSeq)) continue; // S11: our write of this day landed after this read left", "// (mutant: no S11 skip)"],
+      ["no version floor (a read lowers a held version)", "src", "if (typeof held === \"number\" && typeof got === \"number\" && got < held && (localChanged || !ds.newerStamp(day, stamps[day]))) continue;", "// (mutant: no version floor)"],
+      ["no stamp exception in the floor (a re-created row is never adopted)", "src", "(localChanged || !ds.newerStamp(day, stamps[day]))", "(true)"],
+      // the page - the write loop (syncScheduleDays / syncScheduleDaysNow)
+      ["no re-base (S97: a queued run writes its older copy)", "src", "if (enqEpoch !== daySyncRef.current.epoch) nextSchedule = scheduleRef.current || nextSchedule; ", ""],
+      ["no no-session refusal (S20: sent with no session stored)", "src", "if (!auth.getSession()) {", "if (false) {"],
+      ["no S20 re-read (a refusal reads as a conflict)", "src", "if (r.conflict && typeof sentAgainst === \"number\" && await refusedNotMoved(day, sentAgainst)) r = { error: RLS_REFUSED, status: 403 }; // S20", "// (mutant: no S20 re-read)"],
+      ["no landed call (our landed write is not counted, stamped or told)", "src", "ds.landed(day, sentAgainst, r.version, ts); // the day-sync release", "// (mutant: no landed call)"],
+      ["no own-miss check (S78: our own landed send reads as someone else's)", "src", "if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) {", "if (false) {"],
+      ["ownOwed dropped (an edit made since our own landed send is counted as written)", "src", "if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++;", ""],
+      ["the toast unnamed (the dropped day not named)", "src", "(dropped.length ? `; your change to ${named} was not saved - the newer change stands` : \"\")", "\"\""],
+      ["the conflict reload never bumps (S97)", "src", "        ds.bump();\n        if (ownMissed === missedDays.length) {", "        if (ownMissed === missedDays.length) {"],
+      // found while baking them in (12/6): these six lived against the ten scenarios - the two scenarios added, two asserts and
+      // a pin now catch them
+      ["the poll never bumps (S97 through a poll: an older run lands over the adopted row)", "src", "if (adoptedRow) ds.bump();", ""],
+      ["the POST unnoted (a POST whose answer was lost is not ours on the next read)", "src", "          ds.note(day, 0, steps[0].state);\n", "\n"],
+      ["the duplicate's re-read unnoted (its lost-answer PATCH reads as someone else's)", "src", "              ds.note(day, cur.version, steps[0].state);\n", "\n"],
+      ["the 4xx drop missing (a refused send stays in the ledger)", "src", "if (r.status >= 400 && r.status < 500) ds.drop(day, sentAgainst, steps[0].state); // a refusal: it did not land (a 5xx / network error may have)", ""],
+      ["the conflict reload settles nothing", "src", "Object.keys(fresh.vers).forEach(d => { ds.stamp(d, (fresh.stamps || {})[d]); ds.settle(d, fresh.vers[d]); });", ""],
+      ["the realtime frame below the version held is taken", "src", "if (typeof held === \"number\" && typeof nw.version === \"number\" && nw.version < held) return;", ""],
+      // the page - outside the lifted loop (caught by the section's pins)
+      ["a reset site missing (the account switch)", "src", "daySyncRef.current.reset(); // the day-sync release (DAV 0330 point 3): no ledger entry of the previous account carries over", "// (mutant: no reset) the day-sync release (DAV 0330 point 3): no ledger entry of the previous account carries over"],
+      ["the flush unnoted (the keepalive flush's first step)", "src", "daySyncRef.current.note(day, typeof ver === \"number\" ? ver : 0, steps[0].state);", "/* (mutant: unnoted) */"],
+      ["loadScheduleDays notes no read seq", "src", "const readSeq = daySyncRef.current.seq;", "const readSeq = null;"],
+      ["realtime ignores the ledger (the page passes own = false)", "src", "const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a));", "const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, false);"],
+      ["no pvNow (Accept pins from the run, not the preview as it stands)", "src", "pins: suPreviewPins(pvNow.base, pv.start, pv.end)", "pins: suPreviewPins(pv.base, pv.start, pv.end)"],
+      ["the preview hook gone (S18: our landed writes leave the open preview behind)", "src", "if (q !== p) { previewGenRef.current = q; setPreviewGen(cur => suPreviewNoteWrite(cur, day, from, to)); }", ""],
+    ];
+    for (const [label, where, from, to] of DS_MUTANTS) {
+      await acheckDS("DS MUTANT " + label + " - caught", async () => {
+        const text = where === "helpers" ? DS_HTXT : src;
+        assert.strictEqual(text.split(from).length - 1, 1, "its anchor is in " + where + " exactly once");
+        const mutated = text.split(from).join(to);
+        const failed = await dsRunAll(where === "helpers" ? dsLoadHelpers(mutated) : H, where === "src" ? mutated : src);
+        const asserted = failed.filter(([, e]) => e instanceof assert.AssertionError);
+        assert.ok(asserted.length > 0, "the mutant passes every DS check - they do not bind" + (failed.length ? " (it only crashed: " + failed.map(([n, e]) => n.slice(0, 40) + ": " + String(e && e.message).slice(0, 80)).join("; ") + ")" : ""));
+        if (process.env.DS_VERBOSE) console.log("     (" + asserted.length + " check(s) red: " + asserted.map(([n]) => n.slice(0, 34)).join(" | ") + ")");
+      });
+    }
   }
 
   // ---- The framing guard (12/6 - the clickjacking guard, Faraz's go at 10:53 CT; the port of Davenport's PR #129, FG1-FG3) ----

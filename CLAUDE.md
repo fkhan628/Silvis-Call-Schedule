@@ -205,7 +205,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   A queued run re-bases on the current map when a read changed it after the run was enqueued (the ledger's epoch); an open
   Generate preview's pins follow our own landed writes (`suPreviewNoteWrite`). The own-write ledger resets at every session
   boundary; the landed marks and the stamps stay (they describe the rows, not the account - DAV 0505).
-  test/data-layer.test.js [DS] runs all of it against a fake table that really compares-and-swaps.
+  test/data-layer.test.js [DS] runs all of it against a fake table that really compares-and-swaps, and its mutant battery
+  (12/6) re-runs every [DS] check against 36 anchored mutants of helpers.js and the page: each must turn one red with an
+  assertion. A change to the day leg moves a mutant's anchor on purpose, never drops it.
 - **What the app prints from jsonb is TEXT (Prompt 38, Faraz 11/27):** `audit_log.detail` and `notifications.data` are jsonb
   and no check constrains them - the morning run's 11/23 `period.close` row held an object `summary`, which the Activity log
   rendered as a React child (#31) and Settings crashed for the scheduler. Every printed jsonb field goes through
