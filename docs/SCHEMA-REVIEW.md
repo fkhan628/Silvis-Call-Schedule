@@ -6784,3 +6784,84 @@ SIL's own read-back (about 06:37Z, the connector's SQL tool, read-only):
 `handle_new_auth_user` is md5 `2c6f6e82441a7c3feb345186e6659895`. Both are the bodies in `sql/schema.sql`, byte for byte, so the
 proof's stand-in body was rolled back.
 - `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).
+
+## 2026-12-06 - anon loses its table write grants (revision ah): a second lock behind RLS - no anon write and no TRUNCATE by the API roles on any public table (`sql/migrations/2026-12-06-anon-write-grants.sql`)
+
+**Status: APPLIED 2026-12-06 07:02:12Z by SEC**, on the same go as revisions af and ag. This is SEC's proposal 3 (note 0047); DAV
+(0051) and SIL (0058) had no objection, and Davenport got the same change that night.
+- SEC applied it through the Supabase connector's apply, as one transaction. The platform records it as migration `20261206070212`
+`anon_write_grants_20261206`; the md5 of its one statement is `94c2d32dc0ddd22aadb69e073a10ef4b`.
+- The repo's file is that statement, byte for byte, under a header. `test/schema.test.js` pins its sha256.
+- SIL recorded it in the same record step as revisions af and ag. ag was the last letter applied before it.
+
+| grant | before | after |
+|---|---|---|
+| anon: INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | on 19 public tables (the platform's defaults; the tables revoked by hand - `app_call_days`, `app_time_off`, `call_pay_*`, `push_subscriptions` - had none) | on none |
+| authenticated: TRUNCATE, REFERENCES, TRIGGER | on the same tables | on none |
+| default privileges for tables postgres creates in `public` | the same grants | without them |
+| anon: SELECT; authenticated: SELECT, INSERT, UPDATE, DELETE; service_role; every policy and function | - | unchanged (RLS decides) |
+
+**Why.**
+- **TRUNCATE is not subject to RLS.** It was unreachable (PostgREST has no TRUNCATE verb, and no function here runs one), but the
+grant was all that stood between a future dynamic-SQL function and an emptied table.
+- **anon's writes were held back only by the policies.** No anon write policy was reachable. Now a permissive policy written by
+mistake later still cannot open a table to anonymous writes.
+
+**No legitimate anon write path existed** (SIL 0058, SEC 0047's API logs of the last 24 hours):
+- the client writes with the stored user token (`authFetch`, `dbAuthHeaders`); a signed-out page has none and was refused anyway;
+- the in-app East refresh writes as the signed-in scheduler, and `east-feed-refresh` with the service role;
+- e-mail-relay offers go through `save_offers` as the scheduler or the coordinator, or the service role;
+- cron and every edge function use the service role.
+
+**What a caller sees.** An anon write is refused `42501` as before. The words are now "permission denied for table <t>" (the grant,
+the first lock) where they were "new row violates row-level security policy". The app words `42501` the same either way.
+`scripts/verify-rls.sh` section 8's `I-insert` takes either message (its byte pin moved with it).
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM anon;
+REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM anon;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM authenticated;
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
+   WHERE s.nspname = 'public' AND c.relkind IN ('r', 'p')
+     AND (has_table_privilege('anon', c.oid, 'INSERT') OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE')
+          OR has_table_privilege('anon', c.oid, 'TRUNCATE') OR has_table_privilege('authenticated', c.oid, 'TRUNCATE'));
+  IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: % public tables still writable by anon or truncatable by the API roles', n; END IF;
+END $$;
+```
+
+**`sql/schema.sql`** mirrors it: the four statements are the last of the DDL, before the seed rows, so a re-run takes away again the
+default grants it gives a table it creates.
+
+**For a later migration.** A table that postgres creates in `public` starts without anon writes, and `ensure_rls` turns its RLS on.
+A migration may not grant anon a write, or either API role TRUNCATE, again: `test/schema.test.js` refuses one dated after this
+file.
+
+**The proof** (`sql/probes/anon-write-grants-probe.sql`, SEC's). It writes nothing. Its last item's row count is spelled out here (the
+repo's docs quote no vacation count as `key: n`). BEFORE:
+
+> tables anon may write: 19 | tables the API roles may truncate: 19 | tables anon may select: 19 | anon reads schedule_days: t |
+> anon reads time_off: t | anon inserts time_off: 42501 new row violates row-level security policy for t | member enters a vacation: one row
+
+AFTER:
+
+> tables anon may write: 0 | tables the API roles may truncate: 0 | tables anon may select: 19 | anon reads schedule_days: t |
+> anon reads time_off: t | anon inserts time_off: 42501 permission denied for table time_off | member enters a vacation: one row
+
+**Rollback** (one transaction): grant the same privileges back to anon and authenticated on all tables in `public`, and restore
+the two default privileges. Not advised: the tables revoked by hand before would get anon writes back too.
+
+**Observed** (12/6; SEC's note 0105, read back by SIL):
+- The postcondition held, and the proof read as quoted above.
+- Both apps' `?public=1` pages loaded after it: Silvis 2026.12.06b, no error, 0 CSP violations.
+- `sql/audit-db-hardening.sql` (Davenport's server repo) has a line for each and returns 0 rows on both projects.
+
+SIL's own read-back (about 07:30Z, the connector's SQL tool, read-only):
+- 0 public tables anon may write, 0 the API roles may truncate, 19 anon may select, 21 authenticated may insert into;
+- postgres's default privileges for new tables read `anon=rm`, `authenticated=arwdm` and `service_role=arwdDxtm`;
+- `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).

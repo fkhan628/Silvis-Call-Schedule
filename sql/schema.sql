@@ -235,6 +235,12 @@
 -- triggers fire as before: EXECUTE is checked when a trigger is created, not when it fires. The REVOKE lines below follow each
 -- trigger. A DROP + CREATE of one of them brings the default grants back, so it must revoke again (test/schema.test.js). No body,
 -- trigger, policy or row changes. af was the last applied before it.
+-- Revision 2026-12-06 ah (anon loses its table write grants, sql/migrations/2026-12-06-anon-write-grants.sql, applied
+-- 2026-12-06 07:02:12Z by SEC through the Supabase connector): a second lock behind RLS. anon loses INSERT, UPDATE, DELETE,
+-- TRUNCATE, REFERENCES and TRIGGER on every public table; authenticated loses TRUNCATE, REFERENCES and TRIGGER; ALTER DEFAULT
+-- PRIVILEGES does the same for every table postgres creates here later. anon's SELECT, authenticated's reads and writes (RLS
+-- decides both), service_role, every policy and every function are unchanged. The four statements are the last of the DDL,
+-- before the seed rows. ag was the last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -3233,6 +3239,16 @@ begin
     revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
   end if;
 end $$;
+
+-- ---------- Revision ah (2026-12-06, sql/migrations/2026-12-06-anon-write-grants.sql): a second lock behind RLS
+-- Last of the DDL, after every table and grant above: anon may write no public table and neither API role may TRUNCATE one (TRUNCATE
+-- is not subject to RLS); the same for every table postgres creates here later. anon keeps SELECT, authenticated keeps SELECT /
+-- INSERT / UPDATE / DELETE - RLS decides both. (A re-run puts the platform's default grants back on a table it creates, then this
+-- block takes them away again.)
+revoke insert, update, delete, truncate, references, trigger on all tables in schema public from anon;
+revoke truncate, references, trigger on all tables in schema public from authenticated;
+alter default privileges for role postgres in schema public revoke insert, update, delete, truncate, references, trigger on tables from anon;
+alter default privileges for role postgres in schema public revoke truncate, references, trigger on tables from authenticated;
 
 -- ============================================================================
 -- Seed rows

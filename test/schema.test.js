@@ -123,7 +123,7 @@ function read(p) {
 }
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's.
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -6539,7 +6539,10 @@ step("revision y: schema.sql's header revision y line (after x, before the same-
 // and section 18's revision ac note read applied 2026-11-18 03:04:10Z; every other byte as at revision ac's prepared bytes (ee14f1d0..., the
 // file apply-app-shifts.sh pinned and ran with the flag); and (the record step's review, 11/18) 25f's comments say it sends ONE empty
 // save_app_vacations (AV001), not two saves
-eq(ySha(fs.readFileSync(VERIFY, "utf8")), "3aa0f1bdb00018307031d6846f3dc095f97f3b61a5f9b552187009ee241cb0c9", "scripts/verify-rls.sh must stay at revision ac's record-step bytes (section 25 strict - SILVIS_APP_SHIFTS_APPLIED dropped) until its next deliberate change;");
+// pin moved deliberately 12/6 (revision ah's record step, SEC's proposal 3: anon holds no INSERT grant on public tables): section 8's
+// I-insert accepts "permission denied for table call_offers" (the grant refuses first now) beside the RLS words - 42501 either way - with
+// a two-line comment above it; every other byte as at revision ac's record-step bytes (3aa0f1bd...)
+eq(ySha(fs.readFileSync(VERIFY, "utf8")), "bdfec79e0feb060d82c5c4c8a0943ef049f88bda1023369cc3faa797c2782ee8", "scripts/verify-rls.sh must stay at revision ah's record-step bytes (section 8's I-insert widened; before it revision ac's - section 25 strict - SILVIS_APP_SHIFTS_APPLIED dropped) until its next deliberate change;");
 ok(vr.indexOf('echo "== 21. ') > 0 && vr.indexOf("trade-offer-probe.sql") > vr.indexOf('echo "== 21. '), "verify-rls.sh runs revision y's probe in section 21 only (its record step added it)");
 ok(!fs.existsSync(path.join(ROOT, "scripts", "apply-trade-offer.sh")) && !/bash scripts\/apply-/.test(yMig + yProbe + yPre), "the apply script lives outside the repo (Faraz 10/1): no scripts/apply-trade-offer.sh, and no y file points at one");
 console.log("- revision y (2026-10-18): the trade offer migration, its mirror, the bodies undone to m / p / n, the loop, the stamps, the probe (32 cases), the pre-check, the docs (APPLIED 2026-10-20 00:41:25Z), the trailer and verify-rls.sh section 21");
@@ -9735,6 +9738,57 @@ step("revision ag: the migration is the applied statement (sha256 and md5 of the
   ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ag's section quotes the migration's body verbatim");
   ok(flat.includes("`grant execute on function public.handle_new_auth_user(), public.time_off_vacation_guard(), public.rls_auto_enable() to public, anon, authenticated;`"), "revision ag's section gives the rollback");
   ok(flat.includes("anon calls the guard directly: 0A000") && flat.includes("anon calls the guard directly: 42501") && (flat.match(/member inserts a vacation: VG999 GUARD FIRED/g) || []).length === 2, "revision ag's section quotes the proof before (0A000) and after (42501), the guard firing both times");
+}
+
+// ---- Revision ah (12/6, the security pass): anon loses its table write grants; no TRUNCATE by the API roles ----
+// SEC applied it on 12/6 at 07:02:12Z through the Supabase connector's apply. The platform records it as migration 20261206070212
+// anon_write_grants_20261206, and the md5 of its one statement is 94c2d32dc0ddd22aadb69e073a10ef4b.
+const AH_FILE = "2026-12-06-anon-write-grants.sql";
+const AH_APPLIED_AT = "2026-12-06 07:02:12Z";
+const AH_APPLIED_SHA256 = "2e9987fee65544027ffc94a1106ccc9d1cb3277eb4951d67e0a314b4896473d1";
+const AH_APPLIED_MD5 = "94c2d32dc0ddd22aadb69e073a10ef4b";
+const AH_STATEMENTS = ["revoke insert, update, delete, truncate, references, trigger on all tables in schema public from anon;",
+  "revoke truncate, references, trigger on all tables in schema public from authenticated;",
+  "alter default privileges for role postgres in schema public revoke insert, update, delete, truncate, references, trigger on tables from anon;",
+  "alter default privileges for role postgres in schema public revoke truncate, references, trigger on tables from authenticated;"];
+step("revision ah: the migration is the applied statement (sha256 and md5 under the header; APPLIED " + AH_APPLIED_AT + "), the four statements and the postcondition; schema.sql carries its Revision line and the four statements last in the DDL, before the seed rows; a later migration may not grant anon a write or an API role TRUNCATE; the probe always rolls back; verify-rls.sh's I-insert takes either refusal; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const ahMig = read(path.join(ROOT, "sql", "migrations", AH_FILE));
+  ok(!/\r/.test(ahMig) && /^[\x0a\x20-\x7e]*$/.test(ahMig), AH_FILE + " is LF and ASCII");
+  const bodyAt = ahMig.indexOf("REVOKE INSERT, UPDATE, DELETE, TRUNCATE"), body = bodyAt < 0 ? "" : ahMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && ahMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AH_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AH_APPLIED_SHA256, AH_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AH_APPLIED_MD5, AH_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206070212");
+  const hdr = ahMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && hdr.includes("APPLIED " + AH_APPLIED_AT + " by SEC") && hdr.includes("20261206070212 anon_write_grants_20261206") && hdr.includes(AH_APPLIED_MD5) && /^-- Rolling back \(one transaction\):/m.test(hdr), AH_FILE + ": a comment header that says when, by whom and as which platform migration, with the rollback");
+  eq(body.split("\n").filter((l) => /^(REVOKE|ALTER DEFAULT)/.test(l)).map((l) => l.toLowerCase()), AH_STATEMENTS, AH_FILE + ": exactly the four statements, in order");
+  ok(/IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && !/\bgrant\b/i.test(body.replace(/'[^']*'/g, "''")), AH_FILE + ": the postcondition raises unless 0 tables are writable by anon or truncatable; no GRANT");
+  // schema.sql: the Revision line, and the four statements once, after the last table's DDL and before the seed rows
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  ok(hdrSchema.includes("-- Revision 2026-12-06 ah (anon loses its table write grants, sql/migrations/" + AH_FILE + ", applied\n-- " + AH_APPLIED_AT + " by SEC"), "schema.sql's header carries revision ah's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 ah") > hdrSchema.indexOf("-- Revision 2026-12-06 ag") && hdrSchema.indexOf("-- Revision 2026-12-06 ah") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision ah's line follows ag's, before the same-day rule");
+  const block = AH_STATEMENTS.join("\n") + "\n", at = schema.indexOf(block), seed = schema.indexOf("-- Seed rows");
+  ok(at > 0 && schema.indexOf(block, at + 1) < 0 && at < seed && !/\bcreate table\b|\bgrant\b/i.test(schema.slice(at + block.length, seed).replace(/^--[^\n]*$/gm, "")), "schema.sql: the four statements sit once, last in the DDL (no table or grant after them before the seed rows)");
+  ok(!/\bgrant\s+[^;]*\b(insert|update|delete|truncate|all)\b[^;]*\bto\s+[^;]*\banon\b/i.test(schema.replace(/^--[^\n]*$/gm, "")), "schema.sql grants anon no write anywhere");
+  // a later migration may not hand a write back to anon, or TRUNCATE to an API role
+  const writesBack = (sql) => Array.from(sql.replace(/^--[^\n]*$/gm, "").matchAll(/\bgrant\s+([^;]*?)\s+on\s+([^;]*?)\s+to\s+([^;]*);/gi)).filter((m) => (/\banon\b/i.test(m[3]) && /\b(insert|update|delete|truncate|all)\b/i.test(m[1])) || (/\b(anon|authenticated)\b/i.test(m[3]) && /\b(truncate|all)\b/i.test(m[1]))).map((m) => m[0].replace(/\s+/g, " "));
+  eq([writesBack("grant insert on table public.x to anon;"), writesBack("grant truncate on all tables in schema public to authenticated;"), writesBack("grant select on table public.x to anon;\ngrant select, insert on table public.x to authenticated;\n-- grant all on table public.x to anon;")].map((x) => x.length), [1, 1, 0], "the reader flags a planted anon write and an API-role TRUNCATE, and passes reads, authenticated writes and a comment line");
+  migFiles.filter((f) => f > AH_FILE && f.slice(0, 10) >= "2026-12-06").forEach((f) => eq(writesBack(migText[f]), [], "sql/migrations/" + f + ": grants anon no write and neither API role TRUNCATE (revision ah)"));
+  // the probe
+  const pr = read(path.join(ROOT, "sql", "probes", "anon-write-grants-probe.sql"));
+  ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision ah (sql/migrations/" + AH_FILE), "the probe is LF / ASCII and names revision ah");
+  const code = pr.replace(/^--[^\n]*\n/gm, "");
+  ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && !/\b(commit|savepoint)\b/i.test(code.replace(/'[^']*'/g, "''")), "the probe is one DO block that always ends in its own exception");
+  // verify-rls.sh section 8's anon insert takes either refusal (42501 either way)
+  ok(read(VERIFY).includes('expect_err8  I-insert 42501 "row-level security\\|permission denied for table call_offers" "anon cannot insert"'), "verify-rls.sh section 8's I-insert accepts the grant's refusal beside the RLS words");
+  // SCHEMA-REVIEW.md: the section, after revision ag's, quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at2 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[2]), end2 = at2 < 0 ? -1 : review.indexOf("\n## ", at2 + 1);
+  const sec = at2 < 0 ? "" : review.slice(at2 + 1, end2 < 0 ? review.length : end2), flat = sec.replace(/\s+/g, " ");
+  ok(at2 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[1]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[1]) > 0, "SCHEMA-REVIEW.md: revision ah's section follows revision ag's");
+  ok(flat.includes("**Status: APPLIED " + AH_APPLIED_AT + " by SEC**") && flat.includes("`20261206070212` `anon_write_grants_20261206`") && flat.includes(AH_APPLIED_MD5), "revision ah's status says APPLIED " + AH_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ah's section quotes the migration's body verbatim");
+  ok(flat.includes("anon inserts time_off: 42501 new row violates row-level security policy for t") && flat.includes("anon inserts time_off: 42501 permission denied for table time_off"), "revision ah's section quotes the proof before (RLS) and after (the grant)");
 }
 
 console.log("schema.test.js: " + N + " assertions passed");

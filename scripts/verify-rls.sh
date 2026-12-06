@@ -416,7 +416,9 @@ if linked; then
     expect_eq8   G        "ok rows=1 status=submitted"                                      "the scheduler may enter a late offer (email-relay); offer_status reads submitted"
     expect_err8  H        OF003 "OFFER_FROZEN: offers for probe frozen closed on 2026-09-01" "a surgeon's delete inside a frozen period is refused (OF003)"
     expect_eq8   I-read   "rows=0"                                                          "anon reads 0 rows (RLS-silent, no error)"
-    expect_err8  I-insert 42501 "row-level security"                                        "anon cannot insert"
+    # revision ah (2026-12-06): anon holds no INSERT grant on public tables any more, so the refusal reads "permission denied for
+    # table call_offers" (the grant, the first lock) where it read the RLS words - 42501 either way
+    expect_err8  I-insert 42501 "row-level security\|permission denied for table call_offers" "anon cannot insert"
     expect_eq8   J        "s2=not_started s6=rules_only s3=submitted"                       "derived statuses not_started / rules_only / submitted"
     expect_ok8   K-set    'modes={' 's2=exhaustive s3=absent'                               "offer_modes is stored and read back (absent key = preferred, read by the client)"
     expect_err8  K-type   23514 "call_periods_offer_modes_object"                           "a non-object offer_modes is refused by the check constraint"
