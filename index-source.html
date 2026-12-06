@@ -5141,12 +5141,16 @@ function CallSchedule() {
     if (d0.getDay() !== 5 || days[1] !== fmt(addD(d0, 1)) || days[2] !== fmt(addD(d0, 2))) return false;
     return !(rulesCtx && rulesCtx.holidayByDay && days.some(d => rulesCtx.holidayByDay[d]));
   };
-  const tradeEligibilityOver = (days, role, candidateId) => {
+  // S1 (review 12/5): `release` - the slots the candidate gives up in the same two-way trade (the other leg's days, as
+  // [{ date, role }]) - rides on every day's ask, so the leg is judged on what he holds after both legs (rules.js
+  // eligibility opts.release). Only the trade surfaces pass it: the card, Propose, Accept and the chips' return-day search.
+  const tradeRelease = (days, role) => (days || []).filter(suIsIso).map(d => ({ date: d, role }));
+  const tradeEligibilityOver = (days, role, candidateId, release) => {
     const soft = [];
     const PR = rulesCtx && rulesCtx.per ? rulesCtx.per[candidateId] : null;
     const asBlock = !!(PR && PR.weekendStyle === "block" && tradeIsFullWeekendBlock(days));
     for (let i = 0; i < days.length; i++) {
-      const r = tradeEligibility(days[i], role, candidateId, { assume: days.filter(x => x !== days[i]).map(x => ({ date: x, role })), ...(asBlock ? { asBlockMember: true } : {}) });
+      const r = tradeEligibility(days[i], role, candidateId, { assume: days.filter(x => x !== days[i]).map(x => ({ date: x, role })), ...(asBlock ? { asBlockMember: true } : {}), ...(release && release.length ? { release } : {}) });
       if (!r.ok) return { ...r, day: days[i] };
       (r.soft || []).forEach(s => { if (!soft.some(x => x.reason === s.reason)) soft.push(s); });
     }
@@ -5215,7 +5219,8 @@ function CallSchedule() {
     const whole = !!unit && tradeWholeUnit;
     return suggestTradePartners(rulesCtx, schedule, day, role, fromId, {
       today: todayStr, pool: poolSurgeons.map(s => s.id), nameOf, offerDays: whole ? unit.days : [day], twoWay: !isScheduler && kind !== "give", floors: TOTALS_YTD_FLOORS,
-      eligibility: (days, r, cand) => days.length > 1 ? tradeEligibilityOver(days, r, cand) : tradeEligibility(days[0], r, cand),
+      // S1 (review 12/5): the return-day search passes what the proposer gives (release) - the same check the card runs
+      eligibility: (days, r, cand, release) => days.length > 1 ? tradeEligibilityOver(days, r, cand, release) : tradeEligibility(days[0], r, cand, release && release.length ? { release } : undefined),
       unitOf: tradeUnitOf,
       avoidReturnDays: tradeAvoidWindow(day, fromId),
     });
@@ -5309,8 +5314,12 @@ function CallSchedule() {
     }
     const days = whole ? unit.days : [tradeDay];
     const givenLabel = whole ? "the " + unitText(unit) : slotLabel(tradeDay, tradeRole);
+    // S1 (review 12/5): the receiver is judged on what he holds after BOTH legs - the return leg he gives back is released
+    // (the same days the return leg below settles on: his whole unit day for day, else the one day; a give has none)
+    const plannedRetUnit = !give && tradeReturnDay ? tradeUnitOf(tradeReturnDay, tradeReturnRole, tradeTo) : null;
+    const releaseTo = !give && tradeReturnDay ? tradeRelease(plannedRetUnit && whole && plannedRetUnit.days.length === days.length ? plannedRetUnit.days : [tradeReturnDay], tradeReturnRole) : [];
     // fg-2: the check fails closed - unknown stops a member and confirm-gates the scheduler.
-    const elig = whole ? tradeEligibilityOver(days, tradeRole, tradeTo) : tradeEligibility(tradeDay, tradeRole, tradeTo);
+    const elig = whole ? tradeEligibilityOver(days, tradeRole, tradeTo, releaseTo) : tradeEligibility(tradeDay, tradeRole, tradeTo, releaseTo.length ? { release: releaseTo } : undefined);
     if (!elig.ok) {
       if (!elig.unknown) { showToast(`Blocked: ${nameOf(tradeTo)} can't take ${givenLabel} - ${tradeReasonText(elig)}.`, "error"); return; }
       if (!rulesUnknownGate(elig, tradeTo, givenLabel, "propose")) return;
@@ -5331,7 +5340,8 @@ function CallSchedule() {
         retUnit = null; retDays = [tradeReturnDay];
       } else retDays = [tradeReturnDay];
       const retLabel = retDays.length > 1 ? "the " + unitText(retUnit) : slotLabel(tradeReturnDay, tradeReturnRole);
-      const rElig = retDays.length > 1 ? tradeEligibilityOver(retDays, tradeReturnRole, fromId) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId);
+      const releaseFrom = tradeRelease(days, tradeRole); // S1: the proposer gives the offered day(s) in the same trade
+      const rElig = retDays.length > 1 ? tradeEligibilityOver(retDays, tradeReturnRole, fromId, releaseFrom) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId, { release: releaseFrom });
       if (!rElig.ok) {
         if (!rElig.unknown) { showToast(`Blocked: ${nameOf(fromId)} can't take ${retLabel} in return - ${tradeReasonText(rElig)}.`, "error"); return; }
         if (!rulesUnknownGate(rElig, fromId, retLabel + " in return", "propose")) return;
@@ -5470,19 +5480,23 @@ function CallSchedule() {
     const gDays = group.map(g => g.day);
     const tag = tradeUnitTag(t);
     const what = group.length > 1 ? "the " + (tag ? tag.text : gDays.length + " unit days") : slotLabel(t.day, t.role);
-    const elig = group.length > 1 ? tradeEligibilityOver(gDays, t.role, t.to_surgeon_id) : tradeEligibility(t.day, t.role, t.to_surgeon_id);
+    // S1 (review 12/5): each leg is judged on the holdings after BOTH legs - the receiver gives the return days back, the
+    // proposer gives the offered days (tradeRelease; a give has no return leg, so the receiver releases nothing)
+    const retRows = group.filter(g => g.return_day);
+    const releaseTo = retRows.length ? tradeRelease(retRows.map(g => g.return_day), retRows[0].return_role) : [];
+    const elig = group.length > 1 ? tradeEligibilityOver(gDays, t.role, t.to_surgeon_id, releaseTo) : tradeEligibility(t.day, t.role, t.to_surgeon_id, releaseTo.length ? { release: releaseTo } : undefined);
     if (!elig.ok) {
       const why = tradeReasonText(elig);
       if (elig.unknown) { if (!rulesUnknownGate(elig, t.to_surgeon_id, what, "accept")) return; }
       else if (!isScheduler) { showToast(`Can't accept: ${nameOf(t.to_surgeon_id)} can't take ${what} - ${why}. Ask the scheduler.`, "error"); return; }
       else if (!confirm(`The rules say ${nameOf(t.to_surgeon_id)} can't take ${what} (${why}). Accept anyway as the scheduler?`)) return;
     }
-    const retRows = group.filter(g => g.return_day);
     if (retRows.length) {
       const rRole = retRows[0].return_role;
       const retDays = retRows.map(g => g.return_day);
       const rWhat = retRows.length > 1 ? `${roleWordOf(rRole)} ${fmtMD(retDays[0])}-${fmtMD(retDays[retDays.length - 1])} (${retDays.length} days)` : slotLabel(retRows[0].return_day, rRole);
-      const rElig = retRows.length > 1 ? tradeEligibilityOver(retDays, rRole, t.from_surgeon_id) : tradeEligibility(retRows[0].return_day, rRole, t.from_surgeon_id);
+      const releaseFrom = tradeRelease(gDays, t.role); // S1: the proposer gives the offered days in the same trade
+      const rElig = retRows.length > 1 ? tradeEligibilityOver(retDays, rRole, t.from_surgeon_id, releaseFrom) : tradeEligibility(retRows[0].return_day, rRole, t.from_surgeon_id, { release: releaseFrom });
       if (!rElig.ok) {
         const why = tradeReasonText(rElig);
         if (rElig.unknown) { if (!rulesUnknownGate(rElig, t.from_surgeon_id, rWhat + " in return", "accept")) return; }
@@ -9327,17 +9341,23 @@ function CallSchedule() {
             const unit = dayOk && holder === fromId ? tradeUnitOf(tradeDay, tradeRole, fromId) : null;
             const whole = !!unit && tradeWholeUnit;
             const offerDays = whole ? unit.days : [tradeDay];
-            const eligOf = (cand) => whole ? tradeEligibilityOver(offerDays, tradeRole, cand) : tradeEligibility(tradeDay, tradeRole, cand);
-            const cands = poolSurgeons.filter(s => s.id !== fromId).map(s => ({ s, e: dayOk ? eligOf(s.id) : null }));
+            const give = tradeKind === "give"; // Prompt 19: a give has no return leg - the return controls are not rendered
+            const retHeld = !give && suIsIso(tradeReturnDay) && tradeTo && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo;
+            const retUnit = retHeld ? tradeUnitOf(tradeReturnDay, tradeReturnRole, tradeTo) : null;
+            const retPaired = !!(retUnit && whole && retUnit.days.length === offerDays.length);
+            // S1 (review 12/5): each leg is judged on the holdings after BOTH legs - the receiver gives the picked return leg
+            // back (releaseTo), the proposer gives the offered days (releaseFrom). The candidate list asks the picked
+            // colleague the same way, so his option and the reason box below agree; the others have no return leg yet.
+            const releaseTo = retHeld ? tradeRelease(retPaired ? retUnit.days : [tradeReturnDay], tradeReturnRole) : [];
+            const releaseFrom = dayOk && holder === fromId ? tradeRelease(offerDays, tradeRole) : [];
+            const eligOf = (cand, release) => whole ? tradeEligibilityOver(offerDays, tradeRole, cand, release) : tradeEligibility(tradeDay, tradeRole, cand, release && release.length ? { release } : undefined);
+            const cands = poolSurgeons.filter(s => s.id !== fromId).map(s => ({ s, e: dayOk ? eligOf(s.id, s.id === tradeTo ? releaseTo : null) : null }));
             cands.sort((a, b) => ((a.e && !a.e.ok) ? 1 : 0) - ((b.e && !b.e.ok) ? 1 : 0));
-            const toElig = dayOk && tradeTo ? eligOf(tradeTo) : null;
+            const toElig = dayOk && tradeTo ? eligOf(tradeTo, releaseTo) : null;
             // Item E4 (Faraz 9/26): the "Allowed with a note" notes through eastMaskedReasons - an East note ("East 25%",
             // "East unknown") is dropped for everyone but the scheduler
             const toNotes = toElig && toElig.ok && toElig.soft ? eastMaskedReasons(toElig.soft, eastDetailsVisible) : [];
-            const give = tradeKind === "give"; // Prompt 19: a give has no return leg - the return controls are not rendered
-            const retUnit = !give && suIsIso(tradeReturnDay) && tradeTo && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeUnitOf(tradeReturnDay, tradeReturnRole, tradeTo) : null;
-            const retPaired = !!(retUnit && whole && retUnit.days.length === offerDays.length);
-            const retElig = !give && suIsIso(tradeReturnDay) && fromId ? (retPaired ? tradeEligibilityOver(retUnit.days, tradeReturnRole, fromId) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId)) : null;
+            const retElig = !give && suIsIso(tradeReturnDay) && fromId ? (retPaired ? tradeEligibilityOver(retUnit.days, tradeReturnRole, fromId, releaseFrom) : tradeEligibility(tradeReturnDay, tradeReturnRole, fromId, releaseFrom.length ? { release: releaseFrom } : undefined)) : null;
             const unitOfDay = (d) => rulesCtx && rulesCtx.holidayByDay ? rulesCtx.holidayByDay[d] : null;
             // Prompt 43 (Faraz 12/3): a day cover belongs to the primary it was arranged with - when a covered day's PRIMARY
             // changes hands (either leg of this proposal) the database removes the cover with the move. Said before the proposal.

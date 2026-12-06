@@ -1532,7 +1532,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(tfBody.includes("if (!rulesCtx || !suIsIso(day) || !fromId) return [];"), "no rules context = no suggestions");
       assert.ok(tfBody.includes("return suggestTradePartners(rulesCtx, schedule, day, role, fromId, {"), "the pure helper does the ranking");
       assert.ok(tfBody.includes("twoWay: !isScheduler"), "members get the two-way ranking; the scheduler's one-way proposals skip it");
-      assert.ok(tfBody.includes("eligibility: (days, r, cand) => days.length > 1 ? tradeEligibilityOver(days, r, cand) : tradeEligibility(days[0], r, cand)"), "the card's own check is injected");
+      assert.ok(tfBody.includes("eligibility: (days, r, cand, release) => days.length > 1 ? tradeEligibilityOver(days, r, cand, release) : tradeEligibility(days[0], r, cand, release && release.length ? { release } : undefined)"), "the card's own check is injected (S1 12/5: with the offered days released on the return-day search)");
       assert.ok(tfBody.includes("unitOf: tradeUnitOf"), "the card's unit finder is injected");
       assert.ok(tfBody.includes("const whole = !!unit && tradeWholeUnit;") && tfBody.includes("offerDays: whole ? unit.days : [day]"), "unit-aware: the whole unit is ranked when the box is ticked");
       assert.ok(tfBody.includes("floors: TOTALS_YTD_FLOORS") && src.includes("ytdFloors={TOTALS_YTD_FLOORS}"), "the year tally uses the Totals card's floor");
@@ -1663,12 +1663,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("Prompt 19 S2 pins: submitTradeRequest - the holder, unit-split and receiver-eligibility checks run for a give exactly as for a trade; a give skips the return leg and the one-way confirm; rows come from tradeProposalRows; the audit row, the notification and the e-mail carry / read as a give", () => {
       const a = src.indexOf("const submitTradeRequest = async () => {");
       const b = src.slice(a, src.indexOf("// --- Status writes ---", a));
-      assert.ok(a > 0 && b.length > 0 && b.length < 9000, "submitTradeRequest precedes the status writes");
+      assert.ok(a > 0 && b.length > 0 && b.length < 10000, "submitTradeRequest precedes the status writes"); // bound raised 9000 -> 10000 for S1's release lines (12/5)
       const at = (needle) => { const i = b.indexOf(needle); assert.ok(i > 0, "missing: " + needle); return i; };
       const giveI = at('const give = tradeKind === "give";');
       const holderI = at("if (holder !== fromId) {");
       const splitI = at("if (unit && !whole) {\n      if (!isScheduler) { showToast(`Blocked: ${fmtMD(tradeDay)} is ${reasonLabel(\"unit-split:\" + unitText(unit))}.`, \"error\"); return; }");
-      const eligI = at("const elig = whole ? tradeEligibilityOver(days, tradeRole, tradeTo) : tradeEligibility(tradeDay, tradeRole, tradeTo);");
+      const eligI = at("const elig = whole ? tradeEligibilityOver(days, tradeRole, tradeTo, releaseTo) : tradeEligibility(tradeDay, tradeRole, tradeTo, releaseTo.length ? { release: releaseTo } : undefined);"); // S1 (12/5): the receiver gives the return leg back
       const branchI = at("    if (give) {\n");
       const retI = at("} else if (tradeReturnDay) {");
       const reqI = at("} else if (!isScheduler) {\n      showToast(\"A return shift is required - pick the day and role you'll take in return, or switch to Give away (nothing in return).\", \"error\");");
@@ -1704,7 +1704,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(card.includes('{tradeBusy === "propose" ? "Submitting" : give ? (whole ? "Offer the " + unitText(unit) : "Offer this day") + (tradeTo ? " to " + nameOf(tradeTo) : "") : whole ? `Propose unit trade (${offerDays.length} days)` : "Propose trade"}'), "the button text");
       assert.ok(card.includes("const sugg = tradeSuggestionsFor(tradeDay, tradeRole, fromId, tradeKind);"), "the chips follow the switch");
       assert.ok(src.includes('twoWay: !isScheduler && kind !== "give"'), "a give skips the return-day ranking (d) - the one-way path");
-      assert.ok(src.includes('const retUnit = !give && suIsIso(tradeReturnDay)') && src.includes('const retElig = !give && suIsIso(tradeReturnDay)'), "no return checks in give mode");
+      assert.ok(src.includes('const retHeld = !give && suIsIso(tradeReturnDay)') && src.includes('const retUnit = retHeld ? tradeUnitOf(') && src.includes('const retElig = !give && suIsIso(tradeReturnDay)') && src.includes('const releaseTo = retHeld ? tradeRelease('), "no return checks in give mode (S1 12/5: nor a released return leg)");
       const pt = src.slice(src.indexOf("const proposeTradeForDay = (day, role, pick) => {"), src.indexOf("// --- Clear schedule"));
       assert.ok(pt.includes('setTradeKind("trade");'), "'Propose a trade' entry points open the card in trade mode");
       assert.ok(!/[^\x00-\x7f]/.test(card), "the card source stays ASCII");
@@ -2011,9 +2011,11 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       "tradeIsGive", "tradeGroupIsGive", "tradeGiveLine", "giveAcceptedNotes", "giveAppliedNotes", "tradeGiveDeclineMsg", "tradeGiveCancelMsg", "tradeProposalIsGive",
       // Prompt 43 (12/3): runApplyTrade reads the day covers an apply removes from the schedule on file - the harness hands
       // it the two helpers and a schedule (o.schedule; {} = no cover anywhere, so every Prompt 19 run is what it was)
-      "tradeCoversLost", "dayCoverRemovedNote", "schedule"];
+      "tradeCoversLost", "dayCoverRemovedNote", "schedule",
+      // S1 (12/5): acceptTrade releases the other leg's days on each ask - the harness records them in st.rel
+      "tradeRelease"];
     const mk = (o) => {
-      const st = { order: [], patches: [], rpcs: [], notifs: [], mails: [], audits: [], toasts: [], elig: [], lookups: 0 };
+      const st = { order: [], patches: [], rpcs: [], notifs: [], mails: [], audits: [], toasts: [], elig: [], rel: [], lookups: 0 };
       const rows = o.rows;
       const fetchStub = async (url, init) => {
         const id = decodeURIComponent(String(url).split("id=eq.")[1] || "");
@@ -2030,17 +2032,17 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const row = rows.find(r => r.id === b.p_trade_id); if (row) row.status = "applied";
         return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, trade_id: b.p_trade_id }) };
       };
-      const elig = (days, role, cand) => { st.elig.push([days, role, cand]); return o.elig || { ok: true, hard: [], soft: [] }; };
+      const elig = (days, role, cand, rel) => { st.elig.push([days, role, cand]); st.rel.push(rel || []); return o.elig || { ok: true, hard: [], soft: [] }; };
       const args = [fetchStub, "https://x.supabase.co", () => ({ Authorization: "Bearer t" }), (t) => String(t), { warn: () => {} }, authFetch, () => {}, (m) => st.toasts.push(m), { current: null }, () => {},
         // Prompt 19 S5: o.recordRefresh records the calendar refetch (refreshDaysRef) in the order - the rows apply_trade wrote
         { current: o.recordRefresh ? async () => { st.order.push("REFRESH"); } : async () => {} },
         H.tradeAppliedMsg, async (type, title, message, data) => { st.notifs.push({ type, title, message, data }); st.order.push("NOTIF " + type); },
         (type, data, targetIds) => { st.mails.push({ type, data, targetIds }); st.order.push("MAIL " + type); return Promise.resolve({ ok: true }); },
-        H.slotLabel, "", !!o.isScheduler, o.me === undefined ? "s2" : o.me, rows, (days, r, c) => elig(days, r, c), (d, r, c) => elig([d], r, c), () => "on vacation",
+        H.slotLabel, "", !!o.isScheduler, o.me === undefined ? "s2" : o.me, rows, (days, r, c, rel) => elig(days, r, c, rel), (d, r, c, opts) => elig([d], r, c, opts && opts.release), () => "on vacation",
         () => false, nameOf, () => true, H.fmtMD, () => {}, H.tradeAcceptMsg, H.tradeDeclineMsg, H.tradeCancelMsg, H.tradeLegsText, (action, message, detail) => st.audits.push({ action, message, detail }),
         async () => { st.lookups++; st.order.push("LOOKUP"); return o.schedIds === undefined ? ["s1"] : o.schedIds; },
         H.tradeIsGive, H.tradeGroupIsGive, H.tradeGiveLine, H.giveAcceptedNotes, H.giveAppliedNotes, H.tradeGiveDeclineMsg, H.tradeGiveCancelMsg, H.tradeProposalIsGive,
-        H.tradeCoversLost, H.dayCoverRemovedNote, o.schedule || {}];
+        H.tradeCoversLost, H.dayCoverRemovedNote, o.schedule || {}, (days, role) => (days || []).map(d => ({ date: d, role }))];
       const fns = new Function(...PARAMS, body + "\nreturn { acceptTrade, declineTrade, cancelTrade, retryApplyTrade, notifGiveTrade };")(...args);
       return { ...fns, st, rows };
     };
@@ -2182,6 +2184,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(C.st.mails[0].targetIds, ["s3", "s2"]);
       assert.strictEqual(C.st.lookups, 0);
       assert.deepStrictEqual(C.st.elig, [[["2026-10-10"], "primary", "s2"], [["2026-10-20"], "backup", "s3"]]);
+      // S1 (review 12/5): each leg is judged after both legs - the receiver gives his return day back, the proposer the offered day
+      assert.deepStrictEqual(C.st.rel, [[{ date: "2026-10-20", role: "backup" }], [{ date: "2026-10-10", role: "primary" }]], "the receiver releases the return leg, the proposer the given day");
       assert.strictEqual(C.st.audits[0].detail.kind, "trade");
     });
     check("Prompt 19 S3 (behaviour): the receiver no longer eligible at accept -> 'Can't accept: ...' toast, no PATCH, no rpc, no row, no mail", () => {
@@ -4211,7 +4215,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const ev = src.slice(src.indexOf("const evalRole = (role) => {"), src.indexOf("const pick = (role, value) => {"));
     assert.ok(ev.includes("asBlockMember"), "evalRole never passes asBlockMember");
     assert.ok(src.includes("const editorBlockDays = "), "no editorBlockDays helper (Fri/Sat/Sun triple of the edited day, no holiday-unit day)");
-    const tr = src.slice(src.indexOf("const tradeEligibilityOver = (days, role, candidateId) => {"), src.indexOf("const tradeReasonText = "));
+    const tr = src.slice(src.indexOf("const tradeEligibilityOver = (days, role, candidateId, release) => {"), src.indexOf("const tradeReasonText = "));
+    assert.ok(tr.length > 0 && tr.includes("...(release && release.length ? { release } : {})"), "S1 (12/5): tradeEligibilityOver passes the release on every day's ask");
     assert.ok(tr.includes("asBlockMember: true") && tr.includes('weekendStyle === "block"'), "tradeEligibilityOver does not evaluate a block-style receiver as a block member");
     assert.ok(src.includes("const tradeIsFullWeekendBlock = (days) => {"), "no tradeIsFullWeekendBlock helper");
   });
@@ -18231,6 +18236,18 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(!src.includes("const vacationConflicts = "), "the words-only reader the edit path used is gone");
     });
   })();
+
+  /* ---------------- S1 (SIL, 12/5): a trade judged on the holdings after both legs ---------------- */
+  console.log("\n[S1] trades judged after both legs (12/5)");
+  check("S1 (review 12/5): suggestTradePartners hands the offered days to the injected check as the release on the RETURN-day search only; the candidate filter passes none", () => {
+    const sched = { "2026-10-05": { primary: "s1", backup: "s3" }, "2026-10-07": { primary: "s3", backup: "s2" } };
+    const seen = [];
+    const elig = (days, role, cand, release) => { seen.push({ days: days.slice(), role, cand, release: release === undefined ? "none" : release }); return { ok: true, hard: [], soft: [] }; };
+    const out = H.suggestTradePartners({}, sched, "2026-10-05", "primary", "s1", { today: "2026-10-01", pool: ["s3"], nameOf: (id) => id, eligibility: elig, twoWay: true });
+    assert.deepStrictEqual(out.map(x => [x.id, x.returnDay, x.returnRole]), [["s3", "2026-10-05", "backup"]], "s3's earliest upcoming day comes back");
+    assert.deepStrictEqual(seen.filter(c => c.cand === "s3"), [{ days: ["2026-10-05"], role: "primary", cand: "s3", release: "none" }], "the candidate filter: no release (his return leg is not known yet)");
+    assert.deepStrictEqual(seen.filter(c => c.cand === "s1")[0], { days: ["2026-10-05"], role: "backup", cand: "s1", release: [{ date: "2026-10-05", role: "primary" }] }, "the return-day search: the proposer gives the offered day in the same trade");
+  });
 
   /* ---------------- R1 (SIL, 12/5): the quick safe fixes ---------------- */
   console.log("\n[R1] quick safe fixes (12/5)");

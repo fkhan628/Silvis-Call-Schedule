@@ -4309,6 +4309,42 @@ step("Prompt 43: Generate keeps the primary of a day with a cover, carries the c
   eq([9, 11, 12, 13, 14, 15].map((n) => [dOut.schedule[N(n)].backup, dOut.schedule[N(n)].backupLocked]), [9, 11, 12, 13, 14, 15].map(() => [FIERCE, true]), "...and his derived backup lock stands on the other six days of the week");
 }
 
+// S1 (review 12/5): a two-way trade is judged on what each surgeon holds after BOTH legs - opts.release names the slots he
+// gives up in the same trade, and they are counted off him (caps, runs, week and weekend counts). Generate, the regression and
+// the publish preflight never pass it; the same-day other role stays refused; the evaluated slot is always his.
+step("S1: opts.release - a trade is judged on the holdings after both legs");
+{
+  const J = (n) => "2027-06-" + String(n).padStart(2, "0");
+  const row = (p, b) => ({ primary: p || null, backup: b || null, primaryLocked: false, backupLocked: false, source: "manual", externalCover: null, note: null });
+  const T = { ignoreLocks: true, claim: true, allHard: true };   // tradeEligibility's own options
+  const rel = (days, role) => ({ release: days.map(d => ({ date: d, role: role })) });
+  // Burchett holds his hard 7 June primaries: one more is refused - unless he gives one of them up in the same trade
+  const s7 = {}; [1, 4, 6, 9, 11, 13, 18].forEach(n => { s7[J(n)] = row(BURCHETT, null); });
+  const c7 = makeCtx({ schedule: s7 });
+  blocked(R.eligibility(c7, J(25), P, BURCHETT, T), "monthly-cap:7", "S1: his 8th June primary, nothing given up");
+  okElig(R.eligibility(c7, J(25), P, BURCHETT, Object.assign({}, T, rel([J(18)], P))), "S1: a one-for-one primary swap inside the month at his 7");
+  blocked(R.eligibility(c7, J(25), P, BURCHETT, Object.assign({}, T, rel([J(18)], B))), "monthly-cap:7", "S1: a released BACKUP slot frees no primary day");
+  blocked(R.eligibility(c7, J(25), P, BURCHETT, Object.assign({}, T, rel([J(25)], P))), "monthly-cap:7", "S1: the evaluated slot is never released");
+  // ... and his two-in-a-row primary limit: a day next to his run, when he gives the far end of the run away
+  const s2 = {}; [12, 13].forEach(n => { s2[J(n)] = row(BURCHETT, null); });
+  const c2 = makeCtx({ schedule: s2 });
+  blocked(R.eligibility(c2, J(14), P, BURCHETT, T), "max-consecutive:2", "S1: a third primary in a row, nothing given up");
+  okElig(R.eligibility(c2, J(14), P, BURCHETT, Object.assign({}, T, rel([J(12)], P))), "S1: the run stays two when he gives its first day away");
+  // Philip's one backup weekend a month: his June weekend for another June weekend, as the trade card asks it (whole block)
+  const sw = {}; [4, 5, 6].forEach(n => { sw[J(n)] = row(null, PHILIP); });
+  const cw = makeCtx({ schedule: sw });
+  const blk = [J(11), J(12), J(13)];
+  const askBlock = (extra) => blk.map(d => R.eligibility(cw, d, B, PHILIP, Object.assign({ asBlockMember: true, assume: blk.filter(x => x !== d).map(x => ({ date: x, role: B })) }, T, extra || {})));
+  askBlock().forEach((r, i) => blocked(r, "backup-weekend-cap:1", "S1: a second June backup weekend, day " + (i + 1)));
+  askBlock(rel([J(4), J(5), J(6)], B)).forEach((r, i) => okElig(r, "S1: his June backup weekend swapped for another, day " + (i + 1)));
+  // the same-day other role stays refused (the row's own check - schedule_days_distinct_roles, apply_trade check (d))
+  const so = Object.assign({}, s7); so[J(19)] = row(null, BURCHETT);
+  blocked(R.eligibility(makeCtx({ schedule: so }), J(19), P, BURCHETT, Object.assign({}, T, { release: [{ date: J(19), role: B }, { date: J(18), role: P }] })), "holds-other-role", "S1: giving up the day's backup never makes him its primary the same day");
+  // without the option every result is the old one (Generate, the regression, the publish preflight)
+  eq(R.eligibility(c7, J(25), P, BURCHETT), R.eligibility(c7, J(25), P, BURCHETT, { release: [] }), "S1: an empty release reads exactly as none");
+  eq(R.eligibility(cw, J(12), B, PHILIP, { asBlockMember: true }), R.eligibility(cw, J(12), B, PHILIP, { asBlockMember: true, release: null }), "S1: a null release reads exactly as none");
+}
+
 const total = Date.now() - t0;
 const BUDGET_MS = process.env.SILVIS_RULES_BUDGET_MS ? Math.floor(+process.env.SILVIS_RULES_BUDGET_MS) : 5000;
 const budgetNote = "budget " + BUDGET_MS + " ms" + (process.env.SILVIS_RULES_BUDGET_MS ? " via SILVIS_RULES_BUDGET_MS" : "");

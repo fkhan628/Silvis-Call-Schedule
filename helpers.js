@@ -1737,7 +1737,9 @@ function slotLabel(dayStr, role) {
    PURE ranking for the "Propose a shift trade" card. The eligibility check is INJECTED so the card
    passes the very check it already runs (tradeEligibility / tradeEligibilityOver - the rules.js
    chokepoint) and this stays DOM- and rules-free:
-     opts.eligibility(days, role, candidateId) -> { ok, hard, soft, unknown }   (required; missing = [])
+     opts.eligibility(days, role, candidateId, release?) -> { ok, hard, soft, unknown }   (required; missing = [])
+       release (S1, review 12/5): only the return-day search passes it - the offered day(s) as [{ date, role }], which the
+       proposer gives up in the same trade (rules.js eligibility opts.release); the candidate filter passes none
      opts.unitOf(day, role, holderId)          -> { kind, name, days } | null    (the card's tradeUnitOf)
      opts.today, opts.pool [ids], opts.nameOf, opts.offerDays (the given days - the whole unit when
      "Trade the whole unit" is on), opts.twoWay (a member's proposal), opts.floors ({ year: iso } -
@@ -1777,7 +1779,10 @@ function suggestTradePartners(ctx, schedule, day, role, fromId, opts) {
     : av && suIsIso(av.start) && suIsIso(av.end) ? function (d) { return d >= av.start && d <= av.end; }
     : function () { return false; };
   var UNKNOWN = { ok: false, hard: ["rules-unavailable"], soft: [], unknown: true };
-  var safe = function (days, r, id) { try { return o.eligibility(days, r, id) || UNKNOWN; } catch (e) { return UNKNOWN; } };
+  var safe = function (days, r, id, release) { try { return o.eligibility(days, r, id, release) || UNKNOWN; } catch (e) { return UNKNOWN; } };
+  // S1 (review 12/5): taking a return leg back, the proposer gives the offered day(s) in the same trade - the injected check
+  // gets them as its 4th argument (release), so a return day is judged on what he would hold after both legs
+  var giveBack = offerDays.map(function (d) { return { date: d, role: role }; });
   // (d) the earliest upcoming day `pid` holds (either role) that the proposer may take back - never one inside the avoid window.
   var returnFor = function (pid) {
     for (var i = 0; i < upcoming.length; i++) {
@@ -1792,7 +1797,7 @@ function suggestTradePartners(ctx, schedule, day, role, fromId, opts) {
           if (retDays[0] !== d) continue; // the unit is offered once, from its first day
         }
         if (retDays.some(avoid)) continue; // inside the refused vacation range (any day of a unit)
-        var res = safe(retDays, rr, fromId);
+        var res = safe(retDays, rr, fromId, giveBack);
         if (res.ok && !res.unknown) return { day: retDays[0], role: rr, days: retDays };
       }
     }
