@@ -5457,7 +5457,9 @@ try {
               const got = await e4TradePick(rp, hp);
               const pr = await e4Propose(rp);
               sched.tradeRead = { ...got, toast: pr.toast };
-              if (got.opt.eligible !== "false" || !got.opt.text.endsWith(" - east-busy")) fail(`${T}: the greyed option for Khan on ${hp.value} must read 'Khan - east-busy' (the raw code, as before E4) - '${got.opt.text}' (${got.opt.eligible})`);
+              // R1 S45 (review 12/5): the greyed option reads words (reasonLabel), no longer the raw code - for the scheduler the
+              // East detail stays (eastMaskedReasons leaves his list as it is), so it reads "Khan - on East (Davenport) call"
+              if (got.opt.eligible !== "false" || !got.opt.text.endsWith(" - on East (Davenport) call") || got.opt.text.endsWith(" - east-busy")) fail(`${T}: the greyed option for Khan on ${hp.value} must read 'Khan - on East (Davenport) call' (S45: words, not the raw code) - '${got.opt.text}' (${got.opt.eligible})`);
               else if (!E4_RE.test(got.reason) || !E4_RE.test(pr.toast)) fail(`${T}: the trade-to-reason box / Blocked toast lost the East wording: '${got.reason}' / '${pr.toast}'`);
               else if (!pr.toast || pr.posts.length) fail(`${T}: Propose to an ineligible counter-party must toast 'Blocked: ...' and write nothing - '${pr.toast}', ${pr.posts.length} write(s)`);
               else ok(`${T}: trade card (From Burchett, ${hp.value}, to Khan): option '${got.opt.text}', box '${got.reason.slice(0, 100)}', toast '${pr.toast.slice(0, 110)}' - the detail kept`);
