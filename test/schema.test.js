@@ -114,6 +114,14 @@ const VERIFY = path.join(ROOT, "scripts", "verify-rls.sh");
 let N = 0;
 let current = "(start)";
 function step(name) { current = name; console.log("- " + name); }
+// SCHEMA_SKIP_SCRIPTS=1 (12/6, S1 of the improvement round - SEC 1410 #3): a LOCAL opt-out for a machine where starting a
+// program is slow. This suite starts 13,613 programs through 339 bash runs (the verify-rls.sh gradings and their fake CLIs) -
+// 26.9 of its 30.8 s on Linux, 10+ hours on Faraz's laptop under Git Bash. With the flag each top-level block that runs bash is
+// skipped (every check in it with it, the non-bash ones too), each skip is listed, and the run ends by saying it is NOT the
+// gate: test.yml runs them all on every push and pull request, and no workflow or package.json script may set the flag
+// (test/ci.test.js). A bash run outside such a block fails the step at the end of this file.
+const SKIP_SCRIPTS = process.env.SCHEMA_SKIP_SCRIPTS === "1", SKIP_T0 = Date.now(), skippedScripts = [];
+function scriptsBlock(label) { if (!SKIP_SCRIPTS) return true; skippedScripts.push(current.slice(0, 120) + (label ? " (" + label + ")" : "")); return false; }
 function fail(msg) { console.error("FAIL [" + current + "]: " + msg); process.exit(1); }
 function ok(cond, msg) { N++; if (!cond) fail(msg); }
 function eq(a, b, msg) { N++; try { assert.deepStrictEqual(a, b); } catch (e) { fail((msg || "") + " expected " + JSON.stringify(b) + " got " + JSON.stringify(a)); } }
@@ -426,7 +434,7 @@ ok(!/PROBE_RESULTS \[\^"\]\*/.test(vr), "verify-rls.sh must not end the PROBE_RE
 // function to the real CLI (`command supabase`, `env supabase`, `\supabase`, SUPABASE_BIN ...), which a function cannot shadow
 const fakesGuard = (names) => names.map((n) => "[ \"$(type -t " + n + ")\" = function ]").join(" && ") + " || { echo ABORT-FAKES; exit 99; }\n";
 const VR_REAL_CLI = /\bcommand +(-p +)?supabase\b|\benv +([A-Za-z_]+=\S* +)*supabase\b|\bbuiltin +supabase\b|SUPABASE_BIN|\\supabase\b|\$\(which supabase|type -P supabase/;
-{
+if (scriptsBlock()) {
   const guardRun = (defs) => require("child_process").spawnSync("bash", ["-s"], { cwd: ROOT, encoding: "utf8", input: "set -u\n" + defs + fakesGuard(["supabase", "q"]) + "echo REACHED\n" });
   const g1 = guardRun("supabase() { echo FAKE; }\n");
   ok(!g1.error && g1.status === 99 && /^ABORT-FAKES$/m.test(g1.stdout || "") && !/REACHED/.test(g1.stdout || ""), "the fakes guard must stop a faked run (ABORT-FAKES, exit 99, nothing after it runs) when one fake is not a bash function (here q)");
@@ -2205,6 +2213,7 @@ const r1Cases = [
   ["PROBE_SETUP", "", "BAD"],
 ];
 const r1Script = 'ok() { echo "OK $*"; }\nbad() { echo "BAD $*"; }\n' + r1Fn + r1Cases.map(([v, b]) => 'echo "== case"\ngrade_r1_12 ' + JSON.stringify(v) + " " + JSON.stringify(b)).join("\n") + "\n";
+if (scriptsBlock("grade_r1_12")) {
 const r1Run = require("child_process").spawnSync("bash", ["-c", r1Script], { encoding: "utf8" });
 ok(!r1Run.error, "bash could not be started to run grade_r1_12: " + (r1Run.error && r1Run.error.message));
 const r1Out = (r1Run.stdout || "").split("== case\n").slice(1);
@@ -2213,6 +2222,7 @@ r1Cases.forEach(([v, b, want], i) => {
   const got = /^BAD /m.test(o) ? "BAD" : (/^OK /m.test(o) ? "OK" : "none");
   ok(got === want, "grade_r1_12 '" + v + "' SILVIS_PREFS_ROWS_BEFORE='" + b + "': expected " + want + ", got " + got + " (" + (o.trim() || (r1Run.stderr || "").trim().slice(0, 200)) + ")");
 });
+}
 ok(s12.indexOf("person=\\1 profile=0") < 0, "section 12 must not grade R1 by the apply-time shape alone (rows = person, profile 0) - it goes red once a follower saves prefs");
 ok(s12.indexOf('grade_r1_12 "$(case_val12 R1)" "${SILVIS_PREFS_ROWS_BEFORE:-}"') > 0, "section 12 must grade R1 with grade_r1_12, passing SILVIS_PREFS_ROWS_BEFORE");
 ok(/SILVIS_PREFS_ROWS_BEFORE/.test(s12) && /SILVIS_PREFS_ROWS_BEFORE/.test(vr.slice(0, vr.indexOf('echo "== 1.'))), "section 12 compares R1 with SILVIS_PREFS_ROWS_BEFORE when set, and the file header documents the variable");
@@ -2490,7 +2500,7 @@ ok(/2026-09-25-audit-read-own\.sql/.test(s11) && /33e529d/.test(s11), "section 1
 ok(/values \(u, 'probe office', 'probe\.coord', '\{\}'::jsonb\);/.test(coProbe) && /count\(\*\) filter \(where actor_id = auth\.uid\(\)::text and action = 'probe\.coord'\)\s+into own, leak, c from public\.audit_log/.test(coProbe) && /' own_other=' \|\| c\);/.test(coProbe),
   "coordinator-probe C21's own_other must count the coordinator's own 'probe.coord' row (actor_id = auth.uid(), outside the families) - the row audit_read_own makes visible");
 ok(!/a surgeon still reads no audit row/.test(s11) && !/no read policy for him\)/.test(coProbe) && /audit_read_own/.test(coProbe.slice(0, coProbe.indexOf("create temp table"))), "section 11's L3 / the coordinator probe's C21 / L3 comments must no longer say a surgeon has no audit read policy");
-{
+if (scriptsBlock()) {
   // Grade section 13 for real against a faked CLI (no network): the AFTER results must be all green, the BEFORE results red on
   // exactly the nine cases the comment names. The CLI escapes the quotes of the error text, as the live output does.
   const code13 = vr.slice(vr.indexOf('echo "== 13. '), vr.indexOf('echo "== 14. ') > 0 ? vr.indexOf('\necho "== 14. ') : vr.indexOf('\necho\necho "RESULT: '));
@@ -2832,7 +2842,7 @@ PAY_CASES.forEach((k) => ok(new RegExp("expect_(eq|err)14\\s+" + k + "\\s").test
 Object.keys(PAY_AFTER_EQ).forEach((k) => ok(new RegExp("expect_eq14\\s+" + k + "\\s+\"" + PAY_AFTER_EQ[k].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\"").test(s14), "section 14 must grade " + k + " = " + PAY_AFTER_EQ[k]));
 ok(/email like 'probe-pay-%@example\.test'/.test(s14) && /source = 'probe-pay'/.test(s14) && /note like 'probe-pay%'/.test(s14) && /LEFT ROWS BEHIND/.test(s14), "section 14 must count leftovers (auth.users / schedule_days / call_pay_logs) and fail on non-zero");
 ok(!/SILVIS_CALL_PAY_APPLIED/.test(vr.slice(0, vr.indexOf("set -u"))), "verify-rls.sh's header and --help must no longer name SILVIS_CALL_PAY_APPLIED (the record step dropped it; strict is the default)");
-{
+if (scriptsBlock()) {
   // pin moved deliberately 9/30 (Prompt 27): bounded at section 15's heading (the vacation guard follows 14d), else the RESULT line
   const code14d = vr.slice(vr.indexOf("# 14d."), vr.indexOf('\necho "== 15. ') > 0 ? vr.indexOf('\necho "== 15. ') : vr.indexOf('\necho\necho "RESULT: '));
   // the faked q(): the real CLI's shape (CLI 2.84, as the 9/28 apply run printed it) - indented multi-line JSON with a space
@@ -2878,7 +2888,7 @@ ok(!/SILVIS_CALL_PAY_APPLIED/.test(vr.slice(0, vr.indexOf("set -u"))), "verify-r
   eq(rb.result, [PAY_CASES.length, 2], "section 14d must fail a surgeon writing for another surgeon and an office read that is not every call-in;");
 }
 
-{
+if (scriptsBlock()) {
   // 14a against a faked curl, strict since the record step: an anon 401 / 403 passes; a 200 (even + */0) and a 404 fail
   const code14a = s14.slice(s14.indexOf("for t in call_pay_settings call_pay_logs; do"), s14.indexOf("line=$(curl"));
   const run14a = (status, range) => {
@@ -3146,7 +3156,7 @@ ok(s15code.includes("email like 'probe-vacguard-%@example.test'") && s15code.inc
   const helpLine = (vr.slice(0, vr.indexOf("set -u")).match(/-h\|--help\) echo "[^\n]*/) || [""])[0];
   ok(/vacation guard probe \(15\)/.test(vr.slice(0, vr.indexOf("set -u"))) && /SILVIS_PREFS_ROWS_BEFORE/.test(helpLine) && /see the header of this file/.test(helpLine) && !/SILVIS_VACATION_GUARD_APPLIED/.test(helpLine), "verify-rls.sh's header must name section 15 and --help must list SILVIS_PREFS_ROWS_BEFORE without SILVIS_VACATION_GUARD_APPLIED (dropped at the record step)");
 }
-{
+if (scriptsBlock()) {
   // Prompt 28 (10/1) / Prompt 29 (10/2): the faked run stops at the next section header (16, then 18 after it) when one follows,
   // else at the RESULT line - the later sections' anon curls and probes never run here (each has its own faked run below)
   const code15 = vr.slice(vr.indexOf('echo "== 15. '), vrSectionEnd('echo "== 15. '));
@@ -3650,7 +3660,7 @@ ok(/if \[ "\$end16" = "results" \]; then\n\s+bad "no-primary probe LEFT ROWS BEH
   // two flags stay dropped
   ok(/SILVIS_PREFS_ROWS_BEFORE( \/ SILVIS_[A-Z_]+_(APPLIED|DEPLOYED))* - see the header of this file/.test(vr.slice(0, vr.indexOf("set -u"))) && !/SILVIS_NO_PRIMARY_APPLIED|SILVIS_PUSH_/.test(vr.slice(0, vr.indexOf("set -u"))), "verify-rls.sh --help must end its env-var list at SILVIS_PREFS_ROWS_BEFORE (SILVIS_NO_PRIMARY_APPLIED and Prompt 30's two flags dropped)");
 }
-{
+if (scriptsBlock()) {
   // pin moved deliberately 10/2 (Prompt 29's merge with main): the faked run stops at the next section header (18) - section 18's
   // anon curls and its probe never run here (section 18 has its own faked run below)
   const code16 = vr.slice(vr.indexOf('echo "== 16. '), vrSectionEnd('echo "== 16. '));
@@ -4292,7 +4302,7 @@ ok(/if \[ "\$end18" = "results" \]; then\n\s+bad "APP days probe LEFT ROWS BEHIN
   ok(/APP call days anon checks and probe \(18\)/.test(head) && /anon checks \([^)]*18a-18d[,)]/.test(head), "verify-rls.sh's header names section 18 and its anon checks");
   ok(/SILVIS_PREFS_ROWS_BEFORE/.test(vr.slice(0, vr.indexOf("set -u"))) && !/SILVIS_APP_DAYS_APPLIED/.test(vr.slice(0, vr.indexOf("set -u"))), "verify-rls.sh --help lists SILVIS_PREFS_ROWS_BEFORE and no longer SILVIS_APP_DAYS_APPLIED (dropped at the record step)");
 }
-{
+if (scriptsBlock()) {
   const code18 = vr.slice(vr.indexOf('echo "== 18. '), vrSectionEnd('echo "== 18. '));
   // pin moved deliberately 10/2 (the record step): no strict option - section 18 reads no flag (under set -u, with the variable
   // unset); `pre` adds a line before the section, e.g. a SILVIS_APP_DAYS_APPLIED left in the environment (the apply script set
@@ -4960,7 +4970,7 @@ ok(/\nline=\$\(curl -s -o \$T\/vr19i\.json -w 'HTTP %\{http_code\}' "\$URL\/func
   // well (20i's SILVIS_EAST_REFRESH_DEPLOYED); kept intent: Prompt 30's two flags stay dropped
   ok(/SILVIS_PREFS_ROWS_BEFORE( \/ SILVIS_[A-Z_]+_(APPLIED|DEPLOYED))* - see the header of this file/.test(vr.slice(0, vr.indexOf("set -u"))) && !/SILVIS_PUSH_/.test(vr.slice(0, vr.indexOf("set -u"))), "verify-rls.sh --help must end its env-var list at SILVIS_PREFS_ROWS_BEFORE (SILVIS_PUSH_APPLIED / SILVIS_PUSH_DEPLOYED dropped)");
 }
-{
+if (scriptsBlock()) {
   const code19 = vr.slice(vr.indexOf('echo "== 19. '), vrSectionEnd('echo "== 19. '));
   const sq = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   const PK = '{"publicKey":"B' + "A".repeat(86) + '"}';
@@ -5646,7 +5656,7 @@ ok(s20code.includes('echo "   SKIP 20f/20g (supabase CLI not linked at $WORKDIR)
   // form of the section 15 / 19 pins)
   ok(/SILVIS_PREFS_ROWS_BEFORE( \/ SILVIS_[A-Z_]+_(APPLIED|DEPLOYED))* - see the header of this file/.test(vr.slice(0, vr.indexOf("set -u"))) && !/SILVIS_EAST_VACATIONS_APPLIED|SILVIS_EAST_REFRESH_DEPLOYED/.test(vr.slice(0, vr.indexOf("set -u"))), "verify-rls.sh --help no longer lists SILVIS_EAST_REFRESH_DEPLOYED (nor SILVIS_EAST_VACATIONS_APPLIED)");
 }
-{
+if (scriptsBlock()) {
   const code20 = vr.slice(vr.indexOf('echo "== 20. '), vrSectionEnd('echo "== 20. '));
   const sq = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   const run20 = (cliOut, opts) => {
@@ -6309,7 +6319,7 @@ const Y_OBSERVED_BLOCK = (() => {
 const Y_LIVE_LINES = Y_OBSERVED_BLOCK ? Y_OBSERVED_BLOCK.split("\n") : [];
 eq(Y_LIVE_LINES.length, 32, "the faked live run replays SCHEMA-REVIEW's revision y observed probe AFTER block - 32 lines;");
 eq(Y_LIVE_LINES.slice().sort(), Y_CASES.map((k) => k + "=" + Y_AFTER_ASRUN[k]).sort(), "... each line its header's AFTER string as the probe stood on 10/20 (A4 read m=locked before revision ab; the log graded 32 / 32);");
-{
+if (scriptsBlock()) {
   const code21 = s21;
   const sq = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   const run21 = (cliOut, opts) => {
@@ -6559,7 +6569,7 @@ ok(!fs.existsSync(path.join(ROOT, "scripts", "apply-trade-offer.sh")) && !/bash 
 // "permission denied for table <t>"; Postgres resolves a column before it checks the grant (read live 12/6, as anon with no table grant:
 // a missing column 42703, an existing one 42501), so that answer still proves the column. Each block runs here against a faked curl.
 step("SEC's proposal 5 (prepared): verify-rls.sh's anon reads of a private table (5c, 9a, 19e, 22e) PASS on today's answer and on the revoke's 401 / 403 with 42501 for that table, and FAIL on any other refusal, a 42703 or a 500 - each block run against a faked curl");
-{
+if (scriptsBlock()) {
   const blockOf = (start) => { const a = vr.indexOf(start), b = a < 0 ? -1 : vr.indexOf("esac\n", a); return a < 0 || b < 0 ? "" : vr.slice(a, b + 5); };
   const sqP5 = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   const P5 = [["5c", "line=$(curl -s -o $T/vr5c.json", "shift_trade_requests"], ["9a", "line=$(curl -s -o $T/vr9a.json", "east_vacation_reviews"],
@@ -6989,7 +6999,7 @@ const Z_OBSERVED_BLOCK = (() => {
 const Z_LIVE_LINES = Z_OBSERVED_BLOCK ? Z_OBSERVED_BLOCK.split("\n") : [];
 eq(Z_LIVE_LINES.length, 46, "the faked live run replays SCHEMA-REVIEW's revision z observed probe AFTER block - 46 lines;");
 eq(Z_LIVE_LINES.slice().sort(), Z_CASES.map((k) => k + "=" + Z_AFTER[k]).sort(), "... each line its header's AFTER string (the log graded 46 / 46);");
-{
+if (scriptsBlock()) {
   const code22 = s22;
   const sq = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   // 22c's live answer: the anon refusal 20a-20d and 20h read on 2026-10-19 (HTTP 401 with the database's 42501 naming the function);
@@ -7832,7 +7842,7 @@ const AA_LIVE_LINES = AA_OBSERVED_BLOCK ? AA_OBSERVED_BLOCK.split("\n") : [];
 eq(AA_LIVE_LINES.length, 15, "the faked live run replays SCHEMA-REVIEW's revision aa observed probe AFTER block - 15 lines;");
 eq(AA_LIVE_LINES.slice().sort(), AA_CASES.map((k) => k + "=" + AA_AFTER[k]).sort(), "... each line its header's AFTER string (the log graded 15 / 15);");
 eq(AA_CASES.slice().sort().pop(), "B9", "the probe reports its cases sorted by name - B9 last (the case a trailing-space trim would reach);");
-{
+if (scriptsBlock()) {
   const code23 = s23;
   const sq = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   const run23 = (cliOut, opts) => {
@@ -8279,7 +8289,7 @@ const AB_LIVE_LINES = AB_OBSERVED_BLOCK ? AB_OBSERVED_BLOCK.split("\n") : [];
 eq(AB_LIVE_LINES.length, 18, "the faked live run replays SCHEMA-REVIEW's revision ab observed probe AFTER block - 18 lines;");
 eq(AB_LIVE_LINES.slice().sort(), AB_CASES.map((k) => k + "=" + AB_AFTER[k]).sort(), "... each line its header's AFTER string (the log graded 18 / 18);");
 eq(AB_CASES.slice().sort().pop(), "P1", "the probe reports its cases sorted by name - P1 last (the case a trailing-space trim would reach);");
-{
+if (scriptsBlock()) {
   const code24 = s24;
   const sq = (t) => "'" + String(t).replace(/'/g, "'\\''") + "'";
   const run24 = (cliOut, opts) => {
@@ -8810,7 +8820,7 @@ const s25code = s25.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
   // ends at SILVIS_PREFS_ROWS_BEFORE, then only another prepared migration's or deploy's flag (the merge-tolerant form of the section 15 / 19 / 20 pins)
   ok(!/SILVIS_APP_SHIFTS_APPLIED/.test(head) && /SILVIS_PREFS_ROWS_BEFORE( \/ SILVIS_[A-Z_]+_(APPLIED|DEPLOYED))* - see the header of this file/.test(vr.slice(0, vr.indexOf("set -u"))) && !/SILVIS_APP_SHIFTS_APPLIED/.test(vr.slice(0, vr.indexOf("set -u"))), "the header and --help no longer document SILVIS_APP_SHIFTS_APPLIED (the record step dropped it; --help ends its env-var list at SILVIS_PREFS_ROWS_BEFORE)");
 }
-{
+if (scriptsBlock()) {
   // pin moved deliberately 11/18 (the record step): section 25 reads no flag (under set -u, with the variable unset); `pre` adds a line before
   // the section, e.g. a SILVIS_APP_SHIFTS_APPLIED left in the environment (the apply script set it), which must change nothing; `body` is what
   // the anon calls answer in their -o file (25c's 400 arm prints it)
@@ -10183,4 +10193,17 @@ step("C (the minimum version, 12/6): SCHEMA-REVIEW.md's section follows revision
   const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
   ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C_MIN + ", the frame guard's build (from " + C_FROM + "; SEC's one guarded UPDATE on Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` \"2026-12-06 - the minimum version raised to " + C_MIN + "\"): a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md gives the minimum now, right after the frame guard's sentence, and names C's section");
 }
-console.log("schema.test.js: " + N + " assertions passed");
+// S1 (12/6): every bash run of this file sits in a top-level block SCHEMA_SKIP_SCRIPTS=1 can skip - `if (scriptsBlock(...)) {`
+step("S1 (12/6): every bash run of this file sits in a block that SCHEMA_SKIP_SCRIPTS=1 can skip (a local opt-out: no workflow sets it - test/ci.test.js)");
+{
+  const lines = read(__filename).split("\n");
+  const runs = lines.map((l, i) => [l, i]).filter(([l]) => /spawnSync\("bash"/.test(l) && !/^\s*\/\//.test(l) && !/\/spawnSync/.test(l));
+  const guardOf = (i) => { for (let j = i; j >= 0; j--) { if (/^\S/.test(lines[j]) && /\{\s*$/.test(lines[j])) return lines[j]; if (/^\}/.test(lines[j]) && j < i) return null; } return null; };
+  ok(runs.length >= 16, "the bash runs are found (" + runs.length + ")");
+  runs.forEach(([l, i]) => { const g = guardOf(i); ok(!!g && /^if \(scriptsBlock\((?:"[^"]*")?\)\) \{$/.test(g), "line " + (i + 1) + ": a bash run outside a block SCHEMA_SKIP_SCRIPTS=1 can skip (its top-level block opens with " + JSON.stringify(g) + ")"); });
+}
+if (SKIP_SCRIPTS) {
+  console.log("\nSCHEMA_SKIP_SCRIPTS=1: " + skippedScripts.length + " block(s) that run bash were SKIPPED - this run is NOT the gate; test.yml runs them on every push:");
+  skippedScripts.forEach((s) => console.log("  skipped: " + s));
+  console.log("schema.test.js: " + N + " assertions passed WITHOUT the bash blocks, in " + ((Date.now() - SKIP_T0) / 1000).toFixed(1) + " s - NOT THE GATE");
+} else console.log("schema.test.js: " + N + " assertions passed");

@@ -132,7 +132,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   build.yml's steps aligned and pins build.yml's paths filter to exactly the runtime inputs (`.github/workflows/test.yml`
   runs the chain on every push and PR since 10/2), so trust it over this list; since 10/13, on the new laptop where
   `test/schema.test.js` takes 10+ hours, the FEATURE branch is pushed and test.yml's green run of the whole chain stands in for
-  the local schema run - every other suite, the regression and the build still run locally before main moves);
+  the local schema run - every other suite, the regression and the build still run locally before main moves; since 12/6
+  `SCHEMA_SKIP_SCRIPTS=1 node test/schema.test.js` runs the rest of it (3.4 s on Linux, against 31 s) - its 16 bash-run
+  blocks, the 13,613 program starts, skipped and listed, and the run says it is NOT THE GATE; `test/ci.test.js` keeps the
+  flag out of every workflow and package.json script);
   every gate must pass (one babel block, classic React runtime, zero injected imports, no jsx-runtime artifacts, no mojibake).
   For anything touching index-source.html also run `npm run smoke` (Playwright smoke harness, test/ui/smoke.mjs). `build.js`
   writes `index.html` locally as a byproduct — `git restore index.html` before committing (CI owns it). Since R3 (12/6) the built
