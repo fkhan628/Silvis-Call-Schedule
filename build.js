@@ -15,14 +15,17 @@
  * If any gate fails, the build exits non-zero and writes nothing — so a bad
  * build can never be deployed.
  *
- * Usage: node build.js [sourceFile] [outFile]
+ * Usage: node build.js [sourceFile] [outFile] [--local-csp]
  *        defaults: index-source.html -> index.html
+ *        --local-csp (or CSP_LOCAL=1): a build for a local serve only (npm run smoke) - see Gate 3
  */
 const fs = require("fs");
 const babel = require("@babel/core");
 
-const SRC = process.argv[2] || "index-source.html";
-const OUT = process.argv[3] || "index.html";
+const ARGS = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const FLAGS = process.argv.slice(2).filter((a) => a.startsWith("--"));
+const SRC = ARGS[0] || "index-source.html";
+const OUT = ARGS[1] || "index.html";
 
 // ── Mojibake gate ───────────────────────────────────────────────────────
 // Twice now a PowerShell 5.1 text round-trip has double-encoded a source
@@ -158,8 +161,28 @@ if (inlineBodies.length !== INLINE_SCRIPTS_EXPECTED) fail("expected exactly " + 
 const hashes = inlineBodies.map((s) => "'sha256-" + require("crypto").createHash("sha256").update(s, "utf8").digest("base64") + "'");
 out = out.replace(CSP_TOKEN, hashes.join(" "));
 if (out.includes(CSP_TOKEN)) fail("the CSP token survived the replacement");
+// R3 (12/6, Davenport's release F model - DAV 2257, SEC; Faraz's go 12/5 23:04 and his "CSP narrowing" pick at 23:30): scripts
+// and workers from THIS APP'S FOLDER, not 'self'. 'self' is the whole fkhan628.github.io origin, which also serves Faraz's
+// other Pages sites (/Call-Schedule-App/ and any other repo's), so a script there could run here. A source with a path matches
+// only under it, case-sensitively as Pages serves it (only /Silvis-Call-Schedule/ answers; other cases are 404). The worker is
+// the app's own sw.js, in the folder. The source's meta keeps 'self' (a local serve, http://127.0.0.1:..., is not that folder):
+// a build for a local serve - `node build.js --local-csp`, what `npm run smoke` runs - keeps it; CI never passes the flag, and
+// index.html is CI's (git restore it before a commit).
+const APP_HOME = "https://fkhan628.github.io/Silvis-Call-Schedule/";
+const CSP_LOCAL = FLAGS.includes("--local-csp") || process.env.CSP_LOCAL === "1";
+const unknownFlags = FLAGS.filter((f) => f !== "--local-csp");
+if (unknownFlags.length) fail("unknown build flag(s): " + unknownFlags.join(" ") + " (the one flag is --local-csp)");
+if (!CSP_LOCAL) {
+  const csp0 = (out.match(cspMetaRe) || [])[1] || "";
+  const csp1 = csp0.split(";").map((d) => d.replace(/^(\s*(?:script|worker)-src) 'self'(?= |$)/, "$1 " + APP_HOME)).join(";");
+  if (csp1 === csp0) fail("could not name the app folder in script-src / worker-src (no `'self'` right after either directive in the meta)");
+  out = out.replace(cspMetaRe, () => '<meta http-equiv="Content-Security-Policy" content="' + csp1 + '">');
+}
 const emittedCsp = (out.match(cspMetaRe) || [])[1] || "";
-if (!/(^|;)\s*script-src 'self' 'sha256-/.test(emittedCsp)) fail("the emitted script-src does not read `'self' 'sha256-...'`: " + emittedCsp.slice(0, 200));
+const SCRIPT_FROM = CSP_LOCAL ? "'self'" : APP_HOME;
+if (!new RegExp("(^|;)\\s*script-src " + SCRIPT_FROM.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + " 'sha256-").test(emittedCsp)) fail("the emitted script-src does not read `" + SCRIPT_FROM + " 'sha256-...'`: " + emittedCsp.slice(0, 200));
+if (!CSP_LOCAL && /(^|;)\s*(script|worker)-src[^;]*'self'/.test(emittedCsp)) fail("script-src / worker-src must name this app's folder, not 'self' (the whole origin)");
+if (!CSP_LOCAL && !new RegExp("(^|;)\\s*worker-src " + APP_HOME.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + "( |;|$)").test(emittedCsp)) fail("worker-src must name this app's folder (its sw.js)");
 if (/'unsafe-inline'[^;]*$/.test(emittedCsp.split(";").find((d) => /^\s*script-src/.test(d)) || "")) fail("script-src must not carry 'unsafe-inline'");
 
 fs.writeFileSync(OUT, out, "utf8");
@@ -171,4 +194,5 @@ console.log("    APP_VERSION         : " + ver);
 console.log("    createElement calls : " + ceCount);
 console.log("    injected imports    : 0");
 console.log("    inline script hashes: " + hashes.length + " (" + hashes.map((h) => h.slice(8, 20) + "...").join(", ") + ")");
+console.log("    CSP scripts from    : " + (CSP_LOCAL ? "'self' - LOCAL SERVE BUILD (--local-csp): never commit or deploy this index.html" : APP_HOME + " (a local serve needs --local-csp)"));
 console.log("    " + SRC + " -> " + OUT + "  (" + out.length.toLocaleString() + " bytes)");

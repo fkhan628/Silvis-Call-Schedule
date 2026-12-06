@@ -7972,7 +7972,15 @@ try {
       const s1Rules = (liveBlobData && liveBlobData.surgeonRules && liveBlobData.surgeonRules.s1) || {};
       const s1Never = (Array.isArray(s1Rules.hardNeverWeekdaysRoles) ? s1Rules.hardNeverWeekdaysRoles : ["primary", "backup"]).includes("primary") ? (s1Rules.hardNeverWeekdays || []) : [];
       const WD3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      const neverMiss = paintOrder.filter(([d, b]) => b !== "backup" && s1Never.includes(WD3[dowOf(d)]) && !confirmCodesOf(d, "primary").some(c => /^hard-never-weekday:/.test(c))).map(([d]) => d);
+      // pin moved deliberately 12/6 (the smoke's first run after midnight on 12/6 failed here on unchanged main): the premise
+      // now carries the rule's two exceptions (rules.js, Prompt 23 B4 and its 10/1 review) - beyond his notice
+      // (hardNeverWeekdaysNoticeDays) the day reads the soft hard-never-beyond-notice, and a slot he already HOLDS on the standing
+      // schedule (here the live rows: Tue 2027-01-05, his locked primary of the 11/30 publish) reads it too. Every other painted
+      // Tue/Thu primary day must still raise hard-never-weekday.
+      const s1Notice = Number.isFinite(s1Rules.hardNeverWeekdaysNoticeDays) ? s1Rules.hardNeverWeekdaysNoticeDays : null;
+      const daysOut = (d) => Math.round((Date.parse(d + "T12:00:00Z") - Date.parse(todayIso + "T12:00:00Z")) / 86400000);
+      const neverExempt = (d) => (s1Notice !== null && daysOut(d) > s1Notice) || ((liveByDay[d] || {}).primary_id === "s1");
+      const neverMiss = paintOrder.filter(([d, b]) => b !== "backup" && s1Never.includes(WD3[dowOf(d)]) && !neverExempt(d) && !confirmCodesOf(d, "primary").some(c => /^hard-never-weekday:/.test(c))).map(([d]) => d);
       const asks = dialogs.filter(m => /normally not one of your (primary|backup|primary or backup) call days/.test(m));
       if (askRh.error) fail("Offer painter: the rules context could not be read for the weekday-pattern premise: " + askRh.error);
       else if (neverMiss.length) fail(`Offer painter: the served blob says s1 never takes PRIMARY on ${s1Never.join("/")}, but the rules raise no hard-never-weekday on the painted primary day(s) ${neverMiss.join(", ")}: ${askWhy}`);

@@ -135,7 +135,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   the local schema run - every other suite, the regression and the build still run locally before main moves);
   every gate must pass (one babel block, classic React runtime, zero injected imports, no jsx-runtime artifacts, no mojibake).
   For anything touching index-source.html also run `npm run smoke` (Playwright smoke harness, test/ui/smoke.mjs). `build.js`
-  writes `index.html` locally as a byproduct — `git restore index.html` before committing (CI owns it).
+  writes `index.html` locally as a byproduct — `git restore index.html` before committing (CI owns it). Since R3 (12/6) the built
+  CSP takes scripts and workers from the app's folder (`https://fkhan628.github.io/Silvis-Call-Schedule/`), not `'self'` (the
+  whole origin, shared with Faraz's other Pages sites); `npm run smoke` builds with `--local-csp` for its local serve, which
+  keeps `'self'` - CI never passes it (`test/ci.test.js`).
 - Branch + PR for anything touching destructive paths, sync/state, RLS, or many call sites. **A push to `main` is a live deploy.**
 - localStorage keys are prefixed `silvis-` (Davenport uses `dsg-`) so both PWAs coexist in one browser.
 
