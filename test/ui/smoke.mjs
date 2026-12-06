@@ -2583,10 +2583,12 @@ const routeSupabase = async (route, scope, asProfile) => {
   }
   // Revision ak (12/6): a page's SIGNED-IN read of one of the eleven private tables that no step above served gets 200 + [] here
   // - the answer the anon passthrough gave until ak (RLS), standing in for the account's own rows - and is never forwarded: the
-  // live project now answers an anon read of these 401 (42501). A read the page itself sent as anon (the anon key in its
-  // authorization: signed out, or an expired session's anon fallback) still passes through, so a signed-out read of a private
-  // table shows up as the live 401 - an unexpected console error - instead of being hidden.
-  if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && (req.headers()["authorization"] || "") !== "Bearer " + ANON_KEY) return json(200, []);
+  // live project now answers an anon read of these 401 (42501). A read the page itself sent as anon - the anon key in its
+  // authorization (signed out, or an expired session's anon fallback), or no authorization header at all (PostgREST reads that as
+  // anon too; SEC 0446) - still passes through, so a signed-out read of a private table shows up as the live 401 - an unexpected
+  // console error - instead of being hidden.
+  const akAuthz = req.headers()["authorization"] || "";
+  if (method === "GET" && AK_PRIVATE_PATHS.has(url.pathname) && akAuthz && akAuthz !== "Bearer " + ANON_KEY) return json(200, []);
   // Anon READ passthrough: the fake JWT would be rejected by the real project,
   // so swap it for the anon key (what dbReadHeaders does for an expired token).
   const headers = { ...req.headers() };
