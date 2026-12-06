@@ -18639,6 +18639,136 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
   }
 
+  // ---- The framing guard (12/6 - the clickjacking guard, Faraz's go at 10:53 CT; the port of Davenport's PR #129, FG1-FG3) ----
+  // The head script's first lines, lifted by their anchors and run in a vm against a fake window and document: opened
+  // directly nothing happens; framed (or when reading window.top throws) the document is hidden with !important, one warning
+  // is logged and the top page is asked to load this one (a refusal is caught); at DOMContentLoaded the body becomes ONE
+  // static notice with a link to this page (target _blank, rel noopener noreferrer) and the document is shown again (Faraz
+  // 11:43, DAV 1145 - not a blank page). The mount below the JSX block runs only when not framed. Each mutant is an anchored
+  // replacement in the lifted guard (its anchor appears exactly once) that must turn a check red.
+  console.log("\n[FG] the framing guard (clickjacking)");
+  {
+    const SRC = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const fgA = SRC.indexOf("    // --- Framing guard (clickjacking"), fgB = fgA < 0 ? -1 : SRC.indexOf("    // --- Auto-update: bump this version string each deploy ---", fgA);
+    const GUARD = fgA >= 0 && fgB > fgA ? SRC.slice(fgA, fgB) : "";
+    const HREF = "https://fkhan628.github.io/Silvis-Call-Schedule/?public=1";
+    const NOTICE = "The Silvis call schedule can't open inside another page.", LINK = "Open it in its own tab";
+    // a fake element: what the notice needs (style.cssText, textContent, href / target / rel, appendChild, the body's
+    // firstChild / removeChild); innerHTML is a trap that throws
+    const fakeEl = (tag) => {
+      const el = { tagName: String(tag).toUpperCase(), style: { cssText: "" }, textContent: "", children: [] };
+      el.appendChild = (c) => { el.children.push(c); return c; };
+      el.removeChild = (c) => { const i = el.children.indexOf(c); if (i < 0) throw new Error("removeChild of a non-child"); el.children.splice(i, 1); return c; };
+      Object.defineProperty(el, "firstChild", { get: () => el.children[0] || null });
+      Object.defineProperty(el, "innerHTML", { get() { throw new Error("innerHTML read"); }, set() { throw new Error("innerHTML set"); } });
+      return el;
+    };
+    // run(code, topKind): topKind "self" (a tab), "other" (a frame whose top allows the navigation; replace recorded),
+    // "refuses" (a frame whose replace throws), "throws" (reading window.top throws). Fires DOMContentLoaded afterwards when
+    // the code listened for it. Returns what the code did.
+    const runGuard = (code, topKind) => {
+      const rec = { props: [], removed: [], warns: [], replaced: [], listeners: [] };
+      const win = { location: { href: HREF } };
+      win.self = win;
+      const otherTop = { location: { replace: (u) => { rec.replaced.push(u); if (topKind === "refuses") throw new Error("SecurityError: navigation refused"); } } };
+      if (topKind === "throws") Object.defineProperty(win, "top", { get() { throw new Error("SecurityError: top"); } });
+      else win.top = topKind === "self" ? win : otherTop;
+      const body = fakeEl("body");
+      body.appendChild(fakeEl("div")); body.appendChild(fakeEl("script")); // #root and the loader, as the page has them
+      const doc = {
+        documentElement: { style: { setProperty: (k, v, p) => rec.props.push([k, v, p]), removeProperty: (k) => rec.removed.push(k) } },
+        body, createElement: fakeEl,
+        addEventListener: (type, fn) => rec.listeners.push([type, fn]),
+      };
+      const ctx = vm.createContext({ window: win, document: doc, console: { warn: (m) => rec.warns.push(String(m)), log() {}, error() {} } });
+      vm.runInContext(code, ctx);
+      rec.framed = ctx.SILVIS_FRAMED;
+      rec.hiddenBeforeLoad = rec.props.length > 0 && rec.removed.length === 0;
+      rec.listeners.filter(([type]) => type === "DOMContentLoaded").forEach(([, fn]) => fn());
+      rec.body = body.children.map((c) => ({ tag: c.tagName, css: c.style.cssText, kids: c.children.map((k) => ({ tag: k.tagName, text: k.textContent, href: k.href, target: k.target, rel: k.rel })) }));
+      return rec;
+    };
+    const noticeOk = (r) => {
+      assert.deepStrictEqual(r.listeners.map(([type]) => type), ["DOMContentLoaded"], "one DOMContentLoaded listener");
+      assert.strictEqual(r.body.length, 1, "the body is ONE notice: " + JSON.stringify(r.body));
+      const [box] = r.body;
+      assert.ok(box.tag === "DIV" && /color: #1a2a3a/.test(box.css) && /background: #ffffff/.test(box.css), "a div, dark text on white: " + box.css);
+      assert.deepStrictEqual(box.kids, [{ tag: "P", text: NOTICE, href: undefined, target: undefined, rel: undefined }, { tag: "A", text: LINK, href: HREF, target: "_blank", rel: "noopener noreferrer" }]);
+      assert.ok(r.hiddenBeforeLoad, "hidden until the notice is in place");
+      assert.deepStrictEqual(r.removed, ["display"], "then shown");
+    };
+    const fgChecks = (code) => {
+      const out = [];
+      const t = (name, fn) => { try { fn(); out.push([name, true]); } catch (e) { out.push([name, false, e && e.message]); } };
+      t("FG1 opened directly: not framed, nothing hidden, no warning, no navigation, no listener - the body untouched", () => {
+        const r = runGuard(code, "self");
+        assert.strictEqual(r.framed, false); assert.deepStrictEqual([r.props, r.removed, r.warns, r.replaced, r.listeners], [[], [], [], [], []]);
+        assert.deepStrictEqual(r.body.map((c) => c.tag), ["DIV", "SCRIPT"]);
+      });
+      t("FG2 framed, the top allows the navigation: hidden with !important, ONE warning, the top asked to load this page; at DOMContentLoaded ONE notice (the line, the link to this page in a new tab, noopener) and shown", () => {
+        const r = runGuard(code, "other");
+        assert.strictEqual(r.framed, true);
+        assert.deepStrictEqual(r.props, [["display", "none", "important"]]);
+        assert.deepStrictEqual(r.warns, ["Silvis Call Schedule does not run inside a frame (clickjacking guard) - open it in its own tab."]);
+        assert.deepStrictEqual(r.replaced, [HREF]);
+        noticeOk(r);
+      });
+      t("FG3 reading window.top throws: counted as framed and hidden; the navigation attempt's throw is caught; the notice", () => {
+        const r = runGuard(code, "throws");
+        assert.strictEqual(r.framed, true); assert.deepStrictEqual(r.props, [["display", "none", "important"]]); assert.strictEqual(r.warns.length, 1);
+        noticeOk(r);
+      });
+      t("FG4 the top refuses the navigation (a cross-site frame without a tap): caught - the notice takes the page", () => {
+        const r = runGuard(code, "refuses");
+        assert.strictEqual(r.framed, true); assert.deepStrictEqual(r.props, [["display", "none", "important"]]); assert.deepStrictEqual(r.replaced, [HREF]);
+        noticeOk(r);
+      });
+      return out;
+    };
+    check("FG lift: the guard is the first thing in the head script (after the CSP meta, before APP_VERSION and the update reset), ASCII, and names SILVIS_FRAMED", () => {
+      assert.ok(GUARD, "could not lift the guard (\"    // --- Framing guard (clickjacking\" .. \"    // --- Auto-update: ...\") from index-source.html");
+      const firstScript = SRC.indexOf("  <script>\n");
+      assert.ok(firstScript > SRC.indexOf('<meta http-equiv="Content-Security-Policy"') && fgA === firstScript + "  <script>\n".length, "the guard opens the first inline head script");
+      assert.ok(fgB < SRC.indexOf('    var APP_VERSION = "'), "before APP_VERSION (so the XR and push lifts, which start at APP_VERSION, never carry it)");
+      assert.ok(/^[\x0a\x20-\x7e]*$/.test(GUARD), "the guard is ASCII");
+      const code = GUARD.replace(/^\s*\/\/.*$/gm, "");
+      assert.strictEqual(code.split("var SILVIS_FRAMED = (function() { try { return window.top !== window.self; } catch (e) { return true; } })();").length - 1, 1);
+      assert.ok(!/OneSignal|fetch\(|localStorage|serviceWorker/.test(code), "the guard reads nothing and calls no network, storage or worker API");
+      assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|setAttribute\(\s*["']style|<[a-z]/i.test(code), "the notice is built with createElement / textContent and CSSOM styles only - no markup string, no style attribute");
+    });
+    fgChecks(GUARD).forEach(([name, okd, msg]) => check(name, () => { if (!okd) throw new Error(msg || "failed"); }));
+    check("FG mount: one createRoot in index-source.html, inside `if (!window.SILVIS_FRAMED) {` at the end of the JSX block; SILVIS_FRAMED is set nowhere else", () => {
+      const MOUNT = "    if (!window.SILVIS_FRAMED) {\n      const root = ReactDOM.createRoot(document.getElementById('root'));\n      root.render(React.createElement(ErrorBoundary, null, React.createElement(CallSchedule)));\n    }\n  </script>\n</body>";
+      assert.strictEqual(SRC.split(MOUNT).length - 1, 1, "the guarded mount closes the JSX block");
+      assert.strictEqual(SRC.split("ReactDOM.createRoot(").length - 1, 1, "one createRoot");
+      const code = SRC.replace(/^\s*\/\/.*$/gm, "");
+      assert.deepStrictEqual([code.split("SILVIS_FRAMED = ").length - 1, code.split("if (SILVIS_FRAMED) {").length - 1, code.split("if (!window.SILVIS_FRAMED) {").length - 1], [1, 1, 1], "set once (the head), read by the guard and the mount");
+    });
+    // the mutants: each one's anchor appears exactly once in the lifted guard, and at least one FG check goes red
+    const FG_MUTANTS = [
+      ["never framed", "return window.top !== window.self;", "return false;"],
+      ["a throwing top read counts as NOT framed", "catch (e) { return true; }", "catch (e) { return false; }"],
+      ["hidden without !important", 'setProperty("display", "none", "important")', 'setProperty("display", "none")'],
+      ["the refused navigation escapes", "try { window.top.location.replace(window.location.href); } catch (e) { /* refused: the notice below takes the page */ }", "window.top.location.replace(window.location.href);"],
+      ["no navigation attempt", "try { window.top.location.replace(window.location.href); } catch (e) { /* refused: the notice below takes the page */ }", ""],
+      ["no warning", 'console.warn("Silvis Call Schedule does not run inside a frame (clickjacking guard) - open it in its own tab.");', ""],
+      ["no notice (a blank page)", 'document.addEventListener("DOMContentLoaded", function() {', 'document.addEventListener("DOMContentLoaded-never", function() {'],
+      ["the link without noopener", 'link.rel = "noopener noreferrer";', 'link.rel = "noreferrer";'],
+      ["the link in the same frame", 'link.target = "_blank";', ""],
+      ["the link to another address", "link.href = window.location.href;", 'link.href = "https://example.test/";'],
+      ["the page's own content kept beside the notice", "while (body.firstChild) body.removeChild(body.firstChild);", ""],
+      ["the notice left hidden", 'document.documentElement.style.removeProperty("display");', ""],
+      ["the notice shown before the page is cleared (un-hidden at once)", 'document.documentElement.style.setProperty("display", "none", "important");', ""],
+    ];
+    FG_MUTANTS.forEach(([label, from, to]) => check("FG MUTANT " + label + " - caught", () => {
+      assert.strictEqual(GUARD.split(from).length - 1, 1, "the anchor appears exactly once: " + from);
+      const mutated = GUARD.replace(from, to);
+      let red;
+      try { red = fgChecks(mutated).filter(([, okd]) => !okd).length; } catch (e) { red = 1; }
+      assert.ok(red >= 1, "no FG check went red");
+    }));
+  }
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("test runner crashed:", e); process.exit(1); });
