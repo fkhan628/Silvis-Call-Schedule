@@ -15213,7 +15213,7 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-    // Framed (the head script's SILVIS_FRAMED - the clickjacking guard): nothing mounts. The page stays hidden and runs no app.
+    // Framed (the head script's SILVIS_FRAMED - the clickjacking guard): nothing mounts. The page shows only the guard's notice and runs no app.
     if (!window.SILVIS_FRAMED) {
       const root = ReactDOM.createRoot(document.getElementById('root'));
       root.render(React.createElement(ErrorBoundary, null, React.createElement(CallSchedule)));

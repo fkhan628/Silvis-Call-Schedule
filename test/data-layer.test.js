@@ -18758,7 +18758,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       ["the link to another address", "link.href = window.location.href;", 'link.href = "https://example.test/";'],
       ["the page's own content kept beside the notice", "while (body.firstChild) body.removeChild(body.firstChild);", ""],
       ["the notice left hidden", 'document.documentElement.style.removeProperty("display");', ""],
-      ["the notice shown before the page is cleared (un-hidden at once)", 'document.documentElement.style.setProperty("display", "none", "important");', ""],
+      ["never hidden (the framed page shows itself before the notice is in)", 'document.documentElement.style.setProperty("display", "none", "important");', ""],
+      // SEC 1301 (b): un-hidden at once - the removeProperty runs at the top level, before DOMContentLoaded (hiddenBeforeLoad)
+      ["un-hidden at once (shown before the notice is in)", 'document.addEventListener("DOMContentLoaded", function() {', 'document.documentElement.style.removeProperty("display");\n      document.addEventListener("DOMContentLoaded", function() {'],
     ];
     FG_MUTANTS.forEach(([label, from, to]) => check("FG MUTANT " + label + " - caught", () => {
       assert.strictEqual(GUARD.split(from).length - 1, 1, "the anchor appears exactly once: " + from);
