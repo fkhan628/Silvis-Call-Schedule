@@ -167,7 +167,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   `ensure_rls`, turns RLS on for every new public table.) A drop and re-create brings the default grants back, so such a migration
   must revoke again; the suite checks it. Since revision ah (07:02:12Z the same night) anon holds no INSERT / UPDATE / DELETE /
   TRUNCATE on any public table and neither API role may TRUNCATE one - for new tables too (default privileges); anon still reads, and
-  RLS still decides every signed-in write. A migration that grants anon a write or an API role TRUNCATE fails the suite.
+  RLS still decides every signed-in write. A migration that grants anon a write or an API role TRUNCATE fails the suite. Revision ai
+  (08:02:07Z) took MAINTAIN (LOCK TABLE, VACUUM, CLUSTER...) from both API roles too, new tables included; claim_open_slot and
+  apply_trade lock as the owner (SECURITY DEFINER), so nothing they do changes.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
   BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.

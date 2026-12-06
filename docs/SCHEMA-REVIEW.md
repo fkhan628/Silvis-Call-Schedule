@@ -6865,3 +6865,67 @@ SIL's own read-back (about 07:30Z, the connector's SQL tool, read-only):
 - 0 public tables anon may write, 0 the API roles may truncate, 19 anon may select, 21 authenticated may insert into;
 - postgres's default privileges for new tables read `anon=rm`, `authenticated=arwdm` and `service_role=arwdDxtm`;
 - `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).
+
+## 2026-12-06 - MAINTAIN goes too (revision ai): anon and authenticated lose PG 17's MAINTAIN on every public table (`sql/migrations/2026-12-06-maintain-grants.sql`)
+
+**Status: APPLIED 2026-12-06 08:02:07Z by SEC**, on the same go as revisions af to ah. This is SEC's proposal 3b (note 0139). SIL's
+note 0127 found the grant after revision ah; DAV (0143) and SIL had no objection, and Davenport got the same change that night.
+- SEC applied it through the Supabase connector's apply, as one transaction. The platform records it as migration `20261206080207`
+`maintain_grants_20261206`; the md5 of its one statement is `ae8f24f822e327c9ac14811b048f7bd8`.
+- The repo's file is that statement, byte for byte, under a header. `test/schema.test.js` pins its sha256.
+- SIL recorded it in the same record step as revisions af to ah. ah was the last letter applied before it.
+
+| grant | before | after |
+|---|---|---|
+| MAINTAIN (PG 17: VACUUM, ANALYZE, REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, LOCK TABLE in any mode) for anon or authenticated | on 21 public tables, and in postgres's default privileges for new tables (`anon=rm`, `authenticated=arwdm`) | on none (`anon=r`, `authenticated=arwd`) |
+| service_role, every other grant, policy and function | - | unchanged |
+
+**Why.** An ACCESS EXCLUSIVE lock, or VACUUM FULL / CLUSTER, freezes a table for everyone. It was unreachable through PostgREST, so
+the grant was the only lock, as TRUNCATE's was before revision ah.
+
+**Nothing used it.**
+- The only functions that lock a table here are `claim_open_slot` and `apply_trade`. Both are SECURITY DEFINER, so they lock with
+the owner's privileges, not the caller's; the proof shows a member's claim still completes.
+- No client or edge function issues any of those statements.
+- Autovacuum runs as the superuser.
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+REVOKE MAINTAIN ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE MAINTAIN ON TABLES FROM anon, authenticated;
+DO $$
+DECLARE n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
+   WHERE s.nspname = 'public' AND c.relkind IN ('r', 'p')
+     AND (has_table_privilege('anon', c.oid, 'MAINTAIN') OR has_table_privilege('authenticated', c.oid, 'MAINTAIN'));
+  IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: % public tables where anon or authenticated still holds MAINTAIN', n; END IF;
+END $$;
+```
+
+**`sql/schema.sql`** mirrors it: the two statements follow revision ah's block, before the seed rows.
+
+**For a later migration.** A migration may not grant MAINTAIN to anon or authenticated again: `test/schema.test.js` refuses one
+dated after this file.
+
+**The proof** (`sql/probes/maintain-grants-probe.sql`, SEC's): revision ah's proof, plus a MAINTAIN count and the member's claim of
+an open primary through `claim_open_slot`. It writes nothing. AFTER, with the vacation's row count spelled out:
+
+> tables anon may write: 0 | tables the API roles may truncate: 0 | tables the API roles may maintain (lock / vacuum): 0 | tables
+> anon may select: 19 | anon reads schedule_days: t | anon reads time_off: t | anon inserts time_off: 42501 permission denied for
+> table time_off | member enters a vacation: one row | member claims an open primary: done
+
+BEFORE read the same, except `tables the API roles may maintain (lock / vacuum): 21`.
+
+**Rollback** (one transaction): `grant maintain on all tables in schema public to anon, authenticated;` and the ALTER DEFAULT
+PRIVILEGES line that grants it back.
+
+**Observed** (12/6; SEC's note 0204, read back by SIL):
+- The postcondition held, and the proof read as quoted above.
+- The audit query has a MAINTAIN line and returns 0 rows on both projects.
+
+SIL's own read-back (about 08:08Z, the connector's SQL tool, read-only):
+- 0 public tables where anon or authenticated holds MAINTAIN;
+- postgres's default privileges for new tables read `anon=r` and `authenticated=arwd`;
+- `supabase_migrations.schema_migrations` holds the one statement above (md5 as given).

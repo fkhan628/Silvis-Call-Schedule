@@ -241,6 +241,11 @@
 -- PRIVILEGES does the same for every table postgres creates here later. anon's SELECT, authenticated's reads and writes (RLS
 -- decides both), service_role, every policy and every function are unchanged. The four statements are the last of the DDL,
 -- before the seed rows. ag was the last applied before it.
+-- Revision 2026-12-06 ai (MAINTAIN goes too, sql/migrations/2026-12-06-maintain-grants.sql, applied 2026-12-06 08:02:07Z by SEC
+-- through the Supabase connector): anon and authenticated lose PG 17's MAINTAIN on every public table and on every table postgres
+-- creates here later (LOCK TABLE in any mode, VACUUM FULL, CLUSTER would freeze a table for everyone; the grant was the only lock).
+-- The two statements follow revision ah's block, before the seed rows. claim_open_slot and apply_trade are SECURITY DEFINER and lock
+-- as the owner, unchanged. ah was the last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -3249,6 +3254,10 @@ revoke insert, update, delete, truncate, references, trigger on all tables in sc
 revoke truncate, references, trigger on all tables in schema public from authenticated;
 alter default privileges for role postgres in schema public revoke insert, update, delete, truncate, references, trigger on tables from anon;
 alter default privileges for role postgres in schema public revoke truncate, references, trigger on tables from authenticated;
+-- Revision ai (2026-12-06, sql/migrations/2026-12-06-maintain-grants.sql): and no MAINTAIN for either API role (VACUUM, ANALYZE,
+-- REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, LOCK TABLE) - claim_open_slot and apply_trade lock as the owner (SECURITY DEFINER)
+revoke maintain on all tables in schema public from anon, authenticated;
+alter default privileges for role postgres in schema public revoke maintain on tables from anon, authenticated;
 
 -- ============================================================================
 -- Seed rows

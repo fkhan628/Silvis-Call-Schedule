@@ -123,7 +123,7 @@ function read(p) {
 }
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's.
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -9161,7 +9161,7 @@ step("revision ad: schema.sql - the header's revision ad line after ac's (before
   const at = review.indexOf(AD_HEADING), end = review.indexOf("\n## ", at + 1);
   const sec = at < 0 ? "" : review.slice(at, end < 0 ? review.length : end), flat = sec.replace(/\s+/g, " ");
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): revision ae's section follows revision ad's (it read "end < 0" - the last section)
-  ok(at > review.indexOf("## 2026-11-17 - APP shifts and APP vacations:") && end > at && review.slice(end + 1).split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(0, 48)).join("|") === ["## 2026-12-04 - the day cover swap (revision ae)"].concat(SECURITY_PASS_HEADINGS).map((h) => h.slice(0, 48)).join("|"), "the revision ad section follows revision ac's, and revision ae's section alone follows it (then the security pass's, SECURITY_PASS_HEADINGS)");
+  ok(at > review.indexOf("## 2026-11-17 - APP shifts and APP vacations:") && end > at && ((hs) => hs.length === 1 + SECURITY_PASS_HEADINGS.length && hs.every((l, i) => l.startsWith(["## 2026-12-04 - the day cover swap (revision ae)"].concat(SECURITY_PASS_HEADINGS)[i])))(review.slice(end + 1).split("\n").filter((l) => l.startsWith("## "))), "the revision ad section follows revision ac's, and revision ae's section alone follows it (then the security pass's, SECURITY_PASS_HEADINGS)");
   // pin moved deliberately 12/4 (the record step): the status reads APPLIED (it read `**Status: PREPARED - report-first, NOT APPLIED**` before)
   ok(flat.includes("**Status: APPLIED " + AD_APPLIED_AT + "** (revision ad; u stays reserved for the weekend pair claim; ac was the last letter applied before it, 2026-11-18 03:04:10Z). Applied by hand by Claude Code through the linked CLI, on Faraz's instruction in chat that day (\"you can do the apply\"): Claude Code ran his apply script `apply-day-cover.sh` (kept outside the repo) with `--dry-run` only, then ran the script's steps 3-6 by hand, one at a time. So the script's `APPLY` question was not used: the script was never run to it and was not changed, and Faraz's instruction in chat stood in for it (the observed lines at the end of this section say what was the script's own and what was restated by hand). Was PREPARED - report-first, NOT applied until then.") && flat.includes("main `4dc864d`, pushed on Faraz's go the same day at 14:28:33Z and live as 2026.12.04a") && !/\*\*Status: PREPARED/.test(sec), "the section's status reads APPLIED " + AD_APPLIED_AT + ": by hand on Faraz's instruction, the script's dry run only, the APPLY question not used (his instruction stood in for it), the client live the same day");
   ok(flat.includes("**The decisions (Faraz 12/3):** who covers the day part is one of the six - a roster id, checked like any primary pick, never a free-text name; the day counts half each - 0.5 to the primary and 0.5 to the day cover, in Totals and in call pay; the hours are 7a-5p by default and editable on each day"), "the section states the decisions");
@@ -9789,6 +9789,50 @@ step("revision ah: the migration is the applied statement (sha256 and md5 under 
   ok(flat.includes("**Status: APPLIED " + AH_APPLIED_AT + " by SEC**") && flat.includes("`20261206070212` `anon_write_grants_20261206`") && flat.includes(AH_APPLIED_MD5), "revision ah's status says APPLIED " + AH_APPLIED_AT + " by SEC, with the platform's migration and its md5");
   ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ah's section quotes the migration's body verbatim");
   ok(flat.includes("anon inserts time_off: 42501 new row violates row-level security policy for t") && flat.includes("anon inserts time_off: 42501 permission denied for table time_off"), "revision ah's section quotes the proof before (RLS) and after (the grant)");
+}
+
+// ---- Revision ai (12/6, the security pass): MAINTAIN goes too ----
+// SEC applied it on 12/6 at 08:02:07Z through the Supabase connector's apply. The platform records it as migration 20261206080207
+// maintain_grants_20261206, and the md5 of its one statement is ae8f24f822e327c9ac14811b048f7bd8.
+const AI_FILE = "2026-12-06-maintain-grants.sql";
+const AI_APPLIED_AT = "2026-12-06 08:02:07Z";
+const AI_APPLIED_SHA256 = "3d2eebc7508882c8f44fd825f0370c5f33d5b142d0ecb760f605e0ab52a42a58";
+const AI_APPLIED_MD5 = "ae8f24f822e327c9ac14811b048f7bd8";
+const AI_STATEMENTS = ["revoke maintain on all tables in schema public from anon, authenticated;",
+  "alter default privileges for role postgres in schema public revoke maintain on tables from anon, authenticated;"];
+step("revision ai: the migration is the applied statement (sha256 and md5 under the header; APPLIED " + AI_APPLIED_AT + "), the two statements and the postcondition; schema.sql carries its Revision line and the two statements right after revision ah's block, before the seed rows; a later migration may not grant MAINTAIN to an API role; the probe always rolls back; SCHEMA-REVIEW.md's section quotes the body verbatim");
+{
+  const aiMig = read(path.join(ROOT, "sql", "migrations", AI_FILE));
+  ok(!/\r/.test(aiMig) && /^[\x0a\x20-\x7e]*$/.test(aiMig), AI_FILE + " is LF and ASCII");
+  const bodyAt = aiMig.indexOf("REVOKE MAINTAIN ON ALL TABLES"), body = bodyAt < 0 ? "" : aiMig.slice(bodyAt).replace(/\n$/, "");
+  ok(bodyAt > 0 && aiMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AI_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AI_APPLIED_SHA256, AI_FILE + ": the body is the applied statement, byte for byte (sha256)");
+  eq(crypto.createHash("md5").update(body).digest("hex"), AI_APPLIED_MD5, AI_FILE + ": the body's md5 is the one supabase_migrations.schema_migrations holds for 20261206080207");
+  const hdr = aiMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && hdr.includes("APPLIED " + AI_APPLIED_AT + " by SEC") && hdr.includes("20261206080207 maintain_grants_20261206") && hdr.includes(AI_APPLIED_MD5) && /^-- Rolling back \(one transaction\):/m.test(hdr), AI_FILE + ": a comment header that says when, by whom and as which platform migration, with the rollback");
+  eq(body.split("\n").filter((l) => /^(REVOKE|ALTER DEFAULT)/.test(l)).map((l) => l.toLowerCase()), AI_STATEMENTS, AI_FILE + ": exactly the two statements, in order");
+  ok(/IF n <> 0 THEN RAISE EXCEPTION 'POSTCONDITION FAILED/.test(body) && !/\bgrant\b/i.test(body.replace(/'[^']*'/g, "''")), AI_FILE + ": the postcondition raises unless 0 tables carry MAINTAIN for an API role; no GRANT");
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  ok(hdrSchema.includes("-- Revision 2026-12-06 ai (MAINTAIN goes too, sql/migrations/" + AI_FILE + ", applied " + AI_APPLIED_AT + " by SEC"), "schema.sql's header carries revision ai's line, naming the file and the apply");
+  ok(hdrSchema.indexOf("-- Revision 2026-12-06 ai") > hdrSchema.indexOf("-- Revision 2026-12-06 ah") && hdrSchema.indexOf("-- Revision 2026-12-06 ai") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header: revision ai's line follows ah's, before the same-day rule");
+  const ahLast = "alter default privileges for role postgres in schema public revoke truncate, references, trigger on tables from authenticated;\n";
+  const at = schema.indexOf(AI_STATEMENTS.join("\n") + "\n"), ahAt = schema.indexOf(ahLast);
+  ok(at > ahAt && ahAt > 0 && schema.slice(ahAt + ahLast.length, at).split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && at < schema.indexOf("-- Seed rows"), "schema.sql: the two statements follow revision ah's block (only revision ai's comment between), before the seed rows");
+  ok(!/\bgrant\s+[^;]*\bmaintain\b[^;]*\bto\s+[^;]*\b(anon|authenticated)\b/i.test(schema.replace(/^--[^\n]*$/gm, "")), "schema.sql grants MAINTAIN to no API role");
+  const maintainBack = (sql) => Array.from(sql.replace(/^--[^\n]*$/gm, "").matchAll(/\bgrant\s+([^;]*?)\s+on\s+([^;]*?)\s+to\s+([^;]*);/gi)).filter((m) => /\b(anon|authenticated)\b/i.test(m[3]) && /\b(maintain|all)\b/i.test(m[1])).map((m) => m[0].replace(/\s+/g, " "));
+  eq([maintainBack("grant maintain on table public.x to authenticated;"), maintainBack("grant select, maintain on all tables in schema public to anon;"), maintainBack("grant select on table public.x to anon;\n-- grant maintain on table public.x to anon;")].map((x) => x.length), [1, 1, 0], "the reader flags a planted MAINTAIN grant to an API role and passes a read grant and a comment line");
+  migFiles.filter((f) => f > AI_FILE && f.slice(0, 10) >= "2026-12-06").forEach((f) => eq(maintainBack(migText[f]), [], "sql/migrations/" + f + ": grants MAINTAIN to no API role (revision ai)"));
+  const pr = read(path.join(ROOT, "sql", "probes", "maintain-grants-probe.sql"));
+  ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision ai (sql/migrations/" + AI_FILE), "the probe is LF / ASCII and names revision ai");
+  const code = pr.replace(/^--[^\n]*\n/gm, "");
+  ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && code.includes("has_table_privilege('anon', c.oid, 'MAINTAIN')") && code.includes("PERFORM public.claim_open_slot("), "the probe is one DO block that always ends in its own exception, with the MAINTAIN count and the member's claim");
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at3 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[3]), end3 = at3 < 0 ? -1 : review.indexOf("\n## ", at3 + 1);
+  const sec = at3 < 0 ? "" : review.slice(at3 + 1, end3 < 0 ? review.length : end3), flat = sec.replace(/\s+/g, " ");
+  ok(at3 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[2]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[2]) > 0, "SCHEMA-REVIEW.md: revision ai's section follows revision ah's");
+  ok(flat.includes("**Status: APPLIED " + AI_APPLIED_AT + " by SEC**") && flat.includes("`20261206080207` `maintain_grants_20261206`") && flat.includes(AI_APPLIED_MD5), "revision ai's status says APPLIED " + AI_APPLIED_AT + " by SEC, with the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body + "\n```\n"), "revision ai's section quotes the migration's body verbatim");
+  ok(flat.includes("tables the API roles may maintain (lock / vacuum): 0") && flat.includes("member claims an open primary: done"), "revision ai's section quotes the proof, the claim included");
 }
 
 console.log("schema.test.js: " + N + " assertions passed");
