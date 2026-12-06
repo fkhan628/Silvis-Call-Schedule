@@ -7211,3 +7211,51 @@ SIL's own read-back (15:57Z, the connector's SQL tool, read-only):
 - postgres's defaults in public read as the after column above, for tables and for sequences;
 - anon may select exactly the eight anon-readable tables. public holds 24 tables and no sequence, view or materialized view;
 - `supabase_migrations.schema_migrations` holds revision al's migration as the latest, right after revision ak's.
+
+## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision): the `client_versions` `main` row's `min_version`, from 2026.12.04b to the frame guard's build (the security pass's C)
+
+**Status: DONE 2026-12-06 19:12:42Z by SEC**, on Faraz's word in SEC's chat at 10:53 CT: "You can raise the minimum version for
+everyone." SEC's suggestion with it (note 1119): the release that carries the frame guard, once it is live, so devices reload once.
+That release is Silvis PR #16 (merge `65b9d26`, CI's build `1fb4228`), live as 2026.12.06e from 19:10:36Z (the Pages run's end).
+- SEC first confirmed that live Silvis is 2026.12.06e itself: its `version.json` and the page's `APP_VERSION`.
+- Then one guarded UPDATE, through the Supabase connector, as owner. It updated 1 row, at 2026-12-06 19:12:42.738726Z.
+- It changed one row's data: no schema change, so no migration file, no `sql/schema.sql` line and no probe. The record is this
+section and CLAUDE.md's sentence after the frame guard's. SIL recorded it (SEC's note 1314: "SIL records C").
+- Davenport is untouched: it has no minimum-version gate (SEC 1119). Porting this one is D7 on the shortlist.
+
+**The statement**, as SEC's note 1314 gives it (the note elides the RETURNING list):
+
+```sql
+UPDATE public.client_versions SET min_version = '2026.12.06e', updated_at = now()
+ WHERE id = 'main' AND min_version = '2026.12.04b' RETURNING ...;
+```
+
+Guarded on the old value, it changes nothing while the minimum is anything but 2026.12.04b, and the row's `message` is not in it.
+
+| the `main` row of `client_versions` | before (SEC, read 19:12:39Z) | after (SEC; SIL's read, 19:25:58Z) |
+|---|---|---|
+| `min_version` | `2026.12.04b` (the 12/5 raise) | `2026.12.06e` |
+| `message` | 85 characters, md5 `0a5607b2...` (SEC) | the same 85 characters, md5 `0a5607b2f363d72e42ff4dc4c164d74c` (SIL, of the text below) |
+| `updated_at` | 2026-09-25 20:16:18Z | 2026-12-06 19:12:42.738726Z |
+| rows in `client_versions` | 12: `main` and the heartbeats | the same 12, the heartbeats untouched (SEC) |
+
+SIL's read (read-only, with the public key; anon reads only the `main` row) answered HTTP 200 with `min_version` 2026.12.06e,
+`updated_at` 2026-12-06T19:12:42.738726+00:00 and the message "Please reload to get the latest version (calendar and notification
+settings changed)."
+
+**What it does** (SEC's live check: Chromium through the proxy, read-only, the public view at phone size):
+
+| Load | The `client_versions` read | Banner | Page errors |
+|---|---|---|---|
+| live as itself, 2026.12.06e | 200, `min_version` 2026.12.06e (the load, then the poll) | none | 0; the page renders |
+| the same live page reporting 2026.12.06c (an accessor set before any script) | 200, the same | "This app version (2026.12.06c) is below the required minimum (2026.12.06e). Please reload to get the latest version (calendar and notification settings changed)." | 0; the page renders |
+
+A page on a build older than 2026.12.06e shows the red banner, with its Reload button, from its next read of the row (at load, or
+the poll). Nothing is forced: the banner neither reloads the page nor stops a write. A page on 2026.12.06e or later shows none.
+
+**The message, kept.** It reads "(calendar and notification settings changed)": the words of an earlier raise, not of this one.
+SEC's nit (1314): a later raise could carry words that fit it, or the plain "Please reload to get the latest version." The words
+are Faraz's to choose. A new message is a live write of the same row, like this one, and none is planned.
+
+**Rollback** (one statement, guarded the same way): `UPDATE public.client_versions SET min_version = '2026.12.04b', updated_at = now() WHERE id = 'main' AND min_version = '2026.12.06e';`.
+It brings back the 12/5 minimum; the message stays as it is.
