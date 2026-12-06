@@ -15842,6 +15842,85 @@ try {
     await xrCtx.close();
   }
 
+  // ====================== The framing guard (12/6 - the clickjacking guard, Faraz's go at 10:53 CT; Davenport's PR #129, ported) ======================
+  // A context of its own; every Supabase request is answered 200 [] here and counted, so nothing reaches the live project. The
+  // pages that frame the app: a second server of this step on 127.0.0.1 at another port (ANOTHER origin, the same loopback
+  // address space - a routed parent on a made-up host is a public page to Chrome, whose Private Network Access then refuses
+  // the frame's load of 127.0.0.1), and ${BASE}fg-parent.html, answered by the router (the app's own origin). Cross-origin frame: SILVIS_FRAMED is true, the app never mounts (no #root left) and not one Supabase request
+  // leaves; the framed page shows ONE notice and a link to itself in a new tab (Faraz 11:43, DAV 1145 - not a blank page); the
+  // top stays on the parent (the browser refuses a cross-site frame's navigation of its top without a tap, and the guard
+  // catches that). Sandboxed frame (allow-scripts allow-forms - an opaque origin, SEC 1143): the same, and its page errors
+  // (the opaque origin's storage refusals) are listed, not failed. Same-origin frame: the guard sends the top to the app,
+  // which then renders unframed (and only then reads).
+  {
+    const fgCtx = await browser.newContext({ viewport: { width: 1180, height: 900 } });
+    const fgSupa = [];
+    let fgErrors = [];
+    let fg = null, fgServer = null;
+    try {
+      const appUrl = `${BASE}?public=1`;
+      const parentHtml = (sandbox) => `<!doctype html><html><head><meta charset="utf-8"><title>frame parent</title></head><body><p id="fg-decoy">a page that frames the app</p><iframe id="fg-frame"${sandbox ? ' sandbox="allow-scripts allow-forms"' : ""} src="${appUrl}" style="width:900px;height:640px"></iframe></body></html>`;
+      await fgCtx.route(cdnMatcher, routeCdn);
+      await fgCtx.route((url) => url.hostname === EAST_HOST, routeEast);
+      await fgCtx.route((url) => url.hostname === SUPABASE_HOST, (route) => { fgSupa.push(route.request().url()); return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }); });
+      await fgCtx.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), (ws) => { fgSupa.push(String(ws.url())); });
+      await fgCtx.route((url) => url.href === `${BASE}fg-parent.html`, (route) => route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: parentHtml(false) }));
+      fgServer = http.createServer((req, res) => { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); res.end(parentHtml(/sandbox/.test(req.url || ""))); });
+      await new Promise((r) => fgServer.listen(0, "127.0.0.1", r));
+      const PARENT = `http://127.0.0.1:${fgServer.address().port}/`;
+      fg = await fgCtx.newPage();
+      fg.on("pageerror", (e) => fgErrors.push(String(e && e.message || e)));
+      // a framed load: the modules still load (the loader runs before the mount's guard) - helpers.js's and config.js's globals
+      // are the sign that the page got as far as the mount; then 3 s for anything it would do on its own (a mount, a read, a poll)
+      const framedCase = async (label, parentUrl) => {
+        fgErrors = [];
+        const before = fgSupa.length;
+        await fg.goto(parentUrl, { waitUntil: "load" });
+        const frame = fg.frames().find((f) => f.url().startsWith(BASE));
+        if (!frame) throw new Error(label + ": the app's frame did not load - frames " + JSON.stringify(fg.frames().map((f) => f.url())));
+        await frame.waitForFunction(() => typeof window.SILVIS_FRAMED === "boolean" && typeof window.dayRowToAssignment === "function" && typeof window.dbReadHeaders === "function" && !!document.querySelector("body > div > a"), null, { timeout: 15000 });
+        await fg.waitForTimeout(3000);
+        const st = await frame.evaluate(() => {
+          const a = document.querySelector("body > div > a"), box = a && a.parentElement;
+          return {
+            framed: window.SILVIS_FRAMED, display: getComputedStyle(document.documentElement).display, root: !!document.getElementById("root"),
+            bodyKids: document.body.children.length, text: box ? box.innerText : "", href: a ? a.href : null, target: a ? a.target : null, rel: a ? a.rel : null,
+            here: location.href, color: box ? getComputedStyle(box).color : "", bg: box ? getComputedStyle(box).backgroundColor : "",
+          };
+        });
+        return { st, top: fg.url(), supa: fgSupa.length - before, errors: fgErrors.slice() };
+      };
+      const NOTICE = "The Silvis call schedule can't open inside another page.";
+      const judge = (label, parentUrl, r, errorsAllowed) => {
+        const s = r.st;
+        if (s.framed !== true || s.root || s.bodyKids !== 1) fail(`framing guard (${label}): the framed app must not mount - SILVIS_FRAMED ${s.framed}, #root ${s.root ? "still there" : "gone"}, body children ${s.bodyKids}`);
+        else if (s.display === "none" || !s.text.includes(NOTICE) || !s.text.includes("Open it in its own tab")) fail(`framing guard (${label}): the notice must show - display ${s.display}, text "${s.text.slice(0, 120)}"`);
+        else if (s.href !== s.here || s.target !== "_blank" || !/\bnoopener\b/.test(s.rel || "") || !/\bnoreferrer\b/.test(s.rel || "")) fail(`framing guard (${label}): the link must open this page in a new tab, noopener noreferrer - href ${s.href} (page ${s.here}), target ${s.target}, rel ${s.rel}`);
+        else if (s.color !== "rgb(26, 42, 58)" || s.bg !== "rgb(255, 255, 255)") fail(`framing guard (${label}): the notice must be dark on white - color ${s.color}, background ${s.bg}`);
+        else if (r.supa !== 0) fail(`framing guard (${label}): the framed page sent ${r.supa} Supabase request(s): ${fgSupa.slice(-3).join(" | ")}`);
+        else if (r.top !== parentUrl) fail(`framing guard (${label}): the top left the parent page: ${r.top}`);
+        else if (!errorsAllowed && r.errors.length) fail(`framing guard (${label}) page errors: ${r.errors.slice(0, 5).join(" | ")}`);
+        else ok(`framing guard (${label}): SILVIS_FRAMED true, nothing mounted (#root gone, the body is the notice), "${NOTICE}" + a link to the page itself (target _blank, rel ${s.rel}), dark on white; 0 Supabase requests in 3 s; the top stays on the parent` + (errorsAllowed ? `; ${r.errors.length} page error(s) from the opaque origin${r.errors.length ? ": " + r.errors.slice(0, 3).map((e) => e.slice(0, 90)).join(" | ") : ""}` : ""));
+      };
+      // 1. a cross-origin frame
+      judge("cross-origin frame", PARENT + "x", await framedCase("cross-origin frame", PARENT + "x"), false);
+      // 2. a sandboxed frame (an opaque origin)
+      judge("sandboxed frame", PARENT + "sandbox", await framedCase("sandboxed frame", PARENT + "sandbox"), true);
+      // 3. a same-origin frame (another page of this origin): the guard sends the top to the app, which renders unframed
+      fgErrors = [];
+      const before3 = fgSupa.length;
+      await fg.goto(`${BASE}fg-parent.html`, { waitUntil: "domcontentloaded" });
+      await fg.waitForURL((u) => u.href === appUrl, { timeout: 15000 });
+      await fg.waitForFunction(() => window.SILVIS_FRAMED === false && (document.getElementById("root") || { childElementCount: 0 }).childElementCount > 0, null, { timeout: 20000 });
+      const topState = await fg.evaluate(() => ({ display: getComputedStyle(document.documentElement).display, notice: document.body.innerText.includes("can't open inside another page") }));
+      if (topState.display === "none" || topState.notice) fail(`framing guard (same-origin frame): the app at the top must render unframed - display ${topState.display}, notice shown ${topState.notice}`);
+      else if (fgErrors.length) fail("framing guard (same-origin frame) page errors: " + fgErrors.slice(0, 5).join(" | "));
+      else ok(`framing guard (same-origin frame): the top moved to the app (${appUrl.replace(BASE, "/")}), which rendered unframed with no notice - display ${topState.display}, ${fgSupa.length - before3} Supabase request(s) from the unframed app`);
+    } catch (e) { fail("framing guard: " + errLine(e)); try { if (fg) await fg.screenshot({ path: path.join(OUT, "failure-framing-guard.png"), fullPage: true }); } catch (e2) {} }
+    await fgCtx.close();
+    if (fgServer) fgServer.close();
+  }
+
   // ====================== Prompt 30: phone notifications (Web Push through Silvis's own sw.js) ======================
   // @p30-smoke-start
   // Own BrowserContexts, the app served under /Silvis-Call-Schedule/ (the origin root is its parent, as on fkhan628.github.io),

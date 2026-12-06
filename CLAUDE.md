@@ -138,7 +138,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   writes `index.html` locally as a byproduct — `git restore index.html` before committing (CI owns it). Since R3 (12/6) the built
   CSP takes scripts and workers from the app's folder (`https://fkhan628.github.io/Silvis-Call-Schedule/`), not `'self'` (the
   whole origin, shared with Faraz's other Pages sites); `npm run smoke` builds with `--local-csp` for its local serve, which
-  keeps `'self'` - CI never passes it (`test/ci.test.js`).
+  keeps `'self'` - CI never passes it (`test/ci.test.js`). Since the frame guard (12/6, Faraz's go; Davenport's PR #129
+  ported) the page refuses to run inside any frame (clickjacking): GitHub Pages can't send X-Frame-Options or frame-ancestors
+  and a meta CSP can't carry it, so the head script's first lines set `window.SILVIS_FRAMED` and, framed, hide the document, ask
+  the top to load the page and, once the body exists, show ONE static notice with a link that opens the app in its own tab
+  (Faraz 11:43 via DAV: not a blank page); the mount at the end of the JSX block runs only when not framed. data-layer [FG]
+  (with its mutants) and the smoke's framing-guard step (cross-origin and sandboxed frames: the notice, nothing mounted, 0
+  reads; a same-origin frame: the top moves to the app) pin it.
 - Branch + PR for anything touching destructive paths, sync/state, RLS, or many call sites. **A push to `main` is a live deploy.**
 - localStorage keys are prefixed `silvis-` (Davenport uses `dsg-`) so both PWAs coexist in one browser.
 
