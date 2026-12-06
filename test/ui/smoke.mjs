@@ -18574,8 +18574,8 @@ if (genWorkerWarns.length) fail("'Generate worker failed' during the run (every 
 }
 
 // Prompt 16 B8 - supply chain + CSP: no request left for a CDN host; React, ReactDOM and supabase-js were fetched
-// from vendor/ with ?v=APP_VERSION; the served page carries the CSP meta with the three inline-script hashes and
-// no 'unsafe-inline' in script-src; the app document recorded no CSP violation.
+// from vendor/ with ?v=APP_VERSION; the served page carries the CSP meta with its inline-script hashes (3, and the six
+// inline modules since S2 - build.js INLINE_MODULES) and no 'unsafe-inline' in script-src; the app document recorded no CSP violation.
 if (cdnRequests.length) fail(`${cdnRequests.length} request(s) went to a CDN host (the libraries are vendored):\n     ` + [...new Set(cdnRequests)].join("\n     ")); else ok("no request to unpkg / jsdelivr during the run");
 {
   const want = ["vendor/react.production.min.js", "vendor/react-dom.production.min.js", "vendor/supabase.js"].map(f => `${BASE}${f}?v=${APP_VERSION}`);
@@ -18593,7 +18593,8 @@ if (cdnRequests.length) fail(`${cdnRequests.length} request(s) went to a CDN hos
     const hashes = scriptSrc.filter(s => /^'sha256-/.test(s));
     if (!csp.content) fail("the served page has no Content-Security-Policy meta");
     else if (scriptSrc.includes("'unsafe-inline'") || scriptSrc.includes("'unsafe-eval'") || /__CSP_SCRIPT_HASHES__/.test(csp.content)) fail("served script-src is not a pure hash list: " + scriptSrc.join(" "));
-    else if (hashes.length !== 4) fail("served script-src should carry 4 hashes (3 inline scripts + the printable toolbar), found " + hashes.length);
+    // (moved ON PURPOSE 12/6, S2: the six plain-JS modules ride inline - 9 inline scripts + the printable toolbar)
+    else if (hashes.length !== 10) fail("served script-src should carry 10 hashes (9 inline scripts - APP_VERSION, the loader, the six S2 modules, the app - + the printable toolbar), found " + hashes.length);
     else ok(`served CSP: script-src 'self' + ${hashes.length} sha256 hashes, no 'unsafe-inline'`);
     if (csp.violations === null) fail("the app page has no window.__cspViolations (init script did not run)");
     else if (csp.violations.length) fail("CSP violations recorded on the app page:\n     " + [...new Set(csp.violations)].join("\n     "));

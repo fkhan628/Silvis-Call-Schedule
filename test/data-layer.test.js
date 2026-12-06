@@ -8898,6 +8898,35 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         assert.ok(gp.includes("in a background worker - the page stays usable while it runs") && gp.includes("on this page - it may pause for a few seconds until the run finishes"), "the two honest lines: " + gp.slice(gp.indexOf("gen-busy"), gp.indexOf("gen-busy") + 400));
         assert.strictEqual(B9count("the page stays responsive between candidates"), 0, "the untrue line is gone");
         assert.strictEqual(B9count('busyMode={genWorkerOk ? "worker" : "inline"}'), 1, "the app passes the mode it will really use");
+        // S2 (12/6): generator.js loads on demand - the run waits for it inside its try (a failed load is "Generate failed:
+        // generator.js did not load - ...", nothing generated), before the worker and the inline run
+        const iL = rg.indexOf('await loadScriptOnce("generator.js");');
+        assert.ok(iL > rg.indexOf("setGenBusy(true);\n    try {") && iL < iW && rg.indexOf("setGenModuleReady(true);", iL) > iL && rg.indexOf("setGenModuleReady(true);", iL) < iW, "the run awaits generator.js first, inside its try: " + iL + " / " + iW);
+      });
+      check("S2 (12/6): generator.js and importer.js load on demand - loadScriptOnce adds one script element per name with the page's ?v, answers the same promise to a second caller, and on a failed load removes the element and forgets it, so the next call tries again; a scheduler session starts both loads, the range presets wait for generator.js, and the seed import's dry run waits for importer.js before it reads window.SilvisImporter", () => {
+        const fnSrc = B9slice("const ON_DEMAND_LOADS = {};", "\n// --- Generate off the main thread");
+        const head = { kids: [], appendChild(el) { this.kids.push(el); el.parentNode = this; }, removeChild(el) { this.kids = this.kids.filter(k => k !== el); el.parentNode = null; } };
+        const box = { document: { head, createElement: (tag) => ({ tag }) }, APP_VERSION: "2026.12.06x", Promise, Error };
+        vm.createContext(box);
+        vm.runInContext(fnSrc + "\nthis.loadScriptOnce = loadScriptOnce;", box);
+        const p1 = box.loadScriptOnce("generator.js"), p2 = box.loadScriptOnce("generator.js");
+        assert.ok(p1 === p2 && head.kids.length === 1 && head.kids[0].tag === "script" && head.kids[0].src === "generator.js?v=2026.12.06x", "one element, the page's ?v, one promise for both callers: " + JSON.stringify(head.kids.map(k => k.src)));
+        // a promise's state is read synchronously (util.inspect) - the handlers are attached first, so nothing is unhandled
+        const stateOf = (p) => require("util").inspect(p).replace(/\s+/g, " ");
+        const el1 = head.kids[0];
+        p1.catch(() => {});
+        el1.onerror();
+        assert.ok(/<rejected> Error: generator\.js did not load - check the connection and try again/.test(stateOf(p1)), "a failed load rejects with words the toast can carry: " + stateOf(p1).slice(0, 160));
+        assert.ok(head.kids.length === 0 && el1.parentNode === null, "the failed element is removed");
+        const p3 = box.loadScriptOnce("generator.js");
+        assert.ok(p3 !== p1 && head.kids.length === 1 && head.kids[0] !== el1, "the next call tries again with a new element");
+        head.kids[0].onload();
+        assert.ok(/^Promise \{ 'generator\.js' \}$/.test(stateOf(p3)), "a load resolves with its name: " + stateOf(p3));
+        assert.strictEqual(box.loadScriptOnce("generator.js"), p3, "a loaded module is never added twice");
+        assert.ok(B9count("useEffect(() => {\n    if (!isScheduler) return undefined;\n    let live = true;\n    loadScriptOnce(\"generator.js\").then(") === 1 && B9count('loadScriptOnce("importer.js").catch(') === 1 && B9count("  }, [isScheduler]);\n  const genPresets = useMemo(() => { if (!genModuleReady) return [];") === 1 && B9count("}, [genStart, genModuleReady]);") === 1, "a scheduler session starts both loads; the presets wait for generator.js");
+        const ps = B9slice("  const pickSeedFile = async (file) => {", "  const applySeedImport = async () => {");
+        const iImp = ps.indexOf('try { await loadScriptOnce("importer.js"); }'), iRead = ps.indexOf("const IMP = window.SilvisImporter;");
+        assert.ok(iImp > 0 && iRead > iImp && ps.slice(iImp, iRead).includes("Couldn't load the seed importer (importer.js) - check the connection and try again."), "the dry run awaits importer.js, and says so when it cannot");
       });
     })();
 

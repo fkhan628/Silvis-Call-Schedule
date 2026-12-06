@@ -163,11 +163,15 @@ const idx = read("index-source.html");
 // a. the ?v=APP_VERSION loader list - every script the page loads beside itself - is a subset of the filter.
 const loaderM = idx.match(/\[('[^\]]+')\]\.forEach\(function\(f\) \{\s*document\.write\('<script src="'\+f\+'\?v='/);
 const loaderFiles = loaderM ? loaderM[1].split(",").map(s => s.trim().replace(/^'|'$/g, "")) : [];
-ok(loaderFiles.length >= 10, "could not parse the ?v=APP_VERSION loader list out of index-source.html (found " + loaderFiles.length + " entries)");
-loaderFiles.forEach(f => {
-  ok(watched(f), "loader file `" + f + "` is not in build.yml's paths filter - a push changing only it would never deploy");
-  ok(fs.existsSync(path.join(ROOT, f)), "loader file `" + f + "` does not exist");
+// (moved ON PURPOSE 12/6, S2: generator.js and importer.js left the list - they load on demand for the scheduler, so
+// they are checked beside it: watched, present, and named by index-source.html's loadScriptOnce calls)
+ok(loaderFiles.length >= 9, "could not parse the ?v=APP_VERSION loader list out of index-source.html (found " + loaderFiles.length + " entries)");
+const ON_DEMAND = ["generator.js", "importer.js"];
+loaderFiles.concat(ON_DEMAND).forEach(f => {
+  ok(watched(f), "loader / on-demand file `" + f + "` is not in build.yml's paths filter - a push changing only it would never deploy");
+  ok(fs.existsSync(path.join(ROOT, f)), "loader / on-demand file `" + f + "` does not exist");
 });
+ON_DEMAND.forEach(f => ok(!loaderFiles.includes(f) && idx.includes('loadScriptOnce("' + f + '")'), "`" + f + "` must load on demand (loadScriptOnce), never in the loader list"));
 // b. every local file the page references with a literal href / src (the PWA shell) is in the filter.
 const pageRefs = Array.from(idx.matchAll(/\b(?:href|src)="([^"]+)"/g)).map(m => m[1])
   .filter(u => !/^(https?:|data:|blob:|mailto:|#)/.test(u) && !/['+]/.test(u));
@@ -223,7 +227,8 @@ ok(!chain.includes("test/nov-backups.test.js") && /require\("\.\/nov-backups\.te
 //    worker's `fetch("./index.html")` offline fallback passes; (3) every manifest icon is watched.
 const GWM = require(path.join(ROOT, "helpers.js")).GEN_WORKER_MODULES;
 ok(Array.isArray(GWM) && GWM.length > 0, "could not read helpers.js GEN_WORKER_MODULES (the generator worker's importScripts list)");
-(GWM || []).forEach(f => ok(loaderFiles.includes(f) && watched(f), "the generator worker imports `" + f + "` (helpers.js GEN_WORKER_MODULES), which is not a watched ?v= loader file - a push changing only it would never deploy"));
+// (moved ON PURPOSE 12/6, S2: generator.js is an on-demand module now - the worker may import a loader file or one of those)
+(GWM || []).forEach(f => ok((loaderFiles.includes(f) || ON_DEMAND.includes(f)) && watched(f), "the generator worker imports `" + f + "` (helpers.js GEN_WORKER_MODULES), which is not a watched ?v= loader or on-demand file - a push changing only it would never deploy"));
 // The first argument may be a literal or `<name> + "literal"` (a base-folder prefix such as `silvisBase + "sw.js"`).
 const URL_CALL = /\b(fetch|importScripts|new\s+URL|new\s+Worker|new\s+SharedWorker|serviceWorker\.register|sendBeacon|window\.open)\s*\(\s*(?:[A-Za-z_$][\w$.]*\s*\+\s*)?(['"`])([^'"`]*)/g;
 const relUrlsOf = (src) => Array.from(String(src).matchAll(URL_CALL)).map(m => (m[3].match(/^(?:\.\/)?([A-Za-z0-9_][A-Za-z0-9_.\/-]*)(?:[?#]|\$\{|$)/) || [])[1]).filter(Boolean);
@@ -713,8 +718,9 @@ ok(!/<script[^>]+src="https?:\/\//.test(idx), "index-source.html still loads a s
 ok(!/unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(idxNoComments), "index-source.html still names a CDN host (unpkg / jsdelivr / cdnjs)");
 ok(!/<script type="module">/.test(idx), "index-source.html still carries the <script type=\"module\"> SDK import");
 // pin moved deliberately 10/13: Prompt 31 Part B appends call-totals.js, LAST - after helpers.js (fmt / parse / addD,
-// which the ported counter reuses) and east-feed.js.
-ok(idx.includes("['vendor/react.production.min.js','vendor/react-dom.production.min.js','vendor/supabase.js','config.js','helpers.js','rules.js','east-feed.js','generator.js','importer.js','app-styles.js','call-totals.js']"), "the ?v=APP_VERSION loader list must start with the vendored trio (React, ReactDOM, supabase-js, in that order) followed by config.js, and end with call-totals.js");
+// which the ported counter reuses) and east-feed.js. Moved again ON PURPOSE 12/6 (S2): generator.js and importer.js
+// load on demand; the built page keeps only the vendored trio here and carries the six modules inline (below).
+ok(idx.includes("['vendor/react.production.min.js','vendor/react-dom.production.min.js','vendor/supabase.js','config.js','helpers.js','rules.js','east-feed.js','app-styles.js','call-totals.js']"), "the ?v=APP_VERSION loader list must start with the vendored trio (React, ReactDOM, supabase-js, in that order) followed by config.js, and end with call-totals.js");
 // config.js: the UMD declares a non-configurable `var supabase` global; config.js captures it into window._supabaseSDK
 // before its own `var supabase` REST wrapper takes the name (a `const` would be a SyntaxError against the UMD's var).
 const cfg = read("config.js");
@@ -741,12 +747,32 @@ flush("CSP meta (source)");
     const builtCsp = cspOf(built);
     ok(builtCsp.length > 0 && !builtCsp.includes(CSP_TOKEN), "the built page still carries the " + CSP_TOKEN + " token");
     const inline = Array.from(built.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)).filter(m => !/\bsrc=/.test(m[1])).map(m => m[2]);
-    ok(inline.length === 3, "the built page must carry exactly 3 inline scripts (APP_VERSION, loader, transpiled app), found " + inline.length);
+    // (moved ON PURPOSE 12/6, S2: 3 -> 9 - the six plain-JS modules ride inline after the loader, build.js INLINE_MODULES)
+    ok(inline.length === 9, "the built page must carry exactly 9 inline scripts (APP_VERSION, loader, the six S2 modules, transpiled app), found " + inline.length);
     const want = inline.map(sha256src);
     const have = directivesOf(builtCsp)["script-src"] || [];
     want.forEach((h, i) => ok(have.includes(h), "built script-src lacks the hash of inline script #" + (i + 1) + " " + h + " (have: " + have.join(" ") + ")"));
-    ok(have.filter(h => /^'sha256-/.test(h)).length === want.length + 1, "built script-src must carry exactly the 3 page hashes + the printable toolbar hash, found " + have.filter(h => /^'sha256-/.test(h)).length);
+    ok(have.filter(h => /^'sha256-/.test(h)).length === want.length + 1, "built script-src must carry exactly the 9 page hashes + the printable toolbar hash, found " + have.filter(h => /^'sha256-/.test(h)).length);
     ok(!/<script[^>]+src="https?:\/\//.test(built), "the built page still loads a remote script");
+    // S2 (12/6, SEC 1410 #6; the plan SIL 1654): the six plain-JS modules ride INSIDE the page, comment-free, right after the
+    // loader, which keeps only the vendored trio; generator.js and importer.js are never inlined (the scheduler loads them).
+    const BJ = require(path.join(ROOT, "build.js"));
+    ok(JSON.stringify(BJ.INLINE_MODULES) === JSON.stringify(["config.js", "helpers.js", "rules.js", "east-feed.js", "app-styles.js", "call-totals.js"]) && JSON.stringify(BJ.ON_DEMAND_MODULES) === JSON.stringify(["generator.js", "importer.js"]), "build.js INLINE_MODULES / ON_DEMAND_MODULES changed - a deliberate change here, in index-source.html's loader and in the smoke's hash count");
+    const builtLoader = (built.match(/\[('[^\]]+')\]\.forEach\(function\(f\) \{\s*document\.write\(/) || [])[1] || "";
+    ok(builtLoader === "'vendor/react.production.min.js','vendor/react-dom.production.min.js','vendor/supabase.js'", "the built loader must name only the vendored trio, found " + builtLoader);
+    BJ.ON_DEMAND_MODULES.concat(BJ.INLINE_MODULES).forEach(f => ok(!new RegExp("src=\"" + f.replace(/\./g, "\\.") + "|'" + f.replace(/\./g, "\\.") + "'").test(built), "the built page must not load " + f + " by URL (inline, or on demand from loadScriptOnce)"));
+    // the six blocks are inline scripts #3..#8, in order, each exactly build.js's text of its source ...
+    const modBlocks = inline.slice(2, 2 + BJ.INLINE_MODULES.length);
+    BJ.INLINE_MODULES.forEach((f, i) => ok(modBlocks[i] === "\n" + BJ.inlineModuleText(read(f), f) + "\n  ", "inline script #" + (i + 3) + " must be " + f + " as build.js inlineModuleText writes it (comment-free, script-safe)"));
+    // ... and, checked independently of that function, the SAME PROGRAM as its source: the two parse to one AST once
+    // positions, comments and raw spellings are set aside - so a stripper that joined tokens, lost a line break ASI relies
+    // on or touched a string would fail here even if build.js used it to write the page
+    const babelCore = require("@babel/core");
+    const astOf = (code) => { const drop = new Set(["start", "end", "loc", "range", "extra", "comments", "leadingComments", "trailingComments", "innerComments", "raw"]); const norm = (n) => Array.isArray(n) ? n.map(norm) : n && typeof n === "object" ? Object.fromEntries(Object.keys(n).filter(k => !drop.has(k)).map(k => [k, norm(n[k])])) : n; return JSON.stringify(norm(babelCore.parseSync(code, { babelrc: false, configFile: false, sourceType: "script" }).program)); };
+    BJ.INLINE_MODULES.forEach((f, i) => { let same = false, why = ""; try { same = astOf(modBlocks[i] || "") === astOf(read(f)); } catch (e) { why = String(e && e.message || e).slice(0, 160); } ok(same, "inline " + f + " must parse to the same program as " + f + (why ? " (" + why + ")" : "")); });
+    ok(modBlocks.every(t => !/<\/script|<!--/i.test(t)), "no inline module may carry `</script` or `<!--` (build.js scriptSafe)");
+    ok(modBlocks.length === BJ.INLINE_MODULES.length && modBlocks.every(t => { try { return babelCore.parseSync(t, { babelrc: false, configFile: false, sourceType: "script" }).comments.length === 0; } catch (e) { return false; } }), "every inline module parses with no comment left in it");
+    flush("S2 inline modules (built page)");
     ok(/__CSP_SCRIPT_HASHES__/.test(read("build.js")), "build.js does not fill the CSP token");
     // R3 (12/6, Davenport's release F model): the default build - CI's - takes scripts and workers from this app's folder, never
     // 'self' (the whole fkhan628.github.io origin, which serves Faraz's other Pages sites too); every other directive is the source's
@@ -757,6 +783,27 @@ flush("CSP meta (source)");
     Object.keys(srcDirectives).filter((k) => k !== "script-src" && k !== "worker-src").forEach((k) => ok(JSON.stringify(bd[k]) === JSON.stringify(srcDirectives[k]), "built " + k + " must be the source's, unchanged"));
   }
   try { fs.unlinkSync(tmpOut); } catch (e) {}
+}
+// S2 (12/6): the comment stripper and the script-safe escape on small programs a wrong rule would break - each check is
+// the mutant it kills (a comment removed with nothing between two tokens; a multi-line comment turned into a space; a
+// "comment" cut out of a string, regex or template; a missing escape; an escape inside a tagged template's raw text).
+{
+  const BJ = require(path.join(ROOT, "build.js"));
+  const vmS2 = require("vm");
+  const runS2 = (code, expr) => { const c = vmS2.createContext({}); vmS2.runInContext(code, c); return vmS2.runInContext(expr, c); };
+  const strip = (code) => BJ.stripComments(code, "t");
+  ok(runS2(strip("var a = 1, b = 2; var r = a+/**/+b;"), "r") === 3, "a comment between two tokens becomes a space - they never join (a+/**/+b is a + +b, never a++b)");
+  ok(runS2(strip("function f() { return/*\n*/1 } var r = f();"), "r") === undefined, "a comment that spans lines becomes a newline - the line break automatic semicolon insertion reads stays (return/*<newline>*/1 still returns undefined)");
+  const s3 = strip("var s = '//x /* y */', t = /a\\/\\*b/.source; // gone\n/* gone */ var u = `/* t */`;");
+  ok(runS2(s3, "s") === "//x /* y */" && runS2(s3, "t") === "a\\/\\*b" && runS2(s3, "u") === "/* t */" && !/gone/.test(s3), "a string, a regex and a template that hold // or /* keep them; the comments go");
+  const e1 = BJ.scriptSafe('var s = "</script>";', "t");
+  ok(!/<\/script/i.test(e1) && runS2(e1, "s") === "</script>", "`</script` in a string is written <\\/script - the same value");
+  const e2 = BJ.scriptSafe("var s = `a</SCRIPT>b`;", "t");
+  ok(!/<\/script/i.test(e2) && runS2(e2, "s") === "a</SCRIPT>b", "... in an untagged template's text too, whatever its case");
+  const throwsS2 = (code) => { try { BJ.scriptSafe(code, "t"); return false; } catch (e) { return true; } };
+  ok(throwsS2("var s = String.raw`</script>`;"), "`</script` in a tagged template's text fails the build (its raw text would change)");
+  ok(throwsS2("var s = '<!--';"), "`<!--` anywhere fails the build");
+  flush("S2 stripper and escape");
 }
 // R3: a build for a local serve (--local-csp, or CSP_LOCAL=1) keeps 'self' and says so; npm run smoke builds that way; CI's
 // workflows never do; an unknown flag fails the build
