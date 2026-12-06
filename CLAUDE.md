@@ -238,6 +238,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   cached lists - never "no Fierce weeks"; only weeks a refresh re-read in the last 84 h vouch. A writer that predates this
   (the function before v3, an old client) rewrites those payloads without the key; the app then says the lists are not in
   the cache - in Setup's issues and on a Generate preview.
+- **The cross-app contract (12/6, rank 1 of the cross-app shortlist):** what this app reads of Davenport (five readers:
+  east-feed.js, the `east-feed-refresh`, `calendar-sync` and `office-notifications` functions, `scripts/east-forecast.js` -
+  which also loads Davenport's code) and what it gives Davenport (the `roster {id, code}` in the blob and `schedule_days`'
+  day, primary_id, backup_id and day_cover_ columns, anon-readable) are written out and pinned in test/east-feed.test.js
+  [XA], each pin with a mutant. The apps join on the roster CODE; neither frames the other. A change to a read, or to what
+  this app gives, updates the contract in the same change: [XA], Davenport's test/cross-app.test.js or the server's
+  tools/cross-app-reads.js, and SEC's audit list (its cross-app read line checks the columns live).
 
 ## Rules engine + generator contract
 
