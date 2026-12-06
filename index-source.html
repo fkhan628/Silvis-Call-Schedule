@@ -919,6 +919,12 @@ function CallSchedule() {
   // profile ref itself when it adopts a new row so a second tick inside the same render sees it).
   const authUserRef = useRef(null);
   const userProfileRef = useRef(null);
+  // R1b (12/6, SEC's review of R1; Davenport's release B model): the SESSION, bumped at each session boundary - the sign-out
+  // and the account switch on the in-place card - in the same synchronous step as their clears. A bell or trades read takes it
+  // when it leaves and, when it lands, sets nothing once it has moved: a read that left with the previous account's token would
+  // otherwise put that account's rows back after the clears (and the signed-out poll, which reads nothing, would keep them).
+  // A ref, not authUserRef: that one follows authUser only after the next render.
+  const sessionEpochRef = useRef(0);
   useEffect(() => { authUserRef.current = authUser; }, [authUser]);
   useEffect(() => { userProfileRef.current = userProfile; }, [userProfile]);
   const [biometricAvail, setBiometricAvail] = useState(false);
@@ -1252,7 +1258,9 @@ function CallSchedule() {
       }
       setNotifsRead("unread"); // review 9/28: the new account's feed has not been read yet ("No notifications yet" waits for it)
       // 12/5 (Davenport's release C follow-up, ported): the previous account's bell and trades list go too - the new account's
-      // first signed-in read fills them; until then they are empty, never the previous person's rows
+      // first signed-in read fills them; until then they are empty, never the previous person's rows. R1b (12/6): a read of
+      // them still out for the previous account is dropped when it lands (sessionEpochRef).
+      sessionEpochRef.current++;
       setNotifications([]); setTradeRequests([]);
       // review of Do first 8 (10/2): the previous account's Recent errors go too (names, override reasons, HTTP bodies) -
       // the in-place card is a sign-in without a sign-out
@@ -1433,6 +1441,9 @@ function CallSchedule() {
 
   const handleSignOut = async () => {
     clearWriteRetryTimers(); // review of Do first 2 (9/30): no write retry fires into the signed-out page
+    // R1b (12/6): the session ends here, before the awaits below - a bell or trades read still out for this account is dropped
+    // when it lands, so it cannot put this account's rows back after the clears at the end (sessionEpochRef)
+    sessionEpochRef.current++;
     // Prompt 30 (Cowork 10/2 6:30 PM item 1): a signed-out phone must stop getting this person's schedule - while the session
     // is still valid, this device's push row goes, THEN the browser's subscription (capped at 4 s; a failure never blocks
     // the sign-out - the server drops a dead endpoint on its next 404 / 410).
@@ -2881,17 +2892,23 @@ function CallSchedule() {
       // Both tables are authenticated-read only: readAuthOnlyTable returns
       // null (not []) when there is no fresh token, so a stale session can
       // never adopt an RLS-empty answer over the current lists (datalayer-001).
+      // R1b (12/6): each read takes the session when it leaves and sets nothing - rows or the failed state - once it has moved
+      // (a sign-out or an account switch while it was out: sessionEpochRef)
       const loadTrades = async () => {
+        const ep = sessionEpochRef.current;
         try {
           const trades = await readAuthOnlyTable("shift_trade_requests", { order: "submitted_at.desc", limit: 100 });
+          if (ep !== sessionEpochRef.current) return;
           if (trades) setTradeRequests(trades);
         } catch(e) { console.warn("Trade requests load failed:", e); }
       };
       const loadNotifs = async () => {
+        const ep = sessionEpochRef.current;
         try {
           const notifs = await readAuthOnlyTable("notifications", { order: "created_at.desc", limit: 50 });
+          if (ep !== sessionEpochRef.current) return;
           if (notifs) { setNotifications(notifs); setNotifsRead("ok"); }
-        } catch(e) { console.warn("Notifications load failed:", e); setNotifsRead("failed"); }
+        } catch(e) { console.warn("Notifications load failed:", e); if (ep === sessionEpochRef.current) setNotifsRead("failed"); }
       };
       const loadMinVersion = async () => {
         try {
@@ -2954,17 +2971,22 @@ function CallSchedule() {
       } catch(e) { console.warn("Background schedule refresh failed:", e); }
     };
     // Authenticated-read tables: skipped (list kept) without a fresh token - see readAuthOnlyTable.
+    // R1b (12/6): as the load's two reads - nothing lands once the session has moved (sessionEpochRef)
     const refreshTradeReqs = async () => {
+      const ep = sessionEpochRef.current;
       try {
         const trades = await readAuthOnlyTable("shift_trade_requests", { order: "submitted_at.desc", limit: 100 });
+        if (ep !== sessionEpochRef.current) return;
         if (trades) setTradeRequests(trades);
       } catch(e) { console.warn("Background trade-requests refresh failed:", e); }
     };
     const refreshNotifs = async () => {
+      const ep = sessionEpochRef.current;
       try {
         const notifs = await readAuthOnlyTable("notifications", { order: "created_at.desc", limit: 50 });
+        if (ep !== sessionEpochRef.current) return;
         if (notifs) { setNotifications(notifs); setNotifsRead("ok"); }
-      } catch(e) { console.warn("Background notifications refresh failed:", e); setNotifsRead("failed"); }
+      } catch(e) { console.warn("Background notifications refresh failed:", e); if (ep === sessionEpochRef.current) setNotifsRead("failed"); }
     };
     const refreshMinVersion = async () => {
       try {
@@ -14427,12 +14449,13 @@ function EastFeedCard({ css, dk, feedRows, forecastRows, overrideRows, loadState
   // is busy while the override saves (one save at a time; onSaveOverride is the app's saveEastOverride, which toasts)
   const [ovMsg, setOvMsg] = React.useState("");
   const [ovBusy, setOvBusy] = React.useState(false);
+  const ovBusyRef = React.useRef(false); // R1b (12/6, SEC's review of R1): a ref beside the state, as S4's - a second tap before the re-render returns too
   const saveOv = async () => {
-    if (ovBusy) return;
+    if (ovBusyRef.current) return;
     if (!suIsIso(ov.day) || !ov.person_id) { setOvMsg("Pick a day and a surgeon first."); return; }
-    setOvMsg(""); setOvBusy(true);
+    setOvMsg(""); ovBusyRef.current = true; setOvBusy(true);
     try { await onSaveOverride({ day: ov.day, person_id: ov.person_id, busy: ov.busy === "true", note: ov.note.trim() || null }); }
-    finally { setOvBusy(false); }
+    finally { ovBusyRef.current = false; setOvBusy(false); }
   };
   const state = (k) => (loadState || {})[k] || "pending";
   const tone = (k) => state(k) === "ok" ? "#1a8040" : state(k) === "failed" ? "#a83232" : "#8a5a10";

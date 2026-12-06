@@ -10910,7 +10910,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       "loadAppDaysRef",
       // pin moved deliberately 10/14: Prompt 31 Part A (A3) - the derived East vacations join the batch (quiet: no collector, a
       // console line only - the display keeps today's picture without them); one more read in flight from the start
-      "loadDerivedVacations"];
+      "loadDerivedVacations",
+      // R1b (12/6): the bell and trades reads take the session epoch (sessionEpochRef) - a constant session here
+      "sessionEpochRef"];
     const READS = ["blob", "days", "shift_trade_requests", "notifications", "call_offers", "call_periods", "client_versions", "time_off", "availability", "east", "east_vacation_reviews", "app_call_days", "derived_vacations"];
     const LOUD = ["time_off", "availability", "east", "east_vacation_reviews", "app_call_days"]; // the loaders that hand a sentence to the collector (the APP-day read since the merge with main, 10/2)
     const FAILMSG = {
@@ -10955,7 +10957,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         H.combinedLoadToast, (m, tone) => st.toasts.push(tone + " " + m),
         (v) => st.loaded.push({ v, pending: READS.filter(n => !st.settled.includes(n)) }),
         refs.daysReadOkRef, refs.isSchedulerRef, refs.resyncPendingRef, ref(loader("app_call_days")),
-        (q) => { st.quiet.derived_vacations = q; return defer("derived_vacations"); });
+        (q) => { st.quiet.derived_vacations = q; return defer("derived_vacations"); }, ref(0));
       const OK = { blob: { data: { data: { roster: [] }, updated_at: opt.rowTs || "t-blob" } }, days: { sched: {}, vers: {}, count: 0 }, shift_trade_requests: [], notifications: [], call_offers: true, call_periods: true, client_versions: [] };
       st.ok = (name) => st.d[name].res(OK[name] !== undefined ? OK[name] : {});
       st.failRead = (name) => (LOUD.includes(name) ? st.d[name].res({ fail: true }) : st.d[name].rej(new Error("HTTP 500 harness")));
@@ -11245,15 +11247,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const adopt = between("  const adoptSignedInUser = async (user) => {", "  // --- Auth: Check session on mount ---");
       const i = adopt.indexOf("    if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), j = adopt.indexOf("    if (user) lastAuthUidRef.current = user.id;");
       assert.ok(i > 0 && j > i, "the switched branch");
-      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
+      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", "sessionEpochRef", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
       const TABLE = { "2026-11-15": { primary: "s2", backup: "s4" } };
       const run = (prevUid, uid, persisted) => {
-        const st = { set: [], chained: 0, errLog: [], showErr: [], dropped: [], pushResets: 0, audit: [], eastAudit: [], auditState: [], notifs: [], trades: [], refs: { switchedUserRef: ref(false), pendingSaveRef: ref({ schedule: A_MAP }), lastSyncRef: ref(persisted), scheduleRef: ref(A_MAP) } };
+        const st = { set: [], chained: 0, errLog: [], showErr: [], dropped: [], pushResets: 0, audit: [], eastAudit: [], auditState: [], notifs: [], trades: [], refs: { switchedUserRef: ref(false), pendingSaveRef: ref({ schedule: A_MAP }), lastSyncRef: ref(persisted), scheduleRef: ref(A_MAP), sessionEpochRef: ref(0) } };
         const pushStub = { dropForeign: (uid) => { st.dropped.push(uid); return Promise.resolve({ action: "unsubscribed" }); } };
         // review 2 (10/1): an idle day-sync queue (nothing in flight) - the switch must not wait on it
         // review of the merge (10/2): the Recent-errors setters record, so Do first 8's clear on a switch is run, not only pinned
         fn(ref(prevUid), { id: uid }, st.refs.switchedUserRef, st.refs.pendingSaveRef, () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, (m) => st.set.push(m), () => {}, () => {},
-          ref(0), ref({ then: () => { st.chained++; } }), (v) => st.errLog.push(v), (v) => st.showErr.push(v), pushStub, () => { st.pushResets++; }, () => {}, () => {}, (v) => st.audit.push(v), (v) => st.eastAudit.push(v), (v) => st.auditState.push(v), (v) => st.notifs.push(v), (v) => st.trades.push(v));
+          ref(0), ref({ then: () => { st.chained++; } }), (v) => st.errLog.push(v), (v) => st.showErr.push(v), pushStub, () => { st.pushResets++; }, () => {}, () => {}, (v) => st.audit.push(v), (v) => st.eastAudit.push(v), (v) => st.auditState.push(v), (v) => st.notifs.push(v), (v) => st.trades.push(v), st.refs.sessionEpochRef);
         return st;
       };
       const sw = run("uA", "uB", TABLE);
@@ -11282,14 +11284,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     await acheckD("DF4 review 2 (10/1): a day write of the previous account still IN FLIGHT at the switch (lifted switched branch) - once its queue drains, the map follows lastSyncRef (the landed value), so a later merge cannot keep the old value as a local edit and write it back under the new JWT; a map replaced meanwhile (the re-run's adoption, a merge, an edit) is left alone", async () => {
       const adopt = between("  const adoptSignedInUser = async (user) => {", "  // --- Auth: Check session on mount ---");
       const i = adopt.indexOf("    if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), j = adopt.indexOf("    if (user) lastAuthUidRef.current = user.id;");
-      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
+      const fn = new Function("lastAuthUidRef", "user", "switchedUserRef", "pendingSaveRef", "resetWriteRetryState", "blobLoadedRef", "blobTsRef", "lastSyncRef", "scheduleRef", "setSchedule", "setNotifsRead", "showToast", "daySyncBusyRef", "daySyncChainRef", "setErrorLog", "setShowErrorLog", "pushDevice", "setPushInfo", "setPushMsg", "setPushNeedsTap", "setAuditEntries", "setEastRefreshAudit", "setAuditState", "setNotifications", "setTradeRequests", "sessionEpochRef", adopt.slice(i, j)); // + the Recent-errors setters (Do first 8 review, 10/2) + Prompt 30's push stop (pushDevice.dropForeign and the card resets) + Prompt 38's Activity log / East refresh rows
       const BEFORE = { "2026-11-15": { primary: "s2", backup: "s4" } }, LANDED = { "2026-11-15": { primary: "s1", backup: "s3" } };
       const go = () => {
         let release; const chain = new Promise(r => { release = r; });
         const st = { cur: A_MAP, sets: 0, release, errLog: [], showErr: [], refs: { lastSyncRef: ref(BEFORE), scheduleRef: ref(A_MAP) } };
         // setSchedule as React runs it: a value, or an updater handed the latest state
         const setSchedule = (m) => { st.cur = typeof m === "function" ? m(st.cur) : m; st.sets++; };
-        fn(ref("uA"), { id: "uB" }, ref(false), ref(null), () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, setSchedule, () => {}, () => {}, ref(1), ref(chain), (v) => st.errLog.push(v), (v) => st.showErr.push(v), { dropForeign: () => Promise.resolve({}) }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+        fn(ref("uA"), { id: "uB" }, ref(false), ref(null), () => {}, ref(true), ref("t"), st.refs.lastSyncRef, st.refs.scheduleRef, setSchedule, () => {}, () => {}, ref(1), ref(chain), (v) => st.errLog.push(v), (v) => st.showErr.push(v), { dropForeign: () => Promise.resolve({}) }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, ref(0));
         return st;
       };
       const a = go();
@@ -18285,7 +18287,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   });
   check("R1 S89 (review 12/5): East override Save says why it did nothing and is busy while it saves", () => {
     const ec = src.slice(src.indexOf("function EastFeedCard("), src.indexOf("const state = (k) => (loadState || {})[k] || \"pending\";", src.indexOf("function EastFeedCard(")));
-    assert.ok(ec.includes('if (!suIsIso(ov.day) || !ov.person_id) { setOvMsg("Pick a day and a surgeon first."); return; }') && ec.includes("if (ovBusy) return;") && ec.includes("try { await onSaveOverride(") && ec.includes("finally { setOvBusy(false); }"), "the message, the guard and the busy flag");
+    // pin moved deliberately 12/6 (R1b, SEC's note 2 on R1): the guard is a ref beside the state, as S4's (it read `if (ovBusy) return;` and `finally { setOvBusy(false); }`)
+    assert.ok(ec.includes('if (!suIsIso(ov.day) || !ov.person_id) { setOvMsg("Pick a day and a surgeon first."); return; }') && ec.includes("if (ovBusyRef.current) return;") && ec.includes("try { await onSaveOverride(") && ec.includes("finally { ovBusyRef.current = false; setOvBusy(false); }"), "the message, the guard and the busy flag");
     assert.ok(src.includes('<button data-testid="east-override-save" onClick={saveOv} disabled={ovBusy}') && src.includes('{ovMsg && <div data-testid="east-override-msg" role="status"'), "the button and the line");
     assert.ok(!src.includes("if (!suIsIso(ov.day) || !ov.person_id) return; onSaveOverride("), "no silent return left");
   });
@@ -18307,6 +18310,55 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   check("R1 S57 (review 12/5): the day editor's Override panel scrolls into view when it opens", () => {
     assert.ok(src.includes("const pendingPanelRef = React.useRef(null);") && src.includes('try { pendingPanelRef.current.scrollIntoView({ block: "nearest" }); } catch (e) {') && src.includes("}, [pending]);"), "the ref and the effect");
     assert.ok(src.includes('<div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog"'), "on the panel");
+  });
+
+  console.log("\n[R1b] the session epoch and S89's ref (12/6, SEC's review of R1)");
+  check("R1b (12/6): sessionEpochRef is bumped at both session boundaries, in the same step as their clears - the sign-out before its first wait, the account switch before its clears", () => {
+    assert.strictEqual(count("const sessionEpochRef = useRef(0);"), 1, "one epoch");
+    assert.strictEqual(count("sessionEpochRef.current++;"), 2, "bumped in exactly two places");
+    const so = src.slice(src.indexOf("const handleSignOut = async () => {"), src.indexOf("// Prompt 16 B7: the pair from a recovery / invite hash."));
+    const b = so.indexOf("sessionEpochRef.current++;");
+    assert.ok(b > 0 && b < so.indexOf("await pushDevice.teardown(") && b < so.indexOf("await auth.signOut();") && b < so.indexOf("setNotifications([]);"), "the sign-out bumps it before its first wait");
+    const sw = src.slice(src.indexOf("if (lastAuthUidRef.current && user && lastAuthUidRef.current !== user.id) {"), src.indexOf("if (user) lastAuthUidRef.current = user.id;"));
+    const sb = sw.indexOf("sessionEpochRef.current++;");
+    assert.ok(sb > 0 && sb < sw.indexOf("setNotifications([]); setTradeRequests([]);"), "the account switch bumps it with its clears");
+  });
+  check("R1b (12/6): the four bell / trades reads take the epoch before their wait and set nothing (rows or the failed state) once it has moved", () => {
+    const fns = { loadTrades: "setTradeRequests(trades)", loadNotifs: "setNotifications(notifs)", refreshTradeReqs: "setTradeRequests(trades)", refreshNotifs: "setNotifications(notifs)" };
+    Object.keys(fns).forEach((name) => {
+      const at = src.indexOf("const " + name + " = async () => {");
+      assert.ok(at > 0 && src.indexOf("const " + name + " = async () => {", at + 1) < 0, name + " is defined once");
+      const ind = at - src.lastIndexOf("\n", at) - 1, end = "\n" + " ".repeat(ind) + "};", body = src.slice(at, src.indexOf(end, at) + end.length);
+      const ep = body.indexOf("const ep = sessionEpochRef.current;"), w = body.indexOf("await readAuthOnlyTable("), g = body.indexOf("if (ep !== sessionEpochRef.current) return;"), set = body.indexOf(fns[name]);
+      assert.ok(ep > 0 && ep < w && w < g && g < set, name + ": the epoch is taken before the read and checked after it, before any set");
+      if (/Notifs$/.test(name)) assert.ok(body.includes('if (ep === sessionEpochRef.current) setNotifsRead("failed");') && !/\); setNotifsRead\("failed"\)/.test(body), name + ": a failure for the old session does not mark the new one's bell failed");
+    });
+  });
+  const acheckR1b = async (name, fn) => { try { await fn(); pass++; console.log("ok   " + name); } catch (e) { fail++; console.log("FAIL " + name + "\n     -> " + (e && e.message ? e.message : e)); } };
+  await acheckR1b("R1b (12/6): run - a bell / trades answer that lands after a sign-out or an account switch sets nothing; one for the same session lands", async () => {
+    const lift = (name) => { const at = src.indexOf("const " + name + " = async () => {"), ind = at - src.lastIndexOf("\n", at) - 1, end = "\n" + " ".repeat(ind) + "};"; return src.slice(at, src.indexOf(end, at) + end.length); };
+    const make = (name) => {
+      const st = { sets: [], read: [] }, ref = { current: 0 };
+      let resolve, reject;
+      const readAuthOnlyTable = () => new Promise((res, rej) => { resolve = res; reject = rej; });
+      const f = new Function("readAuthOnlyTable", "sessionEpochRef", "setTradeRequests", "setNotifications", "setNotifsRead", "console", lift(name) + "\nreturn " + name + ";")(
+        readAuthOnlyTable, ref, (v) => st.sets.push(["trades", v]), (v) => st.sets.push(["notifs", v]), (v) => st.read.push(v), { warn() {}, error() {}, log() {} });
+      return { st, ref, f, done: (v) => resolve(v), fail: (e) => reject(e) };
+    };
+    for (const name of ["loadTrades", "loadNotifs", "refreshTradeReqs", "refreshNotifs"]) {
+      const a = make(name); const pa = a.f(); a.ref.current++; a.done([{ id: "old" }]); await pa;
+      assert.deepStrictEqual([a.st.sets, a.st.read], [[], []], name + ": the old session's rows are dropped");
+      const b = make(name); const pb = b.f(); b.done([{ id: "same" }]); await pb;
+      assert.strictEqual(b.st.sets.length, 1, name + ": the same session's rows land");
+      const c = make(name); const pc = c.f(); c.ref.current++; c.fail(new Error("HTTP 500")); await pc;
+      assert.deepStrictEqual(c.st.read, [], name + ": the old session's failure marks nothing");
+      const d = make(name); const pd = d.f(); d.fail(new Error("HTTP 500")); await pd;
+      assert.deepStrictEqual(d.st.read, /Notifs$/.test(name) ? ["failed"] : [], name + ": the same session's failure is said as before");
+    }
+  });
+  check("R1b (12/6): S89's guard is a ref beside the state, as S4's - set with it, cleared with it in finally", () => {
+    const ec = src.slice(src.indexOf("function EastFeedCard("), src.indexOf("const state = (k) => (loadState || {})[k] || \"pending\";", src.indexOf("function EastFeedCard(")));
+    assert.ok(ec.includes("const ovBusyRef = React.useRef(false);") && ec.includes('setOvMsg(""); ovBusyRef.current = true; setOvBusy(true);') && !ec.includes("if (ovBusy) return;"), "the ref is the guard");
   });
 
   console.log(`\n${pass} passed, ${fail} failed`);
