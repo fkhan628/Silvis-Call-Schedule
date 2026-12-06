@@ -2089,12 +2089,23 @@ function rdNotTrailingEdge(h) { return h !== "day-before-vacation" && h !== "day
 // eligibility(ctx, dateStr, role, surgeonId, opts?) -> { ok, hard:[string], soft:[{reason, weight}] }
 //   plus lockHolder:true (and conflicts:[string]) when the surgeon holds the slot's lock.
 // The returned arrays and soft entries are fresh copies: callers may mutate them.
-// opts: { asBlockMember: bool, assume: [{date, role}], ignoreLocks: bool, skipPatternSoft: bool, claim: bool, assumeOffer: bool, allHard: bool, dayCover: bool, daySwap: bool }
+// opts: { asBlockMember: bool, assume: [{date, role}], release: [{date, role}], ignoreLocks: bool, skipPatternSoft: bool, claim: bool, assumeOffer: bool, allHard: bool, dayCover: bool, daySwap: bool }
 //   asBlockMember  - the caller is evaluating a full Fri+Sat+Sun block; relaxes only the
 //                    'weekend-block-only' weekday-pattern rule and (Prompt 12 L) enables
 //                    the 'weekend-primary' bonus of a primaryContribution "weekends" surgeon.
 //   assume         - other slots to count as held by this surgeon (unit / block members)
 //                    for caps, consecutive runs and week counts.
+//   release        - (S1, review 12/5) slots this surgeon GIVES UP in the same two-way trade: the other leg's days. They
+//                    count as NOT held by him for the caps, the runs, the week and weekend counts and every shape rule
+//                    (inside holdsRole, and the weekend cap's own reads of the schedule), so a trade is judged on what he
+//                    would hold after both legs - the giver loses X and gains Y, the taker loses Y and gains X. Before
+//                    this, each leg was checked against the schedule as it stood, as if each kept the day he gives away
+//                    (Philip could never swap his one backup weekend for another in the same month; Burchett at his 7
+//                    could never swap one primary day for another). Only the four trade surfaces pass it: the trade card,
+//                    Propose, Accept and the return-day search of the suggestion chips - Generate, the regression and the
+//                    publish preflight never do, so their flow is byte for byte the old one. It never lifts the
+//                    same-day other-role refusal (holds-other-role reads the row itself, as the database's
+//                    schedule_days_distinct_roles and apply_trade check (d) do), and the evaluated slot is always his.
 //   ignoreLocks    - do not report 'slot-locked' for a slot locked to someone else.
 //   manual         - the day editor's hand-written path (Prompt 12 M): an outside surgeon
 //                    (roster type "external") is judged on the slot facts only and is ok
@@ -2230,6 +2241,9 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
   var rules = P.rules;
   var other = role === "primary" ? "backup" : "primary";
   var assumeMap = rdAssumeMap(opts.assume);
+  // S1 (review 12/5): the slots he gives up in the same trade (opts.release) - never the evaluated slot itself
+  var releaseMap = rdAssumeMap(opts.release);
+  function released(d, r) { if (!releaseMap || (d === dateStr && r === role)) return false; var x = releaseMap[d]; return !!(x && (x & RD_MASK[r])); }
 
   // Derived (East) locks.
   var lockHolder = false;
@@ -2284,6 +2298,7 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
   // the primary target's count take it as half - rdPrimaryShare).
   function holdsRole(d, r) {
     if (d === dateStr && r === role) return true;
+    if (released(d, r)) return false; // S1: given up in the same trade - counted off him (opts.release)
     var e = sched[d];
     if (e && (e[r] === surgeonId || (r === "primary" && e.dayCover === surgeonId))) return true;
     if (assumeMap) { var a = assumeMap[d]; if (a && (a & RD_MASK[r])) return true; }
@@ -2576,8 +2591,8 @@ function eligibility(ctx, dateStr, role, surgeonId, opts) {
     var holdsCounted = function (d) { for (var r = 0; r < wcap.roles.length; r++) if (holdsRole(d, wcap.roles[r])) return true; return false; };
     var countedDaysOf = function (friStr) { return [friStr, rdAddDays(friStr, 1), rdAddDays(friStr, 2)].filter(function (d) { return wcap.days.indexOf(rdInfo(d).wd) >= 0; }); };
     // held on ctx.schedule itself (not the evaluated slot, not assume-slots); lockedOn: such a held day carries his lock
-    var schedHolds = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (e[wcap.roles[r]] === surgeonId || (wcap.roles[r] === "primary" && e.dayCover === surgeonId)) return true; return false; }; // Prompt 43: a day he covers is a primary day of his
-    var lockedOn = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (e[wcap.roles[r]] === surgeonId && e[wcap.roles[r] + "Locked"]) return true; return false; };
+    var schedHolds = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (!released(d, wcap.roles[r]) && (e[wcap.roles[r]] === surgeonId || (wcap.roles[r] === "primary" && e.dayCover === surgeonId))) return true; return false; }; // Prompt 43: a day he covers is a primary day of his; S1: a slot he gives up in the same trade is not held
+    var lockedOn = function (d) { var e = sched[d]; if (!e) return false; for (var r = 0; r < wcap.roles.length; r++) if (!released(d, wcap.roles[r]) && e[wcap.roles[r]] === surgeonId && e[wcap.roles[r] + "Locked"]) return true; return false; };
     var thisDays = countedDaysOf(wkFri), carrier = null;
     for (var cd = 0; cd < thisDays.length && !carrier; cd++) if (holdsCounted(thisDays[cd])) carrier = thisDays[cd];
     // Review 2 (10/1): a CANDIDATE (the evaluated slot is not his on ctx.schedule) whose weekend already counts through a
