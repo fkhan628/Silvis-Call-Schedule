@@ -126,6 +126,12 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   test/call-totals.test.js` beside the davenport-ref clone; guide §24).
 - **NEVER hand-edit `index.html` or `APP_VERSION`** — CI transpiles and bumps on a push to `main` that touches a runtime
   input (build.yml's paths filter; a test/docs-only push runs only test.yml), commits back with `[skip ci]`, Pages redeploys.
+  Since 12/6 (SEC 1410 #2) nothing is committed back unless the page CI just built renders: `scripts/render-check.mjs`
+  loads it at its real URL in headless Chromium under the production CSP, every request answered by the check (the app
+  folder from the checkout, the database from fixtures; no live host), and fails on a page error, a CSP violation, the
+  ErrorBoundary or no "On call now" naming a fixture surgeon; its `--self-test` plants each failure and must see it caught;
+  the commit step's rebuild arm re-checks. The checkout keeps no credentials and npm ci runs `--ignore-scripts`: the write
+  token lives only in the last step, "Push the build", which runs git alone (SEC 1446).
 - Before ANY push: `npm test && node build.js` (= every suite in package.json's test chain — 25 suites: rules, east-feed, data-layer,
   contrast, schema, importer, week-rows, exports, totals, call-totals, pay, holidays, holiday-plan, publish, day-edit, open-shifts,
   offers, offers-timeline, edge-functions, ci, privacy, push, water-fill, painting, derived-weeks — then the generator regression as the 26th, then the build; `test/ci.test.js` keeps the chain and
