@@ -971,9 +971,11 @@ const fetches = (b, re) => b.calls.filter(c => re.test(c.path));
     const b = mkBrowser({ permission: "granted", silvisSub: EP1, lsInit: { ["silvis-push-on-" + UID]: JSON.stringify({ v: 1, ep: await sha16(EP1), at: "t" }) } });
     const c = loadClient(S, b);
     const authStub = { signOut: async () => { b.log.push("auth.signOut"); }, getSession: () => ({ access_token: fakeJwt(UID) }) };
-    const base = { pushDevice: c.pushDevice, auth: authStub, biometric: { unenroll() {} }, clearWriteRetryTimers() {}, dismissToast() {}, pushArmedRef: { current: UID }, console: quiet, jwtClaims: c.jwtClaims };
+    // R1b (12/6): the sign-out bumps the session epoch before its first wait (sessionEpochRef)
+    const base = { pushDevice: c.pushDevice, auth: authStub, biometric: { unenroll() {} }, clearWriteRetryTimers() {}, dismissToast() {}, pushArmedRef: { current: UID }, console: quiet, jwtClaims: c.jwtClaims, sessionEpochRef: { current: 0 } };
     const hs = runLifted(liftHandler(S, "  const handleSignOut = async () => {"), Object.assign({ authUser: { id: UID } }, base));
     await hs();
+    assert.strictEqual(base.sessionEpochRef.current, 1, "handleSignOut moved the session epoch once");
     const seq = b.log.filter(l => /delete_push_subscription|^unsubscribe|auth\.signOut/.test(l));
     assert.deepStrictEqual(seq, ["fetch POST rpc/delete_push_subscription", "unsubscribe device-1", "auth.signOut"], "handleSignOut: the push row, then the unsubscribe, then auth.signOut(): " + b.log.join(" | "));
     // signOutForLink: the account is the stored session's when nobody was adopted yet (authUser null)
