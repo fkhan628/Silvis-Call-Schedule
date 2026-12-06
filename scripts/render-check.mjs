@@ -77,7 +77,8 @@ const PLANTS = {
   // the 2026.09.24a class: a top-level ReferenceError (a let read before its declaration) in the transpiled app block
   "top-level throw": (html) => { const blk = appBlockAt(html); return rehash(html, html.split(blk).join("void __rcPlant; let __rcPlant = 1;\n" + blk)); },
   // an inline script the build did not hash
-  "unhashed inline script": (html) => { if (html.split("</body>").length !== 2) throw new Error("plant: no single </body>"); return html.replace("</body>", "<script>window.__rcPlant = 1;</script></body>"); },
+  // (S2, 12/6: the inline helpers.js carries the printable page's own "</body>" in a template, so the page's is the LAST one)
+  "unhashed inline script": (html) => { const i = html.lastIndexOf("</body>"); if (i < 0 || !/^<\/body>\s*<\/html>\s*$/.test(html.slice(i))) throw new Error("plant: the page does not end with </body></html>"); return html.slice(0, i) + "<script>window.__rcPlant = 1;</script>" + html.slice(i); },
   // a render error inside the app: the ErrorBoundary takes the page
   "render error (ErrorBoundary)": (html) => { const blk = appBlockAt(html), a = "\"On call now\""; if (blk.split(a).length < 2) throw new Error("plant: no \"On call now\" literal in the app block"); const i = blk.indexOf(a); return rehash(html, html.split(blk).join(blk.slice(0, i) + "(function () { throw new Error(\"render-check plant\"); })()" + blk.slice(i + a.length))); },
 };

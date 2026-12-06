@@ -147,7 +147,13 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   writes `index.html` locally as a byproduct — `git restore index.html` before committing (CI owns it). Since R3 (12/6) the built
   CSP takes scripts and workers from the app's folder (`https://fkhan628.github.io/Silvis-Call-Schedule/`), not `'self'` (the
   whole origin, shared with Faraz's other Pages sites); `npm run smoke` builds with `--local-csp` for its local serve, which
-  keeps `'self'` - CI never passes it (`test/ci.test.js`). Since the frame guard (12/6, Faraz's go; Davenport's PR #129
+  keeps `'self'` - CI never passes it (`test/ci.test.js`). Since S2 (12/6, SEC 1410 #6) `build.js` writes the six plain-JS
+  modules the loader names (config, helpers, rules, east-feed, app-styles, call-totals - `INLINE_MODULES`) INTO the built page as
+  inline scripts without their comments (each comment cut by its parser range; every other byte the source's; each block hashed
+  in the CSP), the loader keeps only the vendor files, and `generator.js` / `importer.js` load on demand for the scheduler
+  (`loadScriptOnce`; Generate and the seed import wait on them): a phone's first load 6.1 s -> 3.7 s on a slow link (SIL 1654).
+  The sources are unchanged and still served (the tests, the Generate worker's `importScripts` and a page built before S2 read
+  them); `test/ci.test.js` proves each block parses to the same program as its source. Since the frame guard (12/6, Faraz's go; Davenport's PR #129
   ported) the page refuses to run inside any frame (clickjacking): GitHub Pages can't send X-Frame-Options or frame-ancestors
   and a meta CSP can't carry it, so the head script's first lines set `window.SILVIS_FRAMED` and, framed, hide the document, ask
   the top to load the page and, once the body exists, show ONE static notice with a link that opens the app in its own tab

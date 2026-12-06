@@ -433,8 +433,11 @@
     // libraries come first (React before ReactDOM; supabase.js before config.js,
     // which captures its global) - vendor/README.md records versions and hashes.
     // call-totals.js comes last (Prompt 31 Part B): it reuses helpers.js's fmt / parse / addD.
+    // S2 (12/6): the BUILT page keeps only the vendor files here - build.js writes the modules after this script as
+    // inline blocks, comment-free (build.js INLINE_MODULES). generator.js and importer.js are the scheduler's alone and
+    // load on demand (loadScriptOnce), so they are not in this list.
     var _v = APP_VERSION;
-    ['vendor/react.production.min.js','vendor/react-dom.production.min.js','vendor/supabase.js','config.js','helpers.js','rules.js','east-feed.js','generator.js','importer.js','app-styles.js','call-totals.js'].forEach(function(f) {
+    ['vendor/react.production.min.js','vendor/react-dom.production.min.js','vendor/supabase.js','config.js','helpers.js','rules.js','east-feed.js','app-styles.js','call-totals.js'].forEach(function(f) {
       document.write('<script src="'+f+'?v='+_v+'"><\/script>');
     });
   </script>
@@ -4606,7 +4609,17 @@ function CallSchedule() {
   const genFallback = lastPublishedDay ? suAddDays(lastPublishedDay, 1) : genToday;
   const genStart = genFirstOpenDay || (genFallback > genToday ? genFallback : genToday);
   const laterAssignedRanges = useMemo(() => suLaterAssignedRanges(schedule, suAddDays(genStart, -1)), [schedule, genStart]);
-  const genPresets = useMemo(() => { try { return rangePresets(suAddDays(genStart, -1)); } catch (e) { console.warn("rangePresets failed", e); return []; } }, [genStart]);
+  // S2 (12/6): generator.js loads on demand (loadScriptOnce) - a scheduler session starts it, and the presets wait for it
+  // (no list until it is in; a failed load leaves the presets empty and Generate says why when it runs).
+  const [genModuleReady, setGenModuleReady] = useState(() => typeof rangePresets === "function");
+  useEffect(() => {
+    if (!isScheduler) return undefined;
+    let live = true;
+    loadScriptOnce("generator.js").then(() => { if (live) setGenModuleReady(true); }, (e) => console.warn("generator.js did not load ahead of Generate (Generate tries again):", e));
+    loadScriptOnce("importer.js").catch((e) => console.warn("importer.js did not load ahead of the seed import (the import tries again):", e));
+    return () => { live = false; };
+  }, [isScheduler]);
+  const genPresets = useMemo(() => { if (!genModuleReady) return []; try { return rangePresets(suAddDays(genStart, -1)); } catch (e) { console.warn("rangePresets failed", e); return []; } }, [genStart, genModuleReady]);
   // Prompt 16 B9 (a): the run goes to a Web Worker (generateInWorker, module scope) whenever the device has one, so
   // a phone's page keeps scrolling and answering taps through the whole best-of-N; a device without workers, or one
   // whose worker failed once this session (genWorkerBroken), runs inline as before - the inline run still paints
@@ -4633,6 +4646,11 @@ function CallSchedule() {
     const offersStale = ov.verdict === "stale" ? ov.why : null;
     setGenBusy(true);
     try {
+      // S2 (12/6): generator.js loads on demand - the run waits for it (the worker imports it itself; the inline run and the
+      // presets need it on the page). A failed load throws into the catch below: "Generate failed: generator.js did not
+      // load - check the connection and try again", nothing generated.
+      await loadScriptOnce("generator.js");
+      setGenModuleReady(true);
       // Prompt 34 (the 11/11 review): Generate reads the derived East weeks from the cache alone. When a surgeon's weeks
       // derive from East and no cached week carries the two East week lists (a refresh by an older writer drops them; so
       // does a cache that never held them), only published and stated weeks derive - the run goes on, and the preview and
@@ -5008,6 +5026,10 @@ function CallSchedule() {
   };
   const pickSeedFile = async (file) => {
     if (!file || !isScheduler) return;
+    // S2 (12/6): importer.js loads on demand (loadScriptOnce) - the dry run waits for it; applySeedImport needs a plan,
+    // which only this dry run makes, so it is in by then.
+    try { await loadScriptOnce("importer.js"); }
+    catch (e) { console.warn("importer.js did not load", e); showToast("Couldn't load the seed importer (importer.js) - check the connection and try again.", "error"); return; }
     const IMP = window.SilvisImporter;
     if (!IMP || typeof IMP.importPlan !== "function") { showToast("importer.js did not load - reload the app.", "error"); return; }
     setSeedState({ fileName: file.name, plan: null, diff: null, live: null, error: "", applying: false, result: null, loading: true, periodGap: 0 });
@@ -11015,10 +11037,34 @@ function safeBuildContext(inputs) {
   catch (e) { console.warn("buildContext failed - eligibility unavailable:", e); return { ctx: null, error: String(e && e.message || e) }; }
 }
 
+// --- The scheduler's two on-demand modules (S2, 12/6) ---
+// generator.js (Generate's inline run and its range presets) and importer.js (the seed import) are the scheduler's alone,
+// so the page does not load them: loadScriptOnce(name) adds one script element for name?v=APP_VERSION, from the app's folder,
+// once, and answers a promise (a scheduler session starts both loads; Generate and the seed import wait on them). A failed load
+// is forgotten - its element removed - so the next call tries again, and the caller says so: never an empty preview.
+const ON_DEMAND_LOADS = {};
+function loadScriptOnce(name) {
+  if (!ON_DEMAND_LOADS[name]) {
+    ON_DEMAND_LOADS[name] = new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = name + "?v=" + APP_VERSION;
+      el.onload = () => resolve(name);
+      el.onerror = () => {
+        delete ON_DEMAND_LOADS[name];
+        if (el.parentNode) el.parentNode.removeChild(el);
+        reject(new Error(name + " did not load - check the connection and try again"));
+      };
+      document.head.appendChild(el);
+    });
+  }
+  return ON_DEMAND_LOADS[name];
+}
+
 // --- Generate off the main thread (Prompt 16 B9 a) ---
-// A classic Web Worker built from a Blob of helpers.genWorkerSource: it importScripts the page's own helpers.js /
-// rules.js / generator.js with the page's ?v (genWorkerUrls), so the worker runs the bytes the page loaded - no
-// second script file to build, version or deploy, and no way for the two to disagree on a rule. buildContext runs
+// A classic Web Worker built from a Blob of helpers.genWorkerSource: it importScripts helpers.js / rules.js /
+// generator.js with the page's ?v (genWorkerUrls) - the same code the page runs (since S2 the page carries helpers.js
+// and rules.js inline without their comments, and generator.js on demand) - no second script file to build, version
+// or deploy, and no way for the two to disagree on a rule. buildContext runs
 // inside the worker over the same inputs the page would use (rows and Sets clone; the page's ctx never travels).
 // One worker per run, terminated when it answers. Any failure - no Worker / Blob URL support, importScripts, a
 // clone error, a worker error event, a hung run - rejects, and runGenerate runs inline on the page instead.
