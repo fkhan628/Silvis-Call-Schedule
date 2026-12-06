@@ -1048,20 +1048,94 @@ function sameDayAssignment(day, a, b) {
 }
 
 // A realtime schedule_days row for `day` arrived (INSERT/UPDATE - including
-// the echo of our own write). Decide what the in-memory map should hold:
-//   - localDay still equals lastSyncDay (nothing unsaved locally) -> adopt the
-//     incoming row.
-//   - localDay differs from lastSyncDay (an edit inside the autosave debounce
-//     or with its write in flight) -> KEEP the local edit. It is the truth the
-//     same way refreshDays and the CAS conflict path treat it; the next sync
-//     pass PATCHes it against the fresh version, and a genuine collision still
-//     surfaces through the CAS zero-row path.
-// lastSync ALWAYS advances to the incoming row - it is what the table holds.
-// Before this, the echo of "set primary" arriving 200ms after "set backup"
-// silently blanked the backup and the pending diff (finding datalayer-001).
-function mergeRealtimeDay(day, localDay, lastSyncDay, incoming) {
+// the echo of our own write). Decide what the in-memory map, lastSync and the version map do:
+//   - localDay still equals lastSyncDay (nothing unsaved locally), or the row
+//     already holds the local edit -> adopt the incoming row: next, lastSync and
+//     the version follow it.
+//   - localDay differs from lastSyncDay (an edit inside the autosave debounce,
+//     with its write in flight, or after a failed write) -> KEEP the local edit.
+//     If the row is this session's OWN write (`own` - the ledger, makeDaySync's
+//     own()) it is what the table holds for us: lastSync and the version follow
+//     it and the edit re-diffs against it (finding datalayer-001: the echo of
+//     "set primary" arriving 200ms after "set backup" must not blank the backup).
+//     Otherwise someone else wrote the day: lastSync and the version STAY where
+//     the edit was made (takeVersion false), so the edit's write misses the
+//     compare-and-swap and the conflict reload lets the newer row win, named -
+//     never a silent clobber. Before the day-sync release (12/6; the 12/5
+//     review's S2 / S131 / S132) lastSync always advanced to the incoming row,
+//     and the pending write then went out against its version and undid it.
+function mergeRealtimeDay(day, localDay, lastSyncDay, incoming, own) {
   const localChanged = !sameDayAssignment(day, localDay, lastSyncDay);
-  return { localChanged: localChanged, next: localChanged ? localDay : incoming, lastSync: incoming };
+  if (!localChanged || own || sameDayAssignment(day, localDay, incoming)) return { localChanged: localChanged, next: localChanged ? localDay : incoming, lastSync: incoming, takeVersion: true };
+  return { localChanged: true, next: localDay, lastSync: lastSyncDay, takeVersion: false };
+}
+
+// ---- The day leg's own-write record (the day-sync release, 12/6: the 12/5 review's S2, S11, S18, S78, S97) ----
+// makeDaySync() -> the state the component keeps in ONE ref (daySyncRef), moved only through its methods:
+//   note(day, ver, a)        before a schedule_days write goes out (the CAS loop, the keepalive flush): ver = the version
+//                            it goes out against (0 for a POST), a = the assignment it writes. Kept until settled.
+//   own(day, version, a)     true when a row read back at `version` holding `a` is one of those bodies: a compare-and-swap
+//                            write against N leaves exactly N+1 - an entry sent against version - 1 with the same row.
+//   settle(day, version)     a read or a landed write showed the day at `version`: every entry sent against an older
+//                            version has landed (as this row or an earlier one) or never will (the version moved past it).
+//   drop(day, ver, a)        a definitive refusal (an HTTP 4xx): that send did not land. The same body sent twice against
+//                            the same version (the keepalive flush, then the autosave) is counted, so dropping the second
+//                            keeps the first. A network error or a 5xx keeps its entry (it may have landed), and so does a
+//                            zero-row miss: an identical earlier send may be the row the reload reads (S78) - the reload's
+//                            settle() clears it.
+//   landed(day, from, to, at) one of our writes landed (from -> to; `at` = the updated_at it sent): counted (seq,
+//                            landedAt), stamped, the day settled, and the listener told (onLanded - the open Generate
+//                            preview's versions follow our own writes, S18).
+//   landedSince(day, seq)    our own write of the day landed after a read that started at `seq` (S11): that read's row
+//                            may predate it.
+//   stamp(day, at)           the updated_at last seen for the day (a read, or our own landed write): a read row at a LOWER
+//                            version than the one held is a re-created row (the importer's delete and re-insert) only when
+//                            its updated_at is newer than this - a stale read carries the older one (newerStamp).
+//   bump()                   a read changed the map (a conflict reload, a poll adopting a row): epoch + 1 - a sync run
+//                            enqueued before re-bases on the current map instead of writing its older copy (S97).
+//   reset()                  a session boundary (sign-out, an account switch): nothing of the previous account's ledger,
+//                            marks or stamps carries over, and the epoch moves (no queued run writes its old map).
+function dayAssignmentKey(day, a) { return JSON.stringify(assignmentToDayRow(day, a || emptyDayAssignment())); }
+const DAY_SYNC_SENT_MAX = 8;
+function makeDaySync() {
+  const s = { sent: {}, seq: 0, landedAt: {}, stamps: {}, epoch: 0, onLanded: null };
+  s.note = (day, ver, a) => {
+    const v = typeof ver === "number" ? ver : 0, key = dayAssignmentKey(day, a);
+    const list = s.sent[day] || [];
+    const e = list.find(x => x.ver === v && x.key === key);
+    if (e) { e.n += 1; return; } // the same body against the same version again (the keepalive flush, then the autosave)
+    list.push({ ver: v, key: key, n: 1 });
+    s.sent[day] = list.slice(-DAY_SYNC_SENT_MAX);
+  };
+  s.own = (day, version, a) => {
+    if (typeof version !== "number") return false;
+    const key = dayAssignmentKey(day, a);
+    return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);
+  };
+  s.settle = (day, version) => {
+    if (typeof version !== "number" || !s.sent[day]) return;
+    const list = s.sent[day].filter(e => e.ver + 1 > version);
+    if (list.length) s.sent[day] = list; else delete s.sent[day];
+  };
+  s.drop = (day, ver, a) => {
+    if (!s.sent[day]) return;
+    const v = typeof ver === "number" ? ver : 0, key = dayAssignmentKey(day, a);
+    const list = s.sent[day].map(e => (e.ver === v && e.key === key) ? Object.assign({}, e, { n: e.n - 1 }) : e).filter(e => e.n > 0);
+    if (list.length) s.sent[day] = list; else delete s.sent[day];
+  };
+  s.stamp = (day, at) => { if (typeof at === "string" && at) s.stamps[day] = at; };
+  s.newerStamp = (day, at) => { const t = Date.parse(at), h = Date.parse(s.stamps[day]); return isFinite(t) && (!isFinite(h) || t > h); };
+  s.landed = (day, from, to, at) => {
+    s.seq += 1;
+    s.landedAt[day] = s.seq;
+    s.stamp(day, at);
+    s.settle(day, to);
+    if (typeof s.onLanded === "function") { try { s.onLanded(day, from, to); } catch (e) { /* a listener never stops the write loop */ } }
+  };
+  s.landedSince = (day, seq) => typeof seq === "number" && (s.landedAt[day] || 0) > seq;
+  s.bump = () => { s.epoch += 1; };
+  s.reset = () => { s.sent = {}; s.landedAt = {}; s.stamps = {}; s.epoch += 1; };
+  return s;
 }
 
 // ---- Undo, per edit and per day (Prompt 16 B1) ----
@@ -3062,6 +3136,18 @@ function suPreviewPins(base, start, end) {
   if (!base || !base.versions || typeof base.versions !== "object" || !suIsIso(start) || !suIsIso(end)) return out;
   Object.keys(base.versions).forEach(d => { if (d >= start && d <= end) out[d] = typeof base.versions[d] === "number" ? base.versions[d] : null; });
   return out;
+}
+// suPreviewNoteWrite(preview, day, from, to) -> the preview with base.versions[day] moved from `from` to `to` when it held
+// `from` (the day-sync release, 12/6 - the 12/5 review's S18): this session's own write of the day landed after the run
+// read it, so Accept's pin follows it; a pin still misses for anybody else's write. The preview itself when nothing moves
+// (null / undefined = "no row then").
+function suPreviewNoteWrite(preview, day, from, to) {
+  if (!preview || !preview.base || !preview.base.versions || typeof preview.base.versions !== "object" || typeof to !== "number") return preview;
+  const vs = preview.base.versions;
+  if (!Object.prototype.hasOwnProperty.call(vs, day)) return preview;
+  const cur = typeof vs[day] === "number" ? vs[day] : null, f = typeof from === "number" ? from : null;
+  if (cur !== f) return preview;
+  return Object.assign({}, preview, { base: Object.assign({}, preview.base, { versions: Object.assign({}, vs, { [day]: to }) }) });
 }
 // suLockDropChanges(current, next) -> [{ day, role, from, to, why }] (Prompt 41, the 11/30 re-review): a slot LOCKED on
 // file whose holder the merge keeps but whose lock it drops - or whose day's source it changes (a holiday-plan or a hand
@@ -8234,7 +8320,7 @@ if (typeof module !== "undefined" && module.exports) {
     payRateNum, paySettingsFromRow, paySettingsToRow, payRatesChanged, payHolidaySet, payDayKind, payPrimaryDays, payHalf, paySplitWords, payForDay, payForMonth, payTotalsRows, payCsv, payMoney, payLogValidate, payReadFailureState, payViewState, payStateBeforeRead, payStateAfterRead, payRatesView, payErrorText, payLogAuditText,
     suIsIso, suAddDays, suDaysBetween, suMakeDate, suParseDateList, suCollapseDates, suNextMatchingDates,
     suHolidayCoverage, suHolidayCounts, suOpenPrimaryDays, suCoverageGlance, suAgeDays, suLastAssignedDay, suLastContiguousDay, suFirstOpenSlotDay, suLaterAssignedRanges, suLockedSlotChanges, suDerivesFromEast, suEastListsCached, suSetupIssues,
-    suMergePreview, suPreviewBase, suPreviewPins, suLockDropChanges, suDayCoverFate, suDayCoverFateText, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
+    suMergePreview, suPreviewBase, suPreviewPins, suPreviewNoteWrite, suLockDropChanges, suDayCoverFate, suDayCoverFateText, suPreviewStaleDays, suStaleDayChange, suStaleDayText, suSeedDayMerge, suAvailKey, suMissingAvailability, suTimeOffKey, suMissingTimeOff, suFmtTs,
     fmt, parse, addD, monOf, getMondays, onVac, fmtMD, todayCentral, todayOrCentral, slotIsOpen,
     SHIFT_HANDOFF_HOUR, shiftClockCentral, shiftDayCentral, onCallNow, onCallNowMsg, myNextCallLine,
     GROUP_CALL_DEFAULTS, groupCallRules, groupCallTimeLabel, groupCallRuleSentence, groupCallNow, GROUP_CALL_SHARE_CSS, GROUP_CALL_PRINT_CSS, DAY_COVER_SHARE_CSS, DAY_COVER_PRINT_CSS,
@@ -8242,7 +8328,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeWeekStart, weekdayLabels, monthGridDays, THEME_PREFS, themePrefFromStorage, themeIsDark, themeStorageWrites,
     openSlots, openSlotKey, openSlotCounts, openSlotWeekendKinds, OPEN_SLOT_PATTERN_WORDS, openSlotPatternWords, openSlotsLine, openShiftsEmail, obBoardRows, obLastAnnounced, obBoardSlots, obUnitMates,
     openSlotReason, openSlotReasonCurrent, openSlotsMessageCurrent, lastGenerateFromDiagnostics,
-    emptyDayAssignment, dayRowToAssignment, assignmentToDayRow, sameDayAssignment, mergeRealtimeDay, dayHolder, dayLockFlags,
+    emptyDayAssignment, dayRowToAssignment, assignmentToDayRow, sameDayAssignment, mergeRealtimeDay, makeDaySync, dayAssignmentKey, DAY_SYNC_SENT_MAX, dayHolder, dayLockFlags,
     DAY_COVER_DEFAULTS, dayCoverClock, dayCoverMinutes, dayCoverHoursProblem, dayCoverDefaults, dayCoverSetupProblem, dayCoverOf, dayCoverKey, dayCoverShare, dayCoverHoursLabel, dayCoverPrimaryHours, dayCoverLabel, dayCoverProblem, dayCoverCarry, tradeCoversLost, tradeCoverLostText, dayCoverRemovedNote, dayCoverWriteSteps, dayPrimaryAt, onCallPrimaryNow, onCallPrimaryText, dayCoverIsSwap, dayBackupShare, dayCoverSwapText, dayBackupAt, onCallBackupNow, onCallBackupText, officePublishChange, vacConflictText,
     undoEntry, undoNoteWrite, undoApply, undoMessage,
     diffScheduleDays, holderLabel, formatDayChange, describePublishDiff,

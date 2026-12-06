@@ -182,6 +182,16 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
   BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.
+- **Day sync (the day-sync release, 12/6 - the 12/5 review's S2, S11, S18, S20, S78, S97):** a read never moves the version of a
+  day with an unsaved local edit, unless the row is this session's own write or already holds the edit. "Own" is the ledger in
+  `daySyncRef` (`helpers.makeDaySync`): a row read back at version N+1 holding a body this session sent against N. Anything else
+  is left to the edit's write, which misses the compare-and-swap into the conflict reload: the newer row wins and the toast names
+  the dropped day - never a silent write over a claim, a trade or another device. A read that left before one of our writes of a
+  day landed skips that day, and no read lowers a held version (a re-created row - no local edit, a newer `updated_at` - excepted).
+  Zero rows over a row whose version did not move is a refusal (RLS), not a conflict, and with no session stored nothing is sent.
+  A queued run re-bases on the current map when a read changed it after the run was enqueued (the ledger's epoch); an open
+  Generate preview's pins follow our own landed writes (`suPreviewNoteWrite`). The ledger resets at every session boundary.
+  test/data-layer.test.js [DS] runs all of it against a fake table that really compares-and-swaps.
 - **What the app prints from jsonb is TEXT (Prompt 38, Faraz 11/27):** `audit_log.detail` and `notifications.data` are jsonb
   and no check constrains them - the morning run's 11/23 `period.close` row held an object `summary`, which the Activity log
   rendered as a React child (#31) and Settings crashed for the scheduler. Every printed jsonb field goes through
