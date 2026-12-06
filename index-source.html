@@ -13,7 +13,10 @@
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' __CSP_SCRIPT_HASHES__ 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
+       Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
+       (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -47,9 +50,16 @@
        what shows, so where the status words wrap the chip onto a line of its own (360 px) nothing overlaps the line above;
        that wrap adds the one line (+12 px) and is the only height change. */
     .hdr-errors { min-height: 24px; margin-top: -7px; margin-bottom: -7px; }
+    /* Every field a phone or tablet types into: 16 px, so iOS doesn't zoom the page in when one takes focus (zoom is allowed since
+       12/6). (pointer: coarse) adds a phone held sideways - wider than 600 px, an iPhone is 844 - and a tablet (SEC 1612: Davenport's
+       release H matches). Untyped inputs are text inputs too ([type="text"] alone missed 13), and number, time and textarea joined
+       then (Davenport release G's list). */
+    @media (pointer: coarse), (max-width: 600px) {
+      select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"],
+      input[type="date"], input[type="time"], input[type="search"], input[type="tel"], input[type="url"] { font-size: 16px !important; min-height: 38px; }
+    }
     /* Mobile improvements */
     @media (max-width: 600px) {
-      select, input[type="date"], input[type="text"], input[type="password"], input[type="email"] { font-size: 16px !important; min-height: 38px; }
       button { min-height: 36px; }
       /* A card's open/close title row (Collapsible and the Settings toggles) is a phone tap target too. */
       .cardtoggle { min-height: 36px; }
@@ -8898,13 +8908,16 @@ function CallSchedule() {
                 const dPrev = fmt(addD(dt, -1)), dNext = fmt(addD(dt, 1));
                 const vacJoin = { l: vacHere.length > 0 && col > 0 && pvAt(dPrev) === isPreview && calVacKey(dPrev) === calVacKey(d), r: vacHere.length > 0 && col < 6 && pvAt(dNext) === isPreview && calVacKey(dNext) === calVacKey(d) };
                 const vacTitle = [(vacByDay[d] || []).length ? "On vacation: " + vacByDay[d].map(nameOf).join(", ") : "", (eastVacByDay[d] || []).length ? "East vacation: " + eastVacByDay[d].map(m => nameOf(m.id) + " (" + m.state + (m.feedBusy ? ", feed says busy" : "") + ")").join(", ") : "", (appVacByDay[d] || []).length ? "APP on vacation: " + appVacByDay[d].map(v => v.name).join(", ") : ""].filter(Boolean).join(" | ");
+                // 12/6 (Faraz 14:52, 5c "a little darker"): a neighbouring month's day fades to 0.7 (was 0.5) and its date reads T.muted
+                // (was the literal #9aa4ae under the fade, 1.5:1) - about 3:1, still clearly faded; Davenport's release G took the same 0.7.
+                // A day the filters leave out (dim) keeps 0.28.
                 return (
                   <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-cover={cov ? cov.id : ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
                     onClick={()=>openCellDay(d)} onKeyDown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCellDay(d); } }}
                     title={titleBits.join(" | ")}
-                    style={{background:bg, border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder, ...bracket, opacity: dim ? 0.28 : inMonth ? 1 : 0.5, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"}}>
+                    style={{background:bg, border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder, ...bracket, opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"}}>
                     <div style={{display:"flex",alignItems:"center",gap:4,minWidth:0,paddingRight:Math.max(30, 4 + 15 * nBadges)}}>
-                      <span style={{fontFamily:mono,fontSize:11,fontWeight:isToday?800:600,color:isToday?T.accentText:inMonth?dkText:"#9aa4ae"}}>{dt.getDate()}</span>
+                      <span style={{fontFamily:mono,fontSize:11,fontWeight:isToday?800:600,color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>
                       {hol && <span className="cal-hol" title={hol.name + " - holiday unit (" + hol.tier + ")"} style={{fontSize:9,fontWeight:700,color:"#8a6a10",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{hol.name}</span>}
                     </div>
                     <div className="cal-badges">

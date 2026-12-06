@@ -9,7 +9,7 @@
 // re-paints the light literals). Navy #13294B is the structure (header bar,
 // nav, primary buttons, card titles); orange #FF5F05 is an ACCENT only (count
 // badges, the active tab underline, the today ring, the primary call to
-// action), #C2410C wherever orange is text on white, #FFE8DB as its tint; OPEN
+// action), #C2410C wherever orange is text on white, #FFECE2 as its tint; OPEN
 // stays red #B91C1C so it never competes with the accent. The opening screens
 // (sign-in / sign-up / reset / set-password card, biometric "Welcome back",
 // loading, crash) are the orange OPENING gradient with white text. The
@@ -38,7 +38,9 @@ const THEME = {
     inputBg: "#FFFFFF", inputBorder: "#C9D3E0",
     navy: "#13294B", onNavy: "#FFFFFF", navyMuted: "#B8C6DC", navTab: "#DCE5F2", title: "#13294B", badge: "#13294B",
     primaryStart: "#13294B", primaryEnd: "#1F3A6B", onPrimary: "#FFFFFF",
-    accent: "#FF5F05", onAccent: "#13294B", accentText: "#C2410C", accentTint: "#FFE8DB",
+    // accentTint #FFECE2 (12/6, SEC 1410 #4: one shade lighter than #FFE8DB) - under the bold "newer" version chip's
+    // accentText it read 4.39:1, now 4.53 (contrast.mjs holds that chip to WCAG's 4.5:1 text class since 12/6).
+    accent: "#FF5F05", onAccent: "#13294B", accentText: "#C2410C", accentTint: "#FFECE2",
     open: "#B91C1C", weekend: "#EEF2F7", holiday: "#FDF6DC", skeleton: "#E4E8EE",
     // The phone tab bar's Open shifts count (11/1 item 6): its digits on the OPEN red - light white 6.47:1; dark the page navy
     // 5.41:1 on #F06060 (white would read 3.21:1 there). contrast.mjs measures both; the wide nav's badge keeps #e04040 / #fff.
@@ -122,16 +124,22 @@ const PAINT_ROWS = {
 const OPENING = { start: "#FF5F05", end: "#E8520A", text: "#FFFFFF", gradient: "linear-gradient(135deg,#FF5F05,#E8520A)" };
 
 // Item O.3 - keyed by roster id (s1..s6 are the ids in docs/silvis-seed.json).
+// A pill name (11.5 px / 600) is normal text under WCAG, so every tx reads >= 4.5:1 on its own tint, the page, the card and
+// the weekend and holiday cells (contrast.mjs's text class since 12/6). Faraz 12/6 14:52 ("5 yes to all"): Burchett's and
+// Fierce's colours a step darker, the same hue (HSL hue and saturation kept, lightness lowered just far enough):
+//   s2 #D9561A -> #B74916: 3.43:1 -> 4.56 on its tint, 3.53 -> 4.70 on the weekend cell, 3.96 -> 5.28 on white;
+//   s5 #6B7F1A -> #687B19 (SEC 1410 #4, the near-miss on white) -> #637518: 4.21 -> 4.57 on the weekend cell, 4.23 -> 4.59 on its tint.
 const SURGEON_COLOR_BY_ID = {
   s1: { tx: "#1F3A6B", bd: "#B7C6E2", tg: "#E8EEF8", dk: "#9DB8E8" }, // navy
-  s2: { tx: "#D9561A", bd: "#F2BFA4", tg: "#FDEBE1", dk: "#FF9A66" }, // orange
+  s2: { tx: "#B74916", bd: "#F2BFA4", tg: "#FDEBE1", dk: "#FF9A66" }, // orange (12/6: a step darker than #D9561A)
   s3: { tx: "#0F766E", bd: "#9FD6CF", tg: "#E3F4F1", dk: "#5ED3C6" }, // teal
   s4: { tx: "#6B3FA0", bd: "#CDB8E8", tg: "#F1EAF9", dk: "#C2A3EC" }, // plum
-  s5: { tx: "#687B19", bd: "#CCD69A", tg: "#F1F4E0", dk: "#C5D66A" }, // olive (12/6: one shade darker than #6B7F1A - 4.73:1 on white, SEC 1410 #4)
+  s5: { tx: "#637518", bd: "#CCD69A", tg: "#F1F4E0", dk: "#C5D66A" }, // olive (12/6: two steps darker than #6B7F1A)
   s6: { tx: "#475569", bd: "#B9C2CF", tg: "#EDF0F4", dk: "#B6C2D3" }, // slate
 };
-// Roster type "external" (item M): grey, dashed border, in both themes.
-const OUTSIDE_SURGEON_COLOR = { tx: "#737373", bd: "#737373", tg: "#F4F4F4", dk: "#A3A3A3", dashed: true };
+// Roster type "external" (item M): grey, dashed border, in both themes. tx #6E6E6E (12/6, SEC 1410 #4: one shade darker than
+// #737373, which read 4.31:1 on its tint - now 4.64; the dashed border keeps #737373, a graphic at 3:1).
+const OUTSIDE_SURGEON_COLOR = { tx: "#6E6E6E", bd: "#737373", tg: "#F4F4F4", dk: "#A3A3A3", dashed: true };
 // A roster id the table does not pin (a future hire) cycles these.
 const FALLBACK_SURGEON_COLORS = [
   { tx: "#8A4B1F", bd: "#DDB48F", tg: "#F8ECE0", dk: "#E2A873" },

@@ -4358,29 +4358,29 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     styles = require(path.join(ROOT, "app-styles.js"));
     for (const k of ["THEME", "SURGEON_COLOR_BY_ID", "OUTSIDE_SURGEON_COLOR", "OPENING", "rosterColors", "rosterNameColor"]) assert.ok(styles && styles[k], "missing export " + k);
   });
-  check("O.1 light tokens carry the exact hex values (navy #13294B, accent #FF5F05, orange text #C2410C, tint #FFE8DB, page #F6F8FB, card #FFFFFF, text #1F2A3A, muted #5B6B82, OPEN #B91C1C)", () => {
+  check("O.1 light tokens carry the exact hex values (navy #13294B, accent #FF5F05, orange text #C2410C, tint #FFECE2 - 12/6: from #FFE8DB, one shade lighter so the bold \"newer\" chip reads 4.53:1 (SEC 1410 #4), page #F6F8FB, card #FFFFFF, text #1F2A3A, muted #5B6B82, OPEN #B91C1C)", () => {
     const L = styles.THEME.light;
     assert.deepStrictEqual(
       { navy: L.navy, accent: L.accent, accentText: L.accentText, accentTint: L.accentTint, bg: L.bg, surface: L.surface, text: L.text, muted: L.muted, open: L.open, onAccent: L.onAccent },
-      { navy: "#13294B", accent: "#FF5F05", accentText: "#C2410C", accentTint: "#FFE8DB", bg: "#F6F8FB", surface: "#FFFFFF", text: "#1F2A3A", muted: "#5B6B82", open: "#B91C1C", onAccent: "#13294B" });
+      { navy: "#13294B", accent: "#FF5F05", accentText: "#C2410C", accentTint: "#FFECE2", bg: "#F6F8FB", surface: "#FFFFFF", text: "#1F2A3A", muted: "#5B6B82", open: "#B91C1C", onAccent: "#13294B" });
   });
   check("O.2 dark tokens carry the exact hex values (bg #0B1A33, surface #13294B, text #E6ECF5, accent #FF8A4C, muted #9FB0C8)", () => {
     const D = styles.THEME.dark;
     assert.deepStrictEqual({ bg: D.bg, surface: D.surface, text: D.text, accent: D.accent, muted: D.muted }, { bg: "#0B1A33", surface: "#13294B", text: "#E6ECF5", accent: "#FF8A4C", muted: "#9FB0C8" });
     assert.deepStrictEqual(Object.keys(D).sort(), Object.keys(styles.THEME.light).sort(), "light and dark define the same token names");
   });
-  check("O.3 per-surgeon colours are a table keyed by roster ID (s1 navy #1F3A6B, s2 orange #D9561A, s3 teal #0F766E, s4 plum #6B3FA0, s5 olive #687B19 - 12/6: from #6B7F1A, one shade darker in the same hue (SEC 1410 #4: 4.49 to 4.73:1 on white), s6 slate #475569), never by name in code", () => {
+  check("O.3 per-surgeon colours are a table keyed by roster ID (s1 navy #1F3A6B, s2 orange #B74916, s3 teal #0F766E, s4 plum #6B3FA0, s5 olive #637518, s6 slate #475569 - 12/6, Faraz 14:52 \"5 yes to all\": s2 from #D9561A and s5 from #6B7F1A a step darker in the same hue, so every pill name reads >= 4.5:1, WCAG's text class), never by name in code", () => {
     const M = styles.SURGEON_COLOR_BY_ID;
     assert.deepStrictEqual(Object.keys(M), ["s1", "s2", "s3", "s4", "s5", "s6"]);
-    assert.deepStrictEqual(Object.fromEntries(Object.keys(M).map(k => [k, M[k].tx])), { s1: "#1F3A6B", s2: "#D9561A", s3: "#0F766E", s4: "#6B3FA0", s5: "#687B19", s6: "#475569" });
+    assert.deepStrictEqual(Object.fromEntries(Object.keys(M).map(k => [k, M[k].tx])), { s1: "#1F3A6B", s2: "#B74916", s3: "#0F766E", s4: "#6B3FA0", s5: "#637518", s6: "#475569" });
     for (const k of Object.keys(M)) for (const f of ["tx", "bd", "tg", "dk"]) assert.match(M[k][f], /^#[0-9A-F]{6}$/, `${k}.${f}`);
     const code = stripComments(stylesSrc);
     for (const nm of ["Khan", "Burchett", "Acton", "Philip", "Fierce", "Sarkar", "FAK", "MAB", "BDA", "AFP", "SRK"]) assert.ok(!new RegExp('["\']?' + nm + '["\']?\\s*:').test(code), "colour table keyed by " + nm);
     assert.strictEqual((stylesSrc.match(/\bSURGEON_COLOR_BY_CODE\b/g) || []).length, 0, "app-styles.js must not read the code-keyed Davenport table");
   });
-  check("O.3 outside surgeons: grey #737373 with a dashed border, resolved by roster type through rosterColors(entry)", () => {
+  check("O.3 outside surgeons: grey #6E6E6E (12/6: from #737373, one shade darker - 4.31 to 4.64:1 on its tint, SEC 1410 #4) with a dashed #737373 border, resolved by roster type through rosterColors(entry)", () => {
     const X = styles.OUTSIDE_SURGEON_COLOR;
-    assert.strictEqual(X.tx, "#737373"); assert.strictEqual(X.dashed, true);
+    assert.strictEqual(X.tx, "#6E6E6E"); assert.strictEqual(X.bd, "#737373"); assert.strictEqual(X.dashed, true);
     assert.strictEqual(styles.rosterColors({ id: "x9", type: "external", name: "Atwell" }, 0), X);
     assert.strictEqual(styles.rosterColors({ id: "s2", name: "Burchett" }, 1), styles.SURGEON_COLOR_BY_ID.s2);
     assert.strictEqual(styles.rosterColors({ id: "s7", name: "Newhire" }, 6).tx !== undefined, true, "an unpinned roster id still gets a colour");
@@ -4472,7 +4472,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const s1 = vm.runInContext('exportColorsFor({ id: "s1", code: "FAK", name: "Khan" }, 3)', ctx);
     const ext = vm.runInContext('exportColorsFor({ id: "x1", type: "external", code: "ATW", name: "Atwell" }, 0)', ctx);
     assert.strictEqual(s1.tx, "#1F3A6B", "s1 export pill is the id-keyed navy");
-    assert.strictEqual(ext.tx, "#737373", "external export pill is grey"); assert.strictEqual(ext.dashed, true);
+    assert.strictEqual(ext.tx, "#6E6E6E", "external export pill is grey"); assert.strictEqual(ext.dashed, true);
     assert.ok(hSrc.includes("border-style:dashed"), "the share page pill / legend swatch go dashed for an outside surgeon");
     const H = require(path.join(ROOT, "helpers.js"));
     assert.ok(H.exportColorsFor({ id: "s1" }, 0).tx, "Node without app-styles.js still gets a colour (the export palette)");
@@ -7868,7 +7868,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(keys.indexOf("paddingTop") > keys.indexOf("padding"), "paddingTop is declared after the padding shorthand (React applies style keys in order, so the longhand wins)");
     });
     check("A5 pins: the viewport meta carries viewport-fit=cover (once), the #FF5F05 theme-color meta and the black-translucent status bar stay", () => {
-      assert.ok(A5SRC.includes('<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">'), "the viewport meta");
+      // (changed ON PURPOSE 12/6, 5a: maximum-scale and user-scalable=no are gone - pinch-zoom is allowed; viewport-fit=cover stays)
+      assert.ok(A5SRC.includes('<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">'), "the viewport meta");
       assert.strictEqual(A5count(A5SRC, '<meta name="viewport"'), 1, "one viewport meta");
       assert.strictEqual(A5count(A5SRC, '<meta name="theme-color" content="#FF5F05">'), 1, "the theme-color meta");
       assert.ok(A5SRC.includes('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'), "black-translucent: the page draws under the status bar, which is why the header pads by the top inset");
@@ -15099,6 +15100,55 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(out.now, [], "this tree's token table passes");
       const cm = fs.readFileSync(path.join(ROOT, "test", "ui", "contrast.mjs"), "utf8");
       assert.ok(cm.includes("for (const r of rows) r.ok = r.exact >= r.min;") && cm.includes("ok: contrastRatioExact(fg, bg) >= min });"), "both tables compare contrastRatioExact");
+    });
+    check("A11Y 12/6 (SEC 1410 #4; Faraz 14:52 \"5 yes to all\"): contrast.mjs holds every row to WCAG's own class - text 4.5:1 (the 11.5 px / 600 pill names, chips, badges and button labels included), large and graphic 3:1 - and LISTS the rows below it: KNOWN_BELOW names exactly the painter's three armed brush labels (both themes) and the two OPENING rows, each passing only at its floor; the gate bites on Burchett's old #D9561A, on a KNOWN row below its floor, on a stale entry (the row meets its minimum) and on an entry that names no row", () => {
+      const { pathToFileURL } = require("url");
+      const cmUrl = pathToFileURL(path.join(ROOT, "test", "ui", "contrast.mjs")).href;
+      const script = `import { createRequire } from "node:module"; import { contrastTable, KNOWN_BELOW, KLASS_MIN } from ${JSON.stringify(cmUrl)};
+        const m = createRequire(${JSON.stringify(cmUrl)})(${JSON.stringify(path.join(ROOT, "app-styles.js"))});
+        const rows = contrastTable(m);
+        const fails = (t) => t.filter(r => !r.ok).map(r => r.theme + " | " + r.pair + (r.stale ? " (stale)" : ""));
+        const withS2 = (tx) => ({ ...m, SURGEON_COLOR_BY_ID: { ...m.SURGEON_COLOR_BY_ID, s2: { ...m.SURGEON_COLOR_BY_ID.s2, tx } } });
+        const backupEnd = (hex) => ({ ...m, OFFER_BRUSH: { ...m.OFFER_BRUSH, backup: { ...m.OFFER_BRUSH.backup, gradient: m.OFFER_BRUSH.backup.gradient.replace("#B08A30", hex) } } });
+        const noClear = { ...m, OFFER_BRUSH: Object.fromEntries(Object.entries(m.OFFER_BRUSH).filter(([k]) => k !== "clear")) };
+        console.log(JSON.stringify({
+          classes: Array.from(new Set(rows.map(r => r.klass))).sort(), mins: KLASS_MIN,
+          names: Array.from(new Set(rows.filter(r => /^(pill |name |held pill |outside surgeon |fallback pill )/.test(r.pair)).map(r => r.klass + " " + r.ok + " " + !!r.known))),
+          nNames: rows.filter(r => /^(pill |name |held pill |outside surgeon |fallback pill )/.test(r.pair)).length,
+          known: rows.filter(r => r.known).map(r => r.theme + " | " + r.pair).sort(), knownKeys: Object.keys(KNOWN_BELOW).sort(),
+          knownOk: rows.filter(r => r.known).every(r => r.ok && r.exact < r.min && r.exact >= r.floor),
+          failsNow: fails(rows), oldS2: fails(contrastTable(withS2("#D9561A"))),
+          belowFloor: fails(contrastTable(backupEnd("#C09A40"))), stale: fails(contrastTable(backupEnd("#6A5418"))), noRow: fails(contrastTable(noClear)),
+        }));`;
+      const r = require("child_process").spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
+      assert.strictEqual(r.status, 0, "contrast probe crashed: " + String(r.stderr || "").slice(0, 400));
+      const out = JSON.parse(String(r.stdout || "").trim().split("\n").pop());
+      assert.deepStrictEqual(out.classes, ["graphic", "text"], "every row is text or graphic (no row is large text today) - the old 'label' class is gone");
+      assert.deepStrictEqual(out.mins, { text: 4.5, large: 3, graphic: 3 }, "WCAG's minimums");
+      assert.ok(out.nNames >= 40 && JSON.stringify(out.names) === JSON.stringify(["text true false"]), "every pill / name row is the text class and meets 4.5:1 outright: " + JSON.stringify(out));
+      const K = ["light", "dark"].flatMap(t => ["backup", "either", "clear"].map(k => t + " | brush " + k + " armed label on its gradient end")).concat(["start", "end"].map(e => "opening | white SSC / button label on the orange gradient " + e)).sort();
+      assert.deepStrictEqual(out.knownKeys, K, "KNOWN_BELOW names exactly the three armed brush labels (both themes) and the two OPENING rows");
+      assert.deepStrictEqual(out.known, K, "...and each names a row of this tree's table");
+      assert.ok(out.knownOk, "each KNOWN row is below its minimum, at or above its floor, and passes");
+      assert.deepStrictEqual(out.failsNow, [], "this tree's table passes");
+      assert.deepStrictEqual(out.oldS2, ["light | pill s2 name on its tint", "light | name s2 on page", "light | name s2 on card", "light | held pill s2 name on the weekend tint", "light | held pill s2 name on the holiday tint", "dark | pill s2 name on its tint"], "Burchett's old #D9561A fails every row it is drawn on (3.43-3.96:1)");
+      assert.deepStrictEqual(out.belowFloor, ["light | brush backup armed label on its gradient end", "dark | brush backup armed label on its gradient end"], "a KNOWN row below its floor fails");
+      assert.deepStrictEqual(out.stale, ["light | brush backup armed label on its gradient end (stale)", "dark | brush backup armed label on its gradient end (stale)"], "a KNOWN row that meets its minimum is a stale entry - it fails until removed");
+      assert.deepStrictEqual(out.noRow, ["light | brush clear armed label on its gradient end (KNOWN_BELOW names no such row) (stale)", "dark | brush clear armed label on its gradient end (KNOWN_BELOW names no such row) (stale)"], "an entry that names no row fails");
+    });
+    check("A11Y 12/6 5a / 5c (Faraz 14:52): pinch-zoom is allowed (the viewport meta has neither maximum-scale nor user-scalable=no, and keeps viewport-fit=cover); every field the app types into - each input type the source uses, an untyped input, textarea and select - stays at 16 px under (pointer: coarse) and (max-width: 600px), a phone held sideways and a tablet included; a neighbouring month's day fades to 0.7 (was 0.5) with its date in T.muted (was #9aa4ae under the fade), a filtered-out day keeps 0.28", () => {
+      const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+      const cnt = (n) => IS.split(n).length - 1;
+      const vp = (IS.match(/<meta name="viewport" content="([^"]*)">/) || [])[1] || "";
+      assert.ok(cnt('<meta name="viewport"') === 1 && /width=device-width/.test(vp) && /viewport-fit=cover/.test(vp) && !/maximum-scale|user-scalable/.test(vp), "the viewport meta: " + vp);
+      const m = IS.match(/@media \(pointer: coarse\), \(max-width: 600px\) \{\n\s*([^{]+)\{ font-size: 16px !important; min-height: 38px; \}\n\s*\}/);
+      assert.ok(m && cnt("@media (pointer: coarse), (max-width: 600px) {") === 1, "one 16 px field rule under (pointer: coarse), (max-width: 600px) - in that order, so the first '@media (max-width: 600px)' is still the phone block DF8 pins");
+      const sel = m[1].split(",").map(x => x.trim()).filter(Boolean);
+      const used = Array.from(new Set(Array.from(IS.matchAll(/<input\b[^>]*?\btype="([a-z-]+)"/g)).map(x => x[1]))).filter(t => !["checkbox", "radio", "file", "hidden", "range", "color", "button", "submit", "reset", "image"].includes(t)).sort();
+      const untyped = Array.from(IS.matchAll(/<input\b(?![^>]*\btype=)[^>]*>/g)).length, areas = cnt("<textarea"), dynamic = Array.from(IS.matchAll(/<input\b[^>]*\btype=\{/g)).length;
+      assert.ok(used.length >= 6 && used.every(t => sel.includes(`input[type="${t}"]`)) && (untyped === 0 || sel.includes("input:not([type])")) && (areas === 0 || sel.includes("textarea")) && sel.includes("select") && dynamic === 0,
+        "the rule covers every field kind: " + JSON.stringify({ used, untyped, areas, dynamic, sel }));
+      assert.ok(IS.includes("opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText,") && IS.includes('color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>') && !IS.includes('inMonth?dkText:"#9aa4ae"'), "the neighbouring month's day: 0.7 and T.muted");
     });
     check("PD OPEN (10/4): the offer painter's \"OPEN\" reads T.paintOpen - light = T.open (unchanged), dark #FF8A8A >= 4.5:1 unrounded on every day-row background it can sit on (contrast.mjs measures the five pairs per theme; T.open's dark #F06060 fails the drafted 4.12 and range-start 3.62 rows)", () => {
       assert.strictEqual(L.paintOpen, L.open, "light: the painter's OPEN stays T.open (the look is unchanged)");
