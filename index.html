@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-0oQsA6dSNSzQMdAXQGEUKNzPJG7dOyrSCxWAe+Z2hCQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-94quW6HG8a2fC0bXV9femmOAouJ5e4owSeV1Aj7oxoE=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-N5kY3YQ+GQfQpQf13J7dt/dTRnd9Q1cNsE6wF0HNuEg=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-f1BR1/eRhTmUzgwdRrdfmorZEfoIN1BlHqjuJLLiWcE=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-2u7pGpBdBl0JEV4fK740KkaBUd5rcS+C1ctnhgBcI3w=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-94quW6HG8a2fC0bXV9femmOAouJ5e4owSeV1Aj7oxoE=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-H+53WNmLX1MANDJAffuVwtAcvSrKnJ1uHgG2brmDUsI=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06h";
+    var APP_VERSION = "2026.12.06i";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -14566,6 +14566,7 @@ if (typeof module !== "undefined") {
  
  
  
+ 
 
 const font = "'Outfit', sans-serif";
 const mono = "'JetBrains Mono', monospace";
@@ -14659,7 +14660,11 @@ const PAINT_ROWS = {
 };
 
  
-const OPENING = { start: "#FF5F05", end: "#E8520A", text: "#FFFFFF", gradient: "linear-gradient(135deg,#FF5F05,#E8520A)" };
+ 
+ 
+ 
+ 
+const OPENING = { start: "#CC4C04", end: "#C34508", text: "#FFFFFF", gradient: "linear-gradient(135deg,#CC4C04,#C34508)" };
 
  
  
@@ -14767,12 +14772,15 @@ const css = {
  
  
  
+ 
+ 
+ 
 const OFFER_BRUSH = {
   primary: { gradient: "linear-gradient(135deg,#13294B,#1F3A6B)", border: "#13294B", text: "#13294B", tint: "#E8EEF8", label: "Primary", short: "P", dkBorder: "#6F93D6", dkGradient: "linear-gradient(135deg,#1F3A6B,#2E5090)" },
-  backup:  { gradient: "linear-gradient(135deg,#8A6A20,#B08A30)", border: "#8A6A20", text: "#7A5A20", tint: "#FBF1D8", label: "Backup", short: "B", dkBorder: "#D4A84A" },
-  either:  { gradient: "linear-gradient(135deg,#0F766E,#149C90)", border: "#0F766E", text: "#0F766E", tint: "#E3F4F1", label: "Either", short: "P+B", dkBorder: "#2EB8AA" },
+  backup:  { gradient: "linear-gradient(135deg,#8A6A20,#917127)", border: "#8A6A20", text: "#7A5A20", tint: "#FBF1D8", label: "Backup", short: "B", dkBorder: "#D4A84A" },
+  either:  { gradient: "linear-gradient(135deg,#0F766E,#11847A)", border: "#0F766E", text: "#0F766E", tint: "#E3F4F1", label: "Either", short: "P+B", dkBorder: "#2EB8AA" },
   noprimary: { gradient: "linear-gradient(135deg,#5B2E8C,#7A4BB0)", border: "#5B2E8C", text: "#5B2E8C", tint: "#F1EAFA", label: "No primary", short: "NP", dkBorder: "#A982DB" },
-  clear:   { gradient: "linear-gradient(135deg,#5B6B82,#7A8A98)", border: "#7A8A98", text: "#5B6B82", tint: "#EEF2F7", label: "Clear", short: "-", dkBorder: "#7A8A98" },
+  clear:   { gradient: "linear-gradient(135deg,#5B6B82,#677785)", border: "#7A8A98", text: "#5B6B82", tint: "#EEF2F7", label: "Clear", short: "-", dkBorder: "#7A8A98" },
 };
 
  
@@ -45909,8 +45917,8 @@ class ErrorBoundary extends React.Component {
           } catch (e) {}
         },
         style: {
-          background: typeof OPENING !== "undefined" ? OPENING.gradient : "#FF5F05",
-          border: "1px solid #E8520A",
+          background: typeof OPENING !== "undefined" ? OPENING.gradient : "#CC4C04",
+          border: "1px solid " + (typeof OPENING !== "undefined" ? OPENING.end : "#C34508"),
           color: "#fff",
           borderRadius: 8,
           padding: "10px 22px",
