@@ -7259,3 +7259,157 @@ are Faraz's to choose. A new message is a live write of the same row, like this 
 
 **Rollback** (one statement, guarded the same way): `UPDATE public.client_versions SET min_version = '2026.12.04b', updated_at = now() WHERE id = 'main' AND min_version = '2026.12.06e';`.
 It brings back the 12/5 minimum; the message stays as it is.
+
+## 2026-12-06 - the crash line (revision am): `client_versions` gains `last_error` and its server stamp, and a signed-in member reads only the `main` row and his own (`sql/migrations/2026-12-06-client-error-line.sql`)
+
+**Status: APPLIED 2026-12-07 03:56:39Z by SEC** (21:56 CT on 12/6), through the Supabase connector's apply, on Faraz's go at 21:43
+CT ("You can run the supabase portion") and his own approval, on his phone, of the connector's confirmation for the DROP POLICY.
+The connector's first attempt, at 21:48, timed out with no answer and changed nothing.
+- This is the improvement round's 2b: SEC's proposal (report-first, note 1548), on Faraz's 14:52 CT go ("2 yes to both"). SIL had
+no objection for Silvis (1550: every reader of the table checked, and two checks asked of the proof), DAV none for Davenport (1609).
+- Davenport got its half at 16:30 CT the same day: the two columns and the trigger. Its RLS was unchanged: a member there already
+read only his own row.
+- The proof ran first, rolled back, PASS (below). The platform records the apply as migration `20261207035639`
+`client_error_line_20261206`; the md5 of its one statement is `631c4cfc12ce2cbbddd830c8888daede` (2736 bytes, with its one
+trailing newline).
+- The repo's file is that statement, byte for byte, under a header: the Silvis block of the server repo's
+`sql/2026-12-06-client-error-line.sql` (server PR #34), uncommented. `test/schema.test.js` pins its sha256 and md5.
+- SIL recorded it. al was the last migration before it: C (12/6) was a data change, not a migration.
+
+| `public.client_versions` | before | after |
+|---|---|---|
+| `last_error` | - | text, at most 200 characters (CHECK `client_versions_last_error_len`) |
+| `last_error_at` | - | timestamptz, stamped by the BEFORE trigger `client_versions_stamp_error_at` |
+| `stamp_client_error_at()` | - | plpgsql, SECURITY INVOKER, `search_path ''`; EXECUTE revoked from PUBLIC, anon and authenticated |
+| `client_versions_read_all` | FOR SELECT, no TO clause: `id = 'main' or auth.uid() is not null` | dropped |
+| `client_versions_read_main` | - | FOR SELECT TO anon, authenticated: `id = 'main'` |
+| `client_versions_read_own_or_sched` | - | FOR SELECT TO authenticated: `id = (auth.uid())::text OR public.silvis_is_sched()` |
+| the heartbeat's insert / update, the scheduler's write | own row / `silvis_is_sched()` | unchanged |
+| anon's SELECT | held | held (the GRANT restates it: revision al's rule) |
+| what a member reads | every row (12 of 12) | `main` and his own (2) |
+| what anon reads | `main` | `main` |
+| what the scheduler reads | every row | every row |
+
+**Why.** The scheduler's Client versions card lists who is on which build. With the error line it also says how a member's page
+last crashed (the ErrorBoundary, an uncaught error), without asking him. But `client_versions_read_all` let every signed-in member
+read every member's row: build, browser, last seen, and now the line. The read narrows first, so the other members never read the
+line.
+
+**The stamp is the server's.** The trigger sets `last_error_at` to `now()` whenever the line changes, or whenever the client
+touches it (sends `last_error_at` with a value other than the stored one), and to null when the line is null. So the client's
+write is `{ last_error: <line>, last_error_at: null }`: a stored line always has a stamp, so null always differs, and the server
+stamps `now()` for a new line and a repeat alike. A device clock never sets it, and a forged stamp is restamped (the proof).
+
+**The readers** (SIL 1550, read in the client and the functions before the apply):
+- the minimum-version gate reads `id=eq.main` only: at mount, on the poll and the foreground re-check, and in the Realtime handler
+`refreshMinVersion`;
+- the heartbeat is a supabase-js upsert of the member's own row; its ON CONFLICT path needs the SELECT policy on the existing own row,
+which `client_versions_read_own_or_sched` gives;
+- the Client versions card is the only reader of other members' rows. It is under `isScheduler` (`role === "scheduler" ||
+role === "admin"`), the same set as `silvis_is_sched()`;
+- no edge function reads the table.
+
+So for every user nothing changed. A member's Realtime feed on the table follows the read policy: `main` and his own row's changes.
+
+**anon and `silvis_is_sched()`.** `client_versions_read_own_or_sched` says TO authenticated: anon has no EXECUTE on
+`silvis_is_sched()` since revision aj, so a policy anon also evaluated would make every public page's gate read fail 42501. anon's
+read of `main` goes through `client_versions_read_main` alone, which calls no function (the proof: anon reads 1 row, no error).
+
+**The client half** (SIL, next): the page writes the crash's first line to its own row - `PATCH client_versions?id=eq.<auth uid>`
+with `{ last_error: <line>, last_error_at: null }`. The line is `${name}: ${message}`, first line only, scrubbed (secrets, e-mail
+addresses, phone numbers, digit runs) and capped at 200; crashes only, never a toast; at most once per page load per line;
+best-effort (a failure is logged, never shown). The Client versions card shows the line and its time, as text. Until it ships,
+nothing writes the two columns.
+
+**`sql/schema.sql`** mirrors it:
+- the two columns in the table's create statement, and an `add column if not exists` line for each;
+- under revision am's comment, after the table's other alter lines: the CHECK (dropped if it exists, then added), the function
+(`create or replace`, `set search_path to ''`), its revoke, and the trigger (dropped if it exists, then created);
+- the read policies: `client_versions_read_all` dropped (the format() loop above it still makes the table's `_read_all`, beside
+its `_write_sched`), then `client_versions_read_main` and `client_versions_read_own_or_sched`, each dropped if it exists and
+created. The heartbeat's two policies follow, unchanged;
+- the header's Revision line, after al's.
+
+**The pins** (`test/schema.test.js`, revision am's step):
+- The migration is the applied statement (sha256 and md5), with its postcondition; its trigger function carries a `set search_path`
+clause and is revoked from PUBLIC, anon and authenticated; its anon read policy has its GRANT in the same file.
+- schema.sql carries the columns, the CHECK, the function as the migration's body (lower-cased), the revoke and the trigger, once
+each; no `client_versions_read_all` is created after the loop; the two read policies are created once each, with exactly the
+migration's roles and USING clauses; anon reads only `main` through a policy that calls no function.
+- The probe is SEC's, LF / ASCII, one DO block that always raises.
+- This section quotes the body verbatim, and C's section is followed by this one alone.
+
+**The statements** (the migration's body, verbatim):
+
+```sql
+ALTER TABLE public.client_versions ADD COLUMN IF NOT EXISTS last_error text, ADD COLUMN IF NOT EXISTS last_error_at timestamptz;
+ALTER TABLE public.client_versions ADD CONSTRAINT client_versions_last_error_len CHECK (last_error IS NULL OR char_length(last_error) <= 200);
+CREATE FUNCTION public.stamp_client_error_at() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $fn$
+begin
+  if tg_op = 'INSERT' then
+    new.last_error_at := case when new.last_error is null then null else now() end;
+  elsif new.last_error is distinct from old.last_error or new.last_error_at is distinct from old.last_error_at then
+    new.last_error_at := case when new.last_error is null then null else now() end;
+  end if;
+  return new;
+end;
+$fn$;
+REVOKE EXECUTE ON FUNCTION public.stamp_client_error_at() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER client_versions_stamp_error_at BEFORE INSERT OR UPDATE ON public.client_versions
+  FOR EACH ROW EXECUTE FUNCTION public.stamp_client_error_at();
+DROP POLICY client_versions_read_all ON public.client_versions;
+GRANT SELECT ON TABLE public.client_versions TO anon;
+CREATE POLICY client_versions_read_main ON public.client_versions FOR SELECT TO anon, authenticated USING (id = 'main');
+CREATE POLICY client_versions_read_own_or_sched ON public.client_versions FOR SELECT TO authenticated
+  USING (id = (auth.uid())::text OR public.silvis_is_sched());
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'client_versions'
+        AND column_name IN ('last_error', 'last_error_at')) <> 2 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: the two columns'; END IF;
+  IF EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.client_versions'::regclass AND polname = 'client_versions_read_all') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED: the old read-all policy is still there'; END IF;
+  IF (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.client_versions'::regclass
+        AND polname IN ('client_versions_read_main', 'client_versions_read_own_or_sched')) <> 2
+     OR NOT has_table_privilege('anon', 'public.client_versions', 'SELECT') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED: the two read policies and anon''s SELECT'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.client_versions'::regclass AND tgname = 'client_versions_stamp_error_at') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED: the trigger'; END IF;
+  IF has_function_privilege('anon', 'public.stamp_client_error_at()', 'EXECUTE') OR has_function_privilege('authenticated', 'public.stamp_client_error_at()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED: the API roles may execute the trigger function'; END IF;
+END $$;
+```
+
+**The proof** (`sql/probes/client-error-line-probe.sql`, SEC's: the Silvis block of the server repo's
+`sql/2026-12-06-client-error-line-proof.sql`, server PR #34, uncommented, byte for byte). It applies the migration's statements
+inside itself, reads and writes as a member, the admin and anon, and always ends in its own exception, so it writes nothing - the
+first-heartbeat case's DELETE of the member's row included. SEC ran it first, at 21:56 CT, then applied. The server file records
+the run (PASS, rolled back):
+
+> before: a member reads 12 of 12 rows, 10 of them the other members'; apply: postconditions hold; after: the member reads 2 rows, 0 of the other members'; the admin reads 12 of 12; anon reads 1 row, 0 other, the gate's read answers 1; heartbeat 1 row, keeps the line and its stamp; touch 1 row, restamped; upsert of a new line with a forged stamp 1 row, stamped now(); a forged stamp alone 1 row, stamped now(); 200 characters 1 row; 201 refused 23514; clearing clears the stamp; another member's row: PATCH 0 rows, insert of a new key and upsert onto it refused 42501; the trigger function refused 42501; a first heartbeat inserts 1 row, read back with no line.
+
+It answers SIL's two checks (1550): anon reads exactly 1 row, `main`, with no error; and a member reads 2 rows, and his heartbeat
+writes 1 row on the conflict path and on the first-beat path.
+
+**Rollback** (one transaction): the server repo's `sql/2026-12-06-client-error-line-ROLLBACK.sql`, its Silvis block:
+`DROP POLICY IF EXISTS client_versions_read_own_or_sched ON public.client_versions;`,
+`DROP POLICY IF EXISTS client_versions_read_main ON public.client_versions;`,
+`CREATE POLICY client_versions_read_all ON public.client_versions FOR SELECT USING ((id = 'main'::text) OR (auth.uid() IS NOT NULL));`,
+then the trigger, the function, the CHECK and the two columns dropped (their values with them). Run it only after the client half
+stops writing the columns, or accept its writes failing (best-effort) until it does.
+
+**Observed** (SEC 2200, after the apply):
+- The postconditions held. A read-only check, rolled back: a member reads 2 rows, 0 of the other members'; the admin 12 of 12;
+anon 1 (`main`).
+- The live page (2026.12.06j, phone and desktop) loads clean: 0 errors, 0 CSP violations, and its minimum-version read answers 200
+with the `main` row only.
+
+SIL's own read-back (2026-12-07 04:12Z, the connector's SQL tool, read-only):
+- the platform statement's md5 (`631c4cfc12ce2cbbddd830c8888daede`) and sha256
+(`a6331f1b800f03d1061a50a841d10be04c8b3330583d5a408b54587dadb5a1dc`) match the repo file's body, 2736 bytes;
+- `pg_policies` on `client_versions`: `client_versions_read_main` (anon and authenticated, `id = 'main'`),
+`client_versions_read_own_or_sched` (authenticated), the heartbeat's insert and update (own row) and `client_versions_write_sched`;
+`client_versions_read_all` is gone;
+- the CHECK reads `CHECK (((last_error IS NULL) OR (char_length(last_error) <= 200)))`; the trigger is there; the function's
+`proconfig` is `{search_path=""}`, it is not SECURITY DEFINER, and neither anon nor authenticated may execute it;
+- anon holds SELECT; the table holds 12 rows, none with a line;
+- `supabase_migrations.schema_migrations` holds revision am's migration as the latest, right after revision al's (`20261206152928`).

@@ -132,7 +132,7 @@ function read(p) {
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's. The eighth (12/6, the C record step) is
 // the pass's one data change, not a revision: SEC's raise of the minimum version to the frame guard's build (its pins at the end).
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -10192,6 +10192,96 @@ step("C (the minimum version, 12/6): SCHEMA-REVIEW.md's section follows revision
   ok(!schema.includes(C_MIN) && schema.includes("insert into public.client_versions (id, min_version, message) values ('main', null, null) on conflict (id) do nothing;"), "schema.sql does not carry " + C_MIN + ": a fresh build seeds `main` with no minimum, as before");
   const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
   ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C_MIN + ", the frame guard's build (from " + C_FROM + "; SEC's one guarded UPDATE on Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` \"2026-12-06 - the minimum version raised to " + C_MIN + "\"): a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md gives the minimum now, right after the frame guard's sentence, and names C's section");
+}
+
+// ---- Revision am (12/6, the improvement round's 2b): the crash line, and the version list's read narrowed ----
+// SEC applied it on 2026-12-07 at 03:56:39Z (21:56 CT on 12/6) through the Supabase connector's apply, on Faraz's go ("You can run
+// the supabase portion") and his own approval of the connector's confirmation for the DROP POLICY. The platform records it as
+// migration 20261207035639 client_error_line_20261206; the md5 of its one statement is 631c4cfc12ce2cbbddd830c8888daede (2736 bytes,
+// WITH its trailing newline - the file's last byte, so the body is read whole, not stripped).
+const AM_FILE = "2026-12-06-client-error-line.sql";
+const AM_APPLIED_AT = "2026-12-07 03:56:39Z";
+const AM_APPLIED_SHA256 = "a6331f1b800f03d1061a50a841d10be04c8b3330583d5a408b54587dadb5a1dc";
+const AM_APPLIED_MD5 = "631c4cfc12ce2cbbddd830c8888daede";
+const AM_TOP = ["ALTER TABLE public.client_versions ADD COLUMN IF NOT EXISTS last_error text, ADD COLUMN IF NOT EXISTS last_error_at timestamptz;",
+  "ALTER TABLE public.client_versions ADD CONSTRAINT client_versions_last_error_len CHECK (last_error IS NULL OR char_length(last_error) <= 200);",
+  "CREATE FUNCTION public.stamp_client_error_at() RETURNS trigger LANGUAGE plpgsql SET search_path TO '' AS $fn$",
+  "REVOKE EXECUTE ON FUNCTION public.stamp_client_error_at() FROM PUBLIC, anon, authenticated;",
+  "CREATE TRIGGER client_versions_stamp_error_at BEFORE INSERT OR UPDATE ON public.client_versions",
+  "DROP POLICY client_versions_read_all ON public.client_versions;",
+  "GRANT SELECT ON TABLE public.client_versions TO anon;",
+  "CREATE POLICY client_versions_read_main ON public.client_versions FOR SELECT TO anon, authenticated USING (id = 'main');",
+  "CREATE POLICY client_versions_read_own_or_sched ON public.client_versions FOR SELECT TO authenticated"];
+const AM_FN_BODY = "begin\n  if tg_op = 'INSERT' then\n    new.last_error_at := case when new.last_error is null then null else now() end;\n  elsif new.last_error is distinct from old.last_error or new.last_error_at is distinct from old.last_error_at then\n    new.last_error_at := case when new.last_error is null then null else now() end;\n  end if;\n  return new;\nend;\n$fn$;";
+step("revision am: the migration is the applied statement (sha256 and md5, its trailing newline the file's last byte; APPLIED " + AM_APPLIED_AT + "), the columns, the CHECK, the trigger function (search_path '', revoked from PUBLIC, anon and authenticated), the trigger, read_all dropped, anon's grant and the two read policies, and the postcondition; schema.sql mirrors each once (the function's body as the migration's), drops the loop's read_all and creates the two policies with the migration's roles and USING; the probe is SEC's and always rolls back; SCHEMA-REVIEW.md's section follows C's and quotes the body verbatim");
+{
+  const amMig = read(path.join(ROOT, "sql", "migrations", AM_FILE));
+  ok(!/\r/.test(amMig) && /^[\x0a\x20-\x7e]*$/.test(amMig), AM_FILE + " is LF and ASCII");
+  const bodyAt = amMig.indexOf(AM_TOP[0]), body = bodyAt < 0 ? "" : amMig.slice(bodyAt);
+  ok(bodyAt > 0 && amMig.slice(0, bodyAt).endsWith("\n-- ============================================================================\n"), AM_FILE + ": the body starts right after the header's closing rule");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), AM_APPLIED_SHA256, AM_FILE + ": the body is the applied statement, byte for byte, its trailing newline included (sha256)");
+  eq([crypto.createHash("md5").update(body).digest("hex"), Buffer.byteLength(body)], [AM_APPLIED_MD5, 2736], AM_FILE + ": the body's md5 and length are the ones supabase_migrations.schema_migrations holds for 20261207035639");
+  ok(body.endsWith("END $$;\n") && !body.endsWith("\n\n"), AM_FILE + ": the body ends with the postcondition's END $$; and its one newline");
+  const hdr = amMig.slice(0, bodyAt);
+  ok(hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")) && hdr.includes("APPLIED " + AM_APPLIED_AT + " (21:56 CT on 12/6) by SEC") && hdr.includes("20261207035639 client_error_line_20261206") && hdr.includes(AM_APPLIED_MD5) && /^-- Rolling back \(one transaction\):/m.test(hdr), AM_FILE + ": a comment header that says when, by whom and as which platform migration, with the rollback");
+  eq(body.split("\n").filter((l) => /^(REVOKE|GRANT|ALTER|CREATE|DROP)\b/.test(l)), AM_TOP, AM_FILE + ": exactly these top-level statements, in order");
+  ok(body.includes("  USING (id = (auth.uid())::text OR public.silvis_is_sched());\n") && body.includes("  FOR EACH ROW EXECUTE FUNCTION public.stamp_client_error_at();\n") && body.includes("$fn$\n" + AM_FN_BODY + "\n"), AM_FILE + ": the own-or-scheduler USING, the trigger's FOR EACH ROW and the function's body");
+  ["IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'client_versions'\n        AND column_name IN ('last_error', 'last_error_at')) <> 2 THEN RAISE EXCEPTION 'POSTCONDITION FAILED: the two columns'; END IF;",
+    "AND polname = 'client_versions_read_all') THEN\n    RAISE EXCEPTION 'POSTCONDITION FAILED: the old read-all policy is still there'; END IF;",
+    "OR NOT has_table_privilege('anon', 'public.client_versions', 'SELECT') THEN\n    RAISE EXCEPTION 'POSTCONDITION FAILED: the two read policies and anon''s SELECT'; END IF;",
+    "RAISE EXCEPTION 'POSTCONDITION FAILED: the trigger'; END IF;",
+    "IF has_function_privilege('anon', 'public.stamp_client_error_at()', 'EXECUTE') OR has_function_privilege('authenticated', 'public.stamp_client_error_at()', 'EXECUTE') THEN\n    RAISE EXCEPTION 'POSTCONDITION FAILED: the API roles may execute the trigger function'; END IF;"].forEach((s) => ok(body.includes(s), AM_FILE + ": the postcondition raises unless " + s.slice(s.indexOf("FAILED: ") + 8, s.indexOf("'", s.indexOf("FAILED: ")))));
+  ok(!/\b(insert|update|delete|truncate)\s+(into\s+)?public\./i.test(body.replace(/'[^']*'/g, "''")) && !/security\s+definer/i.test(body), AM_FILE + ": no row statement; the trigger function is not SECURITY DEFINER");
+  // schema.sql: the header's Revision line after al's; the columns, the CHECK, the function, its revoke and the trigger once each; the
+  // read policies after the anon-readable loop
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  const amLine = hdrSchema.indexOf("\n-- Revision 2026-12-06 am (the crash line, sql/migrations/" + AM_FILE + ", applied " + AM_APPLIED_AT);
+  ok(amLine > 0 && hdrSchema.indexOf("-- Revision 2026-12-06 am") > hdrSchema.indexOf("-- Revision 2026-12-06 al") && hdrSchema.indexOf("-- Revision 2026-12-06 am") < hdrSchema.indexOf("-- Two same-day migrations"), "schema.sql's header carries revision am's line, naming the file and the apply, after al's and before the same-day rule");
+  const once = (s, what) => { const a = schema.indexOf(s); ok(a > 0 && schema.indexOf(s, a + 1) < 0, "schema.sql carries " + what + " once"); return a; };
+  const tbl = sliceBetween(schema, "create table if not exists public.client_versions (", "\n);") || "";
+  ok(/\n  last_error     text,[^\n]*\n  last_error_at  timestamptz[^\n]*\n\);$/.test(tbl),"schema.sql's client_versions create table ends with last_error text and last_error_at timestamptz (a from-scratch schema)");
+  const addE = once("\nalter table public.client_versions add column if not exists last_error text;\n", "last_error's add column");
+  const addA = once("\nalter table public.client_versions add column if not exists last_error_at timestamptz;\n", "last_error_at's add column");
+  const chk = once("\nalter table public.client_versions add constraint client_versions_last_error_len check (last_error is null or char_length(last_error) <= 200);\n", "the CHECK");
+  ok(schema.indexOf("\nalter table public.client_versions drop constraint if exists client_versions_last_error_len;\n") === chk - "\nalter table public.client_versions drop constraint if exists client_versions_last_error_len;".length, "schema.sql drops the CHECK right before adding it (a re-run)");
+  const fnAt = once("\ncreate or replace function public.stamp_client_error_at() returns trigger language plpgsql set search_path to '' as $fn$\n" + AM_FN_BODY + "\n", "stamp_client_error_at() with the migration's body");
+  const rvAt = once("\nrevoke execute on function public.stamp_client_error_at() from public, anon, authenticated;\n", "the revoke");
+  const trAt = once("\ncreate trigger client_versions_stamp_error_at before insert or update on public.client_versions\n  for each row execute function public.stamp_client_error_at();\n", "the trigger");
+  ok(schema.slice(Math.max(0, trAt - 120), trAt).includes("\ndrop trigger if exists client_versions_stamp_error_at on public.client_versions;"), "schema.sql drops the trigger right before creating it (a re-run)");
+  ok(addE < addA && addA < chk && chk < fnAt && fnAt < rvAt && rvAt < trAt && schema.indexOf("create table if not exists public.client_versions (") < addE && trAt < schema.indexOf("create table if not exists public.office_contacts ("), "schema.sql: the columns, the CHECK, the function, its revoke and the trigger follow the table, in that order, before the next table");
+  ok(schema.slice(Math.max(0, addE - 700), addE).includes("-- Revision am (2026-12-06, sql/migrations/" + AM_FILE + "):"), "schema.sql: revision am's comment sits above the block");
+  // the read policies: after the loop (which makes the table's _read_all and _write_sched), read_all dropped and not created again;
+  // the two created once each, with the migration's roles and USING
+  const loopEnd = schema.indexOf("end $$;", schema.indexOf("-- Anon-readable tables"));
+  const dropAll = once("\ndrop policy if exists client_versions_read_all on public.client_versions;\n", "client_versions_read_all's drop");
+  ok(!/create policy client_versions_read_all\b/.test(schema), "schema.sql creates no client_versions_read_all (the loop's is dropped, and none is made again)");
+  const mainP = once("\ncreate policy client_versions_read_main on public.client_versions for select to anon, authenticated using (id = 'main');\n", "client_versions_read_main");
+  const ownP = once("\ncreate policy client_versions_read_own_or_sched on public.client_versions for select to authenticated\n  using (id = (auth.uid())::text or public.silvis_is_sched());\n", "client_versions_read_own_or_sched");
+  ok(loopEnd > 0 && dropAll > loopEnd && mainP > dropAll && ownP > mainP && ownP < schema.indexOf("create policy client_versions_heartbeat_insert"), "schema.sql: after the loop, read_all is dropped, then read_main and read_own_or_sched are created, before the heartbeat's policies");
+  ok(schema.indexOf("\ndrop policy if exists client_versions_read_main on public.client_versions;\n") === mainP - "\ndrop policy if exists client_versions_read_main on public.client_versions;".length && schema.indexOf("\ndrop policy if exists client_versions_read_own_or_sched on public.client_versions;\n") === ownP - "\ndrop policy if exists client_versions_read_own_or_sched on public.client_versions;".length, "schema.sql drops each read policy right before creating it (a re-run)");
+  const anonCv = Array.from(schema.matchAll(/\ncreate policy ([a-z_]+) on public\.client_versions for (select|all)\b([^;]*);/g)).filter((m) => { const head = m[3].split(/\busing\b|\bwith\s+check\b/)[0]; const to = head.match(/\bto\s+([a-z_]+(?:\s*,\s*[a-z_]+)*)/); return !to || to[1].split(/\s*,\s*/).includes("anon"); });
+  eq(anonCv.map((m) => m[1]), ["client_versions_read_main"], "schema.sql: the one client_versions policy anon reads through is client_versions_read_main");
+  ok(anonCv.length === 1 && !/\(\)/.test(anonCv[0][3]), "schema.sql: anon's read of client_versions calls no function (anon has no EXECUTE on silvis_is_sched() since revision aj)");
+  // the probe: SEC's, LF / ASCII, one DO block that applies the statements inside itself and always ends in its own exception
+  const pr = read(path.join(ROOT, "sql", "probes", "client-error-line-probe.sql"));
+  ok(!/\r/.test(pr) && /^[\x0a\x20-\x7e]*$/.test(pr) && pr.includes("PROOF for revision am (sql/migrations/" + AM_FILE + ", APPLIED " + AM_APPLIED_AT + ")"), "the probe is LF / ASCII and names revision am");
+  const code = pr.replace(/^--[^\n]*\n/gm, "");
+  ok(code.startsWith("DO $proof$\n") && code.endsWith("\n  RAISE EXCEPTION 'PROOF (rolled back) - %', r;\nEND\n$proof$;\n") && (code.match(/\$proof\$/g) || []).length === 2 && !/\b(commit|savepoint)\b/i.test(code.replace(/'[^']*'/g, "''")), "the probe is one DO block that always ends in its own exception (everything it did rolls back)");
+  ok(code.includes("  DROP POLICY client_versions_read_all ON public.client_versions;\n") && code.includes("  CREATE POLICY client_versions_read_main ON public.client_versions FOR SELECT TO anon, authenticated USING (id = 'main');\n") && code.includes("  EXECUTE 'SET LOCAL ROLE anon';") && code.includes("  EXCEPTION WHEN check_violation THEN r := r || '201 characters: refused 23514 | ';"), "the probe applies the statements, reads as anon and checks the 201-character refusal");
+  ok(pr.includes("--   RUN 2026-12-06 21:56 CT (SEC; Faraz approved the connector's confirmation): PASS, rolled back - before: a member reads 12 of 12\n") && pr.includes("--   upsert onto it refused 42501; the trigger function refused 42501; a first heartbeat inserts 1 row, read back with no line.\n"), "the probe's header quotes SEC's RUN line");
+  // SCHEMA-REVIEW.md: the section follows C's and quotes the body verbatim
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at8 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[8]), end8 = at8 < 0 ? -1 : review.indexOf("\n## ", at8 + 1);
+  const sec = at8 < 0 ? "" : review.slice(at8 + 1, end8 < 0 ? review.length : end8), flat = sec.replace(/\s+/g, " ");
+  ok(at8 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[7]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[7]) > 0, "SCHEMA-REVIEW.md: revision am's section follows C's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[8] + ": `client_versions` gains `last_error` and its server stamp, and a signed-in member reads only the `main` row and his own (`sql/migrations/" + AM_FILE + "`)\n"), "revision am's heading names the change and the file");
+  ok(flat.includes("**Status: APPLIED " + AM_APPLIED_AT + " by SEC** (21:56 CT on 12/6)") && flat.includes("`20261207035639` `client_error_line_20261206`") && flat.includes(AM_APPLIED_MD5) && flat.includes("\"You can run the supabase portion\""), "revision am's status: APPLIED " + AM_APPLIED_AT + " by SEC, with Faraz's go quoted, the platform's migration and its md5");
+  ok(sec.includes("\n```sql\n" + body.replace(/\n$/, "") + "\n```\n"), "revision am's section quotes the migration's body verbatim");
+  ok(flat.includes("`CREATE POLICY client_versions_read_all ON public.client_versions FOR SELECT USING ((id = 'main'::text) OR (auth.uid() IS NOT NULL));`") && flat.includes("| what a member reads | every row (12 of 12) | `main` and his own (2) |"), "revision am's section gives the rollback's re-created policy and the reads before and after");
+  ok(flat.includes(AM_APPLIED_SHA256) && flat.includes("`CHECK (((last_error IS NULL) OR (char_length(last_error) <= 200)))`") && flat.includes("right after revision al's (`20261206152928`)"), "revision am's section gives SIL's read-back: the sha256, the CHECK as the platform reads it, and the migration order");
+  // CLAUDE.md: the RLS line says who reads which client_versions row since am, right after anon's main-row-only
+  const cmAm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
+  ok(cmAm.includes("`client_versions` (anon reads the `main` row only). Since revision am (applied " + AM_APPLIED_AT + " by SEC, on Faraz's go - `docs/SCHEMA-REVIEW.md` \"2026-12-06 - the crash line (revision am)\") a signed-in member reads `client_versions`' `main` row and his own heartbeat row only, the scheduler every row (the Client versions card), and the table carries `last_error` (a crash's first line, at most 200 characters) and `last_error_at` (stamped by the server's trigger, never by the client)"), "CLAUDE.md's RLS line gives the read since revision am and the two columns, naming its section");
 }
 // S1 (12/6): every bash run of this file sits in a top-level block SCHEMA_SKIP_SCRIPTS=1 can skip - `if (scriptsBlock(...)) {`
 step("S1 (12/6): every bash run of this file sits in a block that SCHEMA_SKIP_SCRIPTS=1 can skip (a local opt-out: no workflow sets it - test/ci.test.js)");
