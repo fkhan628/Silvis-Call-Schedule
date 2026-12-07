@@ -19496,7 +19496,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const IS0 = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
     const HS0 = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8").replace(/\r\n/g, "\n");
     const DAVB = fs.readFileSync(path.join(ROOT, "test", "fixtures", "davenport-crash-line-pr139.js"), "utf8");
-    const DAV_SHA256 = "93125d1a3ab29a8ecc569e47426e65725ebad229a2c9cd3e8e58c95ff325b016"; // Davenport's block, PR 139 head 0f62c7c
+    const DAV_SHA256 = "93125d1a3ab29a8ecc569e47426e65725ebad229a2c9cd3e8e58c95ff325b016"; // Davenport's block: PR 139's approved head 0f62c7c, merged unchanged as e84934b (12/7; SIL compared the bytes)
     const cnt = (s, n) => s.split(n).length - 1;
     const cut = (S, a, b) => { const i = S.indexOf(a); if (i < 0) return null; const j = S.indexOf(b, i + a.length); return j < 0 ? null : S.slice(i, j + b.length); };
     const HBLOCK = (Hs) => cut(Hs, "const CRASH_LINE_MAX = 200;", "  return typeof stack === \"string\" && stack.indexOf(f) >= 0;\n}\n");
