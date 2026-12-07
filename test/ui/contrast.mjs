@@ -68,22 +68,15 @@ export const loadTheme = () => {
 
 // The classes and their minimums (see the head comment).
 export const KLASS_MIN = { text: 4.5, large: 3, graphic: 3 };
-// The rows below their WCAG minimum that are listed, not silent (see the head comment): "<theme> | <pair>" -> its floor
-// (the unrounded ratio when listed, rounded DOWN to two decimals) and why it stands. Both groups go to Faraz as one question (SIL 12/6).
-const BRUSH_WHY = "the offer painter's armed brush chip: a white 13 px / 800 label on its gradient (review 10/3 kept the look; WCAG's 4.5:1 text class since 12/6)";
-const OPENING_WHY = "the brand orange OPENING gradient under white text: the SSC tiles (15-18 px / 800) and the sign-in buttons (13-15 px / 700) - below WCAG's large size, so the 4.5:1 text class; axe cannot measure text over a gradient";
-export const KNOWN_BELOW = {
-  "light | brush backup armed label on its gradient end": { floor: 3.21, why: BRUSH_WHY },
-  "dark | brush backup armed label on its gradient end": { floor: 3.21, why: BRUSH_WHY },
-  "light | brush either armed label on its gradient end": { floor: 3.39, why: BRUSH_WHY },
-  "dark | brush either armed label on its gradient end": { floor: 3.39, why: BRUSH_WHY },
-  "light | brush clear armed label on its gradient end": { floor: 3.54, why: BRUSH_WHY },
-  "dark | brush clear armed label on its gradient end": { floor: 3.54, why: BRUSH_WHY },
-  "opening | white SSC / button label on the orange gradient start": { floor: 3.04, why: OPENING_WHY },
-  "opening | white SSC / button label on the orange gradient end": { floor: 3.72, why: OPENING_WHY },
-};
+// The rows below their WCAG minimum that are listed, not silent (see the head comment): "<theme> | <pair>" -> { floor, why },
+// the floor being the unrounded ratio when listed, rounded DOWN to two decimals. Empty since 12/6 18:03: the eight rows listed
+// that day (the painter's armed backup / either / clear labels in both themes, 3.22-3.55:1, and the two OPENING stops, 3.05 and
+// 3.72:1) went to Faraz as one question, and he answered "You can darken" - app-styles.js darkened each to 4.5:1 instead. The
+// list stays for the next look nobody has decided yet; contrastTable(mod, known) takes another list (data-layer's A11Y check
+// plants one to prove the rules still bite).
+export const KNOWN_BELOW = {};
 // The pairs, each with its WCAG class.
-export const contrastTable = (mod) => {
+export const contrastTable = (mod, known = KNOWN_BELOW) => {
   const m = mod || loadTheme();
   const { THEME, SURGEON_COLOR_BY_ID, OUTSIDE_SURGEON_COLOR, OPENING } = m;
   const rows = [];
@@ -103,7 +96,7 @@ export const contrastTable = (mod) => {
     // The summary's other colours are existing pairs: T.open / T.muted / T.text on the card.
     add(theme, "orange text (links, today's date) on card", T.accentText, T.surface, "text");
     add(theme, "orange text on page", T.accentText, T.bg, "text");
-    // The bold (700) "newer" version chip: 11 px, so WCAG's text class (until 12/6 a "label" at 3:1 - it read 4.39:1, now 4.53
+    // The bold (700) "newer" version chip: 11 px, so WCAG's text class (until 12/6 a "label" at 3:1 - it read 4.39:1, now 4.52
     // on the lighter #FFECE2 tint).
     add(theme, "orange text on its tint (bold chip)", T.accentText, T.accentTint, "text");
     add(theme, "OPEN red on card", T.open, T.surface, "text");
@@ -168,8 +161,8 @@ export const contrastTable = (mod) => {
     // The brushes (WCAG 1.4.11): each chip's outline - idle and armed alike - against the header panel (dark mode: dkBorder),
     // the armed chip's white label on both stops of its gradient (dark primary: dkGradient), and the drafted pill's text on its
     // own tint (a pill keeps its tint in both themes - data-pill keeps the dark sheet off the Primary pill's navy text).
-    // The armed labels are 13 px / 800 - WCAG's text class: the backup (3.22), either (3.39) and clear (3.55) gradient ends are
-    // below it, listed in KNOWN_BELOW (review 10/3 kept the look, which predates fix/painter-dark-mode - a question for Faraz).
+    // The armed labels are 13 px / 800 - WCAG's text class: the backup, either and clear gradient ends read 3.22 / 3.39 / 3.55
+    // (KNOWN_BELOW from 12/6 until Faraz's "You can darken" the same day) and 4.57 / 4.56 / 4.61 since.
     for (const [k, b] of Object.entries(m.OFFER_BRUSH || {})) {
       add(theme, `brush ${k} outline on the panel (idle+armed)`, theme === "dark" ? (b.dkBorder || b.border) : b.border, T.surface, "graphic");
       const grad = theme === "dark" && b.dkGradient ? b.dkGradient : b.gradient;
@@ -212,7 +205,7 @@ export const contrastTable = (mod) => {
   // The generator preview box (gen-preview, #faf7ff) is not repainted by the dark sheet: its Warnings read LIGHT.warnText in both themes.
   add("both", "warning text on the generator preview box #FAF7FF", THEME.light.warnText, "#FAF7FF", "text");
   // opening screens (theme-independent orange gradient, white text: the SSC at 15-18 px / 800 and the buttons at 13-15 px / 700 -
-  // below WCAG's large size, so the text class; both rows are in KNOWN_BELOW)
+  // below WCAG's large size, so the text class; 3.05 / 3.72 on #FF5F05 / #E8520A, 4.56 / 5.03 since Faraz's 12/6 "You can darken")
   add("opening", "white SSC / button label on the orange gradient start", OPENING.text, OPENING.start, "text");
   add("opening", "white SSC / button label on the orange gradient end", OPENING.text, OPENING.end, "text");
   for (const r of rows) r.ok = r.exact >= r.min;
@@ -220,13 +213,13 @@ export const contrastTable = (mod) => {
   // that names no row is stale too - both fail, so the list never outlives the look it excuses.
   const named = new Set();
   for (const r of rows) {
-    const k = KNOWN_BELOW[r.theme + " | " + r.pair];
+    const k = known[r.theme + " | " + r.pair];
     if (!k) continue;
     named.add(r.theme + " | " + r.pair);
     r.known = k.why; r.floor = k.floor;
     if (r.ok) { r.ok = false; r.stale = true; } else r.ok = r.exact >= k.floor;
   }
-  for (const key of Object.keys(KNOWN_BELOW)) if (!named.has(key)) rows.push({ theme: key.split(" | ")[0], pair: key.split(" | ")[1] + " (KNOWN_BELOW names no such row)", fg: "-", bg: "-", klass: "-", min: 0, ratio: 0, exact: 0, ok: false, stale: true, known: KNOWN_BELOW[key].why });
+  for (const key of Object.keys(known)) if (!named.has(key)) rows.push({ theme: key.split(" | ")[0], pair: key.split(" | ")[1] + " (KNOWN_BELOW names no such row)", fg: "-", bg: "-", klass: "-", min: 0, ratio: 0, exact: 0, ok: false, stale: true, known: known[key].why });
   return rows;
 };
 

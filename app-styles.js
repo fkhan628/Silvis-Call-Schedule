@@ -8,11 +8,12 @@
 // css object below is the light set (the dark sheet in index-source.html
 // re-paints the light literals). Navy #13294B is the structure (header bar,
 // nav, primary buttons, card titles); orange #FF5F05 is an ACCENT only (count
-// badges, the active tab underline, the today ring, the primary call to
-// action), #C2410C wherever orange is text on white, #FFECE2 as its tint; OPEN
-// stays red #B91C1C so it never competes with the accent. The opening screens
-// (sign-in / sign-up / reset / set-password card, biometric "Welcome back",
-// loading, crash) are the orange OPENING gradient with white text. The
+// badges, the active tab underline, the today ring), #C2410C wherever orange is
+// text on white, #FFECE2 as its tint; OPEN stays red #B91C1C so it never
+// competes with the accent. The opening screens (sign-in / sign-up / reset /
+// set-password card, biometric "Welcome back", loading, crash) and their call
+// to action are the orange OPENING gradient with white text - a step darker
+// than the accent since 12/6, so the white meets 4.5:1 (see OPENING). The
 // Davenport blue gradient the opening used before (hex 1a6fa8 -> 2488c8) and
 // the green the manifest carried (hex 1f7a5c) are gone from the app; this
 // comment is their only trace.
@@ -39,7 +40,7 @@ const THEME = {
     navy: "#13294B", onNavy: "#FFFFFF", navyMuted: "#B8C6DC", navTab: "#DCE5F2", title: "#13294B", badge: "#13294B",
     primaryStart: "#13294B", primaryEnd: "#1F3A6B", onPrimary: "#FFFFFF",
     // accentTint #FFECE2 (12/6, SEC 1410 #4: one shade lighter than #FFE8DB) - under the bold "newer" version chip's
-    // accentText it read 4.39:1, now 4.53 (contrast.mjs holds that chip to WCAG's 4.5:1 text class since 12/6).
+    // accentText it read 4.39:1, now 4.52 (contrast.mjs holds that chip to WCAG's 4.5:1 text class since 12/6).
     accent: "#FF5F05", onAccent: "#13294B", accentText: "#C2410C", accentTint: "#FFECE2",
     open: "#B91C1C", weekend: "#EEF2F7", holiday: "#FDF6DC", skeleton: "#E4E8EE",
     // The phone tab bar's Open shifts count (11/1 item 6): its digits on the OPEN red - light white 6.47:1; dark the page navy
@@ -120,8 +121,12 @@ const PAINT_ROWS = {
   dark:  { blocked: "#0F1B33", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#0F2140" },
 };
 
-// Opening screens (item R.3): orange gradient, white text, in both themes.
-const OPENING = { start: "#FF5F05", end: "#E8520A", text: "#FFFFFF", gradient: "linear-gradient(135deg,#FF5F05,#E8520A)" };
+// Opening screens (item R.3): orange gradient, white text, in both themes. The SSC tiles (15-18 px / 800) and the button
+// labels (13-15 px / 700) are below WCAG's large size, so the 4.5:1 text class. Faraz 12/6 18:03 ("You can darken"): both
+// stops a step darker in the same hue - start #FF5F05 -> #CC4C04 (white 3.05 -> 4.56:1), end #E8520A -> #C34508 (3.72 ->
+// 5.03), the end kept a step darker so it still reads as a gradient. The accent (#FF5F05), the theme-color meta, the manifest
+// and the supplied SSC icon files keep the brand orange (contrast.mjs measures both stops).
+const OPENING = { start: "#CC4C04", end: "#C34508", text: "#FFFFFF", gradient: "linear-gradient(135deg,#CC4C04,#C34508)" };
 
 // Item O.3 - keyed by roster id (s1..s6 are the ids in docs/silvis-seed.json).
 // A pill name (11.5 px / 600) is normal text under WCAG, so every tx reads >= 4.5:1 on its own tint, the page, the card and
@@ -229,12 +234,15 @@ const css = {
 // >= 3:1 on the dark panel #13294B (WCAG 1.4.11): primary 4.72, backup 6.57 (= THEME.dark.backupText), either 5.91, no primary
 // 4.77, clear 4.09 (its light outline already passed); the light outlines on the white panel are 14.52 / 5.04 / 5.47 / 9.48 /
 // 3.55 (contrast.mjs measures every one, idle and armed). dkGradient = the armed primary in dark mode (see css.brush).
+// The armed chip's white label (13 px / 800, WCAG's 4.5:1 text class) on each stop of its gradient: Faraz 12/6 18:03 ("You can
+// darken") - the three ends below it a step darker in the same hue, the starts, outlines, tints and pill text unchanged:
+// backup #B08A30 -> #917127 (3.22 -> 4.57:1), either #149C90 -> #11847A (3.39 -> 4.56), clear #7A8A98 -> #677785 (3.55 -> 4.61).
 const OFFER_BRUSH = {
   primary: { gradient: "linear-gradient(135deg,#13294B,#1F3A6B)", border: "#13294B", text: "#13294B", tint: "#E8EEF8", label: "Primary", short: "P", dkBorder: "#6F93D6", dkGradient: "linear-gradient(135deg,#1F3A6B,#2E5090)" },
-  backup:  { gradient: "linear-gradient(135deg,#8A6A20,#B08A30)", border: "#8A6A20", text: "#7A5A20", tint: "#FBF1D8", label: "Backup", short: "B", dkBorder: "#D4A84A" },
-  either:  { gradient: "linear-gradient(135deg,#0F766E,#149C90)", border: "#0F766E", text: "#0F766E", tint: "#E3F4F1", label: "Either", short: "P+B", dkBorder: "#2EB8AA" },
+  backup:  { gradient: "linear-gradient(135deg,#8A6A20,#917127)", border: "#8A6A20", text: "#7A5A20", tint: "#FBF1D8", label: "Backup", short: "B", dkBorder: "#D4A84A" },
+  either:  { gradient: "linear-gradient(135deg,#0F766E,#11847A)", border: "#0F766E", text: "#0F766E", tint: "#E3F4F1", label: "Either", short: "P+B", dkBorder: "#2EB8AA" },
   noprimary: { gradient: "linear-gradient(135deg,#5B2E8C,#7A4BB0)", border: "#5B2E8C", text: "#5B2E8C", tint: "#F1EAFA", label: "No primary", short: "NP", dkBorder: "#A982DB" },
-  clear:   { gradient: "linear-gradient(135deg,#5B6B82,#7A8A98)", border: "#7A8A98", text: "#5B6B82", tint: "#EEF2F7", label: "Clear", short: "-", dkBorder: "#7A8A98" },
+  clear:   { gradient: "linear-gradient(135deg,#5B6B82,#677785)", border: "#7A8A98", text: "#5B6B82", tint: "#EEF2F7", label: "Clear", short: "-", dkBorder: "#7A8A98" },
 };
 
 // East-vacation marker (Prompt 15 part 3, 9/23): the person's Davenport vacation
