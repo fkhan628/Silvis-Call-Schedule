@@ -980,6 +980,14 @@ buttons, the notification center, the refresh/version banner, and Settings → D
   stays on its line. Smoke "Do first 8 toast 1180x800 editor resize" (the same page: an ineligible pick, or a 600 px spacer
   when the pick does not move the row under the toast). Recent errors > Clear still lets the focus fall to the page (its
   opener goes with the last error) - left as is.
+  **Copy keeps the focus (12/6, DAV 2020 - found porting Recent errors to Davenport, 2a):** the hidden-textarea copy (when
+  the clipboard is missing or refuses) takes the focus to select its text, and until 12/6 left it on the page's body once the
+  textarea was gone - outside the dialog, so Escape (the dialog's own `onKeyDown`) stopped closing it and Tab left the
+  trap. `copyErrorEntry` now notes `document.activeElement` before the textarea and focuses it again after, if
+  `document.contains` it - Davenport's port, line for line. Proof: DF8's "DAV 2020" check runs it against a page model whose
+  textarea takes the focus (copied, blocked, thrown, the button gone, a `focus()` that throws) and a mutant without the line;
+  the smoke's "DAV 2020 Recent errors Copy keeps the focus (390)" makes Chromium's clipboard refuse, copies, and reads the
+  focus on Copy, Escape closing the dialog and the focus back on "N errors".
 - **My schedule / Following rows on a phone (review 9/27 Do first 9, 10/1; branch `fix/do-first-6-9`, merged - on main since c6e4976):** the hero + 90-day
   list is one renderer, `daysBlock(who, own)` (Mine and the Following view). Until 10/1 a row was date (92 px), role
   (58 px), holder (min 120 px), padlock, badges, offer tag and the buttons; at 390 px the card leaves ~308 px, so the

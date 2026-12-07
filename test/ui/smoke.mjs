@@ -17012,6 +17012,43 @@ try {
         else ok(`${T8c}: with More open the toast sits at the top (${onMore.top}-${onMore.bottom}; the sheet from ${onMore.sheetTop}), with Alerts open too (${onAlerts.top}-${onAlerts.bottom}; the sheet from ${onAlerts.sheetTop}); each time the sheet closed it went back 24 px above the bar`);
       }
     } catch (e) { fail(`${T8c}: ` + errLine(e)); try { await pt.screenshot({ path: path.join(OUT, "failure-toast-sheet.png"), fullPage: false }); } catch (e2) {} }
+    // DAV 2020 (12/6, found porting Recent errors to Davenport - 2a): Copy's fallback - the hidden textarea, when the clipboard
+    // is missing or refuses - takes the focus to select its text, and it was left on the page's body once the textarea was
+    // gone: outside the dialog, so Escape (the dialog's own onKeyDown) no longer closed it and Tab left the trap. copyErrorEntry
+    // now puts the focus back where it was. The clipboard is made to refuse here (headless Chromium may take or refuse a copy
+    // on its own), so the fallback runs every time. A fresh load gives a fresh error (the forced availability 500) on Recent
+    // errors.
+    const T8e = "DAV 2020 Recent errors Copy keeps the focus (390)";
+    try {
+      await loadWithRetry(pt, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "toast-390 copy page");
+      const chip = await pt.waitForSelector("[data-testid=hdr-errors]", { state: "visible", timeout: 30000 }).catch(() => null);
+      if (!chip) fail(`${T8e}: the forced availability 500 put nothing on Recent errors (no header 'N errors') - not exercised`);
+      else {
+        await chip.click();
+        await pt.waitForSelector("[data-testid=error-log] [role=dialog]", { state: "visible", timeout: 5000 });
+        const refused = await pt.evaluate(() => {
+          const no = () => Promise.reject(new Error("harness: the clipboard refuses (DAV 2020)"));
+          try { if (navigator.clipboard) Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: no }); } catch (e) { return "could not stub the clipboard: " + String(e && e.message || e); }
+          return navigator.clipboard ? "stubbed" : "no clipboard";
+        });
+        const copy = await pt.waitForSelector("[data-testid=error-log-copy]", { state: "visible", timeout: 5000 });
+        await copy.click();
+        const labelled = await pt.waitForFunction(() => { const b = document.querySelector("[data-testid=error-log-copy]"); return !!b && /^(Copied|Blocked)$/.test((b.textContent || "").trim()); }, undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+        const after = await pt.evaluate(() => {
+          const a = document.activeElement, dlg = document.querySelector("[data-testid=error-log] [role=dialog]"), b = document.querySelector("[data-testid=error-log-copy]");
+          return { onCopy: !!a && !!b && a === b, inDialog: !!(a && dlg && dlg.contains(a)), at: a ? (a.getAttribute("data-testid") || a.tagName) : null, label: b ? (b.textContent || "").trim() : null, textareas: document.querySelectorAll("body > textarea").length };
+        });
+        await pt.keyboard.press("Escape");
+        const closed = await pt.waitForSelector("[data-testid=error-log]", { state: "detached", timeout: 3000 }).then(() => true).catch(() => false);
+        const back = await pt.evaluate(() => { const a = document.activeElement; return a ? (a.getAttribute("data-testid") || a.tagName) : null; });
+        if (refused !== "stubbed" && refused !== "no clipboard") fail(`${T8e}: ${refused} - not exercised`);
+        else if (!labelled) fail(`${T8e}: Copy did not say Copied or Blocked within 5 s: ${JSON.stringify(after)}`);
+        else if (!after.onCopy || !after.inDialog || after.textareas !== 0) fail(`${T8e}: after the fallback copy the focus should be back on Copy, inside the dialog, with no textarea left (Escape and the Tab trap need it there): ${JSON.stringify(after)}`);
+        else if (!closed) fail(`${T8e}: Escape after the Copy did not close Recent errors: ${JSON.stringify(after)}`);
+        else if (back !== "hdr-errors") fail(`${T8e}: closing should hand the focus back to the header's 'N errors', it is on ${back}`);
+        else ok(`${T8e}: the clipboard refused (${refused}), the fallback copy said '${after.label}', the focus came back to Copy inside the dialog, Escape closed it and the focus went back to 'N errors'`);
+      }
+    } catch (e) { fail(`${T8e}: ` + errLine(e)); try { await pt.screenshot({ path: path.join(OUT, "failure-error-copy-focus.png"), fullPage: false }); } catch (e2) {} }
     // Second review fixes of Do first 8 (10/2), 1180 x 800: a choice INSIDE the day editor (an ineligible pick brings up the
     // override box) grows the centred dialog and moves its action row down without a render of the app - the toast, clear
     // of the row at open, ended up over Save. The lift now re-measures on the dialog's resize (a ResizeObserver). A fresh
