@@ -215,7 +215,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   and any ALTER DEFAULT PRIVILEGES that grants anon or PUBLIC a right on tables or sequences.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
-  BLOCKS the action), scheduler restore UI in Settings. Preserve all of it. The typed guards (REPLACE, RESET) and their plain
+  BLOCKS the action), scheduler restore UI in Settings. Preserve all of it. Unsaved drafts are asked about before they go:
+  the day editor, the painters, My APP days (spec F) and, since U17 (12/7), every Setup editor with a Save button - it calls
+  `useSetupUnsaved(label, dirty)` at its top level, and a card's close, `setView`, the update reload and Sign in again ask first
+  (build guide, "Setup asks before unsaved edits go"). The typed guards (REPLACE, RESET) and their plain
   confirms are the app's own dialog since C3 (12/6): `askConfirm` -> `ConfirmDialog`, never `prompt()` - OK held with
   `aria-disabled` until `helpers.typedConfirmReady`, each caller's own check of the word kept behind it. The dialog is
   asynchronous where `prompt()` held the page still, so a caller that decides over the schedule map reads it again after the

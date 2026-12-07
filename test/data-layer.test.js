@@ -13167,6 +13167,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
           useEffect: () => {}, useId: () => "uid",
         },
         SuCheck: function SuCheck() { return null; }, PatternListEditor: function PatternListEditor() { return null; },
+        // U17 (12/7): the editor reports its two drafts to the Setup registry - its own section [US] runs that hook; here a no-op
+        useSetupUnsaved: function useSetupUnsaved() {},
       });
       const RulesEditor = vm.runInContext(code + "\n;RulesEditor", box, { filename: "RulesEditor.jsx" });
       const css = vm.runInContext("css", box);
@@ -15362,7 +15364,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const guard = sliceP("  const appDaysDirtyRef = useRef(0);", "\n\n");
       assert.ok(guard.includes("  const viewRef = useRef(view); viewRef.current = view;"), "the view is mirrored in a ref every render");
       assert.ok(guard.includes('  const leaveMineOk = (why) => { const n = appDaysDirtyRef.current; return !n || viewRef.current !== "myschedule" || confirm(appDaysLeaveWords(n, why)); };'));
-      assert.ok(guard.includes('  const setView = (k) => { if (k !== viewRef.current && !leaveMineOk("leave")) return false; viewRef.current = k; setViewState(k); return true; };'));
+      // pin moved deliberately 12/7 (U17): setView asks Setup's question too (leaveSetupOk - its own section [US] runs it)
+      assert.ok(guard.includes('  const setView = (k) => { if (k !== viewRef.current && (!leaveMineOk("leave") || !leaveSetupOk("leave"))) return false; viewRef.current = k; setViewState(k); return true; };'));
       // A component instance: renders share one viewRef (useRef's own object) and one dirty ref, as React's do. render(view) runs
       // the guard's lines in that render's scope and returns its { setView, leaveMineOk } - an older render's pair is what a
       // long-lived callback (Prompt 30's service-worker listener, created once per account) still holds.
@@ -15370,9 +15373,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const asked = [], set = [], refs = {}, dirtyRef = { current: dirty }, unload = { confirmed: false };
         const win = { resets: 0, location: { reload: () => { throw new Error("the plain reload ran although __silvisHardReset exists"); } } };
         win.__silvisHardReset = () => { win.resets++; };
-        const fn = new Function("view", "useRef", "appDaysDirtyRef", "confirm", "appDaysLeaveWords", "setViewState", "APP_DAYS_UNLOAD", "window", guard.replace("  const appDaysDirtyRef = useRef(0);", "") + "\nreturn { setView, leaveMineOk, reloadForUpdate };");
+        // U17 (12/7): the guard now names Setup's registry too - off Setup it reads nothing of it (no draft here)
+        const fn = new Function("view", "useRef", "appDaysDirtyRef", "confirm", "appDaysLeaveWords", "setViewState", "APP_DAYS_UNLOAD", "window", "SETUP_UNSAVED", "setupUnsavedLabels", "setupLeaveWords", guard.replace("  const appDaysDirtyRef = useRef(0);", "") + "\nreturn { setView, leaveMineOk, reloadForUpdate };");
         const useRef = (init) => refs.view || (refs.view = { current: init });
-        const render = (view) => fn(view, useRef, dirtyRef, (q) => { asked.push(q); return answer; }, H.appDaysLeaveWords, (v) => set.push(v), unload, win);
+        const render = (view) => fn(view, useRef, dirtyRef, (q) => { asked.push(q); return answer; }, H.appDaysLeaveWords, (v) => set.push(v), unload, win, { drafts: new Map(), unloadOk: false }, () => [], H.setupLeaveWords);
         return { render, asked, set, dirtyRef, unload, win };
       };
       // run the guard: Cancel stays, OK leaves, nothing asked without changes / off Mine / for the same tab
@@ -15418,7 +15422,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(smad.includes('      if (viewRef.current !== "myschedule") showToast("My APP shifts: " + words, "error");\n      return { ok: false, words };'), "a refusal off Mine is toasted");
       // both update banners' reload buttons go through reloadForUpdate: it asks first (an iPhone never shows beforeunload), and
       // after an OK switches the card's beforeunload question off before the cache / worker clear (a desktop asks once)
-      assert.ok(guard.includes('  const reloadForUpdate = () => { if (!leaveMineOk("reload")) return false; APP_DAYS_UNLOAD.confirmed = true; if (window.__silvisHardReset) window.__silvisHardReset(); else window.location.reload(); return true; };'));
+      // pin moved deliberately 12/7 (U17): the reload asks Setup's question too, and an OK switches Setup's beforeunload off as well
+      assert.ok(guard.includes('  const reloadForUpdate = () => { if (!leaveMineOk("reload") || !leaveSetupOk("reload")) return false; APP_DAYS_UNLOAD.confirmed = true; SETUP_UNSAVED.unloadOk = true; if (window.__silvisHardReset) window.__silvisHardReset(); else window.location.reload(); return true; };'));
       const bannerBtn = (label) => '<button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>' + label + "</button>";
       assert.ok(PSRC.includes(bannerBtn("Reload now")) && PSRC.includes(bannerBtn("Tap to reload")), "Reload now and Tap to reload both call reloadForUpdate");
       assert.strictEqual(cntP(PSRC, "onClick={reloadForUpdate}"), 2);
@@ -19699,6 +19704,251 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("CL5 every mutant of the crash line (" + MUTANTS.length + ": each anchor found exactly once) turns a CL check red", () => {
       assertCL.ok(allOk(R), "the unmutated run is green: " + J(R));
       assertCL.deepStrictEqual({ unanchored, survived, killed: killed.length }, { unanchored: [], survived: [], killed: MUTANTS.length });
+    });
+  })();
+
+  // [US] U17 (Silvis M10, 12/7 - BEHAVIOUR; the review doc's UI improvements): unsaved Setup edits are never dropped
+  // silently. Before, collapsing a Setup card or switching views unmounted the editor and its draft went without a word.
+  // Spec F's model (My APP days): each editor with a Save button reports its draft (useSetupUnsaved -> SETUP_UNSAVED), and
+  // whatever would unmount it asks first (helpers.setupLeaveWords; OK lets the drafts go, Cancel keeps them).
+  //   US1 helpers.setupLeaveWords, executed: each why's words; the list joined "a, b and c"; each label once; junk dropped
+  //   US2 the registry and the hook, executed on a stand-in React (render = the commit's LAYOUT phase, flush = the passive one,
+  //       unmount = the layout cleanups, then the passive ones; useContext reads the cards the editor sits in): a dirty editor
+  //       stands in the registry with its words and cards BEFORE the passive phase (the next event may come first); clean,
+  //       other words or gone, it is out in that commit; labels(ck) = that card's drafts, each once; beforeunload is armed
+  //       while dirty and stays silent once unloadOk
+  //   US3 the card's close, executed (Collapsible's toggle and cks lifted): closing a card that holds a draft - or holds a
+  //       card that does - asks "close" and stays open on Cancel; OK closes and writes the collapse flag; opening never
+  //       asks; another card's draft is not this card's question; the provider wraps the card, the CardGuard line unchanged
+  //   US4 the leave guard, executed (CallSchedule's lines lifted, as PD F runs them): on Setup with drafts a view change asks
+  //       "leave" and stays on Cancel; nothing is asked without drafts, for the same view, or off Setup (on Mine only Mine's
+  //       question); an old render reads the current view; the update reload asks "reload" and an OK sets both leave-page
+  //       flags before the one hard reset; Sign in again asks "signin" and hands nothing to the sign-in card on Cancel
+  //   US5 the wiring: the seven reports - each editor's words and unsaved flag, at its top level, before any return - and
+  //       the registry written by the hook alone, its leave flag by the reload alone
+  //   US6 every mutant of the above turns a US check red
+  console.log("\n[US] U17: unsaved Setup edits are asked about before they go");
+  await (async () => {
+    const assertUS = require("assert");
+    const J = JSON.stringify;
+    const IS0 = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const HS0 = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8").replace(/\r\n/g, "\n");
+    const cnt = (s, n) => s.split(n).length - 1;
+    const cut = (S, a, b) => { const i = S.indexOf(a); if (i < 0) return null; const j = S.indexOf(b, i + a.length); return j < 0 ? null : S.slice(i, j + b.length); };
+    const KEYS = ["words", "registry", "close", "guard", "wiring"];
+    const run = (S, Hs) => {
+      const r = {};
+      // US1 - the words, lifted from helpers.js (so a mutant of them is what runs)
+      let W = null;
+      try {
+        const wctx = vm.createContext({});
+        vm.runInContext(cut(Hs, "function setupLeaveWords(labels, why) {", "\n}\n") || "", wctx);
+        W = vm.runInContext("typeof setupLeaveWords === 'function' ? setupLeaveWords : null", wctx);
+        r.words = !!W
+          && W(["the roster"], "close") === "Close this card and discard your unsaved changes to the roster?\n\nCancel keeps the card open - save them first."
+          && W(["the roster", "Khan's rules"], "leave") === "Leave Setup and discard your unsaved changes to the roster and Khan's rules?\n\nCancel stays on Setup - save them first."
+          && W(["the roster", "Khan's rules", "the holiday plan"], "reload") === "Reload and discard your unsaved changes to the roster, Khan's rules and the holiday plan?\n\nCancel keeps them - save them first, then reload."
+          && W(["the pay settings"], "signin") === "Sign in again and discard your unsaved changes to the pay settings?\n\nCancel keeps them on Setup (note them, then sign in again)."
+          && W([" the roster ", "the roster", "", 5, null, "the group rules"], "leave") === W(["the roster", "the group rules"], "leave")
+          && W(null, "leave") === "Leave Setup and discard your unsaved changes?\n\nCancel stays on Setup - save them first."
+          && W([], "close") === "Close this card and discard your unsaved changes?\n\nCancel keeps the card open - save them first."
+          && W(["x"]) === W(["x"], "leave") && W(["x"], "anything") === W(["x"], "leave");
+      } catch (e) { r.words = false; }
+      // US2 - the registry and the hook, lifted and run on a stand-in React
+      let REG = null;
+      try {
+        const block = cut(S, "const SETUP_UNSAVED = { drafts: new Map(), unloadOk: false };", "\n  }, [on]);\n}\n");
+        const listeners = [];
+        const win = { addEventListener: (t, f) => listeners.push([t, f]), removeEventListener: (t, f) => { const i = listeners.findIndex(x => x[0] === t && x[1] === f); if (i >= 0) listeners.splice(i, 1); } };
+        let cur = null;
+        const hook = (kind, fn, deps) => { const i = cur.i++; const prev = cur.slots[i]; const changed = !prev || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, k) => !Object.is(d, prev.deps[k])); cur.pending.push({ i, kind, fn, deps, changed }); };
+        const R = {
+          createContext: (d) => ({ _default: d }),
+          useContext: (c) => (cur && cur.ctxValue !== undefined ? cur.ctxValue : c._default),
+          useLayoutEffect: (fn, deps) => hook("layout", fn, deps),
+          useEffect: (fn, deps) => hook("passive", fn, deps),
+        };
+        const phase = (inst, kind, list) => list.filter(p => p.kind === kind && p.changed).forEach(p => { const prev = inst.slots[p.i]; if (prev && typeof prev.cleanup === "function") prev.cleanup(); inst.slots[p.i] = { kind, deps: p.deps, cleanup: p.fn() }; });
+        const rctx = vm.createContext({ React: R, window: win, Map, String, Object, Array });
+        vm.runInContext((block || "") + "\n;globalThis.__US = { SETUP_UNSAVED, CollapsibleCksContext, setupUnsavedLabels, useSetupUnsaved };", rctx);
+        const X = rctx.__US;
+        // one editor instance: render() runs its hooks and the commit's layout phase (React flushes the passive phase of the
+        // previous commit before it renders again), flush() the passive phase, unmount() the layout cleanups then the passive ones
+        const mount = (ctxValue) => {
+          const inst = { slots: [], pending: [], i: 0, ctxValue, due: [] };
+          const api = {
+            flush: () => { phase(inst, "passive", inst.due); inst.due = []; return api; },
+            render: (label, dirty) => { if (inst.due.length) api.flush(); cur = inst; inst.i = 0; inst.pending = []; X.useSetupUnsaved(label, dirty); cur = null; phase(inst, "layout", inst.pending); inst.due = inst.pending; return api; },
+            unmount: () => { inst.due = []; for (const kind of ["layout", "passive"]) inst.slots.forEach(s => { if (s && s.kind === kind && typeof s.cleanup === "function") s.cleanup(); }); inst.slots = []; return api; },
+          };
+          return api;
+        };
+        const labels = (ck) => J(X.setupUnsavedLabels(ck));
+        const bu = () => listeners.filter(x => x[0] === "beforeunload").length;
+        const a = mount(["setup_roster"]);
+        a.render("the roster", false);
+        const s0 = X.SETUP_UNSAVED.drafts.size === 0 && labels() === "[]";
+        a.render("the roster", true);                                   // a typed edit: in the registry before the passive phase
+        const s1 = labels() === J(["the roster"]) && labels("setup_roster") === J(["the roster"]) && labels("setup_rules") === "[]" && bu() === 0;
+        a.flush();
+        const s2 = bu() === 1;
+        const f = (listeners.find(x => x[0] === "beforeunload") || [])[1];
+        const ev = { n: 0, preventDefault() { this.n++; } }; const ret = f(ev);
+        const s3 = ev.n === 1 && ev.returnValue === "" && ret === "";
+        X.SETUP_UNSAVED.unloadOk = true; const ev2 = { n: 0, preventDefault() { this.n++; } }; const ret2 = f(ev2); X.SETUP_UNSAVED.unloadOk = false;
+        const s4 = ev2.n === 0 && ret2 === undefined && !("returnValue" in ev2);
+        a.render("the roster", true).flush();                           // a re-render with nothing changed: one entry, one listener
+        const s5 = X.SETUP_UNSAVED.drafts.size === 1 && bu() === 1;
+        const b = mount(["setup_holidays", "inner"]), c = mount(["setup_rules"]);
+        b.render("the holiday plan", true).flush(); c.render("Khan's rules", true).flush();
+        const s6 = labels() === J(["the roster", "the holiday plan", "Khan's rules"]) && labels("setup_holidays") === J(["the holiday plan"]) && labels("inner") === J(["the holiday plan"]) && labels(null) === labels() && bu() === 3;
+        c.render("Burchett's rules", true);                             // other words (the pick moved): the old entry goes
+        const s7 = labels("setup_rules") === J(["Burchett's rules"]) && X.SETUP_UNSAVED.drafts.size === 3;
+        a.render("the roster", false);                                  // saved: out in that commit; its listener goes at the passive phase
+        const s8 = labels() === J(["the holiday plan", "Burchett's rules"]);
+        a.flush();
+        const s9 = bu() === 2;
+        b.unmount();                                                    // the card closed / Setup left: out in the same commit
+        const s10 = labels() === J(["Burchett's rules"]) && bu() === 1;
+        c.unmount(); a.unmount();
+        const s11 = X.SETUP_UNSAVED.drafts.size === 0 && bu() === 0;
+        const d1 = mount(["setup_pay"]), d2 = mount(["setup_pay"]);     // the same words from two editors: named once
+        d1.render("same", true).flush(); d2.render("same", true).flush();
+        const s12 = labels("setup_pay") === J(["same"]) && X.SETUP_UNSAVED.drafts.size === 2;
+        d1.unmount(); d2.unmount();
+        const s13 = X.SETUP_UNSAVED.drafts.size === 0 && bu() === 0;
+        r.registry = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13].every(Boolean);
+        REG = X;
+      } catch (e) { r.registry = false; }
+      // US3 - the card's close (Collapsible's toggle and its cks, lifted), over the lifted registry
+      try {
+        const col = cut(S, "\nfunction Collapsible({", "\n}\n") || "";
+        const tg = cut(col, "  const toggle = () => {\n", "\n  };\n");
+        const ckLine = cut(col, "  const outerCks = React.useContext(CollapsibleCksContext);\n", ", [outerCks, ck]);\n");
+        const withDrafts = (list, fn) => { REG.SETUP_UNSAVED.drafts.clear(); list.forEach(e => REG.SETUP_UNSAVED.drafts.set(e, e)); try { return fn(); } finally { REG.SETUP_UNSAVED.drafts.clear(); } };
+        const T = (open, ck, list, answer) => withDrafts(list, () => {
+          const asked = [], set = [], flags = [];
+          const toggle = new Function("open", "ck", "setupUnsavedLabels", "confirm", "setupLeaveWords", "setOpen", "writeCollapseFlag", "console", tg + "\nreturn toggle;")(
+            open, ck, REG.setupUnsavedLabels, (q) => { asked.push(q); return answer; }, W, (u) => set.push(typeof u === "function" ? u(open) : u), (k, v) => flags.push([k, v]), { warn() {} });
+          toggle();
+          return J({ asked, set, flags });
+        });
+        const E = (label, cks) => ({ label, cks });
+        const roster = E("the roster", ["setup_roster"]), plan = E("the holiday plan", ["setup_holidays"]), nested = E("an inner draft", ["setup_rules", "inner"]);
+        const c1 = T(true, "setup_roster", [roster, plan], false) === J({ asked: [W(["the roster"], "close")], set: [], flags: [] });
+        const c2 = T(true, "setup_roster", [roster, plan], true) === J({ asked: [W(["the roster"], "close")], set: [false], flags: [["setup_roster", false]] });
+        const c3 = T(false, "setup_roster", [roster], false) === J({ asked: [], set: [true], flags: [["setup_roster", true]] });
+        const c4 = T(true, "setup_pay", [roster, plan], false) === J({ asked: [], set: [false], flags: [["setup_pay", false]] });
+        const c5 = T(true, "setup_rules", [nested], false) === J({ asked: [W(["an inner draft"], "close")], set: [], flags: [] });
+        const c6 = T(true, "setup_roster", [], false) === J({ asked: [], set: [false], flags: [["setup_roster", false]] });
+        const cksOf = (outer, ck) => new Function("React", "CollapsibleCksContext", "ck", ckLine + "\nreturn cks;")({ useContext: () => outer, useMemo: (fn) => fn() }, {}, ck);
+        const c7 = J(cksOf([], "setup_rules")) === J(["setup_rules"]) && J(cksOf(["setup_rules"], "inner")) === J(["setup_rules", "inner"]);
+        const c8 = col.includes("    <CollapsibleCksContext.Provider value={cks}>\n    <div data-testid={\"card-\" + ck}") && col.includes("    </div>\n    </CollapsibleCksContext.Provider>\n  );")
+          && cnt(S, "{open && <CardGuard ck={ck} css={css}><div style={{ marginTop: 12 }}>{children}</div></CardGuard>}") === 1;
+        r.close = [c1, c2, c3, c4, c5, c6, c7, c8].every(Boolean);
+      } catch (e) { r.close = false; }
+      // US4 - the leave guard: CallSchedule's lines lifted and run in a stand-in instance (PD F's harness), over the registry
+      try {
+        const guard = cut(S, "  const appDaysDirtyRef = useRef(0);\n", "\n\n");
+        const sign = cut(S, "  const openSignInAgain = () => {\n", "\n  };\n");
+        const fn = new Function("view", "useRef", "appDaysDirtyRef", "confirm", "appDaysLeaveWords", "setViewState", "APP_DAYS_UNLOAD", "window", "SETUP_UNSAVED", "setupUnsavedLabels", "setupLeaveWords", "setAuthMode", "setAuthError", "setBiometricPending", "setAuthUser",
+          guard.replace("  const appDaysDirtyRef = useRef(0);\n", "") + "\n" + sign + "\nreturn { setView, reloadForUpdate, openSignInAgain };");
+        const inst = (appTaps, answer) => {
+          const I = { asked: [], set: [], auth: [], unload: { confirmed: false }, refs: {} };
+          I.win = { resets: 0, location: { reload: () => { throw new Error("the plain reload ran although __silvisHardReset exists"); } }, __silvisHardReset: () => { I.win.resets++; } };
+          const useRef = (init) => I.refs.view || (I.refs.view = { current: init });
+          I.render = (view) => fn(view, useRef, { current: appTaps }, (q) => { I.asked.push(q); return answer; }, H.appDaysLeaveWords, (v) => I.set.push(v), I.unload, I.win, REG.SETUP_UNSAVED, REG.setupUnsavedLabels, W,
+            (m) => I.auth.push("mode " + m), () => I.auth.push("error"), () => I.auth.push("bio"), (u) => I.auth.push("user " + u));
+          return I;
+        };
+        const setup = (list) => { REG.SETUP_UNSAVED.drafts.clear(); REG.SETUP_UNSAVED.unloadOk = false; list.forEach(e => REG.SETUP_UNSAVED.drafts.set(e, e)); };
+        const roster = { label: "the roster", cks: ["setup_roster"] }, rules = { label: "Khan's rules", cks: ["setup_rules"] };
+        const out = [];
+        { setup([roster, rules]); const I = inst(0, false), g = I.render("setup"); out.push(J([g.setView("calendar"), I.asked, I.set]) === J([false, [W(["the roster", "Khan's rules"], "leave")], []])); }
+        { setup([roster]); const I = inst(0, true), g = I.render("setup"); out.push(J([g.setView("settings"), I.asked, I.set]) === J([true, [W(["the roster"], "leave")], ["settings"]])); }
+        { setup([]); const I = inst(0, false), g = I.render("setup"); out.push(J([g.setView("calendar"), I.asked, I.set]) === J([true, [], ["calendar"]])); }
+        { setup([roster]); const I = inst(0, false), g = I.render("setup"); out.push(J([g.setView("setup"), I.asked, I.set]) === J([true, [], ["setup"]])); }
+        { setup([roster]); const I = inst(0, false), g = I.render("calendar"); out.push(J([g.setView("totals"), I.asked, I.set]) === J([true, [], ["totals"]])); }
+        { setup([roster]); const I = inst(2, false), g = I.render("myschedule"); out.push(J([g.setView("setup"), I.asked, I.set]) === J([false, [H.appDaysLeaveWords(2, "leave")], []])); }
+        { setup([roster]); const I = inst(0, false), stale = I.render("calendar"); I.render("setup"); out.push(J([stale.setView("calendar"), I.asked, I.set]) === J([false, [W(["the roster"], "leave")], []])); }
+        { setup([roster]); const I = inst(0, true), g = I.render("setup"); out.push(J([g.setView("calendar"), g.setView("calendar"), I.asked.length]) === J([true, true, 1])); }
+        { setup([roster]); const I = inst(0, false), g = I.render("setup"); out.push(J([g.reloadForUpdate(), I.asked, I.win.resets, I.unload.confirmed, REG.SETUP_UNSAVED.unloadOk]) === J([false, [W(["the roster"], "reload")], 0, false, false])); }
+        { setup([roster]); const I = inst(0, true), g = I.render("setup"); out.push(J([g.reloadForUpdate(), I.asked.length, I.win.resets, I.unload.confirmed, REG.SETUP_UNSAVED.unloadOk]) === J([true, 1, 1, true, true])); }
+        { setup([]); const I = inst(0, false), g = I.render("setup"); out.push(J([g.reloadForUpdate(), I.asked.length, I.win.resets]) === J([true, 0, 1])); }
+        { setup([roster]); const I = inst(0, false), g = I.render("setup"); g.openSignInAgain(); out.push(J([I.asked, I.auth]) === J([[W(["the roster"], "signin")], []])); }
+        { setup([roster]); const I = inst(0, true), g = I.render("setup"); g.openSignInAgain(); out.push(J([I.asked.length, I.auth]) === J([1, ["mode login", "error", "bio", "user null"]])); }
+        setup([]);
+        r.guard = out.every(Boolean);
+      } catch (e) { r.guard = false; }
+      // US5 - the wiring
+      try {
+        const fnOf = (name) => cut(S, "\nfunction " + name + "(", "\n}\n") || "";
+        const top = (body, line) => { const i = body.indexOf("\n" + line + "\n"); return i > 0 && cnt(body, line) === 1 && !/\n  (if \([^\n]*\) )?return\b/.test(body.slice(0, i)); };
+        r.wiring = top(fnOf("RosterEditor"), '  useSetupUnsaved("the roster", dirty); // U17: closing the card or leaving Setup asks first while this is unsaved')
+          && top(fnOf("AppShiftTypesCard"), '  useSetupUnsaved("the APP shift types", dirty); // U17')
+          && top(fnOf("PayRatesCard"), '  useSetupUnsaved("the pay settings", dirty); // U17')
+          && top(fnOf("HolidaysCard"), '  useSetupUnsaved("the holiday units", dirty); // U17')
+          && top(fnOf("HolidayPlanPanel"), '  useSetupUnsaved("the holiday plan", changedFromBase); // U17: the swaps made since Plan, not accepted yet')
+          && top(fnOf("RulesEditor"), '  useSetupUnsaved((((roster || []).find(s => s.id === sel) || {}).name || sel || "a surgeon") + "\'s rules", dirty);')
+          && top(fnOf("RulesEditor"), '  useSetupUnsaved("the group rules", groupDirty);')
+          && cnt(S, "\n  useSetupUnsaved(") === 7 && cnt(S, "function useSetupUnsaved(") === 1 && cnt(S, "useSetupUnsaved(") === 9 // the seven, the hook, its comment
+          && cnt(S, "SETUP_UNSAVED.drafts.set(") === 1 && cnt(S, "SETUP_UNSAVED.drafts.delete(") === 1 && cnt(S, "SETUP_UNSAVED.unloadOk = true") === 1
+          && cnt(S, "setupUnsavedLabels(") === 2;
+      } catch (e) { r.wiring = false; }
+      return r;
+    };
+    const allOk = (r) => KEYS.every((k) => r[k] === true);
+    const R = run(IS0, HS0);
+    check("US1 helpers.setupLeaveWords, executed: \"Close this card\" / \"Leave Setup\" / \"Reload\" / \"Sign in again\" and discard your unsaved changes to the list (\"a, b and c\"), then what Cancel keeps; each label once, junk dropped, no label no list", () => {
+      assertUS.strictEqual(R.words, true);
+      assertUS.strictEqual(H.setupLeaveWords(["the roster"], "close"), "Close this card and discard your unsaved changes to the roster?\n\nCancel keeps the card open - save them first.", "exported for the page and the tests");
+    });
+    check("US2 the registry and the hook, executed on a stand-in React: a dirty editor stands in SETUP_UNSAVED with its words and cards before the passive phase; clean, other words or gone, it is out in that commit; labels(ck) = that card's drafts (a card inside another counts for both), each once; beforeunload armed while dirty, silent once unloadOk", () => assertUS.strictEqual(R.registry, true));
+    check("US3 the card's close, executed: closing a card that holds a draft (or holds a card that does) asks \"close\" and stays open on Cancel; OK closes and writes the collapse flag; opening never asks; another card's draft is not this card's question; the provider wraps the card and the CardGuard line is unchanged", () => assertUS.strictEqual(R.close, true));
+    check("US4 the leave guard, executed: on Setup with drafts a view change asks \"leave\" and stays on Cancel (once per handler on OK); nothing is asked without drafts, for the same view, or off Setup (on Mine only Mine's question); an old render reads the current view; the update reload asks \"reload\" and an OK sets both leave-page flags before the one hard reset; Sign in again asks \"signin\" and does nothing on Cancel", () => assertUS.strictEqual(R.guard, true));
+    check("US5 the wiring: the seven reports (the roster, the APP shift types, the pay settings, the holiday units, the holiday plan's swaps, a surgeon's rules by his roster name, the group rules), each with its own unsaved flag at its editor's top level before any return; the registry written by the hook alone, its leave flag by the reload alone", () => assertUS.strictEqual(R.wiring, true));
+    const MUTANTS = [
+      ["HS", "the close words for every why", "  if (why === \"close\") return \"Close this card\" + what", "  return \"Close this card\" + what"],
+      ["HS", "a label named twice", "if (t && seen.indexOf(t) < 0) seen.push(t);", "if (t) seen.push(t);"],
+      ["HS", "the list without its 'and'", "seen.slice(0, -1).join(\", \") + \" and \" + seen[seen.length - 1]", "seen.join(\", \")"],
+      ["HS", "junk kept", "const t = typeof l === \"string\" ? l.trim() : \"\";", "const t = String(l).trim();"],
+      ["IS", "a clean editor registered", "    if (!on) return undefined;\n    const entry", "    const entry"],
+      ["IS", "an entry outlives its editor", "    return () => { SETUP_UNSAVED.drafts.delete(entry); };", "    return undefined;"],
+      ["IS", "registered after paint (a passive effect)", "  React.useLayoutEffect(() => {\n    if (!on) return undefined;\n    const entry", "  React.useEffect(() => {\n    if (!on) return undefined;\n    const entry"],
+      ["IS", "every card asks about every draft", "if ((ck == null || d.cks.indexOf(ck) >= 0) && out.indexOf(d.label) < 0)", "if (out.indexOf(d.label) < 0)"],
+      ["IS", "the same words named twice", "&& out.indexOf(d.label) < 0) out.push(d.label);", ") out.push(d.label);"],
+      ["IS", "the leave-page question after a confirmed reload", "const ask = (e) => { if (SETUP_UNSAVED.unloadOk) return undefined; e.preventDefault();", "const ask = (e) => { e.preventDefault();"],
+      ["IS", "the leave-page question armed while clean", "  React.useEffect(() => {\n    if (!on) return undefined;\n    const ask", "  React.useEffect(() => {\n    const ask"],
+      ["IS", "the leave-page listener never removed", "    return () => window.removeEventListener(\"beforeunload\", ask);\n  }, [on]);", "    return undefined;\n  }, [on]);"],
+      ["IS", "opening a card asks too", "    if (open) { const drafts = setupUnsavedLabels(ck);", "    if (true) { const drafts = setupUnsavedLabels(ck);"],
+      ["IS", "Cancel closes the card anyway", "if (drafts.length && !confirm(setupLeaveWords(drafts, \"close\"))) return; }", "if (drafts.length) confirm(setupLeaveWords(drafts, \"close\")); }"],
+      ["IS", "a card asks about every draft", "const drafts = setupUnsavedLabels(ck);", "const drafts = setupUnsavedLabels();"],
+      ["IS", "a card inside another is not the outer card's", "outerCks.concat([ck])", "[ck]"],
+      ["IS", "the card provides no cks", "    <CollapsibleCksContext.Provider value={cks}>\n    <div data-testid", "    <div data-testid"],
+      ["IS", "Setup's question off Setup", "const drafts = viewRef.current === \"setup\" ? setupUnsavedLabels() : [];", "const drafts = setupUnsavedLabels();"],
+      ["IS", "the render's view, not the current one", "const drafts = viewRef.current === \"setup\" ?", "const drafts = view === \"setup\" ?"],
+      ["IS", "Cancel leaves Setup anyway", "return !drafts.length || confirm(setupLeaveWords(drafts, why));", "return !drafts.length || (confirm(setupLeaveWords(drafts, why)), true);"],
+      ["IS", "setView skips Setup's question", "(!leaveMineOk(\"leave\") || !leaveSetupOk(\"leave\"))", "!leaveMineOk(\"leave\")"],
+      ["IS", "the reload skips Setup's question", "if (!leaveMineOk(\"reload\") || !leaveSetupOk(\"reload\")) return false;", "if (!leaveMineOk(\"reload\")) return false;"],
+      ["IS", "a confirmed reload leaves Setup's leave-page question armed", "APP_DAYS_UNLOAD.confirmed = true; SETUP_UNSAVED.unloadOk = true;", "APP_DAYS_UNLOAD.confirmed = true;"],
+      ["IS", "Sign in again skips Setup's question", "    if (!leaveSetupOk(\"signin\")) return; // U17: and Setup - an unsaved Setup draft is asked about first too\n", ""],
+      ["IS", "the roster unreported", "  useSetupUnsaved(\"the roster\", dirty); // U17: closing the card or leaving Setup asks first while this is unsaved\n", ""],
+      ["IS", "the group rules report the surgeon's flag", "  useSetupUnsaved(\"the group rules\", groupDirty);", "  useSetupUnsaved(\"the group rules\", dirty);"],
+      ["IS", "the plan reported whenever there is one", "useSetupUnsaved(\"the holiday plan\", changedFromBase);", "useSetupUnsaved(\"the holiday plan\", !!plan);"],
+      ["IS", "the pay settings report a constant", "  useSetupUnsaved(\"the pay settings\", dirty); // U17", "  useSetupUnsaved(\"the pay settings\", false); // U17"],
+    ];
+    const unanchored = [], survived = [], killed = [];
+    for (const [file, name, from, to] of MUTANTS) {
+      const base = file === "IS" ? IS0 : HS0;
+      if (base.split(from).length - 1 !== 1) { unanchored.push(name); continue; }
+      const m = base.replace(from, () => to);
+      const rm = run(file === "IS" ? m : IS0, file === "HS" ? m : HS0);
+      (allOk(rm) ? survived : killed).push(name);
+      if (process.env.US_VERBOSE) console.log("     (mutant '" + name + "': red " + KEYS.filter(k => rm[k] !== true).join(", ") + ")");
+    }
+    check("US6 every mutant of U17 (" + MUTANTS.length + ": each anchor found exactly once) turns a US check red", () => {
+      assertUS.ok(allOk(R), "the unmutated run is green: " + J(R));
+      assertUS.deepStrictEqual({ unanchored, survived, killed: killed.length }, { unanchored: [], survived: [], killed: MUTANTS.length });
     });
   })();
 

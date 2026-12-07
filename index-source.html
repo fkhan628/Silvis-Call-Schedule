@@ -597,8 +597,12 @@ function CallSchedule() {
   const appDaysDirtyRef = useRef(0);
   const viewRef = useRef(view); viewRef.current = view;
   const leaveMineOk = (why) => { const n = appDaysDirtyRef.current; return !n || viewRef.current !== "myschedule" || confirm(appDaysLeaveWords(n, why)); };
-  const setView = (k) => { if (k !== viewRef.current && !leaveMineOk("leave")) return false; viewRef.current = k; setViewState(k); return true; };
-  const reloadForUpdate = () => { if (!leaveMineOk("reload")) return false; APP_DAYS_UNLOAD.confirmed = true; if (window.__silvisHardReset) window.__silvisHardReset(); else window.location.reload(); return true; };
+  // U17 (Silvis M10, 12/7 - BEHAVIOUR): the same for Setup - an editor holding an unsaved draft stands in SETUP_UNSAVED
+  // (useSetupUnsaved, beside Collapsible), so every way off Setup asks first (helpers.setupLeaveWords, naming what would go).
+  // At most one of the two asks: each reads the CURRENT view. reloadForUpdate switches both beforeunload questions off after an OK.
+  const leaveSetupOk = (why) => { const drafts = viewRef.current === "setup" ? setupUnsavedLabels() : []; return !drafts.length || confirm(setupLeaveWords(drafts, why)); };
+  const setView = (k) => { if (k !== viewRef.current && (!leaveMineOk("leave") || !leaveSetupOk("leave"))) return false; viewRef.current = k; setViewState(k); return true; };
+  const reloadForUpdate = () => { if (!leaveMineOk("reload") || !leaveSetupOk("reload")) return false; APP_DAYS_UNLOAD.confirmed = true; SETUP_UNSAVED.unloadOk = true; if (window.__silvisHardReset) window.__silvisHardReset(); else window.location.reload(); return true; };
 
   // 11/1 phone polish (items 4 and 6): the phone layout - at most 600 px wide, the CSS phone blocks' width - as React state,
   // through the module-scope useMediaQuery; a rotation across 600 px re-renders. At that width the bottom tab bar replaces the
@@ -1677,6 +1681,7 @@ function CallSchedule() {
   }, []);
   const openSignInAgain = () => {
     if (!leaveMineOk("signin")) return; // spec F: the sign-in card replaces Mine - unsaved APP day taps are asked about first
+    if (!leaveSetupOk("signin")) return; // U17: and Setup - an unsaved Setup draft is asked about first too
     setAuthMode("login"); setAuthError("Your session expired - sign in again."); setBiometricPending(false);
     setAuthUser(null); // the card renders in place of the app; everything else (profile, schedule, pending edits) stays
   };
@@ -11153,6 +11158,9 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
 
 // Reusable collapsible section. Persists open/closed per-device via localStorage
 // (keyed by `ck`). Defined at module scope so it never remounts on parent re-render.
+// U17 (12/7): closing a card unmounts its body, so a card holding an unsaved Setup draft asks first (useSetupUnsaved, below)
+// and stays open on Cancel; its ck joins the cks of the cards it sits in (CollapsibleCksContext), so every card that would
+// unmount a draft asks about it. Opening never asks.
 function Collapsible({ title, ck, defaultOpen = false, summary = null, children, css, right = null, style = null }) {
   const [open, setOpen] = React.useState(() => {
     try {
@@ -11162,12 +11170,18 @@ function Collapsible({ title, ck, defaultOpen = false, summary = null, children,
     } catch (e) { console.warn("Couldn't read panel collapse state:", e); }
     return defaultOpen;
   });
-  const toggle = () => setOpen(o => {
-    const n = !o;
-    try { writeCollapseFlag(ck, n); } catch (e) { console.warn("Couldn't persist panel collapse state:", e); }
-    return n;
-  });
+  const outerCks = React.useContext(CollapsibleCksContext);
+  const cks = React.useMemo(() => outerCks.concat([ck]), [outerCks, ck]);
+  const toggle = () => {
+    if (open) { const drafts = setupUnsavedLabels(ck); if (drafts.length && !confirm(setupLeaveWords(drafts, "close"))) return; }
+    setOpen(o => {
+      const n = !o;
+      try { writeCollapseFlag(ck, n); } catch (e) { console.warn("Couldn't persist panel collapse state:", e); }
+      return n;
+    });
+  };
   return (
+    <CollapsibleCksContext.Provider value={cks}>
     <div data-testid={"card-" + ck} data-open={open ? "1" : "0"} style={style ? { ...css.card, ...style } : css.card}>
       <div data-testid={"card-toggle-" + ck} className="cardtoggle" onClick={toggle} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", userSelect: "none" }}>
         {/* chevron: the light muted token's literal (module scope has no T); the dark sheet repaints a span's
@@ -11180,7 +11194,45 @@ function Collapsible({ title, ck, defaultOpen = false, summary = null, children,
       {!open && summary != null && <div data-testid={"card-summary-" + ck} style={{ marginTop: 4, paddingLeft: 18 }}>{summary}</div>}
       {open && <CardGuard ck={ck} css={css}><div style={{ marginTop: 12 }}>{children}</div></CardGuard>}
     </div>
+    </CollapsibleCksContext.Provider>
   );
+}
+
+// U17 (Silvis M10, 12/7 - BEHAVIOUR): unsaved Setup edits are never dropped silently - spec F's model (My APP days, 10/3) for
+// the Setup cards. Before, collapsing a card or switching views unmounted the editor and its draft went without a word.
+// useSetupUnsaved(label, dirty): an editor with a Save button calls it at its top level with the words for what it holds ("the
+// roster", "Khan's rules") and its unsaved flag. While dirty the editor stands in SETUP_UNSAVED.drafts with its words and the
+// cks of the cards it sits in; a LAYOUT effect, so the registry is current before the next event, and its cleanup (unsaved
+// again, other words, the editor gone) takes the entry out in the commit that does it - before any passive effect runs, so
+// the redirect of a non-scheduler off Setup never asks about an editor that is already gone. Who asks (OK lets the drafts go,
+// Cancel keeps them; helpers.setupLeaveWords names them): Collapsible's close (that card's drafts) and CallSchedule's
+// leaveSetupOk (all of them, on Setup) - every view change through setView, an update banner's reload, Sign in again.
+// While dirty it also arms the browser's leave-page question (beforeunload): a desktop browser, an Android one on a reload;
+// an iPhone never shows it and a phone's app switcher skips it. SETUP_UNSAVED.unloadOk (set by reloadForUpdate after its own
+// question was answered OK) switches it off, so a confirmed update reload is not asked about twice.
+const SETUP_UNSAVED = { drafts: new Map(), unloadOk: false };
+const CollapsibleCksContext = React.createContext([]);
+// the words of the drafts in card ck (every draft when ck is null / undefined), each once, in registration order
+const setupUnsavedLabels = (ck) => {
+  const out = [];
+  SETUP_UNSAVED.drafts.forEach(d => { if ((ck == null || d.cks.indexOf(ck) >= 0) && out.indexOf(d.label) < 0) out.push(d.label); });
+  return out;
+};
+function useSetupUnsaved(label, dirty) {
+  const cks = React.useContext(CollapsibleCksContext);
+  const on = !!dirty;
+  React.useLayoutEffect(() => {
+    if (!on) return undefined;
+    const entry = { label: String(label || ""), cks };
+    SETUP_UNSAVED.drafts.set(entry, entry);
+    return () => { SETUP_UNSAVED.drafts.delete(entry); };
+  }, [on, label, cks]);
+  React.useEffect(() => {
+    if (!on) return undefined;
+    const ask = (e) => { if (SETUP_UNSAVED.unloadOk) return undefined; e.preventDefault(); e.returnValue = ""; return ""; };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [on]);
 }
 
 // Prompt 38 (Faraz 11/27): a render error stays in its own card or row. On 11/27 one audit row whose summary was an
@@ -12011,6 +12063,7 @@ function AppShiftTypesCard({ css, dk, groupRules, appByDay, appState, today, onS
   const fromBlob = () => readable.map(t => ({ id: t.id, label: t.label, start: t.start, end: t.end, weekdays: t.weekdays.slice(), holidays: t.holidays, perDay: t.perDay, retired: t.retired, saved: true }));
   const [draft, setDraft] = React.useState(fromBlob);
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the APP shift types", dirty); // U17
   const [err, setErr] = React.useState("");
   React.useEffect(() => { if (!dirty) setDraft(fromBlob()); }, [JSON.stringify(stored)]); // eslint-disable-line
   const future = (id) => Object.keys(appByDay || {}).filter(d => d >= todayC).reduce((n, d) => n + (appByDay[d] || []).filter(e => e.type === id).length, 0);
@@ -13499,6 +13552,7 @@ function PayRatesCard({ css, dk, row, state, busy, onSave, showToast, onRefresh,
   const toDraft = (r) => { const s = paySettingsFromRow(r); const d = { ...s, rateText: {} }; PAY_RATE_KEYS.forEach(k => { d.rateText[k] = s.rates[k] === null ? "" : String(s.rates[k]); }); return d; };
   const [draft, setDraft] = React.useState(() => toDraft(row));
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the pay settings", dirty); // U17
   React.useEffect(() => { if (!dirty) setDraft(toDraft(row)); }, [row]); // eslint-disable-line
   const unavailable = state && state.settings === "unavailable";
   const loaded = state && state.settings === "ok";
@@ -13724,6 +13778,7 @@ function CallTotalsCard({ css, dk, model }) {
 function RosterEditor({ css, roster, schedule, availabilityRows, timeOffRows, onSave, showToast }) {
   const [rows, setRows] = React.useState(() => suClone(roster || []));
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the roster", dirty); // U17: closing the card or leaving Setup asks first while this is unsaved
   React.useEffect(() => { if (!dirty) setRows(suClone(roster || [])); }, [roster]); // eslint-disable-line
   const inp = { ...css.inp, padding: "3px 6px", fontSize: 12 };
   const edit = (i, k, v) => { setDirty(true); setRows(r => r.map((x, j) => j === i ? { ...x, [k]: v } : x)); };
@@ -14011,6 +14066,9 @@ function RulesEditor({ css, dk, roster, surgeonRules, groupRules, holidayNames, 
   const [groupRawOpen, setGroupRawOpen] = React.useState(false);
   const [groupRaw, setGroupRaw] = React.useState("");
   const [groupRawErr, setGroupRawErr] = React.useState("");
+  // U17: a surgeon's draft and the group's each stand in the Setup registry while unsaved (the surgeon named by his roster name)
+  useSetupUnsaved((((roster || []).find(s => s.id === sel) || {}).name || sel || "a surgeon") + "'s rules", dirty);
+  useSetupUnsaved("the group rules", groupDirty);
   // an outside reload (the blob refreshed, a save landed) re-reads the draft while it is clean; the field set only grows
   // here (a field just added and not yet filled must not vanish on a background refresh)
   React.useEffect(() => { if (!dirty) { setDraft(suClone(surgeonRules[sel] || {})); setShown(s0 => new Set([...s0, ...suRuleFieldsUsed(surgeonRules[sel] || {})])); } }, [surgeonRules, sel]); // eslint-disable-line
@@ -14542,6 +14600,7 @@ function HolidaysCard({ css, dk, holidays, groupRules, schedule, roster, nameOf,
   const Tk = THEME[dk ? "dark" : "light"];
   const [draft, setDraft] = React.useState(() => suClone(holidays && holidays.units ? holidays : { units: {} }));
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the holiday units", dirty); // U17
   const [newYear, setNewYear] = React.useState("");
   const [dayTexts, setDayTexts] = React.useState({});
   React.useEffect(() => { if (!dirty) setDraft(suClone(holidays && holidays.units ? holidays : { units: {} })); }, [holidays]); // eslint-disable-line
@@ -14713,6 +14772,7 @@ function HolidayPlanPanel({ css, dk, holidays, planState, nameOf, today, dirty, 
   const blockedNow = !!daysUnread || !rulesImported;
   const heldYears = Object.keys(heldNotices || {}).filter(y => heldNotices[y] && heldNotices[y].days > 0).sort();
   const changedFromBase = plan ? plan.assignments.some((a, i) => a.primary !== plan.base[i].primary || a.backup !== plan.base[i].backup) : false;
+  useSetupUnsaved("the holiday plan", changedFromBase); // U17: the swaps made since Plan, not accepted yet
   const planCounts = (id, t) => { let p = 0, b = 0; (plan ? plan.assignments : []).forEach(a => { if (a.unit.tier !== t) return; if (a.primary === id) p++; if (a.backup === id) b++; }); return p + "P / " + b + "B"; };
   return (
     <div data-testid="holplan" style={box}>
