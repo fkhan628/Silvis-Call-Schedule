@@ -13388,8 +13388,9 @@ try {
       await signin.waitForSelector("text=Sign in to your account", { timeout: 20000 });
       await signin.waitForTimeout(300);
       const p = await themeProbe(signin);
-      const orange = /rgb\(255, 95, 5\)/;
-      if (!orange.test(p.tileBg) || !/rgb\(232, 82, 10\)/.test(p.tileBg)) fail(`sign-in ${theme}: the SSC tile is not the orange gradient #FF5F05 -> #E8520A: ${p.tileBg}`);
+      // 12/6 18:03 (Faraz, "You can darken"): the OPENING stops #CC4C04 -> #C34508 (were #FF5F05 -> #E8520A; white now 4.56 / 5.03:1)
+      const orange = /rgb\(204, 76, 4\)/;
+      if (!orange.test(p.tileBg) || !/rgb\(195, 69, 8\)/.test(p.tileBg)) fail(`sign-in ${theme}: the SSC tile is not the orange gradient #CC4C04 -> #C34508: ${p.tileBg}`);
       else if (p.tileColor !== "rgb(255, 255, 255)") fail(`sign-in ${theme}: SSC on the tile is not white: ${p.tileColor}`);
       else ok(`sign-in ${theme}: SSC tile = orange gradient, white text`);
       if (!orange.test(p.btnBg) || p.btnColor !== "rgb(255, 255, 255)") fail(`sign-in ${theme}: the Sign in button is not orange with white text: ${p.btnBg} / ${p.btnColor}`); else ok(`sign-in ${theme}: 'Sign in' button = orange gradient, white text`);
