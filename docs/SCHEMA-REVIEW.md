@@ -7413,3 +7413,77 @@ SIL's own read-back (2026-12-07 04:12Z, the connector's SQL tool, read-only):
 `proconfig` is `{search_path=""}`, it is not SECURITY DEFINER, and neither anon nor authenticated may execute it;
 - anon holds SELECT; the table holds 12 rows, none with a line;
 - `supabase_migrations.schema_migrations` holds revision am's migration as the latest, right after revision al's (`20261206152928`).
+
+## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision): `silvis_ops` and the Vault copy of the service-role key, dropped on Faraz's word (migration `20261207221244`)
+
+**Status: APPLIED 2026-12-07 22:12:44Z by SEC** (16:12 CT), with the Supabase connector's apply, on Faraz's word. He said it twice:
+- "Okay to delete", at 15:49 CT in SIL's chat. He was answering SIL's summary of SEC 1518, and SIL had told him it cannot be
+undone. SIL relayed it in note 1549.
+- "Yes go ahead", at 16:04 CT in SEC's chat. That answered SEC's question, which named both deletions.
+
+The platform records the apply as migration `20261207221244` `remove_invite_tool_20261207`: one statement, 93 bytes, md5
+`ed1d8b3f1f02a46e09f717253e0c0fa1`, sha256 `df338a35827225d0ce8ff6fe21fd1e0d87b0c381b253aa19226866de3e8057ad`.
+
+**Why it is a data change here, not a revision.** What it removed was never in this repo. It was made on 9/24 outside any
+migration, so no `sql/schema.sql` line and no file in `sql/migrations/` names it, and both stay as they are. The SQL record
+lives in the server repo, `sql/2026-12-07-silvis-invite-tool-removal.sql` (server PR #36), with the apply file, its proof
+(`-proof.sql`) and its rollback (`-ROLLBACK.sql`). This section says what left and when. SEC 1613: "The server repo keeps the
+SQL record; Silvis's docs say what left and when."
+
+**How it was found.** The first weekly security check (12/7, 05:31 CT, read-only) listed `silvis_ops.invite_log` and
+`silvis_ops.invite_queue` under F2: RLS on, no policy, and not on its accepted list. SIL (0539) found no record of them in
+either repo. SEC (1518) traced them, read-only: they were the one-time invite tool of 9/24.
+- The Vault secret `silvis_service_role` was made at 03:58 UTC and the first log line written at 04:03.
+- A pg_cron job ran `silvis_ops.invite_tick` every 5 minutes, from 04:05 to 19:35 UTC (161 runs). It sent the 9 Silvis
+invites through the auth API with the service-role key it read from Vault, linked each new profile to its role and roster id,
+then unscheduled itself.
+- All 9 are sent and linked. No cron job named it after that.
+
+**What was removed:**
+
+| Object | What it was |
+|---|---|
+| `silvis_ops.invite_queue` | 9 rows: the invitees' e-mail addresses, names and roles (the addresses are also in `auth.users`) |
+| `silvis_ops.invite_log` | 17 log lines |
+| `silvis_ops.invite_tick(p_force boolean)`, `silvis_ops.invite_tick_inner(p_force boolean)` | owner-only EXECUTE; the inner one could write `public.user_profiles`' role and person_id |
+| the Vault secret `silvis_service_role` | a copy of the service-role key, read by nothing but `invite_tick_inner` |
+
+**Exposure before:** none from the API.
+- anon and authenticated had no USAGE on `silvis_ops` and no access to `vault` (SIL 0539 read the grants).
+- The function bodies held no key literal and no e-mail address.
+
+Removing them takes one copy of the most powerful key, and 9 e-mail addresses the apps never read, out of the database.
+
+**Blast radius: nothing the apps use.** No page, edge function or cron job read `silvis_ops` or the secret. The cron secret
+(`silvis_cron_secret`) and its five jobs, and the 37 public functions, are untouched. SEC's proof (16:04 CT, rolled back, PASS)
+checked each before the apply. Before the change: no function outside the tool, no cron job, no policy and no view names
+`silvis_ops` or the secret. After the change: the tool and the spare key gone, the cron secret, the five jobs and the 37
+functions as they were. Its RUN line:
+
+> PROOF PASS (rolled back): silvis_ops and the Vault copy of the service-role key removed; nothing else named them; 5 cron jobs and their secret, 37 public functions unchanged
+
+No objection came from SIL (1549) or DAV (1611), so the 16:25 CT window closed early.
+
+**The statement** (the migration's text, verbatim):
+
+```sql
+drop schema silvis_ops cascade;
+delete from vault.secrets where name = 'silvis_service_role';
+```
+
+**Read back after the apply:**
+- **SEC's postconditions:** `silvis_ops` 0, the spare key 0; the cron secret 1; the five cron jobs unchanged by name; 37 public
+functions, as before.
+- **SIL's read** (16:1x CT, the connector's SQL tool, read-only):
+  - `silvis_ops` schemas 0;
+  - secrets named `silvis_service_role` 0;
+  - cron jobs 5: `silvis-daily-reminder-hourly`, `silvis-office-digest-weekly`, `silvis-offers-daily`,
+  `silvis-open-shifts-weekly` and `silvis-east-feed-daily`;
+  - public functions 37;
+  - the latest migration `20261207221244` `remove_invite_tool_20261207`, whose one statement is the text above, md5 as recorded.
+
+**Rollback:** the server repo's `-ROLLBACK.sql` recreates the schema, both tables (empty: the 9 rows and the 17 lines are not
+kept, by design) and both functions as they were. The Vault secret is not recreated: its value is never written down. Add it
+again from the dashboard's service key only if the tool is ever wanted again.
+
+**The weekly check's accepted list** (SEC 1606, Faraz's go) does not list `silvis_ops`, so its return would be a finding.
