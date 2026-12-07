@@ -2107,6 +2107,32 @@ function CallSchedule() {
     const next = focusTrapNext(e.shiftKey, focusable, document.activeElement);
     if (next) { e.preventDefault(); try { next.focus(); } catch (err) { console.warn("Recent errors: focus trap could not move focus", err); } }
   };
+  // C3 (12/6, SIL 1740 + DAV 1756): the in-app confirm dialog in place of the browser's prompt() / confirm() - ONE ConfirmDialog
+  // at the app root, driven by askConfirm({ title, message, word, okLabel, copy }), which answers { ok, typed }: ok is
+  // true only for OK, typed is the field's text trimmed (a typed guard) or null. Each caller keeps its own check of the word
+  // behind the dialog's, and its own toasts. The dialog is asynchronous where prompt() blocked the page, so a caller that
+  // decides over the schedule map re-reads the map after it (acceptPreview, acceptHolidayPlan). One ask at a time: a second
+  // ask while one is open answers a cancel - nothing written. The opener gets the focus back when it closes.
+  const [confirmAsk, setConfirmAsk] = useState(null);
+  const confirmAskRef = useRef(null);
+  const confirmSeqRef = useRef(0);
+  const askConfirm = (opts) => new Promise((resolve) => {
+    if (confirmAskRef.current) { console.warn("confirm dialog: one is already open - this ask answers a cancel", opts && opts.title); resolve({ ok: false, typed: null }); return; }
+    const ask = { ...(opts || {}), id: ++confirmSeqRef.current, opener: document.activeElement, resolve };
+    confirmAskRef.current = ask;
+    setConfirmAsk(ask);
+  });
+  const finishConfirm = (result) => {
+    const ask = confirmAskRef.current;
+    if (!ask) return;
+    confirmAskRef.current = null;
+    setConfirmAsk(null);
+    const back = ask.opener;
+    if (back && back !== document.body && typeof back.focus === "function" && document.contains(back)) { try { back.focus(); } catch (e) { console.warn("confirm dialog: could not return focus", e); } }
+    ask.resolve(result && result.ok === true ? { ok: true, typed: typeof result.typed === "string" ? result.typed : null } : { ok: false, typed: null });
+  };
+  // an ask still open when the app unmounts answers a cancel, so its caller never waits on a dialog that is gone
+  useEffect(() => () => { const a = confirmAskRef.current; confirmAskRef.current = null; if (a) a.resolve({ ok: false, typed: null }); }, []);
   // Review of Do first 8 (10/2): over the day editor or the claim sheet the bottom toast must not sit on the dialog's
   // action row (Cancel / Save, Confirm) - at 390 px a long error (now up 8-22 s) covered Save, and the next tap there
   // only dismissed the toast. When the box overlaps that row it is lifted to 8 px above it (toastLift: px from the
@@ -4747,10 +4773,22 @@ function CallSchedule() {
       if (coverFate.dropped.length) parts.push(`Day covers REMOVED (${coverFate.dropped.length}) - the day's primary changes, and a day cover goes with the primary it was arranged for: ${coverText(coverFate.dropped)}`);
       if (coverFate.kept.length) parts.push(`Day covers kept as on file (${coverFate.kept.length}): ${coverText(coverFate.kept)}`);
       const msg = parts.join("\n\n");
+      // C3 (12/6): the in-app dialog, the same text - REPLACE typed into its field (OK is held until then); a cancel writes nothing
+      const ans = await askConfirm(replacing
+        ? { title: "Replace held slots?", message: msg, word: "REPLACE", okLabel: "Replace and write" }
+        : { title: "Accept this preview?", message: msg, okLabel: "Continue" });
       if (replacing) {
-        const typed = prompt(msg, "");
+        const typed = ans.ok ? ans.typed : null;
         if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }
-      } else if (!confirm(msg)) { showToast("Nothing was written - the preview is kept.", "info"); return; }
+      } else if (!ans.ok) { showToast("Nothing was written - the preview is kept.", "info"); return; }
+      // The dialog is asynchronous (prompt() held the page still): a row that landed on the preview's days while it was open
+      // makes the preview stale like any other - refused here, before the snapshot. A row outside them changes nothing: the
+      // snapshot's re-check below merges over the map as it is then.
+      const curD = scheduleRef.current || schedule;
+      if (curD !== cur) {
+        const staleD = suPreviewStaleDays(pv.base, curD);
+        if (staleD === null || staleD.length) { showToast(previewStaleText(staleD, "while the dialog was open", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }
+      }
     }
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("generate_publish");
@@ -4891,10 +4929,14 @@ function CallSchedule() {
     if (acc.skipped.length) parts.push(`Left as on file: ${acc.skipped.map(s => s.unit + " (" + s.why + ")").join("; ")}.`);
     parts.push(`${swap ? "Apply this swap" : "Accept the " + year + " holiday plan"}: lock ${acc.days.length} day(s) of ${acc.units.length} unit(s) (${acc.units.map(u => u.name).join(", ")}), both roles, for every viewer. A backup snapshot is saved first.${acc.conflicts.length ? " Typing REPLACE replaces the held slots listed above;" : ""} Cancel writes nothing.`);
     // Prompt 41 review (S7): replacing held slots takes the word REPLACE typed here as in Generate's Accept - the instruction first
+    // C3 (12/6): the in-app dialog, the same text. It is asynchronous where prompt() held the page still - a row landing while
+    // it is open is caught by the re-derive after the snapshot below, exactly like one landing while the snapshot saves.
+    const hpTitle = swap ? "Apply this swap?" : "Accept the " + year + " holiday plan?";
     if (acc.conflicts.length) {
-      const typedHp = prompt("Type REPLACE to replace the held slots this plan changes (anything else writes nothing).\n\n" + parts.join("\n\n"), "");
+      const ansHp = await askConfirm({ title: hpTitle, message: "Type REPLACE to replace the held slots this plan changes (anything else writes nothing).\n\n" + parts.join("\n\n"), word: "REPLACE", okLabel: swap ? "Replace and swap" : "Replace and lock" });
+      const typedHp = ansHp.ok ? ansHp.typed : null;
       if (String(typedHp == null ? "" : typedHp).trim() !== "REPLACE") { showToast("Nothing was written - the plan is kept" + (typedHp === null ? "." : " (REPLACE was not typed)."), "info"); return false; }
-    } else if (!confirm(parts.join("\n\n"))) { showToast("Nothing was written - the plan is kept.", "info"); return false; }
+    } else if (!(await askConfirm({ title: hpTitle, message: parts.join("\n\n"), okLabel: swap ? "Apply the swap" : "Lock the units" })).ok) { showToast("Nothing was written - the plan is kept.", "info"); return false; }
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("holiday_plan");
     if (!snap.ok) {
@@ -4914,8 +4956,21 @@ function CallSchedule() {
       const seenCovers = new Set(acc.coversDropped.map(x => x.day + "|" + x.id));
       const freshCovers = rows.coversDropped.filter(x => !seenCovers.has(x.day + "|" + x.id));
       if (fresh.length || freshCovers.length) {
-        const typed2 = prompt(`Type REPLACE to replace these too (anything else writes no schedule day; the backup snapshot is already saved).\n\nThe schedule changed while the snapshot was saving${fresh.length ? " - " + fresh.length + " more planned slot(s) are now held differently:\n- " + conflictText(fresh).join("\n- ") : "."}${freshCovers.length ? "\n\nDay covers this plan now REMOVES (" + freshCovers.length + "): " + freshCovers.map(x => suDayCoverFateText(x, nameOf)).join(", ") : ""}`, "");
+        const ans2 = await askConfirm({ title: "The schedule changed", message: `Type REPLACE to replace these too (anything else writes no schedule day; the backup snapshot is already saved).\n\nThe schedule changed while the snapshot was saving${fresh.length ? " - " + fresh.length + " more planned slot(s) are now held differently:\n- " + conflictText(fresh).join("\n- ") : "."}${freshCovers.length ? "\n\nDay covers this plan now REMOVES (" + freshCovers.length + "): " + freshCovers.map(x => suDayCoverFateText(x, nameOf)).join(", ") : ""}`, word: "REPLACE", okLabel: "Replace these too" });
+        const typed2 = ans2.ok ? ans2.typed : null;
         if (String(typed2 == null ? "" : typed2).trim() !== "REPLACE") { showToast("No schedule day was written (the backup snapshot was saved) - the plan is kept.", "info"); setSaveStatus(""); return false; }
+        // C3: this dialog is asynchronous (prompt() held the page still), and the rows and the notices below are derived from
+        // `base`. The map as it is now is the one written over: a row that landed while the dialog was open and changes a
+        // planned slot or removes a cover again is refused (REPLACE is asked once per slot, never assumed); one that does not
+        // is merged like the rows above.
+        const now2 = scheduleRef.current || schedule;
+        if (now2 !== base) {
+          const rows3 = holidayPlanAcceptRows(year, plan, now2, opts);
+          const seen2 = new Set(rows.conflicts.map(c => c.day + "|" + c.role + "|" + c.from));
+          const seenCovers2 = new Set(rows.coversDropped.map(x => x.day + "|" + x.id));
+          if (rows3.conflicts.some(c => !seen2.has(c.day + "|" + c.role + "|" + c.from)) || rows3.coversDropped.some(x => !seenCovers2.has(x.day + "|" + x.id))) { showToast("No schedule day was written (the backup snapshot was saved) - the schedule changed again while you were answering. The plan is kept: Accept it again.", "error"); setSaveStatus(""); return false; }
+          base = now2; rows = rows3;
+        }
       }
     }
     const next = { ...base, ...rows.rows };
@@ -5180,12 +5235,18 @@ function CallSchedule() {
   // NOT touched (they are the surgeons' own entries; clear them in Setup).
   const resetAllData = async () => {
     if (!isScheduler) { alert("Only a scheduler or the admin account can reset all data."); return; }
-    const typed = prompt(
-      "This permanently clears the ENTIRE saved schedule (every schedule_days row) and resets the roster/rules/settings blob for everyone.\n\n" +
-      "Vacations and availability statements are KEPT.\n\n" +
-      "A snapshot is saved first so it can be restored, but export a JSON backup before doing this.\n\n" +
-      "Type  RESET  (all caps) to confirm:"
-    );
+    // C3 (12/6): the in-app dialog, the same text - RESET typed into its field (OK is held until then); the answer's text is
+    // trimmed, so a phone's trailing space no longer cancels, and nothing else changed: a cancel writes nothing
+    const ansReset = await askConfirm({
+      title: "Reset all data?",
+      message:
+        "This permanently clears the ENTIRE saved schedule (every schedule_days row) and resets the roster/rules/settings blob for everyone.\n\n" +
+        "Vacations and availability statements are KEPT.\n\n" +
+        "A snapshot is saved first so it can be restored, but export a JSON backup before doing this.\n\n" +
+        "Type  RESET  (all caps) to confirm:",
+      word: "RESET", okLabel: "Reset everything",
+    });
+    const typed = ansReset.ok ? ansReset.typed : null;
     if (typed !== "RESET") { setSaveStatus("Reset cancelled"); setTimeout(() => setSaveStatus(""), 2000); return; }
     const resetSnap = await snapshots.capture("reset_all_data");
     if (!resetSnap.ok) {
@@ -6882,9 +6943,10 @@ function CallSchedule() {
       setCopiedUrl(label);
       setTimeout(() => setCopiedUrl(""), 2500);
     } catch(e) {
-      console.warn("Copy URL: clipboard unavailable - falling back to a prompt:", e);
+      console.warn("Copy URL: clipboard unavailable - showing the address in the copy dialog:", e);
       showToast("Copy URL: the clipboard is blocked here - copy it from the box instead.", "error");
-      prompt("Copy this URL:", text);
+      // C3 (12/6): the in-app copy dialog in place of prompt("Copy this URL:") - the address selected in a read-only box, Copy, Done
+      await askConfirm({ title: "Copy this URL", message: "The clipboard is blocked here. The address is selected in the box below: copy it there (Ctrl+C or Cmd+C; on a phone, press and hold).", copy: String(text), okLabel: "Done" });
     }
   };
   const shareTonightMsg = async () => {
@@ -8179,6 +8241,9 @@ function CallSchedule() {
           </div>
         </div>
       )}
+      {/* C3 (12/6): the in-app confirm dialog (askConfirm) - above every other layer, the publish dialog and the toast included;
+          keyed by the ask, so each ask starts with an empty field */}
+      {confirmAsk && <ConfirmDialog key={confirmAsk.id} ask={confirmAsk} onDone={finishConfirm} T={T} dk={dk} />}
       {/* Session-expired banner (Prompt 16 A3): ONE persistent line while auth.sessionExpired; its button opens the
           sign-in card in place (openSignInAgain) - no reload, no biometric.unenroll(), no data dropped. Sits above the
           two version banners when they show. Prompt 16 B9 (c): like the version banners it is zIndex 9200 and stays
@@ -11028,6 +11093,110 @@ class CardGuard extends React.Component {
 // GuardedRow's render, so what it throws reaches the guard above - not the app-wide boundary, as code in CallSchedule's own
 // render does (the Activity log and Alerts rows, Prompt 38 review). Usage: <CardGuard ...><GuardedRow render={() => ...}/></CardGuard>.
 function GuardedRow({ render }) { return render(); }
+
+// C3 (12/6, SIL 1740 + DAV 1756): the in-app confirm dialog CallSchedule's askConfirm opens - one ask in (title, message,
+// word, okLabel, copy), one answer out through onDone({ ok, typed }). The behaviour Davenport's dialog matches (DAV 1756):
+//   - role dialog + aria-modal, labelled by its title and described by its message; the message is the text the browser's
+//     prompt() carried, wrapped (white-space: pre-wrap) in a box that scrolls on its own, so the field and the buttons stay
+//     on screen under a long list of slots;
+//   - the focus opens on the typed field, the copy field, or Cancel (the safe default) - never on OK - and Tab stays inside
+//     (helpers.focusTrapNext), from the page behind too; the opener gets it back when the dialog closes (finishConfirm);
+//   - Escape, the backdrop (a press that starts and ends on it) and Cancel all cancel; the page behind does not scroll;
+//   - a typed guard (word): OK is HELD - aria-disabled, never [disabled], so a screen reader still finds it in the Tab order
+//     and hears why - until helpers.typedConfirmReady(field, word); a click or Enter before that does nothing. The field takes
+//     no help from the phone (autocapitalize characters, autocorrect / spellcheck / autocomplete off) and the instruction
+//     under it is its description;
+//   - copy: the text in a read-only field, selected, with Copy (the clipboard, else the selected field) and Done.
+// Theme tokens only (T): OK is the primary gradient with T.onPrimary (contrast.mjs's "primary button label" rows, both
+// themes; the dark sheet's gradient-button rule keeps it white), Cancel / Copy / Done the raised surface with T.text. The
+// word in the field and the OK label say what is at stake - OK is not painted red.
+function ConfirmDialog({ ask, onDone, T, dk }) {
+  const [value, setValue] = React.useState("");
+  const [copyState, setCopyState] = React.useState("");
+  const panelRef = React.useRef(null), fieldRef = React.useRef(null), cancelRef = React.useRef(null), downOnBackdrop = React.useRef(false);
+  const word = typeof ask.word === "string" && ask.word !== "" ? ask.word : null;
+  const copyText = typeof ask.copy === "string" ? ask.copy : null;
+  const ready = !word || typedConfirmReady(value, word);
+  const cancel = () => onDone({ ok: false, typed: null });
+  const ok = () => {
+    if (!ready) { if (fieldRef.current) { try { fieldRef.current.focus(); } catch (e) { /* the field went away */ } } return; }
+    onDone({ ok: true, typed: word ? value.trim() : null });
+  };
+  const focusables = () => panelRef.current ? Array.from(panelRef.current.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')) : [];
+  const trapTab = (e) => {
+    const next = focusTrapNext(e.shiftKey, focusables(), document.activeElement);
+    if (next) { e.preventDefault(); try { next.focus(); } catch (err) { console.warn("confirm dialog: focus trap could not move focus", err); } }
+  };
+  React.useEffect(() => {
+    const first = (word || copyText !== null) ? fieldRef.current : cancelRef.current;
+    if (first) { try { first.focus(); if (copyText !== null) first.select(); } catch (e) { console.warn("confirm dialog: could not take the focus", e); } }
+    const body = document.body, prevOverflow = body.style.overflow;
+    body.style.overflow = "hidden";
+    // focus outside the panel (a browser that leaves it on the page after a click): Escape still cancels, Tab comes back in
+    const onKey = (e) => {
+      if (panelRef.current && panelRef.current.contains(document.activeElement)) return; // the panel's own onKeyDown has it
+      if (e.key === "Escape") { e.preventDefault(); cancel(); }
+      else if (e.key === "Tab") trapTab(e);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); body.style.overflow = prevOverflow; };
+  }, []); // eslint-disable-line
+  const keyDown = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); return; }
+    if (e.key === "Tab") trapTab(e);
+  };
+  const copyNow = async () => {
+    try {
+      if (!(navigator.clipboard && window.isSecureContext)) throw new Error("no clipboard here");
+      await navigator.clipboard.writeText(copyText);
+      setCopyState("Copied");
+    } catch (e) {
+      let done = false;
+      try { const f = fieldRef.current; if (f) { f.focus(); f.select(); done = !!(document.execCommand && document.execCommand("copy")); } } catch (e2) { done = false; }
+      setCopyState(done ? "Copied" : "The clipboard is blocked - the address is selected; copy it by hand.");
+    }
+  };
+  const btn = { borderRadius: 7, padding: "9px 16px", minHeight: 40, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: font };
+  const okStyle = { ...btn, background: `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})`, color: T.onPrimary, border: "1px solid " + T.primaryEnd };
+  const plainStyle = { ...btn, background: T.raised, color: T.text, border: `1px solid ${T.border}` };
+  const idBase = "confirm-" + ask.id;
+  return (
+    <div data-testid="confirm-backdrop" onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) cancel(); downOnBackdrop.current = false; }}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10000, padding: 16 }}>
+      <div ref={panelRef} data-testid="confirm-dialog" data-ask-id={ask.id} data-kind={word ? "typed" : copyText !== null ? "copy" : "confirm"} data-word={word || undefined}
+        role="dialog" aria-modal="true" aria-labelledby={idBase + "-title"} aria-describedby={idBase + "-message"} tabIndex={-1} onKeyDown={keyDown}
+        style={{ outline: "none", background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18, maxWidth: 560, width: "100%", maxHeight: "min(88vh, 780px)", display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 8px 32px rgba(0,0,0,0.3)", fontFamily: font }}>
+        <h3 id={idBase + "-title"} data-testid="confirm-title" style={{ margin: 0, fontSize: 16, fontWeight: 700, color: T.text }}>{ask.title || "Are you sure?"}</h3>
+        <div id={idBase + "-message"} data-testid="confirm-message" style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.5, color: T.text }}>{String(ask.message || "")}</div>
+        {word && (
+          <div style={{ flexShrink: 0 }}>
+            <label htmlFor={idBase + "-input"} style={{ display: "block", fontSize: 12.5, fontWeight: 600, color: T.text, marginBottom: 4 }}>Type <span style={{ fontFamily: mono, fontWeight: 800 }}>{word}</span> here</label>
+            <input id={idBase + "-input"} ref={fieldRef} data-testid="confirm-input" type="text" value={value} onChange={e => setValue(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); ok(); } }}
+              autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" aria-describedby={idBase + "-instruction"}
+              style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px", fontSize: 14, fontFamily: mono, letterSpacing: 1, background: T.inputBg, color: T.text, border: `1px solid ${T.inputBorder}`, borderRadius: 7 }} />
+            <div id={idBase + "-instruction"} data-testid="confirm-instruction" style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.4 }}>{ready ? "OK is ready." : "OK stays off until the box holds " + word + " exactly, in capitals."}</div>
+          </div>
+        )}
+        {copyText !== null && (
+          <div style={{ flexShrink: 0 }}>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input ref={fieldRef} data-testid="confirm-copy-field" type="text" readOnly value={copyText} aria-label="The address to copy" onFocus={e => { try { e.target.select(); } catch (err) { /* select unsupported */ } }}
+                style={{ flex: "1 1 auto", minWidth: 0, padding: "8px 10px", fontSize: 13, fontFamily: mono, background: T.inputBg, color: T.text, border: `1px solid ${T.inputBorder}`, borderRadius: 7 }} />
+              <button type="button" data-testid="confirm-copy" onClick={copyNow} style={{ ...plainStyle, flexShrink: 0 }}>Copy</button>
+            </div>
+            <div role="status" aria-live="polite" data-testid="confirm-copy-state" style={{ fontSize: 11.5, color: T.muted, marginTop: 4, minHeight: 16 }}>{copyState}</div>
+          </div>
+        )}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", flexShrink: 0 }}>
+          {copyText === null && <button type="button" ref={cancelRef} data-testid="confirm-cancel" onClick={cancel} style={plainStyle}>{ask.cancelLabel || "Cancel"}</button>}
+          <button type="button" data-testid="confirm-ok" aria-disabled={ready ? undefined : "true"} onClick={ok}
+            style={{ ...(copyText !== null ? plainStyle : okStyle), ...(ready ? {} : { opacity: 0.5, cursor: "not-allowed" }) }}>{ask.okLabel || "OK"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // --- Rules-context helpers shared by the app and the day editor ---
 // buildContext never throws on well-formed data; on anything else the UI
