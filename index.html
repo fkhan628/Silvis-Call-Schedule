@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-B8P/4x0H3iQqBBcPbnkFkJBXamUNiFsHLvRp8ieXgyo=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-GswlG+xU/RL+fumAr4y1Nvop8zewBUdFj3iCucoDplc=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-+W1sfDDLfhvhMBp88mO6m3+0itUJ4jFuWdQkQgaZYOY=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-ap7z+wbzRMUn6OocUAtPJpguiCxqqtKgblaoM1IEWOc=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-EywqrxsybHfuTG5JvRTDFOc7aCHkMG4EfBIRNj33L5I=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-OE1SWHvMlRUajgDXQyIcmvHeFe+2L/QnvaNonSIa0z4=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06j";
+    var APP_VERSION = "2026.12.06k";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -9853,6 +9853,69 @@ function typedConfirmReady(input, word) {
  
  
  
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+function clearSchedulePlan(map, start, end) {
+  const m = map && typeof map === "object" ? map : {};
+  const s = typeof start === "string" ? start : "", e = typeof end === "string" ? end : "";
+  const days = s && e && e >= s ? Object.keys(m).filter(d => d >= s && d <= e).sort() : [];
+  const slots = [], covers = [];
+  days.forEach(d => {
+    const a = m[d];
+    if (!a || typeof a !== "object") return;
+    if (!a.primaryLocked && (a.primary || a.externalCover)) {
+      slots.push({ day: d, role: "primary", holder: a.primary || null, external: a.externalCover || null });
+      const c = dayCoverOf(a);
+      if (c) covers.push({ day: d, holder: c.id, start: c.start, end: c.end });
+    }
+    if (!a.backupLocked && a.backup) slots.push({ day: d, role: "backup", holder: a.backup, external: null });
+  });
+  const key = JSON.stringify([days, slots.map(x => [x.day, x.role, x.holder, x.external]), covers.map(c => [c.day, c.holder, c.start, c.end])]);
+  return { start: s, end: e, days: days, slots: slots, covers: covers, key: key };
+}
+ 
+ 
+ 
+function clearScheduleApply(map, plan) {
+  const next = { ...(map && typeof map === "object" ? map : {}) };
+  const p = plan && typeof plan === "object" ? plan : {};
+  const prim = new Set(), back = new Set();
+  (Array.isArray(p.slots) ? p.slots : []).forEach(x => { if (x && x.role === "primary") prim.add(x.day); else if (x && x.role === "backup") back.add(x.day); });
+  let cleared = 0;
+  (Array.isArray(p.days) ? p.days : []).forEach(d => {
+    const a = { ...next[d] };
+    if (prim.has(d)) { a.primary = null; a.externalCover = null; delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; cleared++; }
+    if (back.has(d)) { a.backup = null; cleared++; }
+    next[d] = a;
+  });
+  return { next: next, cleared: cleared };
+}
+ 
+ 
+function clearSchedulePlanChangedDays(a, b) {
+  const perDay = (p) => {
+    const out = {};
+    const add = (d, v) => { (out[d] = out[d] || []).push(v); };
+    (p && Array.isArray(p.days) ? p.days : []).forEach(d => add(d, ["row"]));
+    (p && Array.isArray(p.slots) ? p.slots : []).forEach(x => add(x.day, [x.role, x.holder, x.external]));
+    (p && Array.isArray(p.covers) ? p.covers : []).forEach(c => add(c.day, ["cover", c.holder, c.start, c.end]));
+    return out;
+  };
+  const A = perDay(a), B = perDay(b);
+  return Array.from(new Set(Object.keys(A).concat(Object.keys(B)))).filter(d => JSON.stringify(A[d] || []) !== JSON.stringify(B[d] || [])).sort();
+}
+
+ 
+ 
+ 
 function notifTestMessage(shown, permission) {
   if (shown) return "Browser notification sent.";
   if (permission === "denied") return "Browser notifications are blocked in this browser's settings - nothing was shown.";
@@ -10334,7 +10397,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
-    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
+    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
@@ -17009,6 +17072,16 @@ function CallSchedule() {
   const [confirmAsk, setConfirmAsk] = useState(null);
   const confirmAskRef = useRef(null);
   const confirmSeqRef = useRef(0);
+  const confirmSessionKey = () => {
+    let stored = "";
+    try {
+      const s = auth.getSession();
+      stored = s && s.access_token ? String((jwtClaims(s.access_token) || {}).sub || "?") : "";
+    } catch (e) {
+      stored = "?";
+    }
+    return sessionEpochRef.current + "|" + (authUserRef.current && authUserRef.current.id || "") + "|" + stored;
+  };
   const askConfirm = opts => new Promise(resolve => {
     if (confirmAskRef.current) {
       console.warn("confirm dialog: one is already open - this ask answers a cancel", opts && opts.title);
@@ -17018,10 +17091,14 @@ function CallSchedule() {
       });
       return;
     }
-    const ask = _objectSpread(_objectSpread({}, opts || {}), {}, {
+    const o = opts || {};
+    const guarded = typeof o.copy !== "string" && o.info !== true && o.session !== false;
+    const key0 = guarded ? confirmSessionKey() : null;
+    const ask = _objectSpread(_objectSpread({}, o), {}, {
       id: ++confirmSeqRef.current,
       opener: document.activeElement,
-      resolve
+      resolve,
+      sessionMoved: guarded ? () => confirmSessionKey() !== key0 : null
     });
     confirmAskRef.current = ask;
     setConfirmAsk(ask);
@@ -19296,22 +19373,25 @@ function CallSchedule() {
   };
   const clearSchedule = async () => {
     if (!isScheduler) return;
+    const map0 = scheduleRef.current || schedule;
     const start = clearStart,
-      end = clearEnd || Object.keys(schedule).sort().slice(-1)[0] || clearStart;
+      end = clearEnd || Object.keys(map0).sort().slice(-1)[0] || clearStart;
     if (!start || !end || end < start) {
       showToast("Pick a valid date range to clear.", "error");
       return;
     }
-    const days = Object.keys(schedule).filter(d => d >= start && d <= end);
-    if (days.length === 0) {
+    const plan0 = clearSchedulePlan(map0, start, end);
+    if (plan0.days.length === 0) {
       showToast("No scheduled days in that range.", "info");
       return;
     }
-    const coversGone = days.filter(d => {
-      const a = schedule[d];
-      return !!a && !a.primaryLocked && !!(a.primary || a.externalCover) && !!dayCoverOf(a);
-    }).length;
-    if (!confirm(`Clear primary and backup on ${days.length} day(s) from ${fmtMD(start)} to ${fmtMD(end)}? Locked slots are kept.${coversGone ? " " + coversGone + (coversGone === 1 ? " day cover on those days goes" : " day covers on those days go") + " with the primary." : ""} Vacations and setup are untouched.\n\nA snapshot is saved first.`)) return;
+    const coversGone = plan0.covers.length;
+    const ans = await askConfirm({
+      title: "Clear schedule (range)",
+      message: `Clear primary and backup on ${plan0.days.length} day(s) from ${fmtMD(start)} to ${fmtMD(end)}? Locked slots are kept.${coversGone ? " " + coversGone + (coversGone === 1 ? " day cover on those days goes" : " day covers on those days go") + " with the primary." : ""} Vacations and setup are untouched.\n\nA snapshot is saved first.`,
+      okLabel: "Clear the range"
+    });
+    if (!ans.ok) return;
     setSaveStatus("Saving backup snapshot");
     const clearSnap = await snapshots.capture("clear_schedule");
     if (!clearSnap.ok) {
@@ -19319,28 +19399,22 @@ function CallSchedule() {
       setSaveStatus("");
       return;
     }
-    const next = _objectSpread({}, schedule);
-    let cleared = 0;
-    days.forEach(d => {
-      const a = _objectSpread({}, next[d]);
-      if (!a.primaryLocked && (a.primary || a.externalCover)) {
-        a.primary = null;
-        a.externalCover = null;
-        delete a.dayCover;
-        delete a.dayCoverStart;
-        delete a.dayCoverEnd;
-        cleared++;
-      }
-      if (!a.backupLocked && a.backup) {
-        a.backup = null;
-        cleared++;
-      }
-      next[d] = a;
-    });
-    pushUndo(schedule, next);
+    noteSnapshotTaken();
+    const cur = scheduleRef.current || schedule;
+    const plan = clearSchedulePlan(cur, start, end);
+    if (plan.key !== plan0.key) {
+      const changedDays = clearSchedulePlanChangedDays(plan0, plan);
+      showToast(`Nothing was cleared (the snapshot was saved) - the range changed while you were answering: ${changedDays.length ? changedDays.slice(0, 6).map(d => fmtMD(d)).join(", ") + (changedDays.length > 6 ? " and " + (changedDays.length - 6) + " more" : "") : "its days"}. Clear it again.`, "error");
+      setSaveStatus("");
+      return;
+    }
+    const {
+      next,
+      cleared
+    } = clearScheduleApply(cur, plan);
+    pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
-    noteSnapshotTaken();
     intentionalScheduleWipeRef.current = true;
     const r = await syncScheduleDays(next);
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";
@@ -20806,7 +20880,11 @@ function CallSchedule() {
       return;
     }
     const IMP = window.SilvisImporter;
-    if (!confirm(`Apply the seed import?\n\n${st.diff.totalChanges} change(s) in the dry run. A snapshot is saved first; if that fails nothing is written. App-edited days are never overwritten.`)) return;
+    if (!(await askConfirm({
+      title: "Seed import",
+      message: `Apply the seed import?\n\n${st.diff.totalChanges} change(s) in the dry run. A snapshot is saved first; if that fails nothing is written. App-edited days are never overwritten.`,
+      okLabel: "Apply the import"
+    })).ok) return;
     setSeedState(s => _objectSpread(_objectSpread({}, s), {}, {
       applying: true,
       result: null
@@ -20981,7 +21059,7 @@ function CallSchedule() {
   };
   const resetAllData = async () => {
     if (!isScheduler) {
-      alert("Only a scheduler or the admin account can reset all data.");
+      showToast("Only a scheduler or the admin account can reset all data.", "error");
       return;
     }
     const ansReset = await askConfirm({
@@ -22408,7 +22486,11 @@ function CallSchedule() {
     }
   };
   const triggerDigestTest = async () => {
-    if (!confirm("Manually fire the weekly digest now? This will send emails if any changes are detected since the last digest snapshot.")) return;
+    if (!(await askConfirm({
+      title: "Weekly digest",
+      message: "Manually fire the weekly digest now? This will send emails if any changes are detected since the last digest snapshot.",
+      okLabel: "Send the digest"
+    })).ok) return;
     setOfficeNotifBusy(true);
     try {
       var _body$sent3;
@@ -22423,7 +22505,8 @@ function CallSchedule() {
         showToast(res.status === 404 ? "office-notifications is not deployed yet (Prompt 10)." : "Digest failed: " + JSON.stringify(body).slice(0, 200), "error");
         return;
       }
-      alert(`Digest run: ${(_body$sent3 = body.sent) !== null && _body$sent3 !== void 0 ? _body$sent3 : 0} email(s) sent.\nAffected surgeons: ${(body.affected_surgeons || []).join(", ") || "(none)"}`);
+      const sent = Number(body.sent) || 0;
+      showToast(`Digest run: ${(_body$sent3 = body.sent) !== null && _body$sent3 !== void 0 ? _body$sent3 : 0} email(s) sent. Affected surgeons: ${(Array.isArray(body.affected_surgeons) ? body.affected_surgeons : []).join(", ") || "(none)"}`, sent > 0 ? "success" : "info");
     } catch (e) {
       console.warn("Digest error:", e);
       showToast("Digest error: " + ((e === null || e === void 0 ? void 0 : e.message) || e), "error");
@@ -23225,8 +23308,12 @@ function CallSchedule() {
       var _c;
       return `${(_c = c[k + "_in_backup"]) !== null && _c !== void 0 ? _c : "?"} ${k} row(s)`;
     }).join(", ")}. Re-enter them in Setup -> Generate -> Periods and the painter, or restore them with the SQL path.` : "";
-    alert(`${what} complete${na.length ? " (PARTIAL)" : ""}.\n\nRESTORED: ${(_c$schedule_days = c.schedule_days) !== null && _c$schedule_days !== void 0 ? _c$schedule_days : 0} schedule day(s), ${(_c$time_off = c.time_off) !== null && _c$time_off !== void 0 ? _c$time_off : 0} vacation row(s), ${(_c$availability = c.availability) !== null && _c$availability !== void 0 ? _c$availability : 0} availability row(s), plus roster/rules/settings.\n\nExisting vacation/availability rows not in the backup were left in place (restore never deletes).${naLine}`);
-    showToast(na.length ? `${what} complete - PARTIAL: ${na.join(" / ")} in the backup were not written (the app does not restore them yet).` : `${what} complete - other devices will pick it up on their next sync.`, na.length ? "error" : "success");
+    askConfirm({
+      title: what + " summary",
+      message: `${what} complete${na.length ? " (PARTIAL)" : ""}.\n\nRESTORED: ${(_c$schedule_days = c.schedule_days) !== null && _c$schedule_days !== void 0 ? _c$schedule_days : 0} schedule day(s), ${(_c$time_off = c.time_off) !== null && _c$time_off !== void 0 ? _c$time_off : 0} vacation row(s), ${(_c$availability = c.availability) !== null && _c$availability !== void 0 ? _c$availability : 0} availability row(s), plus roster/rules/settings.\n\nExisting vacation/availability rows not in the backup were left in place (restore never deletes).${naLine}`,
+      info: true,
+      okLabel: "OK"
+    }).then(() => showToast(na.length ? `${what} complete - PARTIAL: ${na.join(" / ")} in the backup were not written (the app does not restore them yet).` : `${what} complete - other devices will pick it up on their next sync.`, na.length ? "error" : "success"));
   };
   const restoreSnapshot = async snap => {
     if (!isScheduler) return;
@@ -23237,7 +23324,11 @@ function CallSchedule() {
       hour: "numeric",
       minute: "2-digit"
     });
-    if (!confirm(`Restore the "${snapshotReasonLabel(snap.reason)}" snapshot from ${when}?\n\nThis replaces the CURRENT schedule and setup for everyone with that saved copy and re-adds its vacation/availability rows (offer and period rows in the backup are NOT written back by the app yet - the result says so). A fresh snapshot of the current state is saved first, so this restore can itself be undone.`)) return;
+    if (!(await askConfirm({
+      title: "Restore a snapshot",
+      message: `Restore the "${snapshotReasonLabel(snap.reason)}" snapshot from ${when}?\n\nThis replaces the CURRENT schedule and setup for everyone with that saved copy and re-adds its vacation/availability rows (offer and period rows in the backup are NOT written back by the app yet - the result says so). A fresh snapshot of the current state is saved first, so this restore can itself be undone.`,
+      okLabel: "Restore"
+    })).ok) return;
     setRestoreBusyId(snap.id);
     setSaveStatus("Restoring snapshot");
     const r = await snapshots.restore(snap.id, applyScheduleViaCAS, applyTablesUpsert, adoptRestoredBlob);
@@ -23294,7 +23385,11 @@ function CallSchedule() {
       showToast("Import backup refused - backup shape invalid: " + (e && e.message || e), "error");
       return;
     }
-    if (!confirm(`Import this backup?\n\n${normalized.schedule_days.length} schedule day(s), ${normalized.time_off.length} vacation row(s), ${normalized.availability.length} availability row(s), config keys: ${Object.keys(normalized.config).join(", ") || "(none)"}.\n\nIt replaces the current schedule and setup for everyone (a snapshot is saved first).`)) return;
+    if (!(await askConfirm({
+      title: "Import a backup",
+      message: `Import this backup?\n\n${normalized.schedule_days.length} schedule day(s), ${normalized.time_off.length} vacation row(s), ${normalized.availability.length} availability row(s), config keys: ${Object.keys(normalized.config).join(", ") || "(none)"}.\n\nIt replaces the current schedule and setup for everyone (a snapshot is saved first).`,
+      okLabel: "Import"
+    })).ok) return;
     setSaveStatus("Importing backup");
     let r;
     try {
@@ -27488,6 +27583,7 @@ function CallSchedule() {
   }, React.createElement("div", null, React.createElement("label", {
     style: label
   }, "From"), React.createElement("input", {
+    "data-testid": "clear-start",
     type: "date",
     value: clearStart,
     onChange: e => setClearStart(e.target.value),
@@ -27497,6 +27593,7 @@ function CallSchedule() {
   })), React.createElement("div", null, React.createElement("label", {
     style: label
   }, "To (blank = last scheduled day", lastScheduledDay ? ` ${fmtMD(lastScheduledDay)}` : "", ")"), React.createElement("input", {
+    "data-testid": "clear-end",
     type: "date",
     value: clearEnd,
     onChange: e => setClearEnd(e.target.value),
@@ -27504,6 +27601,7 @@ function CallSchedule() {
       width: 145
     })
   })), React.createElement("button", {
+    "data-testid": "clear-range",
     onClick: clearSchedule,
     style: {
       background: "none",
@@ -31568,10 +31666,15 @@ function CallSchedule() {
   }, "Refresh app"), React.createElement("p", {
     style: sectionNote
   }, "If the app looks stuck or out of date, refresh it; no data is lost."), React.createElement("button", {
-    onClick: () => {
-      if (confirm("Refresh the app? This clears the local cache and reloads the latest version. No data is lost.")) {
-        if (typeof window.__silvisHardReset === "function") window.__silvisHardReset();else window.location.reload();
-      }
+    "data-testid": "settings-refresh",
+    onClick: async () => {
+      if (!(await askConfirm({
+        title: "Refresh app",
+        message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.",
+        okLabel: "Refresh now",
+        session: false
+      })).ok) return;
+      if (typeof window.__silvisHardReset === "function") window.__silvisHardReset();else window.location.reload();
     },
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
       padding: "8px 16px",
@@ -34274,22 +34377,39 @@ function ConfirmDialog({
 }) {
   const [value, setValue] = React.useState("");
   const [copyState, setCopyState] = React.useState("");
+  const [moved, setMoved] = React.useState(false);
   const panelRef = React.useRef(null),
     fieldRef = React.useRef(null),
     cancelRef = React.useRef(null),
+    infoOkRef = React.useRef(null),
     downOnBackdrop = React.useRef(false);
   const word = typeof ask.word === "string" && ask.word !== "" ? ask.word : null;
   const copyText = typeof ask.copy === "string" ? ask.copy : null;
+  const info = !word && copyText === null && ask.info === true;
   const ready = !word || typedConfirmReady(value, word);
-  const cancel = () => onDone({
+  const held = !ready || moved;
+  const cancel = () => onDone(info ? {
+    ok: true,
+    typed: null
+  } : {
     ok: false,
     typed: null
   });
   const ok = () => {
+    if (moved) return;
     if (!ready) {
       if (fieldRef.current) {
         try {
           fieldRef.current.focus();
+        } catch (e) {}
+      }
+      return;
+    }
+    if (typeof ask.sessionMoved === "function" && ask.sessionMoved()) {
+      setMoved(true);
+      if (cancelRef.current) {
+        try {
+          cancelRef.current.focus();
         } catch (e) {}
       }
       return;
@@ -34312,7 +34432,7 @@ function ConfirmDialog({
     }
   };
   React.useEffect(() => {
-    const first = word || copyText !== null ? fieldRef.current : cancelRef.current;
+    const first = word || copyText !== null ? fieldRef.current : info ? infoOkRef.current : cancelRef.current;
     if (first) {
       try {
         first.focus();
@@ -34409,8 +34529,9 @@ function ConfirmDialog({
     ref: panelRef,
     "data-testid": "confirm-dialog",
     "data-ask-id": ask.id,
-    "data-kind": word ? "typed" : copyText !== null ? "copy" : "confirm",
+    "data-kind": word ? "typed" : copyText !== null ? "copy" : info ? "info" : "confirm",
     "data-word": word || undefined,
+    "data-moved": moved ? "1" : undefined,
     role: "dialog",
     "aria-modal": "true",
     "aria-labelledby": idBase + "-title",
@@ -34513,7 +34634,7 @@ function ConfirmDialog({
       marginTop: 4,
       lineHeight: 1.4
     }
-  }, ready ? "OK is ready." : "OK stays off until the box holds " + word + " exactly, in capitals.")), copyText !== null && React.createElement("div", {
+  }, moved ? "OK is off - the sign-in changed (below)." : ready ? "OK is ready." : "OK stays off until the box holds " + word + " exactly, in capitals.")), copyText !== null && React.createElement("div", {
     style: {
       flexShrink: 0
     }
@@ -34562,7 +34683,21 @@ function ConfirmDialog({
       marginTop: 4,
       minHeight: 16
     }
-  }, copyState)), React.createElement("div", {
+  }, copyState)), moved && React.createElement("div", {
+    role: "alert",
+    "data-testid": "confirm-moved",
+    style: {
+      flexShrink: 0,
+      fontSize: 12.5,
+      fontWeight: 600,
+      lineHeight: 1.45,
+      color: T.text,
+      background: T.raised,
+      border: `1px solid ${T.border}`,
+      borderRadius: 7,
+      padding: "8px 10px"
+    }
+  }, "The sign-in on this device changed while this was open (a sign-out, or another account - here or in another tab). OK does nothing now: Cancel, then sign in again and start over."), React.createElement("div", {
     style: {
       display: "flex",
       justifyContent: "flex-end",
@@ -34570,7 +34705,7 @@ function ConfirmDialog({
       flexWrap: "wrap",
       flexShrink: 0
     }
-  }, copyText === null && React.createElement("button", {
+  }, copyText === null && !info && React.createElement("button", {
     type: "button",
     ref: cancelRef,
     "data-testid": "confirm-cancel",
@@ -34578,13 +34713,14 @@ function ConfirmDialog({
     style: plainStyle
   }, ask.cancelLabel || "Cancel"), React.createElement("button", {
     type: "button",
+    ref: info ? infoOkRef : undefined,
     "data-testid": "confirm-ok",
-    "aria-disabled": ready ? undefined : "true",
+    "aria-disabled": held ? "true" : undefined,
     onClick: ok,
-    style: _objectSpread(_objectSpread({}, copyText !== null ? plainStyle : okStyle), ready ? {} : {
+    style: _objectSpread(_objectSpread({}, copyText !== null ? plainStyle : okStyle), held ? {
       opacity: 0.5,
       cursor: "not-allowed"
-    })
+    } : {})
   }, ask.okLabel || "OK"))));
 }
 function safeBuildContext(inputs) {
