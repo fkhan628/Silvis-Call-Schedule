@@ -7800,6 +7800,49 @@ function focusTrapNext(shiftKey, focusable, active) {
   return null;
 }
 
+// ─── 2b: a crash's first line, for the account's own client_versions row (SEC 1548 / 2136; DAV 2134 / 2316) ───
+// The CODE of crashLine and crashFromApp is Davenport's (its PR 139), token for token: test/data-layer.test.js [CL] parses
+// this block and test/fixtures/davenport-crash-line-pr139.js (Davenport's block as it merged) and compares the programs. The
+// comments are this app's.
+// crashLine(err) -> the ONE line a crash sends: "<name>: <message>", its first line only. The line lands in a table the
+// scheduler reads, so secrets go first (SEC 2136: a JWT; the value after token= / access_token= / refresh_token= /
+// apikey= / key= / "Bearer "; any unbroken base64 or hex run of 24 or more that holds a digit, so a long code name like
+// getDerivedStateFromError stays readable), each as "[…]"; then e-mail addresses, phone numbers (10 digits or more, so
+// a date is not one) and every digit run ("#"); the CRASH_LINE_MAX cap is last (characters, never half of one). A thrown
+// non-Error is String(it); nothing (null, undefined, "") gives "".
+const CRASH_LINE_MAX = 200;
+function crashLine(err) {
+  if (err === null || err === undefined) return "";
+  let s = "";
+  try {
+    if (typeof err === "object" && typeof err.message === "string") s = (typeof err.name === "string" && err.name ? err.name : "Error") + ": " + err.message;
+    else s = String(err);
+  } catch (e) { return ""; } // an object whose toString throws: nothing to send
+  s = String(s).split(/\r?\n|\r/)[0]
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[…]")
+    .replace(/\b(access_token|refresh_token|token|apikey|key)=[^&\s"'<>]+/gi, "$1=[…]")
+    .replace(/\bBearer\s+[^\s"'<>]+/gi, "Bearer […]")
+    .replace(/(?=[A-Za-z0-9+\/_-]*\d)[A-Za-z0-9+\/_-]{24,}={0,2}/g, "[…]")
+    .replace(/[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[A-Za-z]{2,}/g, "[e-mail]")
+    .replace(/\+?\d(?:[\s().-]*\d){9,}/g, "[phone]")
+    .replace(/\d+/g, "#")
+    .replace(/\s+/g, " ").trim();
+  if (s.length > CRASH_LINE_MAX) s = s.slice(0, CRASH_LINE_MAX).replace(/[\uD800-\uDBFF]$/, ""); // never half a character
+  return s;
+}
+// crashFromApp(folder, filename, stack) -> true when an uncaught error is the app's own: its file is in the app's folder
+// (the page itself - since S2 the inlined modules report the page's URL - generator.js / importer.js and vendor/), or, with
+// no file (a rejection), its stack names that folder. The FOLDER (".../Silvis-Call-Schedule/"), never the origin: the
+// Davenport app and Faraz's other Pages sites share it. A third-party or browser-extension script, a cross-origin "Script
+// error." and a rejection with no frames (Safari's bare "Load failed", network noise) are not the app's, so a recurring one
+// never overwrites a real crash's line.
+function crashFromApp(folder, filename, stack) {
+  const f = typeof folder === "string" ? folder : "";
+  if (!/^https?:\/\/[^/]+\/(?:[^?#]*\/)?$/.test(f)) return false; // a folder URL, ending in "/"
+  if (typeof filename === "string" && filename) return filename.indexOf(f) === 0;
+  return typeof stack === "string" && stack.indexOf(f) >= 0;
+}
+
 // C3 (12/6, SIL 1740 + DAV 1756): the in-app confirm dialog's typed guard. OK is held until the field holds exactly the
 // word - surrounding spaces aside (a phone keyboard adds one), capitals as asked - the same reading as the callers' own
 // check behind it (String(typed).trim() !== "REPLACE"). No word, or a word that is not a non-empty string, is never ready:
@@ -8380,7 +8423,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
-    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
+    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, CRASH_LINE_MAX, crashLine, crashFromApp, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,

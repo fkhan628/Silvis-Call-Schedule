@@ -509,6 +509,70 @@
        =================================================================== */
     const { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } = React;
 
+// 2b (12/6; SEC 1548 / 2136, DAV 2134 / 2316 - Davenport's client half, its PR 139, ported): a crash's first line reaches
+// the scheduler's Client versions card (Settings). A crash - the ErrorBoundary catching a render, or an uncaught error or
+// rejection from the app's own scripts (helpers.js crashFromApp over the app's FOLDER, never the origin it shares with
+// Davenport and Faraz's other Pages sites) - sends ONE line (helpers.js crashLine: secrets, e-mail addresses, phone numbers
+// and digit runs cut, at most 200 characters) to THIS account's own client_versions row: a PATCH of ?id=eq.<the stored
+// session's sub>, with that same session's token (dbAuthHeaders). Silvis keys the row by the auth uid (the heartbeat's
+// own row), so no person id is needed; the server's trigger stamps last_error_at (the client sends null - revision am).
+// Best-effort and silent: never a toast - an HTTP error, a refusal (0 rows: RLS, or no heartbeat row yet) or a failed
+// fetch is a console line - and at most once per page load per (account, line). Nothing is sent from ?public=1 (an OR
+// board is nobody's device), from a framed page (the app never mounts there), with no stored session, or when the stored
+// session is not this tab's own account - the storage is shared, so another tab may have signed in or out meanwhile.
+// This tab's account: the stored session's sub when the page loaded (uid0) until CallSchedule's account effect sets it
+// (uid; null once that account left this tab). The scheduler's write policy covers every row, so the ?id=eq. filter is
+// what keeps a crash on its own row (data-layer [CL] pins it with a mutant). At module level, so the ErrorBoundary,
+// outside CallSchedule (which a render crash has unmounted), can still send.
+const silvisCrashSub = () => {
+  try {
+    const s = typeof auth !== "undefined" && auth && typeof auth.getSession === "function" ? auth.getSession() : null;
+    const c = s && s.access_token && typeof jwtClaims === "function" ? jwtClaims(s.access_token) : null;
+    return c && typeof c.sub === "string" && c.sub ? c.sub : null;
+  } catch (e) { return null; } // storage blocked, or a bad token: nobody to send for
+};
+const SILVIS_CRASH = { uid0: silvisCrashSub(), uid: undefined, sent: new Set() };
+const silvisCrashWho = () => {
+  try {
+    if (window.SILVIS_FRAMED) return null;
+    if (new URLSearchParams(window.location.search).get("public") === "1") return null;
+  } catch (e) { return null; }
+  const sub = silvisCrashSub();
+  if (!sub) return null; // signed out: nobody to send for
+  const mine = SILVIS_CRASH.uid === undefined ? SILVIS_CRASH.uid0 : SILVIS_CRASH.uid;
+  return mine === sub ? sub : null; // another account's session, or this tab signed out: nothing
+};
+const silvisReportCrash = (err) => {
+  try {
+    if (typeof crashLine !== "function") return; // an old cached helpers.js: nothing sent
+    const uid = silvisCrashWho();
+    if (!uid) return;
+    const line = crashLine(err);
+    if (!line) return;
+    const key = uid + "\n" + line;
+    if (SILVIS_CRASH.sent.has(key)) return;
+    SILVIS_CRASH.sent.add(key);
+    fetch(`${SUPABASE_URL}/rest/v1/client_versions?id=eq.${encodeURIComponent(uid)}`, {
+      method: "PATCH",
+      headers: { ...dbAuthHeaders(), Prefer: "return=representation" },
+      body: JSON.stringify({ last_error: line, last_error_at: null }), // null: the server's trigger stamps now()
+    }).then((res) => {
+      if (!res.ok) { console.warn("Crash line: not stored (HTTP " + res.status + ")"); return null; }
+      return res.json().then((rows) => { if (!Array.isArray(rows) || rows.length === 0) console.warn("Crash line: refused (0 rows: RLS, or no row yet)"); });
+    }).catch((e) => console.warn("Crash line: not sent", e));
+  } catch (e) { console.warn("Crash line: could not report", e); }
+};
+if (typeof window !== "undefined" && typeof window.addEventListener === "function" && !window.SILVIS_FRAMED) {
+  const silvisAppFolder = (() => { try { return window.location.origin + window.location.pathname.replace(/[^/]*$/, ""); } catch (e) { return ""; } })();
+  window.addEventListener("error", (e) => {
+    if (e && e.error && typeof crashFromApp === "function" && crashFromApp(silvisAppFolder, e.filename, e.error.stack)) silvisReportCrash(e.error);
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e && e.reason;
+    if (r && typeof crashFromApp === "function" && crashFromApp(silvisAppFolder, null, r.stack)) silvisReportCrash(r);
+  });
+}
+
 function CallSchedule() {
   // --- Public mode detection ---
   // When the URL contains ?public=1, render a stripped-down read-only
@@ -1114,6 +1178,17 @@ function CallSchedule() {
       }
     })();
   }, [authUser, userProfile]);
+  // 2b (SILVIS_CRASH, above CallSchedule): this tab's account, for the crash reporter - set once signed in here; null once
+  // that account leaves this tab (a sign-out; another account is then set in its place). An open sets nothing: until the
+  // first sign-in here the account the page opened with (SILVIS_CRASH.uid0) stands - a crash at the first render, before
+  // the session is checked, still reports for it.
+  const crashUidRef = useRef(null);
+  useEffect(() => {
+    const uid = authUser && authUser.id ? authUser.id : null, prev = crashUidRef.current;
+    if (prev && prev !== uid) SILVIS_CRASH.uid = null;
+    crashUidRef.current = uid;
+    if (uid) SILVIS_CRASH.uid = uid;
+  }, [authUser]);
 
   // --- Update-available banner (version.json check) ---
   // A resumed PWA never re-navigates, so the top-of-file version machinery
@@ -10174,10 +10249,16 @@ function CallSchedule() {
                         status = <span style={{fontSize:11,color:"#8a94a0"}}>no heartbeat recorded</span>;
                       }
                       return (
-                        <div key={key} data-cv-row={key} style={{display:"flex",gap:8,alignItems:"center",padding:"7px 2px",borderBottom:"1px solid "+(dk?"#243240":"#eef1f4")}}>
-                          <span data-cv-name="" style={{flexShrink:0,fontSize:12,fontWeight:600,color:dk?"#c8d2dc":"#1F2A3A",minWidth:60}}>{name}</span>
-                          <span data-cv-id="" style={{flexShrink:0,fontSize:10,color:"#9aa4ae",fontFamily:mono,minWidth:id?22:0,display:id?undefined:"none"}}>{id}</span>
-                          <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>{status}</div>
+                        <div key={key} data-cv-row={key} style={{padding:"7px 2px",borderBottom:"1px solid "+(dk?"#243240":"#eef1f4")}}>
+                          <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                            <span data-cv-name="" style={{flexShrink:0,fontSize:12,fontWeight:600,color:dk?"#c8d2dc":"#1F2A3A",minWidth:60}}>{name}</span>
+                            <span data-cv-id="" style={{flexShrink:0,fontSize:10,color:"#9aa4ae",fontFamily:mono,minWidth:id?22:0,display:id?undefined:"none"}}>{id}</span>
+                            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>{status}</div>
+                          </div>
+                          {/* 2b: the account's last crash, as its page sent it (silvisReportCrash) - a member can put any 200 characters
+                              in his own row, so it is TEXT only: a text child, never HTML or a link (SEC 2136). Inks 6.63:1 on the
+                              light card, 7.08:1 on the dark one (Davenport's). */}
+                          {row && typeof row.last_error === "string" && row.last_error ? <div data-testid="cv-crash-line" style={{marginTop:4,fontSize:11,lineHeight:1.4,color:dk?"#f0a0a0":"#a83232",overflowWrap:"anywhere"}}>Last crash{row.last_error_at ? " - " + fmtAuditTime(row.last_error_at) : ""}: {displayText(row.last_error)}</div> : null}
                         </div>
                       );
                     };
@@ -15479,7 +15560,11 @@ class ErrorBoundary extends React.Component {
   // Prompt 38 (review): failed decides, not error - a falsy thrown value must show this card too, never re-render the app
   constructor(props) { super(props); this.state = { failed: false, error: null }; }
   static getDerivedStateFromError(error) { return { failed: true, error: error }; }
-  componentDidCatch(error, info) { try { console.error("App crashed:", error, info); } catch (e) { /* console unavailable */ } }
+  componentDidCatch(error, info) {
+    try { console.error("App crashed:", error, info); } catch (e) { /* console unavailable */ }
+    // 2b: the crash's first line to this account's own version row (silvisReportCrash, above CallSchedule): best-effort, silent
+    try { if (typeof silvisReportCrash === "function") silvisReportCrash(error); } catch (e) { /* never in the way of the recovery screen */ }
+  }
   render() {
     if (this.state.failed) {
       var msg = (this.state.error && typeof this.state.error.message === "string" && this.state.error.message) ? this.state.error.message : (typeof this.state.error === "string" && this.state.error ? this.state.error : "unexpected error");

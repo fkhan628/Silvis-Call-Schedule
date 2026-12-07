@@ -17115,6 +17115,59 @@ try {
     toast390Forced500Lines = 0; // a forced answer whose console line never came must not absorb a later page's real 500
   }
 
+  // ====================== 2b (12/6): a crash's first line reaches the scheduler's Client versions card ======================
+  // A viewer's signed-in page (VIEWER_JWT stored; Realtime silenced) gets uncaught errors dispatched as the browser does:
+  // the app's own (its file is the page) twice - two messages that scrub to the same line - and a third-party one. Expected:
+  // exactly ONE PATCH of client_versions?id=eq.<the viewer's uid> with the viewer's own token, Prefer return=representation
+  // and exactly { last_error: <the scrubbed line>, last_error_at: null } - the token value, the address and the date cut.
+  // The same stored session on ?public=1: an app error sends nothing. (The ErrorBoundary's path and the account cases are
+  // executed in data-layer [CL].)
+  {
+    const T2B = "2b crash line";
+    const crashPatches = [];
+    const capture = async ({ req, url, json }) => {
+      if (url.pathname !== "/rest/v1/client_versions" || req.method() !== "PATCH") return false;
+      const h = req.headers();
+      crashPatches.push({ search: url.search, auth: h["authorization"] || "", prefer: h["prefer"] || "", body: req.postData() || "" });
+      await json(200, [{ id: VIEWER_UID }]);
+      return true;
+    };
+    const fireAppErrors = (pg) => pg.evaluate(() => {
+      const fire = (msg, file) => window.dispatchEvent(new ErrorEvent("error", { error: new Error(msg), filename: file, message: msg }));
+      fire("Planted crash token=abc mail a.b@example.com on 2026-12-07", window.location.href);
+      fire("Planted crash token=xyz mail c.d@example.com on 2026-12-08", window.location.href); // the same line once scrubbed
+      fire("Third-party crash", "https://cdn.example.net/sdk/page.js");
+    });
+    for (const [label, q] of [["signed in", ""], ["?public=1", "?public=1"]]) {
+      const pc = await context.newPage();
+      watchPage(pc, "crash-line");
+      const n0 = crashPatches.length;
+      try {
+        await pc.setViewportSize({ width: 390, height: 844 });
+        await pc.addInitScript((t) => { try { localStorage.setItem("silvis-auth-token", t); } catch (e) {} }, VIEWER_JWT);
+        await pc.routeWebSocket((url) => String(url).includes("/realtime/v1/websocket"), () => {}); // silenced
+        await pc.route((url) => url.hostname === SUPABASE_HOST, routeSupabaseAs(VIEWER_PROFILE, capture));
+        await loadWithRetry(pc, BASE + q, "h1:has-text('Silvis Call Schedule')", 30000, "2b crash-line page (" + label + ")");
+        await pc.waitForTimeout(1500);
+        await fireAppErrors(pc);
+        await pc.waitForTimeout(1500);
+        const mine = crashPatches.slice(n0);
+        const want = { last_error: "Error: Planted crash token=[…] mail [e-mail] on #-#-#", last_error_at: null };
+        if (q) {
+          if (mine.length) fail(`${T2B} (${label}): an app error on ?public=1 must send nothing, got ${mine.length} PATCH(es): ${JSON.stringify(mine)}`);
+          else ok(`${T2B} (${label}): with the viewer's session stored, an app error on ?public=1 sends nothing`);
+        } else {
+          const p = mine[0] || {}, body = (() => { try { return JSON.parse(p.body); } catch (e) { return null; } })();
+          if (mine.length !== 1) fail(`${T2B} (${label}): expected exactly ONE PATCH (the app's error once; the same line again and a third-party error none), got ${mine.length}: ${JSON.stringify(mine)}`);
+          else if (p.search !== "?id=eq." + VIEWER_UID || p.auth !== "Bearer " + VIEWER_JWT || p.prefer !== "return=representation") fail(`${T2B} (${label}): the PATCH must go to ?id=eq.<the viewer's uid> with his own token and return=representation: ${JSON.stringify({ search: p.search, prefer: p.prefer, own: p.auth === "Bearer " + VIEWER_JWT })}`);
+          else if (JSON.stringify(body) !== JSON.stringify(want)) fail(`${T2B} (${label}): the body must be exactly ${JSON.stringify(want)}, got ${p.body}`);
+          else ok(`${T2B} (${label}): ONE PATCH of client_versions?id=eq.<the viewer's uid> with his own token - ${JSON.stringify(want)}; the same line again and a third-party error sent nothing`);
+        }
+      } catch (e) { fail(`${T2B} (${label}): ` + errLine(e)); try { await pc.screenshot({ path: path.join(OUT, "failure-crash-line.png"), fullPage: false }); } catch (e2) {} }
+      try { await pc.close(); } catch (e) {}
+    }
+  }
+
   // ====================== Review 9/27 Do first 4: the startup reads run in parallel; ONE toast for the reads that failed ======================
   // Its own BrowserContext with a scheduler token minted here (the start-time FAKE_JWT may have expired by now, and an
   // expired token skips the authenticated-only reads this step counts); Realtime silenced (no SUBSCRIBED refreshAll adds
