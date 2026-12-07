@@ -262,6 +262,13 @@
 -- rows. Nothing that exists moves (public holds no sequence). The eight anon-readable tables hold anon's SELECT by an explicit
 -- grant, after their read policies: a read policy alone is refused 42501. authenticated's and service_role's defaults, every
 -- policy and every row are unchanged. ak was the last applied before it.
+-- Revision 2026-12-06 am (the crash line, sql/migrations/2026-12-06-client-error-line.sql, applied 2026-12-07 03:56:39Z - 21:56 CT
+-- on 12/6 - by SEC through the Supabase connector, on Faraz's go and his own approval of the connector's confirmation; the
+-- improvement round's 2b): client_versions gains last_error (a crash's first line, at most 200 characters - a CHECK) and
+-- last_error_at (stamped by the BEFORE trigger client_versions_stamp_error_at - stamp_client_error_at(), search_path '', not
+-- executable by the API roles); client_versions_read_all (every signed-in member read every member's row) is replaced by
+-- client_versions_read_main (anon and authenticated, the main row) and client_versions_read_own_or_sched (authenticated: his own
+-- row, or every row for the scheduler). al was the last applied before it (C, 12/6, was a data change, not a migration).
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -2057,21 +2064,45 @@ create index if not exists snapshots_created_idx on public.call_schedule_snapsho
 
 -- Row 'main' carries min_version/message (the refresh banner). Every other row is a per-client
 -- heartbeat keyed by the auth user id (app_version, user agent, person) so the scheduler can see
--- who is on which build. Anon may read only 'main'.
+-- who is on which build. Anon may read only 'main'; a signed-in member 'main' and his own row (revision am).
 create table if not exists public.client_versions (
-  id           text primary key,           -- 'main' or auth.uid()::text
-  min_version  text,
-  message      text,
-  app_version  text,
-  user_agent   text,
-  person_id    text,
-  seen_at      timestamptz,
-  updated_at   timestamptz not null default now()
+  id             text primary key,           -- 'main' or auth.uid()::text
+  min_version    text,
+  message        text,
+  app_version    text,
+  user_agent     text,
+  person_id      text,
+  seen_at        timestamptz,
+  updated_at     timestamptz not null default now(),
+  last_error     text,                       -- revision am: a crash's first line (the client strips and caps it)
+  last_error_at  timestamptz                 -- revision am: the server's stamp (the trigger below), never the client's
 );
 alter table public.client_versions add column if not exists app_version text;
 alter table public.client_versions add column if not exists user_agent text;
 alter table public.client_versions add column if not exists person_id text;
 alter table public.client_versions add column if not exists seen_at timestamptz;
+-- Revision am (2026-12-06, sql/migrations/2026-12-06-client-error-line.sql): a crash's first line and its stamp. The line is at most
+-- 200 characters (the CHECK; the client caps first). The trigger stamps last_error_at - now() when the line changes or the client
+-- touches it (sends null over a stored stamp), null when the line is null - so a client can neither set nor backdate it. The
+-- trigger function is not executable by the API roles (its trigger fires all the same).
+alter table public.client_versions add column if not exists last_error text;
+alter table public.client_versions add column if not exists last_error_at timestamptz;
+alter table public.client_versions drop constraint if exists client_versions_last_error_len;
+alter table public.client_versions add constraint client_versions_last_error_len check (last_error is null or char_length(last_error) <= 200);
+create or replace function public.stamp_client_error_at() returns trigger language plpgsql set search_path to '' as $fn$
+begin
+  if tg_op = 'INSERT' then
+    new.last_error_at := case when new.last_error is null then null else now() end;
+  elsif new.last_error is distinct from old.last_error or new.last_error_at is distinct from old.last_error_at then
+    new.last_error_at := case when new.last_error is null then null else now() end;
+  end if;
+  return new;
+end;
+$fn$;
+revoke execute on function public.stamp_client_error_at() from public, anon, authenticated;
+drop trigger if exists client_versions_stamp_error_at on public.client_versions;
+create trigger client_versions_stamp_error_at before insert or update on public.client_versions
+  for each row execute function public.stamp_client_error_at();
 
 create table if not exists public.office_contacts (
   id          uuid primary key default gen_random_uuid(),
@@ -3028,10 +3059,17 @@ do $$ declare t text; begin
   end loop;
 end $$;
 
--- client_versions: anon reads ONLY the 'main' row; authenticated users read all and upsert their own heartbeat row
+-- client_versions: anon reads ONLY the 'main' row (the minimum-version gate); a signed-in member reads 'main' and his own heartbeat
+-- row, the scheduler every row (the Client versions card); each upserts his own heartbeat row. Revision am (2026-12-06,
+-- sql/migrations/2026-12-06-client-error-line.sql) replaced client_versions_read_all (id = 'main' or auth.uid() is not null: every
+-- signed-in member read every member's row, and now its crash line) with the two read policies below. The loop above still makes
+-- the table's _read_all (using true) beside its _write_sched; the first is dropped here.
 drop policy if exists client_versions_read_all on public.client_versions;
-create policy client_versions_read_all on public.client_versions for select
-  using (id = 'main' or auth.uid() is not null);
+drop policy if exists client_versions_read_main on public.client_versions;
+create policy client_versions_read_main on public.client_versions for select to anon, authenticated using (id = 'main');
+drop policy if exists client_versions_read_own_or_sched on public.client_versions;
+create policy client_versions_read_own_or_sched on public.client_versions for select to authenticated
+  using (id = (auth.uid())::text or public.silvis_is_sched());
 drop policy if exists client_versions_heartbeat_insert on public.client_versions;
 create policy client_versions_heartbeat_insert on public.client_versions for insert to authenticated
   with check (id = auth.uid()::text);

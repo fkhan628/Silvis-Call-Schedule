@@ -172,7 +172,11 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   (user JWT, sends even an expired token so a dead write fails loudly) for **every** mutation.
 - **RLS:** anon-readable — `schedule_days`, `call_schedule_data`, `time_off`, `availability`, `east_feed`, `east_overrides`
   (day, roster id, busy flag, an operational note), `east_forecast` (week flags + busy probabilities) and `client_versions` (anon
-  reads the `main` row only). Pay data (`call_pay_settings`, `call_pay_logs`) is never anon-readable (anon privileges revoked on top of
+  reads the `main` row only). Since revision am (applied 2026-12-07 03:56:39Z by SEC, on Faraz's go - `docs/SCHEMA-REVIEW.md`
+  "2026-12-06 - the crash line (revision am)") a signed-in member reads `client_versions`' `main` row and his own heartbeat row
+  only, the scheduler every row (the Client versions card), and the table carries `last_error` (a crash's first line, at most 200
+  characters) and `last_error_at` (stamped by the server's trigger, never by the client); nothing writes the two until the
+  client half ships. Pay data (`call_pay_settings`, `call_pay_logs`) is never anon-readable (anon privileges revoked on top of
   RLS); the client reads them only through `config.js` `payDb` with a fresh user token and reads a missing table as
   "unavailable", never as an empty list. The same contract holds for the authenticated-only RPC `silvis_derived_vacations()`
   (Prompt 31 Part A; EXECUTE for authenticated + service_role, never anon - a new function's EXECUTE is revoked from PUBLIC
