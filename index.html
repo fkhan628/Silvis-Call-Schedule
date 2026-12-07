@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-W8oKUsYZWkIbL1gHV737lS0yGkzuBE4ccgCulxe3/f4=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-EywqrxsybHfuTG5JvRTDFOc7aCHkMG4EfBIRNj33L5I=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-vlfUo9ajVu0i12XsYQlfjDPpEkoOZwhb1m+ZPyv8lNw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-Tt3FIhy+89m2lpZXbRq8idxRS25bZCncmFzcK65oObc=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-Lq6w1Q4FvI0pkr5mjuwR2R1O3T9P12moRNVN3nW+18c=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-RvN75d5V9SQ91zAVyXWUpeq9DUXxczS1h0JCc40qNls=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06l";
+    var APP_VERSION = "2026.12.07a";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -9845,6 +9845,49 @@ function focusTrapNext(shiftKey, focusable, active) {
  
  
  
+ 
+ 
+ 
+ 
+ 
+ 
+const CRASH_LINE_MAX = 200;
+function crashLine(err) {
+  if (err === null || err === undefined) return "";
+  let s = "";
+  try {
+    if (typeof err === "object" && typeof err.message === "string") s = (typeof err.name === "string" && err.name ? err.name : "Error") + ": " + err.message;
+    else s = String(err);
+  } catch (e) { return ""; }  
+  s = String(s).split(/\r?\n|\r/)[0]
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[…]")
+    .replace(/\b(access_token|refresh_token|token|apikey|key)=[^&\s"'<>]+/gi, "$1=[…]")
+    .replace(/\bBearer\s+[^\s"'<>]+/gi, "Bearer […]")
+    .replace(/(?=[A-Za-z0-9+\/_-]*\d)[A-Za-z0-9+\/_-]{24,}={0,2}/g, "[…]")
+    .replace(/[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[A-Za-z]{2,}/g, "[e-mail]")
+    .replace(/\+?\d(?:[\s().-]*\d){9,}/g, "[phone]")
+    .replace(/\d+/g, "#")
+    .replace(/\s+/g, " ").trim();
+  if (s.length > CRASH_LINE_MAX) s = s.slice(0, CRASH_LINE_MAX).replace(/[\uD800-\uDBFF]$/, "");  
+  return s;
+}
+ 
+ 
+ 
+ 
+ 
+ 
+function crashFromApp(folder, filename, stack) {
+  const f = typeof folder === "string" ? folder : "";
+  if (!/^https?:\/\/[^/]+\/(?:[^?#]*\/)?$/.test(f)) return false;  
+  if (typeof filename === "string" && filename) return filename.indexOf(f) === 0;
+  return typeof stack === "string" && stack.indexOf(f) >= 0;
+}
+
+ 
+ 
+ 
+ 
 function typedConfirmReady(input, word) {
   if (typeof word !== "string" || word === "") return false;
   return (typeof input === "string" ? input : "").trim() === word;
@@ -10397,7 +10440,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
-    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
+    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, CRASH_LINE_MAX, crashLine, crashFromApp, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
@@ -15440,6 +15483,80 @@ const {
   useEffect,
   useLayoutEffect
 } = React;
+const silvisCrashSub = () => {
+  try {
+    const s = typeof auth !== "undefined" && auth && typeof auth.getSession === "function" ? auth.getSession() : null;
+    const c = s && s.access_token && typeof jwtClaims === "function" ? jwtClaims(s.access_token) : null;
+    return c && typeof c.sub === "string" && c.sub ? c.sub : null;
+  } catch (e) {
+    return null;
+  }
+};
+const SILVIS_CRASH = {
+  uid0: silvisCrashSub(),
+  uid: undefined,
+  sent: new Set()
+};
+const silvisCrashWho = () => {
+  try {
+    if (window.SILVIS_FRAMED) return null;
+    if (new URLSearchParams(window.location.search).get("public") === "1") return null;
+  } catch (e) {
+    return null;
+  }
+  const sub = silvisCrashSub();
+  if (!sub) return null;
+  const mine = SILVIS_CRASH.uid === undefined ? SILVIS_CRASH.uid0 : SILVIS_CRASH.uid;
+  return mine === sub ? sub : null;
+};
+const silvisReportCrash = err => {
+  try {
+    if (typeof crashLine !== "function") return;
+    const uid = silvisCrashWho();
+    if (!uid) return;
+    const line = crashLine(err);
+    if (!line) return;
+    const key = uid + "\n" + line;
+    if (SILVIS_CRASH.sent.has(key)) return;
+    SILVIS_CRASH.sent.add(key);
+    fetch(`${SUPABASE_URL}/rest/v1/client_versions?id=eq.${encodeURIComponent(uid)}`, {
+      method: "PATCH",
+      headers: _objectSpread(_objectSpread({}, dbAuthHeaders()), {}, {
+        Prefer: "return=representation"
+      }),
+      body: JSON.stringify({
+        last_error: line,
+        last_error_at: null
+      })
+    }).then(res => {
+      if (!res.ok) {
+        console.warn("Crash line: not stored (HTTP " + res.status + ")");
+        return null;
+      }
+      return res.json().then(rows => {
+        if (!Array.isArray(rows) || rows.length === 0) console.warn("Crash line: refused (0 rows: RLS, or no row yet)");
+      });
+    }).catch(e => console.warn("Crash line: not sent", e));
+  } catch (e) {
+    console.warn("Crash line: could not report", e);
+  }
+};
+if (typeof window !== "undefined" && typeof window.addEventListener === "function" && !window.SILVIS_FRAMED) {
+  const silvisAppFolder = (() => {
+    try {
+      return window.location.origin + window.location.pathname.replace(/[^/]*$/, "");
+    } catch (e) {
+      return "";
+    }
+  })();
+  window.addEventListener("error", e => {
+    if (e && e.error && typeof crashFromApp === "function" && crashFromApp(silvisAppFolder, e.filename, e.error.stack)) silvisReportCrash(e.error);
+  });
+  window.addEventListener("unhandledrejection", e => {
+    const r = e && e.reason;
+    if (r && typeof crashFromApp === "function" && crashFromApp(silvisAppFolder, null, r.stack)) silvisReportCrash(r);
+  });
+}
 function CallSchedule() {
   const isPublicMode = useMemo(() => {
     try {
@@ -15857,6 +15974,14 @@ function CallSchedule() {
       }
     })();
   }, [authUser, userProfile]);
+  const crashUidRef = useRef(null);
+  useEffect(() => {
+    const uid = authUser && authUser.id ? authUser.id : null,
+      prev = crashUidRef.current;
+    if (prev && prev !== uid) SILVIS_CRASH.uid = null;
+    crashUidRef.current = uid;
+    if (uid) SILVIS_CRASH.uid = uid;
+  }, [authUser]);
   const [updateAvailable, setUpdateAvailable] = useState(null);
   const updateDismissedRef = useRef("");
   const lastUpdateCheckRef = useRef(0);
@@ -31930,11 +32055,14 @@ function CallSchedule() {
         key: key,
         "data-cv-row": key,
         style: {
-          display: "flex",
-          gap: 8,
-          alignItems: "center",
           padding: "7px 2px",
           borderBottom: "1px solid " + (dk ? "#243240" : "#eef1f4")
+        }
+      }, React.createElement("div", {
+        style: {
+          display: "flex",
+          gap: 8,
+          alignItems: "center"
         }
       }, React.createElement("span", {
         "data-cv-name": "",
@@ -31962,7 +32090,16 @@ function CallSchedule() {
           alignItems: "center",
           flexWrap: "wrap"
         }
-      }, status));
+      }, status)), row && typeof row.last_error === "string" && row.last_error ? React.createElement("div", {
+        "data-testid": "cv-crash-line",
+        style: {
+          marginTop: 4,
+          fontSize: 11,
+          lineHeight: 1.4,
+          color: dk ? "#f0a0a0" : "#a83232",
+          overflowWrap: "anywhere"
+        }
+      }, "Last crash", row.last_error_at ? " - " + fmtAuditTime(row.last_error_at) : "", ": ", displayText(row.last_error)) : null);
     };
     return React.createElement(React.Fragment, null, surgeons.map(p => line(p.id, p.name, p.id, byPerson(p.id), (cvProfiles || []).some(pr => pr.person_id === p.id))), extras.map(r => {
       const lb = cvAccountLabel(r, cvProfiles);
@@ -46444,6 +46581,9 @@ class ErrorBoundary extends React.Component {
   componentDidCatch(error, info) {
     try {
       console.error("App crashed:", error, info);
+    } catch (e) {}
+    try {
+      if (typeof silvisReportCrash === "function") silvisReportCrash(error);
     } catch (e) {}
   }
   render() {
