@@ -2663,12 +2663,15 @@ const waitFor = async (predicate, timeoutMs, stepMs) => {
 // Accept / swap and its second REPLACE, Reset all data) and the blocked-clipboard copy in its own dialog (askConfirm ->
 // [data-testid=confirm-dialog]), not with prompt() / confirm(). watchInAppConfirm(pg, handler) hands each such dialog, once, to
 // a page.on("dialog") handler as a stand-in for Playwright's Dialog, so the steps keep their handlers and assertions:
-//   type()       "prompt" for a typed guard (its word field), "confirm" for a plain one, "copy" for the copy dialog;
+//   type()       "prompt" for a typed guard (its word field), "confirm" for a plain one, "copy" for the copy dialog, and
+//                "alert" for the info dialog (C3 group D: the restore / import summary in alert()'s place - Playwright's own
+//                type for alert());
 //   message()    the dialog's text, exactly the text the prompt carried (the message box is that string, pre-wrap);
 //   accept(text) types the text into the field and presses OK - a HELD OK (the wrong word) is pressed and stays, as a person's
 //                press would, and the dialog stays open; for the copy dialog it presses Done;
-//   dismiss()    presses Cancel (Done for the copy dialog).
+//   dismiss()    presses Cancel (Done for the copy dialog, OK for the info dialog - it has no other button).
 // A handler's accept() / dismiss() are not awaited by the steps (as with Playwright's): they never reject. stop() ends the watch.
+// A handler that answers neither leaves the dialog to the step (the session-guard step does that).
 const inAppConfirmErr = (e) => String((e && e.message) || e).split("\n")[0].slice(0, 160);
 const watchInAppConfirm = (pg, handler) => {
   let stopped = false;
@@ -2686,7 +2689,7 @@ const watchInAppConfirm = (pg, handler) => {
           await pg.click(`${sel} [data-testid=${tid}]`, held === "true" ? { force: true, timeout: 3000 } : { timeout: 5000 });
         };
         const fake = {
-          type: () => (st.kind === "typed" ? "prompt" : st.kind),
+          type: () => (st.kind === "typed" ? "prompt" : st.kind === "info" ? "alert" : st.kind),
           message: () => st.message,
           accept: async (text) => {
             try {
@@ -2695,7 +2698,7 @@ const watchInAppConfirm = (pg, handler) => {
             } catch (e) { console.log("     (in-app confirm " + st.id + ": accept did not go through - " + inAppConfirmErr(e) + ")"); }
           },
           dismiss: async () => {
-            try { await press(st.kind === "copy" ? "confirm-ok" : "confirm-cancel"); }
+            try { await press(st.kind === "copy" || st.kind === "info" ? "confirm-ok" : "confirm-cancel"); }
             catch (e) { console.log("     (in-app confirm " + st.id + ": dismiss did not go through - " + inAppConfirmErr(e) + ")"); }
           },
         };
@@ -13277,12 +13280,17 @@ try {
         await clickTab(page, "setup");
         await openCard("setup_import");
         await page.waitForSelector("[data-testid=seed-apply]", { timeout: 5000 });
-        const onDialog = (d) => d.accept();
+        const seedAsked = [];
+        const onDialog = (d) => { seedAsked.push({ type: d.type(), message: d.message() }); d.accept(); };
         page.on("dialog", onDialog);
+        const onDialogWatch = watchInAppConfirm(page, onDialog); // C3 group D: Apply asks in the in-app dialog
         const beforeApply = writes.length;
         await page.click("[data-testid=seed-apply]");
         await page.waitForSelector("[data-testid=seed-result]", { timeout: 60000 });
         page.off("dialog", onDialog);
+        await onDialogWatch.stop();
+        if (seedAsked.length !== 1 || seedAsked[0].type !== "confirm" || !/^Apply the seed import\?\n\n\d+ change\(s\) in the dry run\./.test(seedAsked[0].message)) fail("Import apply (C3 group D): expected ONE plain in-app ask 'Apply the seed import?' with the dry run's count - saw " + JSON.stringify(seedAsked).slice(0, 300));
+        else ok("Import apply (C3 group D): Apply asked once, in the in-app dialog, with the dry run's change count");
         await page.waitForTimeout(800);
         const aseq = writesSince(beforeApply);
         const aSnap = aseq.findIndex(w => w.method === "POST" && w.path.startsWith("/rest/v1/call_schedule_snapshots"));
@@ -13327,10 +13335,12 @@ try {
         blobReadOverride = { updated_at: "2026-09-22T10:05:00.000000+00:00", updated_by: "s1" };
         const onDialog2 = (d) => d.accept();
         page.on("dialog", onDialog2);
+        const onDialog2Watch = watchInAppConfirm(page, onDialog2); // C3 group D: Apply asks in the in-app dialog
         const beforeStale = writes.length;
         await page.click("[data-testid=seed-apply]");
         const staleToast = await waitFor(async () => /changed since the dry run/.test(await bodyText()), 20000);
         page.off("dialog", onDialog2);
+        await onDialog2Watch.stop();
         await page.waitForTimeout(700);
         blobReadOverride = null;
         const staleWrites = writesSince(beforeStale).filter(w => /\/rest\/v1\/(schedule_days|call_schedule_snapshots|availability|time_off|audit_log)/.test(w.path) || (w.method === "PATCH" && w.path.startsWith("/rest/v1/call_schedule_data")));
@@ -17786,7 +17796,8 @@ try {
     await p3.route((url) => url.hostname === SUPABASE_HOST, routeSupabase);
     const dialogs3 = [];
     let promptAnswer = null; // null = dismiss the RESET prompt
-    const onDlg3 = (d) => { dialogs3.push({ type: d.type(), message: d.message() }); if (d.type() === "prompt") { if (promptAnswer === null) d.dismiss(); else d.accept(promptAnswer); } else d.accept(); };
+    let hold3 = false; // C3 group D: true = the step answers the in-app dialog itself (the handler only records it)
+    const onDlg3 = (d) => { dialogs3.push({ type: d.type(), message: d.message() }); if (hold3) return; if (d.type() === "prompt") { if (promptAnswer === null) d.dismiss(); else d.accept(promptAnswer); } else d.accept(); };
     p3.on("dialog", onDlg3);
     watchInAppConfirm(p3, onDlg3); // C3: Reset all data asks RESET in the in-app dialog (the watch ends with the page)
     const bodyText3 = () => p3.evaluate(() => document.body.innerText || "");
@@ -17954,7 +17965,64 @@ try {
       else if (!impConfirm || !impConfirm.message.includes(`${backup.schedule_days.length} schedule day(s), ${backup.time_off.length} vacation row(s), ${backup.availability.length} availability row(s)`)) fail("Import backup (valid): the confirm does not state the counts: " + (impConfirm && impConfirm.message.slice(0, 160)));
       else if (!impAudit) fail("Import backup (valid): no audit 'data.import'");
       else ok(`Import backup (the export, valid): confirm states ${backup.schedule_days.length} / ${backup.time_off.length} / ${backup.availability.length}; snapshot before_import (#${kSnap}) -> config upsert (#${kCfg}) -> 0 day writes (map unchanged) -> time_off upsert (#${kTo}); audit data.import`);
+      const impSummary = dialogs3.find(d => d.type === "alert" && /^Import complete/.test(d.message));
+      if (!restoreAlert || !impSummary || !/RESTORED: \d+ schedule day\(s\)/.test(restoreAlert.message)) fail(`C3 group D: the restore and import summaries should each come once as the in-app info dialog (type alert) with the alert's text - restore ${!!restoreAlert}, import ${!!impSummary}`);
+      else ok("C3 group D: the restore and import summaries are the in-app info dialog (OK alone), with the alert's text");
       await p3.screenshot({ path: path.join(OUT, "data-management.png"), fullPage: true });
+      // (8) C3 group D: Setup > Clear schedule (range) asks in the in-app dialog with the plan's count, the focus on Cancel, and a
+      // Cancel writes nothing. DAV 2020 note 2: when the stored session moves to ANOTHER account while the ask is open (a sign-in
+      // in another tab - the tabs share it), OK is held with the line, the focus goes to Cancel, a second press does nothing and
+      // nothing is snapshotted or written; Cancel then answers. The step answers the dialog itself (hold3).
+      await p3.waitForSelector("[data-testid=confirm-dialog]", { state: "detached", timeout: 5000 }).catch(() => {});
+      await clickTab(p3, "setup");
+      await p3.waitForSelector("[data-testid=card-setup_clear]", { timeout: 8000 });
+      if ((await p3.getAttribute("[data-testid=card-setup_clear]", "data-open")) !== "1") { await p3.click("[data-testid=card-toggle-setup_clear]"); await p3.waitForTimeout(200); }
+      await p3.fill("[data-testid=clear-start]", "2026-09-01");
+      await p3.fill("[data-testid=clear-end]", "2027-06-30");
+      hold3 = true;
+      const OTHER_JWT = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ sub: "00000000-0000-4000-8000-0000000000ff", role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })}.c2ln`;
+      const tok3 = await p3.evaluate(() => localStorage.getItem("silvis-auth-token")); // put back exactly as it was
+      const clrWrites = (since) => writesSince(since).filter(w => /\/rest\/v1\/(call_schedule_snapshots|schedule_days|call_schedule_data|audit_log)/.test(w.path));
+      const clrDlg = async () => p3.$eval("[data-testid=confirm-dialog]", el => ({ kind: el.getAttribute("data-kind"), moved: el.getAttribute("data-moved"), title: (el.querySelector("[data-testid=confirm-title]") || {}).textContent, message: (el.querySelector("[data-testid=confirm-message]") || {}).textContent, ok: (el.querySelector("[data-testid=confirm-ok]") || { getAttribute: () => null }).getAttribute("aria-disabled"), line: el.querySelector("[data-testid=confirm-moved]") ? el.querySelector("[data-testid=confirm-moved]").textContent : null, focus: document.activeElement ? document.activeElement.getAttribute("data-testid") : null })).catch(() => null);
+      try {
+        const beforeClr = writes.length;
+        await p3.click("[data-testid=clear-range]");
+        await p3.waitForSelector("[data-testid=confirm-dialog]", { timeout: 8000 });
+        await p3.waitForTimeout(150);
+        const c1 = await clrDlg();
+        await p3.click("[data-testid=confirm-cancel]");
+        const gone1 = await p3.waitForSelector("[data-testid=confirm-dialog]", { state: "detached", timeout: 3000 }).then(() => true).catch(() => false);
+        await p3.waitForTimeout(500);
+        const w1 = clrWrites(beforeClr);
+        if (!c1 || c1.kind !== "confirm" || c1.title !== "Clear schedule (range)" || !/^Clear primary and backup on \d+ day\(s\) from 9\/1 to 6\/30\? Locked slots are kept\./.test(c1.message || "") || c1.focus !== "confirm-cancel") fail("Clear range (C3 group D): the in-app ask should be a plain confirm with the plan's count and the focus on Cancel - " + JSON.stringify(c1));
+        else if (!gone1 || w1.length) fail(`Clear range (C3 group D): Cancel should close the dialog and write nothing - closed ${gone1}, writes ${JSON.stringify(w1.map(w => w.method + " " + w.path))}`);
+        else ok(`Clear range (C3 group D): the in-app ask - "${c1.message.split("?")[0]}?" - opens on Cancel; Cancel closes it, nothing snapshotted or written`);
+        const beforeMoved = writes.length;
+        await p3.click("[data-testid=clear-range]");
+        await p3.waitForSelector("[data-testid=confirm-dialog]", { timeout: 8000 });
+        await p3.waitForTimeout(150);
+        await p3.evaluate((t) => { localStorage.setItem("silvis-auth-token", t); }, OTHER_JWT); // another tab signed in as another account
+        await p3.click("[data-testid=confirm-ok]");
+        const lineUp = await p3.waitForSelector("[data-testid=confirm-moved]", { timeout: 3000 }).then(() => true).catch(() => false);
+        const c2 = await clrDlg();
+        await p3.screenshot({ path: path.join(OUT, "clear-session-held.png") });
+        await p3.click("[data-testid=confirm-ok]", { force: true, timeout: 3000 }).catch(() => {}); // a second press of the held OK
+        await p3.waitForTimeout(800);
+        const stillOpen = !!(await p3.$("[data-testid=confirm-dialog]"));
+        const w2 = clrWrites(beforeMoved);
+        await p3.evaluate((t) => { localStorage.setItem("silvis-auth-token", t); }, tok3);
+        await p3.click("[data-testid=confirm-cancel]").catch(() => {});
+        const gone2 = await p3.waitForSelector("[data-testid=confirm-dialog]", { state: "detached", timeout: 3000 }).then(() => true).catch(() => false);
+        await p3.waitForTimeout(400);
+        const w3 = clrWrites(beforeMoved);
+        if (!lineUp || !c2 || c2.moved !== "1" || c2.ok !== "true" || !/sign-in on this device changed while this was open/.test(c2.line || "") || c2.focus !== "confirm-cancel") fail("Clear range (DAV 2020 note 2): with the stored session moved to another account during the ask, OK should be held with the line and the focus on Cancel - " + JSON.stringify({ lineUp, c2 }));
+        else if (!stillOpen || w2.length) fail(`Clear range (DAV 2020 note 2): the held OK should leave the dialog open and write nothing - open ${stillOpen}, writes ${JSON.stringify(w2.map(w => w.method + " " + w.path))}`);
+        else if (!gone2 || w3.length) fail(`Clear range (DAV 2020 note 2): Cancel should then close it with nothing written - closed ${gone2}, writes ${w3.length}`);
+        else ok("Clear range (DAV 2020 note 2): the stored session moved to another account while the ask was open - OK held (aria-disabled) with the line, the focus on Cancel, a second press does nothing, nothing snapshotted or written; Cancel closes it");
+      } finally {
+        if (tok3) await p3.evaluate((t) => { try { localStorage.setItem("silvis-auth-token", t); } catch (e) {} }, tok3).catch(() => {});
+        hold3 = false;
+      }
     } catch (e) { fail("data management: " + errLine(e)); try { await p3.screenshot({ path: path.join(OUT, "failure-data.png"), fullPage: true }); } catch (e2) {} }
     failSnapshotInsert = false;
     await p3.close();

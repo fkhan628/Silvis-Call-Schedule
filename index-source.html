@@ -2107,18 +2107,36 @@ function CallSchedule() {
     const next = focusTrapNext(e.shiftKey, focusable, document.activeElement);
     if (next) { e.preventDefault(); try { next.focus(); } catch (err) { console.warn("Recent errors: focus trap could not move focus", err); } }
   };
-  // C3 (12/6, SIL 1740 + DAV 1756): the in-app confirm dialog in place of the browser's prompt() / confirm() - ONE ConfirmDialog
-  // at the app root, driven by askConfirm({ title, message, word, okLabel, copy }), which answers { ok, typed }: ok is
-  // true only for OK, typed is the field's text trimmed (a typed guard) or null. Each caller keeps its own check of the word
-  // behind the dialog's, and its own toasts. The dialog is asynchronous where prompt() blocked the page, so a caller that
-  // decides over the schedule map re-reads the map after it (acceptPreview, acceptHolidayPlan). One ask at a time: a second
-  // ask while one is open answers a cancel - nothing written. The opener gets the focus back when it closes.
+  // C3 (12/6, SIL 1740 + DAV 1756): the in-app confirm dialog in place of the browser's prompt() / confirm() / alert() - ONE
+  // ConfirmDialog at the app root, driven by askConfirm({ title, message, word, okLabel, copy, info, session }), which answers
+  // { ok, typed }: ok is true only for OK, typed is the field's text trimmed (a typed guard) or null. Each caller keeps its own
+  // check of the word behind the dialog's, and its own toasts. The dialog is asynchronous where prompt() blocked the page, so
+  // a caller that decides over the schedule map re-reads the map after it (acceptPreview, acceptHolidayPlan, clearSchedule).
+  // info: true (group D) is an alert() in its place - OK alone; every way out answers OK and no caller waits on it or reads
+  // its answer. One ask at a time: a second ask while one is open answers a cancel - nothing written. The opener gets the focus
+  // back when it closes.
   const [confirmAsk, setConfirmAsk] = useState(null);
   const confirmAskRef = useRef(null);
   const confirmSeqRef = useRef(0);
+  // C3 group D (12/6, DAV 2020 note 2): a session boundary while an ask is open - a sign-out or another account's sign-in, on
+  // this page or in another tab (the tabs share the stored session) - must leave OK acting for nobody, and the dialog outlives
+  // a sign-out (CallSchedule stays mounted, so the cancel at unmount does not cover it). Each acting ask records the session it
+  // was asked in: this page's session counter (sessionEpochRef - its sign-out and its account switch), its account, and the
+  // stored session's account. An OK pressed once any of them moved is HELD in the dialog, with a line saying why
+  // (ConfirmDialog); Cancel still answers. A token refresh (the same account) does not move it, nor does an expired token (the
+  // write then fails loudly, as any does). The copy and info dialogs act on nothing and are not guarded, nor is an ask that
+  // says session: false (Refresh the app reloads the page and writes nothing).
+  const confirmSessionKey = () => {
+    let stored = "";
+    try { const s = auth.getSession(); stored = s && s.access_token ? String((jwtClaims(s.access_token) || {}).sub || "?") : ""; } catch (e) { stored = "?"; }
+    return sessionEpochRef.current + "|" + ((authUserRef.current && authUserRef.current.id) || "") + "|" + stored;
+  };
   const askConfirm = (opts) => new Promise((resolve) => {
     if (confirmAskRef.current) { console.warn("confirm dialog: one is already open - this ask answers a cancel", opts && opts.title); resolve({ ok: false, typed: null }); return; }
-    const ask = { ...(opts || {}), id: ++confirmSeqRef.current, opener: document.activeElement, resolve };
+    const o = opts || {};
+    const guarded = typeof o.copy !== "string" && o.info !== true && o.session !== false;
+    const key0 = guarded ? confirmSessionKey() : null;
+    const ask = { ...o, id: ++confirmSeqRef.current, opener: document.activeElement, resolve, sessionMoved: guarded ? () => confirmSessionKey() !== key0 : null };
     confirmAskRef.current = ask;
     setConfirmAsk(ask);
   });
@@ -4081,16 +4099,25 @@ function CallSchedule() {
   // The intentional-wipe path: snapshot first (capture failure BLOCKS), then
   // null out primary/backup on non-locked days in the range and push through
   // the CAS sync with the one-shot armed. Rows are never deleted.
+  // C3 group D (12/6, SEC 2025 / DAV 2020): the question is the in-app dialog, asynchronous like the snapshot. So the range
+  // is taken ONCE, here at the click (an empty end is the map's last day now - a day added past it meanwhile does not widen
+  // it); the dialog counts the plan over the click's map (helpers.clearSchedulePlan); and once the snapshot is saved the plan
+  // is taken again over the map as it is then. The clear goes ahead only when it empties exactly what the dialog named: a
+  // claim, a trade or another device's row in the range, a lock flipped either way, a day row added or a cover moved
+  // meanwhile is refused, never cleared under a count nobody read. The clear and its Undo are built from that current map (a
+  // row that landed outside the range stays, and Undo keeps it); the CAS write stays the last guard after the re-read.
   const clearSchedule = async () => {
     if (!isScheduler) return;
-    const start = clearStart, end = clearEnd || Object.keys(schedule).sort().slice(-1)[0] || clearStart;
+    const map0 = scheduleRef.current || schedule;
+    const start = clearStart, end = clearEnd || Object.keys(map0).sort().slice(-1)[0] || clearStart;
     if (!start || !end || end < start) { showToast("Pick a valid date range to clear.", "error"); return; }
-    const days = Object.keys(schedule).filter(d => d >= start && d <= end);
-    if (days.length === 0) { showToast("No scheduled days in that range.", "info"); return; }
+    const plan0 = clearSchedulePlan(map0, start, end);
+    if (plan0.days.length === 0) { showToast("No scheduled days in that range.", "info"); return; }
     // Prompt 43 review (12/4): a day cover goes with its primary - the question says how many go, and the cleared day drops
     // the three keys in memory too (the write already sent the three nulls; the keys left behind showed a cover on an open day)
-    const coversGone = days.filter(d => { const a = schedule[d]; return !!a && !a.primaryLocked && !!(a.primary || a.externalCover) && !!dayCoverOf(a); }).length;
-    if (!confirm(`Clear primary and backup on ${days.length} day(s) from ${fmtMD(start)} to ${fmtMD(end)}? Locked slots are kept.${coversGone ? " " + coversGone + (coversGone === 1 ? " day cover on those days goes" : " day covers on those days go") + " with the primary." : ""} Vacations and setup are untouched.\n\nA snapshot is saved first.`)) return;
+    const coversGone = plan0.covers.length;
+    const ans = await askConfirm({ title: "Clear schedule (range)", message: `Clear primary and backup on ${plan0.days.length} day(s) from ${fmtMD(start)} to ${fmtMD(end)}? Locked slots are kept.${coversGone ? " " + coversGone + (coversGone === 1 ? " day cover on those days goes" : " day covers on those days go") + " with the primary." : ""} Vacations and setup are untouched.\n\nA snapshot is saved first.`, okLabel: "Clear the range" });
+    if (!ans.ok) return;
     setSaveStatus("Saving backup snapshot");
     const clearSnap = await snapshots.capture("clear_schedule");
     if (!clearSnap.ok) {
@@ -4098,18 +4125,19 @@ function CallSchedule() {
       setSaveStatus("");
       return;
     }
-    const next = { ...schedule };
-    let cleared = 0;
-    days.forEach(d => {
-      const a = { ...next[d] };
-      if (!a.primaryLocked && (a.primary || a.externalCover)) { a.primary = null; a.externalCover = null; delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; cleared++; }
-      if (!a.backupLocked && a.backup) { a.backup = null; cleared++; }
-      next[d] = a;
-    });
-    pushUndo(schedule, next);
+    noteSnapshotTaken();
+    const cur = scheduleRef.current || schedule;
+    const plan = clearSchedulePlan(cur, start, end);
+    if (plan.key !== plan0.key) {
+      const changedDays = clearSchedulePlanChangedDays(plan0, plan);
+      showToast(`Nothing was cleared (the snapshot was saved) - the range changed while you were answering: ${changedDays.length ? changedDays.slice(0, 6).map(d => fmtMD(d)).join(", ") + (changedDays.length > 6 ? " and " + (changedDays.length - 6) + " more" : "") : "its days"}. Clear it again.`, "error");
+      setSaveStatus("");
+      return;
+    }
+    const { next, cleared } = clearScheduleApply(cur, plan);
+    pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
-    noteSnapshotTaken();
     intentionalScheduleWipeRef.current = true; // authorize this one legitimate wipe-shaped write
     const r = await syncScheduleDays(next);
     // Audited AFTER the write with its outcome: a wipe-blocked or failed
@@ -5126,7 +5154,9 @@ function CallSchedule() {
     if ((st.periodGap || 0) > 0) { showToast(`Apply refused: the seed carries ${st.periodGap} offer period(s) - the app writes no call_periods / call_offers rows and deletes none of the availability rows a period retires; apply it with the CLI (scripts/import-seed.js --apply). Nothing was written.`, "error"); return; }
     if (!blobLoadedRef.current) { showToast("The shared setup has not loaded this session - reload before importing (a blob merge over unread data is refused).", "error"); return; }
     const IMP = window.SilvisImporter;
-    if (!confirm(`Apply the seed import?\n\n${st.diff.totalChanges} change(s) in the dry run. A snapshot is saved first; if that fails nothing is written. App-edited days are never overwritten.`)) return;
+    // C3 group D (12/6): the in-app dialog, the same text. Its answer decides nothing over the map: the setup's stamp is read
+    // again below (a dry run gone stale is refused) and the day leg merges over the map as it is at apply time
+    if (!(await askConfirm({ title: "Seed import", message: `Apply the seed import?\n\n${st.diff.totalChanges} change(s) in the dry run. A snapshot is saved first; if that fails nothing is written. App-edited days are never overwritten.`, okLabel: "Apply the import" })).ok) return;
     setSeedState(s => ({ ...s, applying: true, result: null }));
     // The blob merge below replaces the seed's top-level keys wholesale over the
     // blob captured at DRY-RUN time. Re-read its stamp first: a Setup edit saved
@@ -5234,7 +5264,7 @@ function CallSchedule() {
   // schedule_days row + reset the config blob. Vacations and availability are
   // NOT touched (they are the surgeons' own entries; clear them in Setup).
   const resetAllData = async () => {
-    if (!isScheduler) { alert("Only a scheduler or the admin account can reset all data."); return; }
+    if (!isScheduler) { showToast("Only a scheduler or the admin account can reset all data.", "error"); return; } // C3 group D: a toast, not alert() - and it returns before any snapshot or delete
     // C3 (12/6): the in-app dialog, the same text - RESET typed into its field (OK is held until then); the answer's text is
     // trimmed, so a phone's trailing space no longer cancels, and nothing else changed: a cancel writes nothing
     const ansReset = await askConfirm({
@@ -6252,13 +6282,16 @@ function CallSchedule() {
     finally { publishSendingRef.current = false; setOfficeNotifBusy(false); }
   };
   const triggerDigestTest = async () => {
-    if (!confirm("Manually fire the weekly digest now? This will send emails if any changes are detected since the last digest snapshot.")) return;
+    // C3 group D (12/6, SEC 2025): the in-app dialog, the same text, the focus on Cancel (this sends real e-mail). The result
+    // is a toast with the alert's text - none sent is info, a send is success; a failure stays an error toast with its reason
+    if (!(await askConfirm({ title: "Weekly digest", message: "Manually fire the weekly digest now? This will send emails if any changes are detected since the last digest snapshot.", okLabel: "Send the digest" })).ok) return;
     setOfficeNotifBusy(true);
     try {
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, { method: "POST", body: JSON.stringify({ mode: "digest" }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { showToast(res.status === 404 ? "office-notifications is not deployed yet (Prompt 10)." : "Digest failed: " + JSON.stringify(body).slice(0, 200), "error"); return; }
-      alert(`Digest run: ${body.sent ?? 0} email(s) sent.\nAffected surgeons: ${(body.affected_surgeons || []).join(", ") || "(none)"}`);
+      const sent = Number(body.sent) || 0;
+      showToast(`Digest run: ${body.sent ?? 0} email(s) sent. Affected surgeons: ${(Array.isArray(body.affected_surgeons) ? body.affected_surgeons : []).join(", ") || "(none)"}`, sent > 0 ? "success" : "info");
     } catch(e) { console.warn("Digest error:", e); showToast("Digest error: " + (e?.message || e), "error"); }
     finally { setOfficeNotifBusy(false); }
   };
@@ -6782,13 +6815,17 @@ function CallSchedule() {
     const c = r.counts || {};
     const na = notAppliedList(r);
     const naLine = na.length ? `\n\nNOT restored (captured in the backup only - the app does not write these tables yet): ${na.map(k => `${c[k + "_in_backup"] ?? "?"} ${k} row(s)`).join(", ")}. Re-enter them in Setup -> Generate -> Periods and the painter, or restore them with the SQL path.` : "";
-    alert(`${what} complete${na.length ? " (PARTIAL)" : ""}.\n\nRESTORED: ${c.schedule_days ?? 0} schedule day(s), ${c.time_off ?? 0} vacation row(s), ${c.availability ?? 0} availability row(s), plus roster/rules/settings.\n\nExisting vacation/availability rows not in the backup were left in place (restore never deletes).${naLine}`);
-    showToast(na.length ? `${what} complete - PARTIAL: ${na.join(" / ")} in the backup were not written (the app does not restore them yet).` : `${what} complete - other devices will pick it up on their next sync.`, na.length ? "error" : "success");
+    // C3 group D (12/6, SEC 2025): the summary in the dialog's info mode, the same text - OK alone, and every way out is OK.
+    // Nothing is decided on its answer; the toast follows it, as it followed the alert()
+    askConfirm({ title: what + " summary", message: `${what} complete${na.length ? " (PARTIAL)" : ""}.\n\nRESTORED: ${c.schedule_days ?? 0} schedule day(s), ${c.time_off ?? 0} vacation row(s), ${c.availability ?? 0} availability row(s), plus roster/rules/settings.\n\nExisting vacation/availability rows not in the backup were left in place (restore never deletes).${naLine}`, info: true, okLabel: "OK" })
+      .then(() => showToast(na.length ? `${what} complete - PARTIAL: ${na.join(" / ")} in the backup were not written (the app does not restore them yet).` : `${what} complete - other devices will pick it up on their next sync.`, na.length ? "error" : "success"));
   };
   const restoreSnapshot = async (snap) => {
     if (!isScheduler) return;
     const when = new Date(snap.created_at).toLocaleString(undefined, { month:"short", day:"numeric", year:"numeric", hour:"numeric", minute:"2-digit" });
-    if (!confirm(`Restore the "${snapshotReasonLabel(snap.reason)}" snapshot from ${when}?\n\nThis replaces the CURRENT schedule and setup for everyone with that saved copy and re-adds its vacation/availability rows (offer and period rows in the backup are NOT written back by the app yet - the result says so). A fresh snapshot of the current state is saved first, so this restore can itself be undone.`)) return;
+    // C3 group D (12/6): the in-app dialog, the same text. The restore decides nothing from the current map: it fetches the
+    // snapshot by the id taken at the click (one pruned meanwhile fails loudly), saves a fresh snapshot, then the copy replaces it
+    if (!(await askConfirm({ title: "Restore a snapshot", message: `Restore the "${snapshotReasonLabel(snap.reason)}" snapshot from ${when}?\n\nThis replaces the CURRENT schedule and setup for everyone with that saved copy and re-adds its vacation/availability rows (offer and period rows in the backup are NOT written back by the app yet - the result says so). A fresh snapshot of the current state is saved first, so this restore can itself be undone.`, okLabel: "Restore" })).ok) return;
     setRestoreBusyId(snap.id);
     setSaveStatus("Restoring snapshot");
     const r = await snapshots.restore(snap.id, applyScheduleViaCAS, applyTablesUpsert, adoptRestoredBlob);
@@ -6817,7 +6854,9 @@ function CallSchedule() {
     let normalized;
     try { normalized = snapshots.normalizePayload(obj); }
     catch (e) { console.warn("Import backup: shape invalid", file.name, e); showToast("Import backup refused - backup shape invalid: " + (e && e.message || e), "error"); return; }
-    if (!confirm(`Import this backup?\n\n${normalized.schedule_days.length} schedule day(s), ${normalized.time_off.length} vacation row(s), ${normalized.availability.length} availability row(s), config keys: ${Object.keys(normalized.config).join(", ") || "(none)"}.\n\nIt replaces the current schedule and setup for everyone (a snapshot is saved first).`)) return;
+    // C3 group D (12/6): the in-app dialog, the same text. The file was read and checked before the ask; the import decides
+    // nothing from the current map (a fresh snapshot, then the backup replaces it)
+    if (!(await askConfirm({ title: "Import a backup", message: `Import this backup?\n\n${normalized.schedule_days.length} schedule day(s), ${normalized.time_off.length} vacation row(s), ${normalized.availability.length} availability row(s), config keys: ${Object.keys(normalized.config).join(", ") || "(none)"}.\n\nIt replaces the current schedule and setup for everyone (a snapshot is saved first).`, okLabel: "Import" })).ok) return;
     setSaveStatus("Importing backup");
     let r;
     try { r = await snapshots.applyPayload(obj, applyScheduleViaCAS, applyTablesUpsert, "before_import", adoptRestoredBlob); }
@@ -8712,9 +8751,9 @@ function CallSchedule() {
           <Collapsible css={css} ck="setup_clear" defaultOpen={false} title="Clear schedule (range)">
             <p style={sectionNote}>Sets primary and backup to OPEN on the non-locked days in the range. A snapshot is saved first (if it can't be, nothing is cleared). Rows are kept; vacations and setup are untouched.</p>
             <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
-              <div><label style={label}>From</label><input type="date" value={clearStart} onChange={e=>setClearStart(e.target.value)} style={{...inp,width:145}}/></div>
-              <div><label style={label}>To (blank = last scheduled day{lastScheduledDay ? ` ${fmtMD(lastScheduledDay)}` : ""})</label><input type="date" value={clearEnd} onChange={e=>setClearEnd(e.target.value)} style={{...inp,width:145}}/></div>
-              <button onClick={clearSchedule} style={{background:"none",border:"1px solid #e8c0c0",color:"#804040",borderRadius:6,padding:"6px 14px",fontSize:12,cursor:"pointer",fontFamily:font}}>Clear range</button>
+              <div><label style={label}>From</label><input data-testid="clear-start" type="date" value={clearStart} onChange={e=>setClearStart(e.target.value)} style={{...inp,width:145}}/></div>
+              <div><label style={label}>To (blank = last scheduled day{lastScheduledDay ? ` ${fmtMD(lastScheduledDay)}` : ""})</label><input data-testid="clear-end" type="date" value={clearEnd} onChange={e=>setClearEnd(e.target.value)} style={{...inp,width:145}}/></div>
+              <button data-testid="clear-range" onClick={clearSchedule} style={{background:"none",border:"1px solid #e8c0c0",color:"#804040",borderRadius:6,padding:"6px 14px",fontSize:12,cursor:"pointer",fontFamily:font}}>Clear range</button>
             </div>
           </Collapsible>
         </>}
@@ -10046,7 +10085,8 @@ function CallSchedule() {
           <div style={css.card}>
             <div style={css.cardT}>Refresh app</div>
             <p style={sectionNote}>If the app looks stuck or out of date, refresh it; no data is lost.</p>
-            <button onClick={()=>{ if (confirm("Refresh the app? This clears the local cache and reloads the latest version. No data is lost.")) { if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); } }} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Refresh now</button>
+            {/* C3 group D (12/6): the in-app dialog, the same text; session: false - a reload writes nothing for any account */}
+            <button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.", okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Refresh now</button>
           </div>
 
           {isScheduler && groupHeading("settings-group", "scheduler", "Scheduler tools", false)}
@@ -11107,19 +11147,32 @@ function GuardedRow({ render }) { return render(); }
 //     no help from the phone (autocapitalize characters, autocorrect / spellcheck / autocomplete off) and the instruction
 //     under it is its description;
 //   - copy: the text in a read-only field, selected, with Copy (the clipboard, else the selected field) and Done.
+//   - info (group D, an alert() in its place): the message and OK alone, the focus on OK; Escape and the backdrop act as OK.
+//   - a session boundary while it is open (askConfirm's sessionMoved, DAV 2020): OK is HELD (aria-disabled) with a line saying
+//     why, the focus goes to Cancel, and Cancel answers as ever - the OK acts for nobody. Copy and info are not guarded.
 // Theme tokens only (T): OK is the primary gradient with T.onPrimary (contrast.mjs's "primary button label" rows, both
 // themes; the dark sheet's gradient-button rule keeps it white), Cancel / Copy / Done the raised surface with T.text. The
 // word in the field and the OK label say what is at stake - OK is not painted red.
 function ConfirmDialog({ ask, onDone, T, dk }) {
   const [value, setValue] = React.useState("");
   const [copyState, setCopyState] = React.useState("");
-  const panelRef = React.useRef(null), fieldRef = React.useRef(null), cancelRef = React.useRef(null), downOnBackdrop = React.useRef(false);
+  const [moved, setMoved] = React.useState(false);
+  const panelRef = React.useRef(null), fieldRef = React.useRef(null), cancelRef = React.useRef(null), infoOkRef = React.useRef(null), downOnBackdrop = React.useRef(false);
   const word = typeof ask.word === "string" && ask.word !== "" ? ask.word : null;
   const copyText = typeof ask.copy === "string" ? ask.copy : null;
+  const info = !word && copyText === null && ask.info === true;
   const ready = !word || typedConfirmReady(value, word);
-  const cancel = () => onDone({ ok: false, typed: null });
+  const held = !ready || moved;
+  // info: every way out is OK (no caller reads the answer); otherwise every way out but OK is a cancel
+  const cancel = () => onDone(info ? { ok: true, typed: null } : { ok: false, typed: null });
   const ok = () => {
+    if (moved) return;
     if (!ready) { if (fieldRef.current) { try { fieldRef.current.focus(); } catch (e) { /* the field went away */ } } return; }
+    if (typeof ask.sessionMoved === "function" && ask.sessionMoved()) {
+      setMoved(true);
+      if (cancelRef.current) { try { cancelRef.current.focus(); } catch (e) { /* Cancel went away */ } }
+      return;
+    }
     onDone({ ok: true, typed: word ? value.trim() : null });
   };
   const focusables = () => panelRef.current ? Array.from(panelRef.current.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')) : [];
@@ -11128,7 +11181,7 @@ function ConfirmDialog({ ask, onDone, T, dk }) {
     if (next) { e.preventDefault(); try { next.focus(); } catch (err) { console.warn("confirm dialog: focus trap could not move focus", err); } }
   };
   React.useEffect(() => {
-    const first = (word || copyText !== null) ? fieldRef.current : cancelRef.current;
+    const first = (word || copyText !== null) ? fieldRef.current : info ? infoOkRef.current : cancelRef.current;
     if (first) { try { first.focus(); if (copyText !== null) first.select(); } catch (e) { console.warn("confirm dialog: could not take the focus", e); } }
     const body = document.body, prevOverflow = body.style.overflow;
     body.style.overflow = "hidden";
@@ -11163,7 +11216,7 @@ function ConfirmDialog({ ask, onDone, T, dk }) {
   return (
     <div data-testid="confirm-backdrop" onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) cancel(); downOnBackdrop.current = false; }}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10000, padding: 16 }}>
-      <div ref={panelRef} data-testid="confirm-dialog" data-ask-id={ask.id} data-kind={word ? "typed" : copyText !== null ? "copy" : "confirm"} data-word={word || undefined}
+      <div ref={panelRef} data-testid="confirm-dialog" data-ask-id={ask.id} data-kind={word ? "typed" : copyText !== null ? "copy" : info ? "info" : "confirm"} data-word={word || undefined} data-moved={moved ? "1" : undefined}
         role="dialog" aria-modal="true" aria-labelledby={idBase + "-title"} aria-describedby={idBase + "-message"} tabIndex={-1} onKeyDown={keyDown}
         style={{ outline: "none", background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18, maxWidth: 560, width: "100%", maxHeight: "min(88vh, 780px)", display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 8px 32px rgba(0,0,0,0.3)", fontFamily: font }}>
         <h3 id={idBase + "-title"} data-testid="confirm-title" style={{ margin: 0, fontSize: 16, fontWeight: 700, color: T.text }}>{ask.title || "Are you sure?"}</h3>
@@ -11175,7 +11228,7 @@ function ConfirmDialog({ ask, onDone, T, dk }) {
               onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); ok(); } }}
               autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" aria-describedby={idBase + "-instruction"}
               style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px", fontSize: 14, fontFamily: mono, letterSpacing: 1, background: T.inputBg, color: T.text, border: `1px solid ${T.inputBorder}`, borderRadius: 7 }} />
-            <div id={idBase + "-instruction"} data-testid="confirm-instruction" style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.4 }}>{ready ? "OK is ready." : "OK stays off until the box holds " + word + " exactly, in capitals."}</div>
+            <div id={idBase + "-instruction"} data-testid="confirm-instruction" style={{ fontSize: 11.5, color: T.muted, marginTop: 4, lineHeight: 1.4 }}>{moved ? "OK is off - the sign-in changed (below)." : ready ? "OK is ready." : "OK stays off until the box holds " + word + " exactly, in capitals."}</div>
           </div>
         )}
         {copyText !== null && (
@@ -11188,10 +11241,15 @@ function ConfirmDialog({ ask, onDone, T, dk }) {
             <div role="status" aria-live="polite" data-testid="confirm-copy-state" style={{ fontSize: 11.5, color: T.muted, marginTop: 4, minHeight: 16 }}>{copyState}</div>
           </div>
         )}
+        {moved && (
+          <div role="alert" data-testid="confirm-moved" style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 600, lineHeight: 1.45, color: T.text, background: T.raised, border: `1px solid ${T.border}`, borderRadius: 7, padding: "8px 10px" }}>
+            The sign-in on this device changed while this was open (a sign-out, or another account - here or in another tab). OK does nothing now: Cancel, then sign in again and start over.
+          </div>
+        )}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", flexShrink: 0 }}>
-          {copyText === null && <button type="button" ref={cancelRef} data-testid="confirm-cancel" onClick={cancel} style={plainStyle}>{ask.cancelLabel || "Cancel"}</button>}
-          <button type="button" data-testid="confirm-ok" aria-disabled={ready ? undefined : "true"} onClick={ok}
-            style={{ ...(copyText !== null ? plainStyle : okStyle), ...(ready ? {} : { opacity: 0.5, cursor: "not-allowed" }) }}>{ask.okLabel || "OK"}</button>
+          {copyText === null && !info && <button type="button" ref={cancelRef} data-testid="confirm-cancel" onClick={cancel} style={plainStyle}>{ask.cancelLabel || "Cancel"}</button>}
+          <button type="button" ref={info ? infoOkRef : undefined} data-testid="confirm-ok" aria-disabled={held ? "true" : undefined} onClick={ok}
+            style={{ ...(copyText !== null ? plainStyle : okStyle), ...(held ? { opacity: 0.5, cursor: "not-allowed" } : {}) }}>{ask.okLabel || "OK"}</button>
         </div>
       </div>
     </div>

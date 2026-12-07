@@ -1308,6 +1308,25 @@ RF2 (9/23) pins: `test/data-layer.test.js` [RF2] exercises `suHeldUnlockedSlotCh
   parts follow in later changes. Proof: `test/data-layer.test.js` [C3] and the re-pointed Prompt 41 / RF2 / P25 pins,
   `test/ui/smoke.mjs` (`watchInAppConfirm` answers the dialog in the steps that answered the prompts; the wrong word holds
   OK; Escape; the focus; a row landing while the dialog is open; the copy dialog).
+  **Group D (12/6, SIL 1939; SEC 2025 and DAV 2020's conditions):** the data-management asks are the dialog too - Setup's
+  Clear schedule (range) and the seed import's Apply, Settings' Restore a snapshot, Import a backup, the weekly digest test
+  and Refresh now - and the restore / import summary is its **info** mode (`info: true`: OK alone and focused; Escape and the
+  backdrop act as OK; nothing awaits it or reads its answer - the toast follows it, as it followed the `alert()`). The digest's
+  result and a non-scheduler's Reset all data are toasts. Clear schedule decides over the map, so it takes its range ONCE at
+  the click (an empty end is the map's last day then) and asks over ONE plan (`helpers.clearSchedulePlan`: the range's rows,
+  each unlocked held slot with its holder, each cover that goes with a nulled primary, and a key over all of it); after the
+  snapshot it takes the plan again over the map as it is then and refuses on any difference - a row landing in the range, a
+  lock flipped either way, a cover added or a day row appearing ("the range changed while you were answering", the days
+  named) - and builds the clear (`helpers.clearScheduleApply`) and its Undo from that current map, so a row that landed
+  outside the range stays and survives Undo. The seed Apply keeps its setup-stamp re-check; Restore and Import decide nothing
+  from the map. **The session guard (DAV 2020 note 2):** the dialog outlives a sign-out (CallSchedule stays mounted) and the
+  tabs share the stored session, so each acting ask records the session it was asked in (`sessionEpochRef`, the page's
+  account, the stored session's account); an OK pressed once any of them moved is HELD with a line saying why, and Cancel
+  answers as ever - the OK acts for nobody. A token refresh (the same account) or an expired token (the write fails loudly)
+  is not a boundary; copy, info and `session: false` (Refresh, which writes nothing) carry no guard. Proof: data-layer
+  [C3 D] (the plan helpers against the inline clear they replaced on 300 random maps; Clear schedule lifted and run with
+  four mutants; the guard and the dialog lifted and run with theirs), smoke (the seed Apply's ask, the summaries as the info
+  dialog, Clear range's ask and Cancel, and another account's session stored while it is open - OK held, nothing written).
 - **Publishing from the command line (Faraz 9/22 evening: "go ahead and deploy, publish and move forward without my
   go"; Prompt 12 PUB, 9/23 overnight)**: `scripts/publish-preview.js` publishes the regenerated preview
   (the 9/23 milestone + October backfill preview - since B10 in the private folder, `docs/HISTORY.md`; its copy is `test/fixtures/publish-preview-2026-09-23.json`) server-side, mirroring Accept & Publish
