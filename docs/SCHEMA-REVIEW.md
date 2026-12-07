@@ -7434,8 +7434,8 @@ SQL record; Silvis's docs say what left and when."
 `silvis_ops.invite_queue` under F2: RLS on, no policy, and not on its accepted list. SIL (0539) found no record of them in
 either repo. SEC (1518) traced them, read-only: they were the one-time invite tool of 9/24.
 - The Vault secret `silvis_service_role` was made at 03:58 UTC and the first log line written at 04:03.
-- A pg_cron job ran `silvis_ops.invite_tick` every 5 minutes, from 04:05 to 19:35 UTC (161 runs). It sent the 9 Silvis
-invites through the auth API with the service-role key it read from Vault, linked each new profile to its role and roster id,
+- A pg_cron job ran `silvis_ops.invite_tick` every 5 minutes from 04:05 to 17:20 UTC (160 runs), then once more at 19:35
+(161 runs, all succeeded - SEC's read of `cron.job_run_details`, 1628). It sent the 9 Silvis invites through the auth API with the service-role key it read from Vault, linked each new profile to its role and roster id,
 then unscheduled itself.
 - All 9 are sent and linked. No cron job named it after that.
 
