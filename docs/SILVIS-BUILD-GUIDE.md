@@ -1291,6 +1291,23 @@ RF2 (9/23) pins: `test/data-layer.test.js` [RF2] exercises `suHeldUnlockedSlotCh
   pins and the readings run lifted - the sync loop too), `test/ui/smoke.mjs` (the stale editor, the stale preview, the
   snapshot window, the REPLACE prompts). Not compared yet (a follow-up): the vacations, availability, offers and periods
   the run read - a vacation entered between Generate and Accept is not a stale preview.
+- **The in-app confirm dialog (C3, 12/6 - SIL 1740, DAV 1756's additions; Davenport's dialogs match it):** the four typed
+  guards (Generate's Accept REPLACE, the holiday plan's Accept / swap REPLACE and its second REPLACE after the snapshot,
+  Reset all data's RESET), their two plain confirms and the blocked-clipboard copy are ONE `ConfirmDialog` at the app root,
+  driven by `askConfirm({ title, message, word, okLabel, copy })` -> `{ ok, typed }`, never `prompt()` / `confirm()`. The
+  message is the text the prompt carried (pre-wrap, its own scroll box, so the field and buttons stay on screen under a long
+  list of slots). The focus opens on the field, the copy field or Cancel - never on OK - and Tab stays inside
+  (`helpers.focusTrapNext`); Escape, the backdrop and Cancel cancel; the page behind does not scroll; the opener gets the focus
+  back. A typed guard's OK is HELD with `aria-disabled` (never `[disabled]`, which drops it from the Tab order) until
+  `helpers.typedConfirmReady(field, word)` - the word exactly, spaces around it aside - and the field takes no help from the
+  phone (autocapitalize characters, autocorrect / spellcheck / autocomplete off). Each caller keeps its own check of the word
+  behind the dialog's, and its toasts. The dialog is asynchronous where `prompt()` held the page still, so the callers read
+  the map again after it: Generate's Accept refuses a preview whose days changed while the dialog was open ("changed while
+  the dialog was open", before the snapshot); the holiday plan's re-derive after the snapshot covers its first dialog, and its
+  second dialog refuses a slot or cover changed again while it was open. The other `confirm()` / `alert()` calls and U16's
+  parts follow in later changes. Proof: `test/data-layer.test.js` [C3] and the re-pointed Prompt 41 / RF2 / P25 pins,
+  `test/ui/smoke.mjs` (`watchInAppConfirm` answers the dialog in the steps that answered the prompts; the wrong word holds
+  OK; Escape; the focus; a row landing while the dialog is open; the copy dialog).
 - **Publishing from the command line (Faraz 9/22 evening: "go ahead and deploy, publish and move forward without my
   go"; Prompt 12 PUB, 9/23 overnight)**: `scripts/publish-preview.js` publishes the regenerated preview
   (the 9/23 milestone + October backfill preview - since B10 in the private folder, `docs/HISTORY.md`; its copy is `test/fixtures/publish-preview-2026-09-23.json`) server-side, mirroring Accept & Publish

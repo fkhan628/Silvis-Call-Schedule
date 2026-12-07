@@ -7800,6 +7800,15 @@ function focusTrapNext(shiftKey, focusable, active) {
   return null;
 }
 
+// C3 (12/6, SIL 1740 + DAV 1756): the in-app confirm dialog's typed guard. OK is held until the field holds exactly the
+// word - surrounding spaces aside (a phone keyboard adds one), capitals as asked - the same reading as the callers' own
+// check behind it (String(typed).trim() !== "REPLACE"). No word, or a word that is not a non-empty string, is never ready:
+// a guard without its word must not open.
+function typedConfirmReady(input, word) {
+  if (typeof word !== "string" || word === "") return false;
+  return (typeof input === "string" ? input : "").trim() === word;
+}
+
 // (d) The line under "Show a test pop-up": "sent" only when new Notification() really showed one. Push UX (b) (10/11): the
 // Pop-ups box's buttons read "Allow pop-ups" / "Show a test pop-up" (they were confusable with the push box's Enable / Send
 // test), and the lines that name them follow.
@@ -8308,7 +8317,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
-    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
+    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,

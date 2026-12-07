@@ -4533,8 +4533,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(body.includes("Held but unlocked slots replaced (${heldChanges.length}): ${heldChanges.map(slotText).join(\", \")}"), "the dialog lists the held but unlocked slots");
     assert.ok(body.includes("Locked / published slots replaced (${lockedChanges.length}): ${lockedChanges.map(slotText).join(\", \")}"), "Prompt 41 review S2: ...and the locked ones, every one (it named the first only)");
     assert.ok(body.includes("${pv.fillOpenOnly ? \"\" : \" (Tick 'Fill open slots only' and re-run to keep every held day.)\"}"), "RF2 review fix: the checkbox pointer only when the preview did NOT run fill-open-only");
-    const gate = body.indexOf("} else if (!confirm(msg)) {"), snap = body.indexOf('snapshots.capture("generate_publish")');
-    assert.ok(gate > 0 && snap > gate, "the plain confirm (stale offers, or respect locks off with nothing replaced) precedes the snapshot capture");
+    // pin moved deliberately 12/6 (C3): the plain confirm is the in-app dialog (askConfirm, no word) - kept intent: it gates the
+    // write before the snapshot capture, and its cancel returns with nothing written
+    const ask = body.indexOf("const ans = await askConfirm(replacing"), plainAsk = body.indexOf(': { title: "Accept this preview?", message: msg, okLabel: "Continue" });');
+    const gate = body.indexOf('} else if (!ans.ok) { showToast("Nothing was written - the preview is kept.", "info"); return; }'), snap = body.indexOf('snapshots.capture("generate_publish")');
+    assert.ok(ask > 0 && plainAsk > ask && gate > plainAsk && snap > gate, "the plain confirm (stale offers, or respect locks off with nothing replaced) precedes the snapshot capture " + JSON.stringify([ask, plainAsk, gate, snap]));
+    assert.ok(!body.includes("confirm(msg") && !body.includes("prompt(msg"), "no browser confirm() / prompt() is left in acceptPreview");
     const after = body.slice(snap);
     assert.ok(after.includes("const stale2 = suPreviewStaleDays(pv.base, cur2);") && after.includes('if (stale2 === null || stale2.length) { showToast(previewStaleText(stale2, "while the backup snapshot was saving", "No schedule day was written (the snapshot was saved)", pv.fillOpenOnly === true), "error"); setSaveStatus(""); return; }'), "Prompt 41 review S3: a row landing on the preview's days while the snapshot saves refuses the preview - the full statement, its return included");
     assert.ok(!after.includes("length > heldChanges.length") && !after.includes("length > lockedChanges.length"), "...and no count comparison is left (a different set of slots could pass under one REPLACE)");
@@ -4548,8 +4552,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // review S1: the preview keeps the rows its run read; Accept refuses a stale one before any dialog or write
     assert.ok(src.includes("const base = suPreviewBase(inputs.schedule, start, end, dayVersionsRef.current);") && src.includes("setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing,"), "runGenerate keeps the rows it read, and their versions, with the preview");
     const st = body.indexOf("const stale = suPreviewStaleDays(pv.base, cur);"), stRef = body.indexOf('if (stale === null || stale.length) { showToast(previewStaleText(stale, "since it was generated", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }');
-    const firstDialog = Math.min(...["prompt(msg", "confirm(msg"].map(x => body.indexOf(x)).filter(i => i >= 0));
-    assert.ok(st > 0 && stRef > st && stRef < firstDialog && stRef < body.indexOf("snapshots.capture("), "a stale preview, or one without a base, is refused - the full statement, its return included - before any dialog or write");
+    // pin moved deliberately 12/6 (C3): the dialog is askConfirm - kept intent: the stale refusal comes before it (an
+    // empty list of dialogs no longer passes: the dialog must be found)
+    const firstDialog = body.indexOf("await askConfirm(");
+    assert.ok(st > 0 && stRef > st && firstDialog > 0 && stRef < firstDialog && stRef < body.indexOf("snapshots.capture("), "a stale preview, or one without a base, is refused - the full statement, its return included - before any dialog or write");
     assert.ok(body.includes("const keepHeld = pv.fillOpenOnly === true;") && body.includes("const next = suMergePreview(cur, pv.schedule, pv.respectLocks, keepHeld);") && body.includes("suMergePreview(cur2, pv.schedule, pv.respectLocks, keepHeld)"), "a fill-open-only preview keeps every held slot at Accept, in both merges");
     assert.ok(src.includes("suMergePreview(schedule || {}, preview.schedule, preview.respectLocks !== false, preview.fillOpenOnly === true)"), "the 'With preview' view merges as Accept does");
     const am = src.slice(src.indexOf("const acceptMerged = async (pv, cur, next, snap) => {"), src.indexOf("const acceptHolidayPlan = async"));
@@ -4568,8 +4574,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const pInstr = body.indexOf('parts.push("Type REPLACE to replace these held slots (anything else writes nothing).");'), pCounts = body.indexOf("This replaces ${lockedChanges.length} locked / published slot(s) and ${heldChanges.length} held but unlocked slot(s)"), pWarn = body.indexOf("The days are written for every viewer"), pLocked = body.indexOf("Locked / published slots replaced ("), pHeld = body.indexOf("Held but unlocked slots replaced (");
     assert.ok(pInstr > 0 && pCounts > pInstr && pWarn > pCounts && pLocked > pWarn && pHeld > pLocked, "the dialog runs: the instruction, the counts, the warning, then the lists (a browser may cut a long dialog short) " + JSON.stringify([pInstr, pCounts, pWarn, pLocked, pHeld]));
     // the typed word, before any write; whitespace trimmed (review N7)
-    const pr = body.indexOf('const typed = prompt(msg, "");'), tw = body.indexOf('if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }'), snap = body.indexOf('snapshots.capture("generate_publish")');
-    assert.ok(pr > 0 && tw > pr && snap > tw, "the REPLACE prompt and its refusal - the full statement, its return included - come before the snapshot capture");
+    // pin moved deliberately 12/6 (C3): the REPLACE prompt is the in-app dialog's typed guard (askConfirm with word "REPLACE";
+    // OK held until helpers.typedConfirmReady) - kept intent: the word is asked and checked again by the caller, its refusal
+    // returns, both before the snapshot capture; and since the dialog is asynchronous, a row that landed on the preview's days
+    // while it was open refuses the preview there too, before the snapshot
+    const pr = body.indexOf('? { title: "Replace held slots?", message: msg, word: "REPLACE", okLabel: "Replace and write" }'), ty = body.indexOf("const typed = ans.ok ? ans.typed : null;"), tw = body.indexOf('if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }'), snap = body.indexOf('snapshots.capture("generate_publish")');
+    assert.ok(pr > 0 && ty > pr && tw > ty && snap > tw, "the REPLACE prompt and its refusal - the full statement, its return included - come before the snapshot capture " + JSON.stringify([pr, ty, tw, snap]));
+    const dd = body.indexOf("const curD = scheduleRef.current || schedule;"), ddStale = body.indexOf("const staleD = suPreviewStaleDays(pv.base, curD);"), ddRef = body.indexOf('if (staleD === null || staleD.length) { showToast(previewStaleText(staleD, "while the dialog was open", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }');
+    assert.ok(dd > tw && ddStale > dd && ddRef > ddStale && snap > ddRef && body.slice(dd, ddStale).includes("if (curD !== cur) {"), "C3: the map is read again after the dialog - a row landing on the preview's days while it was open refuses it, before the snapshot " + JSON.stringify([dd, ddStale, ddRef, snap]));
     // the day editor
     assert.ok(src.includes("const stale = norm({ ...emptyDayAssignment(), ...(entry || {}) }) !== norm(opened);"), "DayEditor: stale = the row on file differs from the one it opened on");
     assert.ok(src.includes("onSave({ ...draft }, { overrides, base: opened });"), "DayEditor: Save sends the base");
@@ -11644,7 +11656,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(hpCount(HP, "onAcceptPlan={acceptHolidayPlan}"), 1, "acceptHolidayPlan is reached from the card only");
     });
     check("P25 pins: Accept order - ONE confirm, or the REPLACE prompt when held slots are replaced (breaks + replaced slots; nothing written otherwise), BEFORE the snapshot; snapshots.capture('holiday_plan') BLOCKS on failure before the map moves; the re-derivation after the snapshot; then pushUndo / setSchedule / syncScheduleDays(next); the audit row AFTER the sync", () => {
-      const cf = acc.indexOf('if (!confirm(parts.join("\\n\\n"))) { showToast("Nothing was written - the plan is kept.", "info"); return false; }');
+      // pin moved deliberately 12/6 (C3): the confirm and the two REPLACE prompts are the in-app dialog (askConfirm) - kept
+      // intent: ONE confirm or the REPLACE ask before the snapshot, its cancel returning with nothing written
+      const cf = acc.indexOf('} else if (!(await askConfirm({ title: hpTitle, message: parts.join("\\n\\n"), okLabel: swap ? "Apply the swap" : "Lock the units" })).ok) { showToast("Nothing was written - the plan is kept.", "info"); return false; }');
       const snap = acc.indexOf('const snap = await snapshots.capture("holiday_plan");');
       const fail1 = acc.indexOf("if (!snap.ok) {");
       const failRet = acc.indexOf("return false;", fail1);
@@ -11656,12 +11670,18 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(cf > 0 && snap > cf && fail1 > snap && failRet > fail1 && rederive > failRet && undo > rederive && set > undo && sync > set && audit > sync, JSON.stringify({ cf, snap, fail1, failRet, rederive, undo, set, sync, audit }));
       assert.ok(acc.slice(fail1, failRet).includes("NOTHING was locked"), "the blocked capture says nothing was locked");
       assert.ok(acc.includes("This plan BREAKS ${breaks.length} rule(s)") && acc.includes("will be REPLACED") && acc.includes("Cancel writes nothing."), "the confirm names the broken rules and the replaced slots");
-      assert.ok(acc.includes("const fresh = rows.conflicts.filter(") && acc.includes("const typed2 = prompt(`Type REPLACE to replace these too") && acc.includes('if (String(typed2 == null ? "" : typed2).trim() !== "REPLACE") { showToast("No schedule day was written (the backup snapshot was saved) - the plan is kept.", "info"); setSaveStatus(""); return false; }'), "a conflict that appeared while the snapshot was saving asks again - REPLACE typed (Prompt 41 review S7), its refusal returns");
-      const hpPr = acc.indexOf('const typedHp = prompt("Type REPLACE to replace the held slots this plan changes (anything else writes nothing).'), hpRef = acc.indexOf('if (String(typedHp == null ? "" : typedHp).trim() !== "REPLACE") { showToast("Nothing was written - the plan is kept" + (typedHp === null ? "." : " (REPLACE was not typed)."), "info"); return false; }');
-      assert.ok(acc.includes("if (acc.conflicts.length) {") && hpPr > 0 && hpRef > hpPr && hpRef < snap, "Prompt 41 review S7: replacing held slots takes REPLACE typed - the prompt and its full refusal before the snapshot");
+      const ask2 = acc.indexOf('const ans2 = await askConfirm({ title: "The schedule changed", message: `Type REPLACE to replace these too'), ty2 = acc.indexOf("const typed2 = ans2.ok ? ans2.typed : null;"), ref2 = acc.indexOf('if (String(typed2 == null ? "" : typed2).trim() !== "REPLACE") { showToast("No schedule day was written (the backup snapshot was saved) - the plan is kept.", "info"); setSaveStatus(""); return false; }');
+      assert.ok(acc.includes("const fresh = rows.conflicts.filter(") && ask2 > snap && ty2 > ask2 && ref2 > ty2, "a conflict that appeared while the snapshot was saving asks again - REPLACE typed (Prompt 41 review S7), its refusal returns");
+      // C3: that second dialog is asynchronous too - the map moving again while it is open is read before the rows are merged:
+      // a slot or cover changed again is refused, anything else is merged over the map as it is then
+      const now2 = acc.indexOf("const now2 = scheduleRef.current || schedule;"), again = acc.indexOf("the schedule changed again while you were answering. The plan is kept: Accept it again.\", \"error\"); setSaveStatus(\"\"); return false; }"), rebase = acc.indexOf("base = now2; rows = rows3;"), merge = acc.indexOf("const next = { ...base, ...rows.rows };");
+      assert.ok(now2 > ref2 && again > now2 && rebase > again && merge > rebase && acc.slice(now2, again).includes("const rows3 = holidayPlanAcceptRows(year, plan, now2, opts);"), "C3: the map is read again after the second dialog, before the merge " + JSON.stringify({ ref2, now2, again, rebase, merge }));
+      const hpPr = acc.indexOf('const ansHp = await askConfirm({ title: hpTitle, message: "Type REPLACE to replace the held slots this plan changes (anything else writes nothing).'), hpTy = acc.indexOf("const typedHp = ansHp.ok ? ansHp.typed : null;"), hpRef = acc.indexOf('if (String(typedHp == null ? "" : typedHp).trim() !== "REPLACE") { showToast("Nothing was written - the plan is kept" + (typedHp === null ? "." : " (REPLACE was not typed)."), "info"); return false; }');
+      assert.ok(acc.includes("if (acc.conflicts.length) {") && hpPr > 0 && hpTy > hpPr && hpRef > hpTy && hpRef < snap, "Prompt 41 review S7: replacing held slots takes REPLACE typed - the prompt and its full refusal before the snapshot");
       assert.strictEqual(hpCount(acc, "snapshots.capture("), 1, "one snapshot");
-      assert.strictEqual(hpCount(acc, "confirm("), 1, "the one confirm when no held slot is replaced");
-      assert.strictEqual(hpCount(acc, "prompt("), 2, "...and the two REPLACE prompts (before the snapshot and after it)");
+      assert.strictEqual(hpCount(acc, "await askConfirm("), 3, "the one confirm when no held slot is replaced, and the two REPLACE asks (before the snapshot and after it)");
+      assert.strictEqual(hpCount(acc, 'word: "REPLACE"'), 2, "...the two REPLACE asks carry the word");
+      assert.ok(!/(^|[^a-zA-Z])(confirm|prompt)\(/m.test(acc.replace(/\/\/.*$/gm, "")), "no browser confirm() / prompt() is left in acceptHolidayPlan (comments aside)");
     });
     check("P25 pins: the CAS write path only - the merged map goes through syncScheduleDays (per-day CAS on version, the wipe guard, the conflict reload); no direct fetch / db write / day-row helper, no wipe grant", () => {
       assert.strictEqual(hpCount(acc, "syncScheduleDays("), 1, "one sync");
@@ -11751,7 +11771,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const sameStop = acc.indexOf("one surgeon cannot hold both roles of a unit (the database refuses the row). Swap one of them first.`, \"error\"); return false; }");
       const swapStop = acc.indexOf("if (swap && started.length) {");
       const written = acc.indexOf("const written = started.length ? holidayPlanWrittenCheck(year, plan, acc, holidayPlanInputs(year, ctxInputs)) : null;");
-      const cf = acc.indexOf('if (!confirm(parts.join("\\n\\n")))');
+      // pin moved deliberately 12/6 (C3): the confirm is askConfirm - kept intent: every stop above comes before it
+      const cf = acc.indexOf('} else if (!(await askConfirm({ title: hpTitle, message: parts.join("\\n\\n")');
       const snap = acc.indexOf("snapshots.capture(");
       assert.ok(rowsAt > 0 && same > rowsAt && sameStop > same && swapStop > sameStop && written > swapStop && cf > written && snap > cf, JSON.stringify({ rowsAt, same, sameStop, swapStop, written, cf, snap }));
       assert.ok(acc.slice(swapStop, written).includes("this swap would be written half") && acc.slice(swapStop, written).includes("return false;"), "the half-swap refusal writes nothing");
@@ -15178,6 +15199,72 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(used.length >= 6 && used.every(t => sel.includes(`input[type="${t}"]`)) && (untyped === 0 || sel.includes("input:not([type])")) && (areas === 0 || sel.includes("textarea")) && sel.includes("select") && dynamic === 0,
         "the rule covers every field kind: " + JSON.stringify({ used, untyped, areas, dynamic, sel }));
       assert.ok(IS.includes("opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText,") && IS.includes('color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>') && !IS.includes('inMonth?dkText:"#9aa4ae"'), "the neighbouring month's day: 0.7 and T.muted");
+    });
+    // ---- [C3] the in-app confirm dialog (12/6, SIL 1740 + DAV 1756) ----
+    check("[C3] helpers.typedConfirmReady(input, word): ready only when the field holds exactly the word - surrounding spaces aside, capitals as asked; empty, another word, lower case, a word inside other text, a missing input and a guard without its word are never ready", () => {
+      const R = H.typedConfirmReady;
+      assert.strictEqual(typeof R, "function", "exported to Node");
+      assert.strictEqual(R("REPLACE", "REPLACE"), true, "the word");
+      assert.strictEqual(R("  REPLACE ", "REPLACE"), true, "spaces around it (a phone keyboard adds one)");
+      assert.strictEqual(R("REPLACE\n", "REPLACE"), true, "a line break around it");
+      assert.strictEqual(R("replace", "REPLACE"), false, "lower case");
+      assert.strictEqual(R("Replace", "REPLACE"), false, "iOS's own capital (autocapitalize characters keeps it off)");
+      assert.strictEqual(R("", "REPLACE"), false, "empty");
+      assert.strictEqual(R("RESET", "REPLACE"), false, "another word");
+      assert.strictEqual(R("RE PLACE", "REPLACE"), false, "a space inside");
+      assert.strictEqual(R("REPLACE NOW", "REPLACE"), false, "the word inside other text");
+      assert.strictEqual(R(null, "REPLACE"), false, "a missing input");
+      assert.strictEqual(R(undefined, "RESET"), false, "a missing input");
+      assert.strictEqual(R(42, "42"), false, "a number is not text");
+      assert.strictEqual(R("RESET", "RESET"), true, "RESET");
+      assert.strictEqual(R("", ""), false, "an empty word is never ready");
+      assert.strictEqual(R("REPLACE", null), false, "no word");
+      assert.strictEqual(R("REPLACE", undefined), false, "no word");
+    });
+    check("[C3] askConfirm / ConfirmDialog pins: ONE dialog at the app root (keyed by the ask), one ask at a time (a second answers a cancel), the opener gets the focus back, an ask still open at unmount answers a cancel; the dialog is role dialog + aria-modal, labelled by its title and described by its message (pre-wrap, its own scroll box); the focus opens on the field / the copy field / Cancel and Tab stays inside (focusTrapNext, from the page too); Escape, the backdrop and Cancel cancel; the page behind does not scroll; OK is HELD with aria-disabled (never [disabled]) until typedConfirmReady, Enter submits only then; the field takes no help from the phone; copy mode: a read-only selected field, Copy, Done", () => {
+      const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+      const cnt = (n) => IS.split(n).length - 1;
+      // the plumbing in CallSchedule
+      assert.strictEqual(cnt("const askConfirm = (opts) => new Promise((resolve) => {"), 1, "one askConfirm");
+      assert.ok(IS.includes('if (confirmAskRef.current) { console.warn("confirm dialog: one is already open - this ask answers a cancel", opts && opts.title); resolve({ ok: false, typed: null }); return; }'), "one ask at a time - a second answers a cancel (nothing written)");
+      assert.ok(IS.includes("const ask = { ...(opts || {}), id: ++confirmSeqRef.current, opener: document.activeElement, resolve };"), "each ask records its opener and its own id");
+      assert.ok(IS.includes("if (back && back !== document.body && typeof back.focus === \"function\" && document.contains(back)) { try { back.focus(); }") && IS.includes("ask.resolve(result && result.ok === true ? { ok: true, typed: typeof result.typed === \"string\" ? result.typed : null } : { ok: false, typed: null });"), "finishConfirm: the focus back to the opener, then ONE answer - ok only for OK, typed text or null");
+      assert.ok(IS.includes("useEffect(() => () => { const a = confirmAskRef.current; confirmAskRef.current = null; if (a) a.resolve({ ok: false, typed: null }); }, []);"), "an ask open at unmount answers a cancel");
+      assert.strictEqual(cnt("<ConfirmDialog "), 1, "rendered once");
+      assert.ok(IS.includes("{confirmAsk && <ConfirmDialog key={confirmAsk.id} ask={confirmAsk} onDone={finishConfirm} T={T} dk={dk} />}"), "at the app root, keyed by the ask (each ask starts with an empty field)");
+      // the dialog
+      const d0 = IS.indexOf("function ConfirmDialog({ ask, onDone, T, dk }) {"), d1 = IS.indexOf("\n}\n", d0);
+      assert.ok(d0 > 0 && d1 > d0, "ConfirmDialog found");
+      const D = IS.slice(d0, d1);
+      assert.ok(D.includes('role="dialog" aria-modal="true" aria-labelledby={idBase + "-title"} aria-describedby={idBase + "-message"} tabIndex={-1} onKeyDown={keyDown}'), "role dialog, aria-modal, labelled by the title, described by the message; focusable so a click inside keeps the keys");
+      assert.ok(D.includes('data-testid="confirm-message" style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", whiteSpace: "pre-wrap", overflowWrap: "anywhere"') && D.includes("{String(ask.message || \"\")}</div>"), "the message is the prompt's text as text (pre-wrap, never markup), in its own scroll box - the field and buttons stay on screen");
+      assert.ok(D.includes("const first = (word || copyText !== null) ? fieldRef.current : cancelRef.current;") && !/okRef|autoFocus/.test(D), "the focus opens on the typed field, the copy field, or Cancel - never on OK");
+      assert.ok(D.includes("const next = focusTrapNext(e.shiftKey, focusables(), document.activeElement);") && D.includes("if (panelRef.current && panelRef.current.contains(document.activeElement)) return;") && D.includes('else if (e.key === "Tab") trapTab(e);'), "Tab stays inside (focusTrapNext) - from the page behind too");
+      assert.ok(D.includes('if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); return; }') && D.includes('if (e.key === "Escape") { e.preventDefault(); cancel(); }'), "Escape cancels, inside the panel and from the page");
+      assert.ok(D.includes("onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) cancel(); downOnBackdrop.current = false; }}"), "the backdrop cancels only for a press that starts and ends on it (a drag out of the field does not)");
+      assert.ok(D.includes('body.style.overflow = "hidden";') && D.includes("body.style.overflow = prevOverflow;") && D.includes('window.removeEventListener("keydown", onKey);'), "the page behind does not scroll while the dialog is open, and both come back");
+      assert.ok(D.includes("const ready = !word || typedConfirmReady(value, word);") && D.includes('aria-disabled={ready ? undefined : "true"}') && !/\sdisabled=/.test(D), "OK is held with aria-disabled - never [disabled], which would take it out of the Tab order");
+      assert.ok(D.includes("if (!ready) { if (fieldRef.current) { try { fieldRef.current.focus(); } catch (e) { /* the field went away */ } } return; }") && D.includes('onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); ok(); } }}'), "a click or Enter before the word does nothing (the field gets the focus)");
+      assert.ok(D.includes("onDone({ ok: true, typed: word ? value.trim() : null });") && D.includes("const cancel = () => onDone({ ok: false, typed: null });"), "OK answers the trimmed text; every way out but OK answers a cancel");
+      assert.ok(D.includes('autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" aria-describedby={idBase + "-instruction"}') && D.includes('type="text"'), "the field takes no help from the phone, and the instruction under it is its description (DAV 1756)");
+      assert.ok(D.includes('data-testid="confirm-copy-field" type="text" readOnly value={copyText}') && D.includes("if (copyText !== null) first.select();") && D.includes('data-testid="confirm-copy" onClick={copyNow}') && D.includes('{copyText === null && <button type="button" ref={cancelRef} data-testid="confirm-cancel"'), "copy mode: the text read-only and selected, Copy, and Done alone (no Cancel)");
+      assert.ok(!/#[0-9A-Fa-f]{3,6}\b/.test(D.replace(/\/\/.*$/gm, "").replace(/rgba\([^)]*\)/g, "")) && !D.includes("THEME."), "theme tokens only (T) - no hex literal, no THEME.light hard-wired");
+    });
+    check("[C3] the four typed guards and their two plain confirms, and the copy fallback, are the in-app dialog: no browser prompt() is left in the page's code; each typed guard carries its word, and the caller's own check of the word stays behind it", () => {
+      const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+      const code = IS.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+      assert.ok(!/(^|[^A-Za-z_.])prompt\(/.test(code) && !/window\.prompt\(/.test(code), "no prompt( call outside comments");
+      assert.strictEqual((code.match(/askConfirm\(\{|askConfirm\(replacing/g) || []).length, 6, "six asks: Generate's Accept (typed or plain), the plan's first ask (typed) and its plain confirm, the plan's second REPLACE, Reset all data, the copy fallback");
+      assert.strictEqual(code.split('word: "REPLACE"').length - 1, 3, "three REPLACE guards");
+      assert.strictEqual(code.split('word: "RESET"').length - 1, 1, "one RESET guard");
+      // Reset all data: RESET typed, before the snapshot - its refusal unchanged
+      const r0 = IS.indexOf("const resetAllData = async () => {"), r1 = IS.indexOf("// --- In-app notifications ---", r0), RB = IS.slice(r0, r1);
+      const rAsk = RB.indexOf("const ansReset = await askConfirm({"), rTy = RB.indexOf("const typed = ansReset.ok ? ansReset.typed : null;"), rRef = RB.indexOf('if (typed !== "RESET") { setSaveStatus("Reset cancelled"); setTimeout(() => setSaveStatus(""), 2000); return; }'), rSnap = RB.indexOf('await snapshots.capture("reset_all_data");');
+      assert.ok(rAsk > 0 && rTy > rAsk && rRef > rTy && rSnap > rRef, "RESET is asked, checked and refused before the snapshot " + JSON.stringify([rAsk, rTy, rRef, rSnap]));
+      assert.ok(RB.includes('"Type  RESET  (all caps) to confirm:",') && RB.includes("Vacations and availability statements are KEPT."), "the prompt's own text");
+      // the copy fallback
+      const c0 = IS.indexOf("const copyText = async (text, label) => {"), c1 = IS.indexOf("const shareTonightMsg = async", c0), CB = IS.slice(c0, c1);
+      assert.ok(CB.includes('await askConfirm({ title: "Copy this URL", message: ') && CB.includes("copy: String(text), okLabel: \"Done\" });") && CB.indexOf("showToast(\"Copy URL: the clipboard is blocked here - copy it from the box instead.\", \"error\");") < CB.indexOf("await askConfirm("), "the clipboard blocked: the toast, then the copy dialog with the address");
     });
     check("PD OPEN (10/4): the offer painter's \"OPEN\" reads T.paintOpen - light = T.open (unchanged), dark #FF8A8A >= 4.5:1 unrounded on every day-row background it can sit on (contrast.mjs measures the five pairs per theme; T.open's dark #F06060 fails the drafted 4.12 and range-start 3.62 rows)", () => {
       assert.strictEqual(L.paintOpen, L.open, "light: the painter's OPEN stays T.open (the look is unchanged)");

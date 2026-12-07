@@ -2659,6 +2659,53 @@ const waitFor = async (predicate, timeoutMs, stepMs) => {
   while (Date.now() < until) { if (await predicate()) return true; await new Promise(r => setTimeout(r, stepMs || 100)); }
   return false;
 };
+// C3 (12/6, SIL 1740 + DAV 1756): the app asks its typed guards and their plain confirms (Generate's Accept, the holiday plan's
+// Accept / swap and its second REPLACE, Reset all data) and the blocked-clipboard copy in its own dialog (askConfirm ->
+// [data-testid=confirm-dialog]), not with prompt() / confirm(). watchInAppConfirm(pg, handler) hands each such dialog, once, to
+// a page.on("dialog") handler as a stand-in for Playwright's Dialog, so the steps keep their handlers and assertions:
+//   type()       "prompt" for a typed guard (its word field), "confirm" for a plain one, "copy" for the copy dialog;
+//   message()    the dialog's text, exactly the text the prompt carried (the message box is that string, pre-wrap);
+//   accept(text) types the text into the field and presses OK - a HELD OK (the wrong word) is pressed and stays, as a person's
+//                press would, and the dialog stays open; for the copy dialog it presses Done;
+//   dismiss()    presses Cancel (Done for the copy dialog).
+// A handler's accept() / dismiss() are not awaited by the steps (as with Playwright's): they never reject. stop() ends the watch.
+const inAppConfirmErr = (e) => String((e && e.message) || e).split("\n")[0].slice(0, 160);
+const watchInAppConfirm = (pg, handler) => {
+  let stopped = false;
+  const seen = new Set();
+  const loop = (async () => {
+    while (!stopped && !pg.isClosed()) {
+      let st = null;
+      try { st = await pg.evaluate(() => { const el = document.querySelector("[data-testid=confirm-dialog]"); const m = el && el.querySelector("[data-testid=confirm-message]"); return el ? { id: el.getAttribute("data-ask-id"), kind: el.getAttribute("data-kind"), message: m ? m.textContent : "" } : null; }); }
+      catch (e) { st = null; } // a navigation or a closed page between two polls
+      if (st && st.id && !seen.has(st.id) && !stopped) {
+        seen.add(st.id);
+        const sel = `[data-testid=confirm-dialog][data-ask-id="${st.id}"]`;
+        const press = async (tid) => {
+          const held = await pg.getAttribute(`${sel} [data-testid=${tid}]`, "aria-disabled").catch(() => null);
+          await pg.click(`${sel} [data-testid=${tid}]`, held === "true" ? { force: true, timeout: 3000 } : { timeout: 5000 });
+        };
+        const fake = {
+          type: () => (st.kind === "typed" ? "prompt" : st.kind),
+          message: () => st.message,
+          accept: async (text) => {
+            try {
+              if (st.kind === "typed") await pg.fill(`${sel} [data-testid=confirm-input]`, text == null ? "" : String(text), { timeout: 5000 });
+              await press("confirm-ok");
+            } catch (e) { console.log("     (in-app confirm " + st.id + ": accept did not go through - " + inAppConfirmErr(e) + ")"); }
+          },
+          dismiss: async () => {
+            try { await press(st.kind === "copy" ? "confirm-ok" : "confirm-cancel"); }
+            catch (e) { console.log("     (in-app confirm " + st.id + ": dismiss did not go through - " + inAppConfirmErr(e) + ")"); }
+          },
+        };
+        try { await handler(fake); } catch (e) { console.log("     (in-app confirm " + st.id + ": the step's handler threw - " + inAppConfirmErr(e) + ")"); }
+      }
+      await new Promise(r => setTimeout(r, 80));
+    }
+  })();
+  return { stop: async () => { stopped = true; await loop.catch(() => {}); } };
+};
 // Push UX 1(a) (10/10): Settings opens Notification settings by itself while this device's push is off (once per account
 // per page load, never after a tap on its header), so a blind tap could close it. Open it only when closed; re-read after.
 const openNotifSettings = async (pg) => {
@@ -7493,6 +7540,25 @@ try {
       else ok(`Settings 390px (scheduler, light): Khan's combined Silvis + Davenport feed link ${c1.url.replace(/^https:\/\/[^/]+/, "")} in a read-only box, Copy ${c1.btnH}px -> 'Copied' with the URL on the clipboard, the office note present, no overflow (page ${c1.pageW})`);
       // (no toast to clear: copyText toasts only when the clipboard is blocked)
       await page.screenshot({ path: path.join(OUT, "settings-combined-390.png"), fullPage: false });
+      // C3 (12/6): with the clipboard blocked, Copy shows the address in the in-app copy dialog (it was prompt("Copy this URL:")):
+      // read-only, selected, the focus in it, Done and no Cancel; Escape closes it and the focus goes back to Copy
+      await page.evaluate(() => { window.__smokeWT = navigator.clipboard.writeText; navigator.clipboard.writeText = async () => { throw new Error("blocked by the smoke"); }; });
+      try {
+        await page.focus("[data-testid=copy-combined-sync-url]");
+        await page.click("[data-testid=copy-combined-sync-url]");
+        const cd = await page.waitForSelector("[data-testid=confirm-dialog][data-kind=copy]", { timeout: 5000 }).then(() => true).catch(() => false);
+        const cst = cd ? await page.evaluate(() => { const el = document.querySelector("[data-testid=confirm-dialog]"), f = el.querySelector("[data-testid=confirm-copy-field]"); return { value: f ? f.value : null, readOnly: !!f && f.readOnly, focused: !!f && document.activeElement === f, selected: !!f && f.selectionStart === 0 && f.selectionEnd === f.value.length, cancel: !!el.querySelector("[data-testid=confirm-cancel]"), done: ((el.querySelector("[data-testid=confirm-ok]") || {}).textContent || "").trim(), title: ((el.querySelector("[data-testid=confirm-title]") || {}).textContent || "").trim() }; }) : null;
+        if (cd) await page.screenshot({ path: path.join(OUT, "settings-copy-dialog-390.png"), fullPage: false });
+        if (cd) { await page.keyboard.press("Escape"); await page.waitForSelector("[data-testid=confirm-dialog]", { state: "detached", timeout: 3000 }).catch(() => {}); }
+        const cBack = await page.evaluate(() => !!document.activeElement && document.activeElement.getAttribute("data-testid") === "copy-combined-sync-url");
+        if (!cd || !cst) fail("C3 copy: with the clipboard blocked, Copy showed no in-app copy dialog");
+        else if (cst.value !== c1.url || !cst.readOnly || !cst.focused || !cst.selected || cst.cancel || cst.done !== "Done" || cst.title !== "Copy this URL") fail("C3 copy: the dialog " + JSON.stringify(cst));
+        else if (!cBack) fail("C3 copy: Escape did not hand the focus back to Copy");
+        else ok("C3 copy: with the clipboard blocked, Copy shows the address in the in-app copy dialog - read-only, selected, the focus in it, Done and no Cancel; Escape closes it and the focus is back on Copy");
+      } finally {
+        await page.evaluate(() => { if (window.__smokeWT) navigator.clipboard.writeText = window.__smokeWT; });
+        if (await page.$("[data-testid=toast-close]")) await page.click("[data-testid=toast-close]").catch(() => {}); // the blocked-clipboard toast
+      }
       // dark: the same card stays rendered and the URL unchanged on the dark body
       await page.setViewportSize({ width: 1180, height: 900 });
       await page.click("button:has-text('Dark')");
@@ -10693,6 +10759,7 @@ try {
         const hpGet = async (q) => { const r = await fetch(`https://${SUPABASE_HOST}/rest/v1/${q}`, { headers: { apikey: ANON_KEY, authorization: "Bearer " + ANON_KEY } }); if (!r.ok) throw new Error(q.split("?")[0] + " read: HTTP " + r.status); const j = await r.json(); if (!Array.isArray(j)) throw new Error(q.split("?")[0] + " read: not an array"); return j; };
         const RULE_MARK = { refused: "cannot be the", shape: "tier gives each", "no-repeat": "two years running", "max-major": "per rolling 12 months", "same-person": "both primary and backup", "not-in-pool": "not an active roster surgeon" };
         page.on("dialog", onHpDlg); page.on("request", onHpReq);
+        const hpWatch = watchInAppConfirm(page, onHpDlg); // C3: the Accept / swap ask is the in-app dialog
         try {
           // the restatement's inputs - what this harness serves, never the page's state
           const hpTimeOff = fixture ? fixture.time_off.map(r => ({ person_id: r.person_id, start_date: r.start_date, end_date: r.end_date })) : await hpGet("time_off?select=person_id,start_date,end_date&order=start_date.asc");
@@ -10887,7 +10954,7 @@ try {
               const d6 = hpDialogs.length, w6 = writes.length;
               const idx = items.filter(x => x.apply).indexOf(it);
               await page.locator("[data-testid=holplan-recheck-apply]").nth(idx).click();
-              await page.waitForTimeout(800);
+              await page.waitForTimeout(1500); // C3: the in-app dialog is answered by the watcher (polled), not by the browser at once
               const m6 = hpDialogs.slice(d6), wr6 = writesSince(w6).filter(w => w.path.startsWith("/rest/v1/schedule_days") || w.path.startsWith("/rest/v1/call_schedule_snapshots") || w.path.startsWith("/rest/v1/audit_log"));
               if (m6.length !== 1 || !/Apply this swap: lock \d+ day\(s\) of \d+ unit\(s\)/.test(m6[0]) || !/A backup snapshot is saved first/.test(m6[0])) fail("holiday plan Re-check Apply: expected the Accept confirm ('Apply this swap: lock N day(s) of M unit(s)', snapshot first) - dialogs: " + JSON.stringify(m6.map(m => m.slice(-300))));
               else if (wr6.length) fail("holiday plan Re-check Apply (dismissed): it wrote " + JSON.stringify(wr6.map(w => w.method + " " + w.path)));
@@ -10913,7 +10980,7 @@ try {
           fail("holiday plan (Prompt 25) harness exception: " + errLine(e));
           try { await page.screenshot({ path: path.join(OUT, "failure-holiday-plan.png"), fullPage: true }); } catch (e2) {}
         } finally {
-          page.off("dialog", onHpDlg); page.off("request", onHpReq);
+          page.off("dialog", onHpDlg); page.off("request", onHpReq); await hpWatch.stop();
           failSnapshotInsert = false; planDaysCapture = false; extraTimeOff = [];
           // the accepted days leave the served rows now (never in the live table): a DELETE frame per day drops them from the
           // app's map at once (best effort - the app's next poll drops them too), and they are registered in harnessDays so
@@ -11826,10 +11893,11 @@ try {
       const dlgTypes = [];
       const onDlg = (d) => { dialogs.push(d.message()); dlgTypes.push(d.type()); d.dismiss(); };
       page.on("dialog", onDlg);
+      const onDlgWatch = watchInAppConfirm(page, onDlg); // C3: Accept's REPLACE / confirm is the in-app dialog
       const before = writes.length;
       await page.click("[data-testid=gen-accept]");
-      await page.waitForTimeout(1500);
-      page.off("dialog", onDlg);
+      await page.waitForTimeout(2000);
+      page.off("dialog", onDlg); await onDlgWatch.stop();
       const bad = writesSince(before).filter(w => /\/rest\/v1\/(schedule_days|call_schedule_snapshots|audit_log)/.test(w.path));
       const kept = await page.$("[data-testid=gen-preview]");
       const txt = await bodyText();
@@ -12417,22 +12485,52 @@ try {
     previewGrid.forEach(c => { ["primary", "backup"].forEach(role => { const from = curHolder(c.day, role); if (from && !lockedIn(c.day, role) && pvHolderOf(c, role) !== from) heldUnlocked.push(`${mdOf(c.day)} ${role === "primary" ? "P" : "B"} ${from}`); }); });
     const acceptDialogs = [], acceptTypes = [];
     const onAcceptDlg = (d) => { acceptDialogs.push(d.message()); acceptTypes.push(d.type()); if (d.type() === "prompt") d.accept("REPLACE"); else d.accept(); };
-    // Prompt 41 (11/30): replacing held slots takes REPLACE typed - any other word writes nothing and keeps the preview
+    // Prompt 41 (11/30): replacing held slots takes REPLACE typed - any other word writes nothing and keeps the preview.
+    // C3 (12/6): the ask is the in-app dialog - it opens with the focus in its field; OK is HELD (aria-disabled, never
+    // [disabled]) until the field holds REPLACE, so the wrong word 'replace' typed and OK pressed (and Enter) does nothing and
+    // the dialog stays; Escape then cancels: nothing written, the preview kept, the toast says so, the focus back on Accept.
     if (heldUnlocked.length) {
-      const wrongDlgs = [];
-      const onWrong = (d) => { wrongDlgs.push(d.type() + ": " + d.message().slice(0, 80)); if (d.type() === "prompt") d.accept("replace"); else d.dismiss(); };
-      page.on("dialog", onWrong);
       const bW = writes.length;
+      await page.focus("[data-testid=gen-accept]"); // the opener the dialog must hand the focus back to
       await page.click("[data-testid=gen-accept]");
-      await page.waitForTimeout(1500);
-      page.off("dialog", onWrong);
+      const dlgUp = await page.waitForSelector("[data-testid=confirm-dialog]", { timeout: 8000 }).then(() => true).catch(() => false);
+      const st0 = dlgUp ? await page.evaluate(() => {
+        const el = document.querySelector("[data-testid=confirm-dialog]"), f = el.querySelector("[data-testid=confirm-input]"), okb = el.querySelector("[data-testid=confirm-ok]");
+        return { kind: el.getAttribute("data-kind"), word: el.getAttribute("data-word"), role: el.getAttribute("role"), modal: el.getAttribute("aria-modal"), label: !!document.getElementById(el.getAttribute("aria-labelledby") || "-"),
+          msg: (el.querySelector("[data-testid=confirm-message]") || {}).textContent || "", focusInField: !!f && document.activeElement === f, okHeld: !!okb && okb.getAttribute("aria-disabled") === "true", okDisabledAttr: !!okb && okb.hasAttribute("disabled"),
+          phone: f ? [f.getAttribute("autocapitalize"), f.getAttribute("autocorrect"), f.getAttribute("spellcheck"), f.getAttribute("autocomplete")].join(" ") : "", described: !!f && !!document.getElementById(f.getAttribute("aria-describedby") || "-"), bodyLocked: getComputedStyle(document.body).overflow === "hidden" };
+      }) : null;
+      let heldAfterWrong = null, stillOpen = null;
+      if (dlgUp) {
+        await page.screenshot({ path: path.join(OUT, "generate-replace-dialog.png"), fullPage: false });
+        await page.fill("[data-testid=confirm-input]", "replace");
+        heldAfterWrong = await page.getAttribute("[data-testid=confirm-ok]", "aria-disabled");
+        await page.click("[data-testid=confirm-ok]", { force: true });
+        await page.focus("[data-testid=confirm-input]");
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(400);
+        stillOpen = !!(await page.$("[data-testid=confirm-dialog]"));
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("[data-testid=confirm-dialog]", { state: "detached", timeout: 3000 }).catch(() => {});
+      }
+      await page.waitForTimeout(1000);
+      const closed = !(await page.$("[data-testid=confirm-dialog]"));
+      const after0 = await page.evaluate(() => ({ focusBack: !!document.activeElement && document.activeElement.getAttribute("data-testid") === "gen-accept", bodyFree: getComputedStyle(document.body).overflow !== "hidden" }));
       const wrote = writesSince(bW).filter(w => /\/rest\/v1\/(schedule_days|call_schedule_snapshots|audit_log)/.test(w.path));
       const keptW = !!(await page.$("[data-testid=gen-preview]"));
       const toastW = await bodyText();
-      if (wrongDlgs.length !== 1 || !/^prompt: Type REPLACE to replace these held slots/.test(wrongDlgs[0])) fail("Prompt 41 Accept: expected one REPLACE prompt for the held slots, got " + JSON.stringify(wrongDlgs));
+      if (!st0 || st0.kind !== "typed" || st0.word !== "REPLACE" || !/^Type REPLACE to replace these held slots/.test(st0.msg)) fail("Prompt 41 / C3 Accept: expected the in-app REPLACE dialog for the held slots, got " + JSON.stringify(st0 && { kind: st0.kind, word: st0.word, msg: st0.msg.slice(0, 80) }));
+      else if (st0.role !== "dialog" || st0.modal !== "true" || !st0.label || !st0.described) fail("C3 Accept: the dialog's semantics: " + JSON.stringify({ role: st0.role, modal: st0.modal, label: st0.label, described: st0.described }));
+      else if (!st0.focusInField) fail("C3 Accept: the dialog did not open with the focus in its field");
+      else if (!st0.okHeld || st0.okDisabledAttr) fail(`C3 Accept: OK before the word - aria-disabled ${st0.okHeld}, [disabled] ${st0.okDisabledAttr} (held with aria-disabled, never [disabled])`);
+      else if (st0.phone !== "characters off false off") fail("C3 Accept: the word field takes help from the phone: " + st0.phone);
+      else if (!st0.bodyLocked) fail("C3 Accept: the page behind can scroll while the dialog is open");
+      else if (heldAfterWrong !== "true" || !stillOpen) fail(`C3 Accept: the wrong word 'replace' - OK held ${heldAfterWrong}, the dialog still open after OK and Enter ${stillOpen}`);
       else if (wrote.length) fail("Prompt 41 Accept: a wrong word ('replace') still wrote: " + JSON.stringify(wrote.map(w => w.method + " " + w.path)));
-      else if (!keptW || !/Nothing was written - the preview is kept \(REPLACE was not typed\)/.test(toastW)) fail(`Prompt 41 Accept (wrong word): preview kept=${keptW}, toast names it=${/REPLACE was not typed/.test(toastW)}`);
-      else ok(`Prompt 41 Accept: ${heldUnlocked.length} held slot(s) to replace -> a REPLACE prompt; the wrong word 'replace' wrote nothing (no snapshot, schedule_days or audit write), the preview is kept and the toast says why`);
+      else if (!closed) fail("C3 Accept: Escape did not close the dialog");
+      else if (!keptW || !/Nothing was written - the preview is kept\./.test(toastW)) fail(`Prompt 41 Accept (wrong word, then Escape): preview kept=${keptW}, toast says nothing was written=${/Nothing was written - the preview is kept/.test(toastW)}`);
+      else if (!after0.focusBack || !after0.bodyFree) fail("C3 Accept: after Escape " + JSON.stringify(after0) + " - the focus belongs back on Accept, and the page scrolls again");
+      else ok(`Prompt 41 / C3 Accept: ${heldUnlocked.length} held slot(s) to replace -> the in-app REPLACE dialog (role dialog, aria-modal, the focus in its field, no phone help, the page held still); OK stays held (aria-disabled) on the wrong word 'replace', through a press and Enter; Escape cancels -> no snapshot, schedule_days or audit write, the preview kept, the toast says so, the focus back on Accept`);
     } else console.log("     (Prompt 41 Accept, wrong word: the harness derived no held slot this preview replaces - the REPLACE prompt is not exercised this run)");
     // Prompt 41 review (11/30, S1 + S3): a preview is refused once a row it was generated over changes. The probe day lies in
     // the window the run read but outside the range (the week after it), on a day with no row: the preview writes nothing
@@ -12453,11 +12551,12 @@ try {
           const dlg1 = [];
           const on1 = (d) => { dlg1.push(d.type() + ": " + d.message().slice(0, 60)); d.dismiss(); };
           page.on("dialog", on1);
+          const on1Watch = watchInAppConfirm(page, on1); // C3: an in-app dialog would be recorded here too
           await page.waitForTimeout(900); // the probe row (landed above) reaches the map
           const b1 = writes.length;
           await page.click("[data-testid=gen-accept]");
           await page.waitForTimeout(1200);
-          page.off("dialog", on1);
+          page.off("dialog", on1); await on1Watch.stop();
           const w1 = writesSince(b1).filter(writeish);
           const t1 = await bodyText();
           const kept1 = !!(await page.$("[data-testid=gen-preview]"));
@@ -12472,6 +12571,7 @@ try {
           const dlg2 = [];
           const on2 = (d) => { dlg2.push(d.type()); if (d.type() === "prompt") d.accept("REPLACE"); else d.accept(); };
           page.on("dialog", on2);
+          const on2Watch = watchInAppConfirm(page, on2); // C3: Accept's REPLACE is the in-app dialog
           const b2 = writes.length;
           let reached = false;
           let joined2 = false;
@@ -12482,7 +12582,7 @@ try {
             await page.waitForTimeout(900);
           } finally { holdSnapshotInsert = null; release(); }
           await page.waitForTimeout(2000);
-          page.off("dialog", on2);
+          page.off("dialog", on2); await on2Watch.stop();
           const w2 = writesSince(b2);
           const snap2 = w2.filter(w => w.method === "POST" && w.path.startsWith("/rest/v1/call_schedule_snapshots")), day2 = w2.filter(w => w.path.startsWith("/rest/v1/schedule_days")), aud2 = w2.filter(w => w.path.startsWith("/rest/v1/audit_log"));
           const t2 = await bodyText();
@@ -12494,10 +12594,40 @@ try {
           else if (!kept2 || !/No schedule day was written \(the snapshot was saved\) - this preview is out of date: 1 day\(s\) changed while the backup snapshot was saving/.test(t2)) fail(`Prompt 41 snapshot window: preview kept=${kept2}, toast=${(t2.match(/(No schedule day|Nothing) was written[^.]*/) || ["(none)"])[0]}`);
           else ok(`Prompt 41 snapshot window: a row landing on ${probe} while Accept's snapshot was in flight -> the snapshot is saved, no schedule day or audit row is written, the preview is kept and the toast says why`);
           await liftProbe();
+          // (3) C3: a row lands WHILE Accept's dialog is open (the in-app dialog is asynchronous - prompt() held the page still):
+          // REPLACE typed after it is refused before the snapshot - nothing written, the preview kept, the toast says why. The
+          // snapshot is set to fail meanwhile, so a refusal that does not come writes nothing either (and fails the check).
+          if (heldUnlocked.length) {
+            const dlg3 = [];
+            let held3 = null;
+            const on3 = (d) => { dlg3.push(d.type()); held3 = d; }; // answered below, once the probe row has landed
+            const on3Watch = watchInAppConfirm(page, on3);
+            failSnapshotInsert = true;
+            const b3 = writes.length;
+            let joined3 = false;
+            try {
+              await page.click("[data-testid=gen-accept]");
+              await waitFor(() => !!held3, 8000);
+              if (held3) {
+                joined3 = landProbe();
+                await page.waitForTimeout(1200); // the probe row reaches the map while the dialog is open
+                await (held3.type() === "prompt" ? held3.accept("REPLACE") : held3.accept());
+              }
+              await page.waitForTimeout(1500);
+            } finally { failSnapshotInsert = false; await on3Watch.stop(); }
+            const w3 = writesSince(b3).filter(writeish), t3 = await bodyText(), kept3 = !!(await page.$("[data-testid=gen-preview]"));
+            if (!held3) fail("C3 dialog window: Accept showed no in-app dialog for the held slots");
+            else if (!joined3) fail("C3 dialog window: realtime was not joined when the third probe landed - the check could not run");
+            else if (w3.length) fail("C3 dialog window: a row landed while the dialog was open, yet Accept wrote " + JSON.stringify(w3.map(w => w.method + " " + w.path + (w.forcedFail ? " [forced fail]" : ""))));
+            else if (!kept3 || !/Nothing was written - this preview is out of date: 1 day\(s\) changed while the dialog was open/.test(t3)) fail(`C3 dialog window: preview kept=${kept3}, toast=${(t3.match(/(No schedule day|Nothing) was written[^.]*/) || ["(none)"])[0]}`);
+            else ok(`C3 dialog window: a row landing on ${probe} while Accept's REPLACE dialog was open -> REPLACE typed after it is refused before the snapshot (no snapshot, schedule_days or audit write), the preview kept, the toast says why`);
+            await liftProbe();
+          }
         }
       }
     }
     page.on("dialog", onAcceptDlg);
+    const onAcceptWatch = watchInAppConfirm(page, onAcceptDlg); // C3: both Accept clicks below ask in the in-app dialog
 
     // ---- Accept & Publish with a FAILING snapshot: nothing is written, the preview is kept ----
     failSnapshotInsert = true;
@@ -12526,7 +12656,7 @@ try {
     await page.click("[data-testid=gen-accept]");
     await page.waitForSelector("[data-testid=publish-dialog]", { timeout: 60000 });
     await page.waitForTimeout(500);
-    page.off("dialog", onAcceptDlg);
+    page.off("dialog", onAcceptDlg); await onAcceptWatch.stop();
     {
       const heldMsgs = acceptDialogs.filter(m => /Held but unlocked slots replaced \(\d+\): /.test(m));
       const otherMsgs = acceptDialogs.filter(m => !/Held but unlocked slots replaced \(\d+\): /.test(m));
@@ -17655,7 +17785,9 @@ try {
     await p3.route((url) => url.hostname === SUPABASE_HOST, routeSupabase);
     const dialogs3 = [];
     let promptAnswer = null; // null = dismiss the RESET prompt
-    p3.on("dialog", (d) => { dialogs3.push({ type: d.type(), message: d.message() }); if (d.type() === "prompt") { if (promptAnswer === null) d.dismiss(); else d.accept(promptAnswer); } else d.accept(); });
+    const onDlg3 = (d) => { dialogs3.push({ type: d.type(), message: d.message() }); if (d.type() === "prompt") { if (promptAnswer === null) d.dismiss(); else d.accept(promptAnswer); } else d.accept(); };
+    p3.on("dialog", onDlg3);
+    watchInAppConfirm(p3, onDlg3); // C3: Reset all data asks RESET in the in-app dialog (the watch ends with the page)
     const bodyText3 = () => p3.evaluate(() => document.body.innerText || "");
     const covCount = async () => { await p3.click('button[data-tab="calendar"]'); await p3.waitForSelector("[data-testid=cov-open-primary]", { timeout: 5000 }); await p3.waitForTimeout(300); return p3.$eval("[data-testid=cov-open-primary]", el => Number(el.getAttribute("data-count"))); };
     const toSettings = async () => { await clickTab(p3, "settings"); await p3.waitForSelector("[data-testid=export-backup]", { timeout: 8000 }); };
@@ -17702,18 +17834,26 @@ try {
       if (!badToast || !badDayToast || !notJsonToast) fail(`Import backup (malformed): toasts missing - shape ${badToast}, bad day ${badDayToast}, not-JSON ${notJsonToast}`);
       else if (badWrites.length || badConfirm) fail("Import backup (malformed): a write or the confirm happened: " + JSON.stringify(badWrites.map(w => w.method + " " + w.path)) + " confirm=" + badConfirm);
       else ok("Import backup: { config: [] }, a row without a valid day and non-JSON are each refused with a toast before the confirm - zero writes");
-      // (3) Factory reset: the typed word must be RESET
+      // (3) Factory reset: the typed word must be RESET. C3 (12/6): the in-app dialog holds OK (aria-disabled) until its field
+      // holds RESET - 'reset' typed and OK pressed (the watch above) leaves the dialog open; Cancel then cancels with no write.
       promptAnswer = "reset";
       const beforeWrong = writes.length;
       await p3.click("[data-testid=reset-all-data]");
-      // The header status shows for 2 s and an earlier save's own 2 s clear can cut it short - poll from the click.
+      const resetUp = await p3.waitForSelector("[data-testid=confirm-dialog][data-word=RESET]", { timeout: 8000 }).then(() => true).catch(() => false);
+      const typedLower = resetUp && await waitFor(async () => (await p3.inputValue("[data-testid=confirm-input]").catch(() => "")) === "reset", 4000);
+      await p3.waitForTimeout(500); // the watch's press of the held OK
+      const heldR = resetUp ? await p3.getAttribute("[data-testid=confirm-ok]", "aria-disabled").catch(() => null) : null;
+      const openR = !!(await p3.$("[data-testid=confirm-dialog]"));
+      if (openR) await p3.click("[data-testid=confirm-cancel]");
+      // The header status shows for 2 s and an earlier save's own 2 s clear can cut it short - poll from the Cancel.
       const wrongStatus = await waitFor(async () => /Reset cancelled/i.test(await bodyText3()), 2500, 50); // the header sub-line is CSS-uppercased in innerText
       await p3.waitForTimeout(500);
       const wrongWrites = writesSince(beforeWrong).filter(w => /\/rest\/v1\/(call_schedule_snapshots|schedule_days|call_schedule_data)/.test(w.path));
       const wrongPrompt = dialogs3.filter(d => d.type === "prompt").pop();
       if (!wrongPrompt || !/Type  RESET  \(all caps\) to confirm/.test(wrongPrompt.message)) fail("Factory reset: no RESET prompt: " + JSON.stringify(wrongPrompt));
+      else if (!resetUp || !typedLower || heldR !== "true" || !openR) fail(`Factory reset (C3): the in-app RESET dialog ${resetUp}, 'reset' typed ${typedLower}, OK held ${heldR}, still open after OK ${openR}`);
       else if (wrongWrites.length || !wrongStatus) fail(`Factory reset: typing 'reset' (lower case) must cancel with no write - writes ${wrongWrites.length}, status 'Reset cancelled' ${wrongStatus}`);
-      else ok("Factory reset: the prompt demands RESET in caps; 'reset' cancels with no snapshot / delete / blob write");
+      else ok("Factory reset: the in-app dialog demands RESET in caps - 'reset' typed leaves OK held (aria-disabled) and the dialog open; Cancel cancels with no snapshot / delete / blob write");
       // (4) Factory reset with the snapshot insert failing: nothing deleted
       failSnapshotInsert = true; promptAnswer = "RESET";
       const beforeSnapFail = writes.length;

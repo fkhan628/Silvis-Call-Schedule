@@ -209,7 +209,11 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   and any ALTER DEFAULT PRIVILEGES that grants anon or PUBLIC a right on tables or sequences.
 - Data-loss safeguards (inherited from two Davenport wipe incidents): `payloadLooksWiped`, one-shot
   `intentionalScheduleWipeRef`, snapshots to `call_schedule_snapshots` before destructive actions (capture failure
-  BLOCKS the action), scheduler restore UI in Settings. Preserve all of it.
+  BLOCKS the action), scheduler restore UI in Settings. Preserve all of it. The typed guards (REPLACE, RESET) and their plain
+  confirms are the app's own dialog since C3 (12/6): `askConfirm` -> `ConfirmDialog`, never `prompt()` - OK held with
+  `aria-disabled` until `helpers.typedConfirmReady`, each caller's own check of the word kept behind it. The dialog is
+  asynchronous where `prompt()` held the page still, so a caller that decides over the schedule map reads it again after the
+  dialog (build guide, "The in-app confirm dialog").
 - **Day sync (the day-sync release, 12/6 - the 12/5 review's S2, S11, S18, S20, S78, S97):** a read never moves the version of a
   day with an unsaved local edit, unless the row is this session's own write or already holds the edit. "Own" is the ledger in
   `daySyncRef` (`helpers.makeDaySync`): a row read back at version N+1 holding a body this session sent against N. Anything else
