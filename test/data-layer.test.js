@@ -19468,6 +19468,240 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     }));
   }
 
+  // [CL] 2b, Silvis's client half (12/6; SEC 1548 / 2136, DAV 2134 / 2316 - Davenport's PR 139 section EL, ported): a crash
+  // sends ONE scrubbed line to the account's own client_versions row, and the scheduler's Client versions card shows it as
+  // text. Nothing else sends it, and nothing is sent for nobody, from the public view or a framed page, for an account that
+  // is not this tab's, or twice.
+  //   CL0 the code of helpers.js crashLine / crashFromApp is Davenport's: it parses to the same program as
+  //       test/fixtures/davenport-crash-line-pr139.js (Davenport's block, its sha256 recorded); only the comments are ours
+  //   CL1 crashLine, executed (EL1's vectors; the address and the phone number are this repo's fixture forms)
+  //   CL2 crashFromApp, executed over Silvis's folder (EL2's cases, Davenport the neighbour on the origin)
+  //   CL3 the reporter, executed with the session, the URL, the frame flag and fetch stubbed: one PATCH of
+  //       client_versions?id=eq.<the stored session's sub> (encoded) with the user's headers, return=representation and
+  //       exactly { last_error, last_error_at: null }; the same (account, line) once; nothing with no session, from
+  //       ?public=1 or a framed page, for an account that is not this tab's (the one it opened with until the account
+  //       effect sets one; null once it left) or for an empty line; a refusal, an HTTP error or a failed fetch is a console
+  //       line - never a throw, never a toast
+  //   CL4 the wiring: the ErrorBoundary sends (executed; a throwing sender stays inside it); the two window listeners,
+  //       executed over the app's folder, send the app's own errors and rejections only, are registered once each and not
+  //       at all on a framed page; only those three call the sender (showToast never); the account effect, executed; the
+  //       card shows the line as a text child, and the app's one HTML sink stays the ER panels' preview
+  //   CL5 every mutant of the above turns a CL check red (DAV 2316's list, and Silvis's own: the ?id=eq. filter - the
+  //       scheduler's write policy is ALL here - the frame and the tab's account)
+  console.log("\n[CL] a crash's first line (2b)");
+  await (async () => {
+    const assertCL = require("assert");
+    const babelCL = require("@babel/core");
+    const J = JSON.stringify;
+    const IS0 = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const HS0 = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8").replace(/\r\n/g, "\n");
+    const DAVB = fs.readFileSync(path.join(ROOT, "test", "fixtures", "davenport-crash-line-pr139.js"), "utf8");
+    const DAV_SHA256 = "93125d1a3ab29a8ecc569e47426e65725ebad229a2c9cd3e8e58c95ff325b016"; // Davenport's block, PR 139 head 0f62c7c
+    const cnt = (s, n) => s.split(n).length - 1;
+    const cut = (S, a, b) => { const i = S.indexOf(a); if (i < 0) return null; const j = S.indexOf(b, i + a.length); return j < 0 ? null : S.slice(i, j + b.length); };
+    const HBLOCK = (Hs) => cut(Hs, "const CRASH_LINE_MAX = 200;", "  return typeof stack === \"string\" && stack.indexOf(f) >= 0;\n}\n");
+    const astOf = (code) => { const drop = new Set(["start", "end", "loc", "range", "extra", "comments", "leadingComments", "trailingComments", "innerComments", "raw"]); const norm = (n) => Array.isArray(n) ? n.map(norm) : n && typeof n === "object" ? Object.fromEntries(Object.keys(n).filter(k => !drop.has(k)).map(k => [k, norm(n[k])])) : n; return J(norm(babelCL.parseSync(code, { babelrc: false, configFile: false, sourceType: "script" }).program)); };
+    const F = "https://fkhan628.github.io/Silvis-Call-Schedule/", DAVF = "https://fkhan628.github.io/Call-Schedule-App/";
+    const tick = () => new Promise((res) => setTimeout(res, 0));
+    const KEYS = ["line", "app", "report", "wiring"];
+    const run = async (S, Hs) => {
+      const r = {};
+      const ctx = { console: { log() {}, warn() {}, error() {}, info() {} }, URLSearchParams, setTimeout, clearTimeout };
+      ctx.globalThis = ctx; vm.createContext(ctx);
+      try { vm.runInContext(HBLOCK(Hs) || "", ctx, { filename: "helpers-2b.js" }); } catch (e) { return r; }
+      const crashLine = vm.runInContext("typeof crashLine === 'function' ? crashLine : null", ctx);
+      const crashFromApp = vm.runInContext("typeof crashFromApp === 'function' ? crashFromApp : null", ctx);
+      // CL1
+      try {
+        const L = crashLine;
+        const smile = L({ name: "E", message: "\u{1F642}".repeat(150) });
+        r.line = L(new TypeError("Cannot read properties of undefined (reading 'getDerivedStateFromError')")) === "TypeError: Cannot read properties of undefined (reading 'getDerivedStateFromError')"
+          && L(new Error("first\nsecond")) === "Error: first" && L({ name: "", message: "m" }) === "Error: m" && L("plain 42") === "plain #"
+          && L(new Error("t eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl x")) === "Error: t […] x"
+          && L(new Error("a access_token=AAA refresh_token=BBB apikey=CCC key=DDD u?token=abc&x=1")) === "Error: a access_token=[…] refresh_token=[…] apikey=[…] key=[…] u?token=[…]&x=#"
+          && L(new Error("Authorization: Bearer abc.def")) === "Error: Authorization: Bearer […]"
+          && L(new Error("sha 0123456789abcdef0123456789abcdef end")) === "Error: sha […] end"
+          && L(new Error("mail a.b@example.com call +1 (555) 555-0100 on 2026-12-07")) === "Error: mail [e-mail] call [phone] on #-#-#"
+          && L(new Error("x".repeat(500))).length === 200 && smile.length <= 200 && !/[\uD800-\uDBFF]$/.test(smile) && smile.startsWith("E: \u{1F642}")
+          && L(null) === "" && L(undefined) === "" && L("") === "" && L({ toString() { throw new Error("no"); } }) === "";
+      } catch (e) { r.line = false; }
+      // CL2
+      try {
+        const A = crashFromApp;
+        r.app = A(F, F + "?public=1", "") === true && A(F, F + "generator.js?v=1", "") === true && A(F, F + "vendor/react-dom.production.min.js", "") === true
+          && A(F, DAVF + "index.html", "") === false && A(F, "https://cdn.example.net/sdk/page.js", "") === false
+          && A(F, "chrome-extension://abc/content.js", "") === false && A(F, "", "") === false && A(F, null, "at f (" + F + ":10:5)") === true
+          && A(F, null, "TypeError: Load failed") === false && A(F, null, "at f (" + DAVF + ":1:1)") === false
+          && A("https://fkhan628.github.io", F, "") === false && A("", F, "") === false && A(null, null, F) === false;
+      } catch (e) { r.app = false; }
+      // CL3 the reporter, as written (module level), with what it reads stubbed
+      try {
+        const block = cut(S, "const silvisCrashSub = () => {", "  } catch (e) { console.warn(\"Crash line: could not report\", e); }\n};\n");
+        const mk = vm.runInContext("(function (auth, jwtClaims, window, SUPABASE_URL, dbAuthHeaders, fetch, console, crashLine) {\n" + block + "\nreturn { SILVIS_CRASH: SILVIS_CRASH, silvisReportCrash: silvisReportCrash }; })", ctx);
+        // env: at (the stored session's sub when the page loaded), now (its sub when the crash comes; default: at), uid (what
+        // the account effect set: undefined - never ran a sign-in -, null - the account left - or a string), pub, framed, answer
+        const env = (o) => {
+          const e = { calls: [], warns: [], cur: o.at || null };
+          const authStub = { getSession: () => (e.cur ? { access_token: "TOK-" + e.cur, refresh_token: "R" } : null) };
+          const claims = (t) => (String(t).indexOf("TOK-") === 0 ? { sub: String(t).slice(4) } : null);
+          const win = { SILVIS_FRAMED: !!o.framed, location: { search: o.pub ? "?public=1" : "" } };
+          const answer = o.answer || "ok";
+          const fetchStub = (url, init) => {
+            e.calls.push({ url, init });
+            if (answer === "throw") return Promise.reject(new TypeError("Failed to fetch"));
+            if (answer === "401") return Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) });
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(answer === "none" ? [] : [{ id: "x" }]) });
+          };
+          e.m = mk(authStub, claims, win, "https://db.example", () => ({ apikey: "ANON", Authorization: "Bearer USER", "Content-Type": "application/json" }), fetchStub,
+            { log() {}, info() {}, error() {}, warn: (...a) => e.warns.push(a.map(String).join(" ")) }, crashLine);
+          if ("now" in o) e.cur = o.now;
+          if ("uid" in o) e.m.SILVIS_CRASH.uid = o.uid;
+          return e;
+        };
+        const ok1 = env({ at: "u1" });
+        ok1.m.silvisReportCrash(new Error("boom 42"));
+        const c = ok1.calls[0] || { init: {} }, body = (() => { try { return JSON.parse(c.init.body); } catch (e) { return null; } })();
+        const shape = ok1.calls.length === 1 && c.url === "https://db.example/rest/v1/client_versions?id=eq.u1" && c.init.method === "PATCH"
+          && c.init.headers && c.init.headers.Authorization === "Bearer USER" && c.init.headers.apikey === "ANON" && c.init.headers.Prefer === "return=representation"
+          && body && J(Object.keys(body).sort()) === J(["last_error", "last_error_at"]) && body.last_error === "Error: boom #" && body.last_error_at === null;
+        ok1.m.silvisReportCrash(new Error("boom 7")); // the same line once scrubbed: no second send
+        const once = ok1.calls.length === 1;
+        ok1.m.silvisReportCrash(new TypeError("other"));
+        const another = ok1.calls.length === 2;
+        const none = [
+          env({}),                                   // no stored session
+          env({ at: "u1", pub: true }),              // ?public=1
+          env({ at: "u1", framed: true }),           // a framed page
+          env({ at: "u1", now: "u2" }),              // another tab signed in as someone else: not the account this tab opened with
+          env({ at: null, now: "u2" }),              // opened signed out; another tab signed in meanwhile
+          env({ at: "u1", uid: null }),              // this account signed out here (the storage still says u1: another tab)
+          env({ at: "u1", now: "u2", uid: "u1" }),   // signed in here as u1, the storage holds u2
+        ];
+        none.forEach((x) => x.m.silvisReportCrash(new Error("x")));
+        const emptyLine = env({ at: "u1" }); emptyLine.m.silvisReportCrash(null); emptyLine.m.silvisReportCrash("");
+        const here = env({ at: null, now: "u2", uid: "u2" }); here.m.silvisReportCrash(new Error("k")); // signed in here after an open signed out
+        const enc = env({ at: "a b&c" }); enc.m.silvisReportCrash(new Error("e"));
+        const refused = env({ at: "u1", answer: "none" }), http = env({ at: "u1", answer: "401" }), thrown = env({ at: "u1", answer: "throw" });
+        let threw = false;
+        try { refused.m.silvisReportCrash(new Error("r")); http.m.silvisReportCrash(new Error("h")); thrown.m.silvisReportCrash(new Error("t")); } catch (e) { threw = true; }
+        await tick(); await tick(); await tick();
+        r.report = shape && once && another && none.every((x) => x.calls.length === 0) && emptyLine.calls.length === 0
+          && here.calls.length === 1 && here.calls[0].url.endsWith("?id=eq.u2") && enc.calls.length === 1 && enc.calls[0].url.endsWith("?id=eq.a%20b%26c")
+          && !threw && refused.warns.some((w) => /refused \(0 rows/.test(w)) && http.warns.some((w) => /not stored \(HTTP 401\)/.test(w)) && thrown.warns.some((w) => /not sent/.test(w))
+          && ok1.warns.length === 0 && !/showToast/.test(block);
+      } catch (e) { r.report = false; }
+      // CL4 the wiring
+      try {
+        // the boundary, executed
+        const did = cut(S, "  componentDidCatch(error, info) {\n", "\n  }\n") || "";
+        const inner = did.slice("  componentDidCatch(error, info) {\n".length, did.length - "\n  }\n".length);
+        const mkD = vm.runInContext("(function (error, info, console, silvisReportCrash) {\n" + inner + "\n})", ctx);
+        const seen = [], err = new Error("render");
+        mkD(err, {}, { error() {} }, (x) => seen.push(x));
+        let boundaryOk = seen.length === 1 && seen[0] === err;
+        try { mkD(err, {}, { error() {} }, () => { throw new Error("sender broke"); }); } catch (e) { boundaryOk = false; }
+        // the listeners, executed over the app's folder - and on a framed page, none
+        const LIS_A = "if (typeof window !== \"undefined\" && typeof window.addEventListener === \"function\""; // the framed test reads the condition's tail
+        const LIS_END = "\n}\n\nfunction CallSchedule() {";
+        const lis = (cut(S, LIS_A, LIS_END) || "").replace(LIS_END, "\n}");
+        const mkL = vm.runInContext("(function (window, crashFromApp, silvisReportCrash) {\n" + lis + "\n})", ctx);
+        const listen = (framed) => {
+          const handlers = {}, adds = {}, sent = [];
+          const win = { SILVIS_FRAMED: framed, location: { origin: "https://fkhan628.github.io", pathname: "/Silvis-Call-Schedule/" }, addEventListener: (t, fn) => { handlers[t] = fn; adds[t] = (adds[t] || 0) + 1; } };
+          mkL(win, crashFromApp, (x) => sent.push(x && x.message));
+          return { handlers, adds, sent };
+        };
+        const L1 = listen(false), own = new Error("own");
+        L1.handlers.error && L1.handlers.error({ error: own, filename: F + "?public=1" });
+        L1.handlers.error && L1.handlers.error({ error: new Error("third"), filename: "https://cdn.example.net/x.js" });
+        L1.handlers.error && L1.handlers.error({ error: new Error("davenport"), filename: DAVF + "index.html" });
+        L1.handlers.error && L1.handlers.error({ error: null, filename: "", message: "Script error." });
+        L1.handlers.unhandledrejection && L1.handlers.unhandledrejection({ reason: { name: "Error", message: "rej", stack: "at f (" + F + ":1:1)" } });
+        L1.handlers.unhandledrejection && L1.handlers.unhandledrejection({ reason: { name: "TypeError", message: "Load failed", stack: "TypeError: Load failed" } });
+        L1.handlers.unhandledrejection && L1.handlers.unhandledrejection({ reason: null });
+        const L2 = listen(true);
+        const listenersOk = L1.adds.error === 1 && L1.adds.unhandledrejection === 1 && J(L1.sent) === J(["own", "rej"]) && J(L2.adds) === "{}"
+          && cnt(S, "window.addEventListener(\"error\"") === 1 && cnt(S, "window.addEventListener(\"unhandledrejection\"") === 1;
+        // only the boundary and the two listeners send; showToast never
+        const toast = cut(S, "  const showToast = (msg, tone) => {", "\n  };\n") || "";
+        const callers = cnt(S, "silvisReportCrash(") === 3 && toast.length > 0 && !toast.includes("silvisReportCrash") && !toast.includes("client_versions");
+        // the account effect, executed: an open, a sign-in, again, another account, a sign-out, an open's re-render, a sign-in
+        const eff = cut(S, "  const crashUidRef = useRef(null);", "\n  }, [authUser]);\n") || "";
+        const mkE = vm.runInContext("(function (useRef, useEffect, authUser, SILVIS_CRASH) {\n" + eff + "\n})", ctx);
+        const ref = { current: null }, SC = { uid0: "a", uid: undefined, sent: new Set() };
+        const step = (u) => { mkE(() => ref, (fn) => fn(), u, SC); return SC.uid; };
+        const steps = [
+          step(null) === undefined,          // an open: nothing set - the account the page opened with stands (a first-render crash)
+          step({ id: "a" }) === "a",         // signed in here
+          step({ id: "a" }) === "a",
+          step({ id: "b" }) === "b",         // another account here: the last one's goes, the new one is set
+          step(null) === null,               // a sign-out: nobody, whatever the storage says
+          step(null) === null,
+          step({ id: "c" }) === "c",
+        ];
+        // the card: a text child under its account; nothing in the app sets inner HTML
+        const card = cut(S, "                      return (\n                        <div key={key} data-cv-row={key}", "\n                      );\n") || "";
+        const cardOk = card.includes("{row && typeof row.last_error === \"string\" && row.last_error ? <div data-testid=\"cv-crash-line\" style={{marginTop:4,fontSize:11,lineHeight:1.4,color:dk?\"#f0a0a0\":\"#a83232\",overflowWrap:\"anywhere\"}}>Last crash{row.last_error_at ? \" - \" + fmtAuditTime(row.last_error_at) : \"\"}: {displayText(row.last_error)}</div> : null}")
+          && !/<a\b|href=|dangerouslySetInnerHTML/.test(card) && cnt(S, "data-testid=\"cv-crash-line\"") === 1
+          && cnt(S, "dangerouslySetInnerHTML") === 1 && cnt(S, "dangerouslySetInnerHTML={{__html: erPanelHtml}}") === 1; // the ER panels' preview is the app's one HTML sink
+        r.wiring = boundaryOk && listenersOk && callers && steps.every(Boolean) && cardOk;
+      } catch (e) { r.wiring = false; }
+      return r;
+    };
+    const allOk = (r) => KEYS.every((k) => r[k] === true);
+    const R = await run(IS0, HS0);
+    check("CL0 the code of helpers.js crashLine / crashFromApp is Davenport's: it parses to the same program as test/fixtures/davenport-crash-line-pr139.js (Davenport's block as recorded, sha256 " + DAV_SHA256.slice(0, 12) + "...) - only the comments are this app's", () => {
+      assertCL.strictEqual(require("crypto").createHash("sha256").update(DAVB).digest("hex"), DAV_SHA256, "the fixture is Davenport's block as recorded");
+      const mine = HBLOCK(HS0);
+      assertCL.ok(mine && cnt(HS0, "function crashLine(") === 1 && cnt(HS0, "function crashFromApp(") === 1, "one crashLine and one crashFromApp in helpers.js");
+      assertCL.strictEqual(astOf(mine), astOf(DAVB), "the same program as Davenport's");
+      assertCL.ok(H.crashLine === undefined ? false : typeof H.crashLine === "function" && typeof H.crashFromApp === "function" && H.CRASH_LINE_MAX === 200, "exported for the tests");
+    });
+    check("CL1 helpers.js crashLine, executed: \"<name>: <message>\", its first line only; a JWT, the token= / access_token= / refresh_token= / apikey= / key= values, \"Bearer ...\" and a base64 / hex run of 24+ with a digit cut to \"[…]\" first (a long code name kept), then e-mail addresses, phone numbers (10+ digits) and digit runs; at most 200 characters, never half of one; a non-Error is String(it); nothing gives \"\"", () => assertCL.strictEqual(R.line, true));
+    check("CL2 helpers.js crashFromApp, executed over Silvis's folder: the page, its modules and vendor/ by file or, with no file, by stack; never Davenport on the same origin, a third-party or extension script, a \"Script error.\" or a frameless rejection; a non-folder matches nothing", () => assertCL.strictEqual(R.app, true));
+    check("CL3 the reporter, executed: one PATCH of client_versions?id=eq.<the stored session's sub> (encoded) with the user's headers, return=representation and exactly { last_error, last_error_at: null }; the same (account, line) once; nothing with no session, from ?public=1 or a framed page, for an account that is not this tab's (opened with another, signed out here, or another in storage) or for an empty line; a sign-in here after an open signed out sends; a refusal, an HTTP error or a failed fetch is a console line - never a throw or a toast", () => assertCL.strictEqual(R.report, true));
+    check("CL4 the wiring: the ErrorBoundary sends (executed; a throwing sender stays inside it); the two window listeners, executed, send the app's own errors and rejections only, once registered each, none on a framed page; only those three call the sender (showToast never); the account effect, executed (an open sets nothing, a sign-in sets the account, another account replaces it, a sign-out sets nobody); the card shows the line as a text child (displayText) - no HTML sink but the ER panels' preview", () => assertCL.strictEqual(R.wiring, true));
+    const MUTANTS = [
+      ["HS", "a JWT kept", "    .replace(/eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]*/g, \"[…]\")\n", ""],
+      ["HS", "the token values kept", "    .replace(/\\b(access_token|refresh_token|token|apikey|key)=[^&\\s\"'<>]+/gi, \"$1=[…]\")\n", ""],
+      ["HS", "a Bearer value kept", "    .replace(/\\bBearer\\s+[^\\s\"'<>]+/gi, \"Bearer […]\")\n", ""],
+      ["HS", "a long base64 / hex run kept", "    .replace(/(?=[A-Za-z0-9+\\/_-]*\\d)[A-Za-z0-9+\\/_-]{24,}={0,2}/g, \"[…]\")\n", ""],
+      ["HS", "a long code name cut too", "    .replace(/(?=[A-Za-z0-9+\\/_-]*\\d)[A-Za-z0-9+\\/_-]{24,}={0,2}/g, \"[…]\")\n", "    .replace(/[A-Za-z0-9+\\/_-]{24,}={0,2}/g, \"[…]\")\n"],
+      ["HS", "an e-mail kept", "    .replace(/[^\\s@<>()\"',;:]+@[^\\s@<>()\"',;:]+\\.[A-Za-z]{2,}/g, \"[e-mail]\")\n", ""],
+      ["HS", "a date read as a phone number", "    .replace(/\\+?\\d(?:[\\s().-]*\\d){9,}/g, \"[phone]\")\n", "    .replace(/\\+?\\d(?:[\\s().-]*\\d){6,}/g, \"[phone]\")\n"],
+      ["HS", "no cap", "  if (s.length > CRASH_LINE_MAX) s = s.slice(0, CRASH_LINE_MAX)", "  if (false) s = s.slice(0, CRASH_LINE_MAX)"],
+      ["HS", "the whole message, not its first line", "  s = String(s).split(/\\r?\\n|\\r/)[0]\n", "  s = String(s).split(/\\u0000/)[0]\n"],
+      ["HS", "the origin, not the folder", "  if (typeof filename === \"string\" && filename) return filename.indexOf(f) === 0;", "  if (typeof filename === \"string\" && filename) return filename.indexOf(f.replace(/^(https?:\\/\\/[^/]+\\/).*$/, \"$1\")) === 0;"],
+      ["HS", "a frameless rejection counts", "  return typeof stack === \"string\" && stack.indexOf(f) >= 0;\n}", "  return true;\n}"],
+      ["IS", "the public view sends", "    if (new URLSearchParams(window.location.search).get(\"public\") === \"1\") return null;\n", ""],
+      ["IS", "a framed page sends", "    if (window.SILVIS_FRAMED) return null;\n", ""],
+      ["IS", "an account that is not this tab's sends", "  return mine === sub ? sub : null;", "  return sub;"],
+      ["IS", "the account outlives a sign-out here", "    if (prev && prev !== uid) SILVIS_CRASH.uid = null;\n", ""],
+      ["IS", "an open sets nobody (the first-render crash unsent)", "    if (uid) SILVIS_CRASH.uid = uid;", "    SILVIS_CRASH.uid = uid;"],
+      ["IS", "the same line sent twice", "    if (SILVIS_CRASH.sent.has(key)) return;\n", ""],
+      ["IS", "the server's stamp forged", "body: JSON.stringify({ last_error: line, last_error_at: null }),", "body: JSON.stringify({ last_error: line, last_error_at: new Date().toISOString() }),"],
+      ["IS", "every row it may write, not its own", "/rest/v1/client_versions?id=eq.${encodeURIComponent(uid)}`", "/rest/v1/client_versions`"],
+      ["IS", "anon headers", "      headers: { ...dbAuthHeaders(), Prefer: \"return=representation\" },", "      headers: { Prefer: \"return=representation\" },"],
+      ["IS", "a refusal goes unseen", "if (!Array.isArray(rows) || rows.length === 0) console.warn(", "if (false) console.warn("],
+      ["IS", "the boundary does not send", "if (typeof silvisReportCrash === \"function\") silvisReportCrash(error);", "if (false) silvisReportCrash(error);"],
+      ["IS", "a third-party error sends", "    if (e && e.error && typeof crashFromApp === \"function\" && crashFromApp(silvisAppFolder, e.filename, e.error.stack)) silvisReportCrash(e.error);", "    if (e && e.error) silvisReportCrash(e.error);"],
+      ["IS", "a frameless rejection sends", "    if (r && typeof crashFromApp === \"function\" && crashFromApp(silvisAppFolder, null, r.stack)) silvisReportCrash(r);", "    if (r) silvisReportCrash(r);"],
+      ["IS", "the listeners on a framed page", "typeof window.addEventListener === \"function\" && !window.SILVIS_FRAMED) {\n  const silvisAppFolder", "typeof window.addEventListener === \"function\") {\n  const silvisAppFolder"],
+      ["IS", "the card renders the line as HTML", ": {displayText(row.last_error)}</div> : null}", ": <span dangerouslySetInnerHTML={{__html: row.last_error}} /></div> : null}"],
+    ];
+    const unanchored = [], survived = [], killed = [];
+    for (const [file, name, from, to] of MUTANTS) {
+      const base = file === "IS" ? IS0 : HS0;
+      if (base.split(from).length - 1 !== 1) { unanchored.push(name); continue; }
+      const m = base.replace(from, () => to);
+      (allOk(await run(file === "IS" ? m : IS0, file === "HS" ? m : HS0)) ? survived : killed).push(name);
+    }
+    check("CL5 every mutant of the crash line (" + MUTANTS.length + ": each anchor found exactly once) turns a CL check red", () => {
+      assertCL.ok(allOk(R), "the unmutated run is green: " + J(R));
+      assertCL.deepStrictEqual({ unanchored, survived, killed: killed.length }, { unanchored: [], survived: [], killed: MUTANTS.length });
+    });
+  })();
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("test runner crashed:", e); process.exit(1); });
