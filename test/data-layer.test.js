@@ -10451,14 +10451,24 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
 
     // Recent errors > Copy, lifted verbatim: no prompt(), no toast (neither is passed in - calling one throws)
     const copyBlock = liftOrNull("  const copyErrorEntry = async (text) => {", "\n  };\n");
-    const runCopy = async (clip, exec) => {
-      lifted(copyBlock, "copyErrorEntry");
-      const st = { copied: [], warns: 0, appended: 0, removed: 0 };
-      const doc = { createElement: () => ({ style: {}, select() {} }), body: { appendChild: () => { st.appended++; }, removeChild: () => { st.removed++; } }, execCommand: () => { if (exec === "throw") throw new Error("no copy"); return exec; } };
+    // DAV 2020 (12/6) - harness moved deliberately: the page models the focus. The Copy button holds it when Copy runs; the
+    // hidden textarea takes it on select(); removing the focused textarea leaves it on the body, as a browser does; contains()
+    // knows what is in the page. opts.gone: the button leaves the page during the copy; opts.focusThrows: its focus() throws.
+    // block: a mutant of the lifted text (the DAV 2020 check runs one without the focus line).
+    const runCopy = async (clip, exec, opts, block) => {
+      const code = lifted(block === undefined ? copyBlock : block, "copyErrorEntry");
+      const o = opts || {};
+      const st = { copied: [], warns: 0, appended: 0, removed: 0, focused: 0 };
+      const doc = { inPage: new Set(), execCommand: () => { if (exec === "throw") throw new Error("no copy"); return exec; } };
+      doc.body = { appendChild: (el) => { st.appended++; doc.inPage.add(el); }, removeChild: (el) => { st.removed++; doc.inPage.delete(el); if (doc.activeElement === el) doc.activeElement = doc.body; } };
+      doc.createElement = () => { const ta = { style: {}, select() { doc.activeElement = ta; } }; if (o.gone) doc.inPage.delete(st.button); return ta; };
+      doc.contains = (el) => el === doc.body || doc.inPage.has(el);
+      const button = st.button = { focus() { st.focused++; if (o.focusThrows) throw new Error("no focus"); doc.activeElement = button; } };
+      doc.inPage.add(button); doc.activeElement = button; st.doc = doc;
       const nav = clip === null ? {} : { clipboard: { writeText: async (t) => { if (clip === "reject") throw new Error("denied"); st.clip = t; } } };
       // review of Do first 8 (10/2) - harness moved deliberately: the label's 2.5 s reset timer lives in errorCopiedTimerRef
       st.timers = []; st.cleared = [];
-      const fn = new Function("navigator", "window", "document", "console", "setErrorCopied", "setTimeout", "clearTimeout", "errorCopiedTimerRef", copyBlock + "\n  };\nreturn copyErrorEntry;")(
+      const fn = new Function("navigator", "window", "document", "console", "setErrorCopied", "setTimeout", "clearTimeout", "errorCopiedTimerRef", code + "\n  };\nreturn copyErrorEntry;")(
         nav, { isSecureContext: true }, doc, { warn: () => { st.warns++; } }, (v) => st.copied.push(v), (f, ms) => { st.timers.push(ms); return "t" + st.timers.length; }, (t) => st.cleared.push(t), st.timerRef = { current: null });
       await fn("MSG");
       st.again = () => fn("MSG2");
@@ -10478,6 +10488,30 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual([st.timers, st.cleared, st.timerRef.current], [[2500], [], "t1"]);
       await st.again();
       assert.deepStrictEqual([st.copied, st.timers, st.cleared, st.timerRef.current], [["MSG", "MSG2"], [2500, 2500], ["t1"], "t2"], "the first timer cleared, the second owns the label");
+    });
+    // DAV 2020 (12/6, found porting Recent errors to Davenport - 2a): the hidden textarea takes the focus to select its text, and
+    // it was left on the page's body once the textarea was gone - outside the dialog, so Escape (the dialog's own onKeyDown) no
+    // longer closed it and Tab left the trap. The focus now goes back where it was (Davenport's port, line for line).
+    await acheck8("DF8 / DAV 2020 Recent errors Copy keeps the focus (lifted copyErrorEntry): the clipboard never moves it; the hidden-textarea copy hands it back to the Copy button - copied, blocked or thrown - unless the button left the page; a focus() that throws is a warning, never an error out of Copy; a mutant without the line leaves it on the body", async () => {
+      let st = await runCopy("ok", false);
+      assert.deepStrictEqual([st.doc.activeElement === st.button, st.focused, st.appended], [true, 0, 0], "the clipboard copy never touches the focus");
+      st = await runCopy("reject", true);
+      assert.deepStrictEqual([st.copied[0], st.doc.activeElement === st.button, st.focused, st.appended, st.removed, st.doc.inPage.size], ["MSG", true, 1, 1, 1, 1], "refused -> the textarea copies and is gone, and the focus is back on Copy");
+      st = await runCopy(null, false);
+      assert.deepStrictEqual([st.copied[0], st.doc.activeElement === st.button, st.focused], ["!MSG", true, 1], "no clipboard and a refused fallback: Blocked, and the focus back on Copy");
+      st = await runCopy("reject", "throw");
+      assert.deepStrictEqual([st.copied[0], st.doc.activeElement === st.button, st.focused, st.warns], ["!MSG", true, 1, 2], "the fallback throws with the textarea focused: the focus still comes back");
+      st = await runCopy("reject", true, { gone: true });
+      assert.deepStrictEqual([st.copied[0], st.doc.activeElement === st.doc.body, st.focused], ["MSG", true, 0], "the button left the page: nothing to focus (document.contains)");
+      st = await runCopy("reject", true, { focusThrows: true });
+      assert.deepStrictEqual([st.copied[0], st.focused, st.warns], ["MSG", 1, 2], "a focus() that throws: one more warning, the label still set");
+      const line = 'if (had && typeof had.focus === "function" && document.contains(had)) { try { had.focus(); } catch (e) { console.warn("Recent errors: could not return focus after the copy", e); } }';
+      assert.strictEqual(copyBlock.split(line).length, 2, "the focus line is in copyErrorEntry once");
+      const hadAt = copyBlock.indexOf("const had = document.activeElement;");
+      assert.ok(hadAt >= 0 && hadAt < copyBlock.indexOf('document.createElement("textarea")') && copyBlock.indexOf(line) > copyBlock.indexOf("document.body.removeChild(ta);"), "had is taken before the textarea and given back after the copy");
+      const mutant = copyBlock.replace(line, "");
+      st = await runCopy("reject", true, null, mutant);
+      assert.deepStrictEqual([st.copied[0], st.doc.activeElement === st.doc.body, st.focused], ["MSG", true, 0], "the mutant without the line leaves the focus on the body (what the checks above catch)");
     });
 
     check("DF8 pins: data-testid 'toast' is the message span ALONE (the smoke's ~17 reads and clicks); the box (toast-box) dismisses on tap and carries the repeat count and, for an error or over a painter sheet, a close control; only dismissToast / showToast set the slot (no 4.5 s for every tone left)", () => {

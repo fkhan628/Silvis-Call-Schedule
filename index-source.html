@@ -2079,12 +2079,17 @@ function CallSchedule() {
     try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); copied = true; } }
     catch (e) { console.warn("Recent errors: the clipboard refused the copy:", e); }
     if (!copied) {
+      // (the hidden textarea takes the focus to select its text: it goes back to the Copy button after, so Escape and
+      // the Tab trap still work - until 12/6 it was left on the page's body, outside the dialog; DAV 2020, Davenport's
+      // 2a port, line for line)
+      const had = document.activeElement;
       try {
         const ta = document.createElement("textarea");
         ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
         document.body.appendChild(ta); ta.select();
         copied = document.execCommand("copy"); document.body.removeChild(ta);
       } catch (e) { console.warn("Recent errors: the fallback copy failed:", e); }
+      if (had && typeof had.focus === "function" && document.contains(had)) { try { had.focus(); } catch (e) { console.warn("Recent errors: could not return focus after the copy", e); } }
     }
     setErrorCopied(copied ? text : "!" + text);
     if (errorCopiedTimerRef.current) clearTimeout(errorCopiedTimerRef.current); // a second Copy restarts the label's 2.5 s
