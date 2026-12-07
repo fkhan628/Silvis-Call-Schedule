@@ -132,7 +132,7 @@ function read(p) {
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's. The eighth (12/6, the C record step) is
 // the pass's one data change, not a revision: SEC's raise of the minimum version to the frame guard's build (its pins at the end).
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -10282,6 +10282,35 @@ step("revision am: the migration is the applied statement (sha256 and md5, its t
   // CLAUDE.md: the RLS line says who reads which client_versions row since am, right after anon's main-row-only
   const cmAm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
   ok(cmAm.includes("`client_versions` (anon reads the `main` row only). Since revision am (applied " + AM_APPLIED_AT + " by SEC, on Faraz's go - `docs/SCHEMA-REVIEW.md` \"2026-12-06 - the crash line (revision am)\") a signed-in member reads `client_versions`' `main` row and his own heartbeat row only, the scheduler every row (the Client versions card), and the table carries `last_error` (a crash's first line, at most 200 characters) and `last_error_at` (stamped by the server's trigger, never by the client)"), "CLAUDE.md's RLS line gives the read since revision am and the two columns, naming its section");
+}
+
+// ---- 12/7: the 9/24 invite tool removed (a data change, not a revision) ----
+// SEC applied it on 2026-12-07 at 22:12:44Z (16:12 CT) on Faraz's word ("Okay to delete", 15:49 CT in SIL's chat; "Yes go ahead",
+// 16:04 CT in SEC's chat). What it removed (silvis_ops, made 9/24 outside any migration, and the Vault copy of the service-role key)
+// was never in this repo, so the record here is the SCHEMA-REVIEW section alone: schema.sql and sql/migrations/ stay without it,
+// and the SQL (apply, proof, rollback) lives in the server repo.
+const INV_MIG = "20261207221244", INV_NAME = "remove_invite_tool_20261207";
+const INV_MD5 = "ed1d8b3f1f02a46e09f717253e0c0fa1", INV_SHA256 = "df338a35827225d0ce8ff6fe21fd1e0d87b0c381b253aa19226866de3e8057ad";
+const INV_STMT = "drop schema silvis_ops cascade;\ndelete from vault.secrets where name = 'silvis_service_role';";
+step("12/7 the invite tool removed: SCHEMA-REVIEW.md's data-change section follows revision am's, gives the apply (22:12:44Z by SEC, Faraz's two words), the platform's migration (md5 and sha256 of its one statement, 93 bytes) and the statement verbatim, what left, the server repo's record and the read-backs - with no address and no token in it; schema.sql and the migrations never name silvis_ops");
+{
+  eq([crypto.createHash("md5").update(INV_STMT).digest("hex"), crypto.createHash("sha256").update(INV_STMT).digest("hex"), Buffer.byteLength(INV_STMT)], [INV_MD5, INV_SHA256, 93], "the recorded statement is the one supabase_migrations.schema_migrations holds for " + INV_MIG + " (md5, sha256, 93 bytes)");
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const i9 = SECURITY_PASS_HEADINGS.indexOf("## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)");
+  const at9 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[i9]), end9 = at9 < 0 ? -1 : review.indexOf("\n## ", at9 + 1);
+  const sec = at9 < 0 ? "" : review.slice(at9 + 1, end9 < 0 ? review.length : end9), flat = sec.replace(/\s+/g, " ");
+  ok(i9 === 9 && at9 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[8]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[8]) > 0, "SCHEMA-REVIEW.md: the removal's section follows revision am's");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[9] + ": `silvis_ops` and the Vault copy of the service-role key, dropped on Faraz's word (migration `" + INV_MIG + "`)\n"), "its heading names what left and the migration");
+  ok(flat.includes("**Status: APPLIED 2026-12-07 22:12:44Z by SEC** (16:12 CT)") && flat.includes("\"Okay to delete\", at 15:49 CT in SIL's chat") && flat.includes("\"Yes go ahead\", at 16:04 CT in SEC's chat"), "the status: APPLIED 22:12:44Z by SEC, with both of Faraz's words quoted");
+  ok(flat.includes("`" + INV_MIG + "` `" + INV_NAME + "`: one statement, 93 bytes, md5 `" + INV_MD5 + "`, sha256 `" + INV_SHA256 + "`"), "the platform's migration: its name, md5, sha256 and length");
+  ok(sec.includes("\n```sql\n" + INV_STMT + "\n```\n"), "the section quotes the statement verbatim");
+  ok(["\n| `silvis_ops.invite_queue` | 9 rows:", "\n| `silvis_ops.invite_log` | 17 log lines |", "\n| `silvis_ops.invite_tick(p_force boolean)`, `silvis_ops.invite_tick_inner(p_force boolean)` | owner-only EXECUTE;", "\n| the Vault secret `silvis_service_role` | a copy of the service-role key,"].every((s) => sec.includes(s)), "the section's table names each object that left, one row each");
+  ok(flat.includes("`sql/2026-12-07-silvis-invite-tool-removal.sql` (server PR #36)") && flat.includes("PROOF PASS (rolled back): silvis_ops and the Vault copy of the service-role key removed; nothing else named them; 5 cron jobs and their secret, 37 public functions unchanged"), "the section points at the server repo's record and quotes the proof's RUN line");
+  ok(flat.includes("cron jobs 5: `silvis-daily-reminder-hourly`, `silvis-office-digest-weekly`, `silvis-offers-daily`, `silvis-open-shifts-weekly` and `silvis-east-feed-daily`") && flat.includes("public functions 37"), "SIL's read-back: the five cron jobs by name and the 37 public functions");
+  ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(sec) && !/eyJ|sb_secret_/.test(sec) && /^[\x0a\x20-\x7e]*$/.test(sec), "the section holds no e-mail address and no token, and is ASCII");
+  ok(!schema.includes("silvis_ops") && !schema.includes("silvis_service_role"), "schema.sql never names the tool or its secret (it was never part of the schema)");
+  const migDir = path.join(ROOT, "sql", "migrations");
+  ok(fs.readdirSync(migDir).every((f) => !/silvis_ops|silvis_service_role/.test(fs.readFileSync(path.join(migDir, f), "utf8"))), "no file in sql/migrations names it (a data change, recorded here and in the server repo)");
 }
 // S1 (12/6): every bash run of this file sits in a top-level block SCHEMA_SKIP_SCRIPTS=1 can skip - `if (scriptsBlock(...)) {`
 step("S1 (12/6): every bash run of this file sits in a block that SCHEMA_SKIP_SCRIPTS=1 can skip (a local opt-out: no workflow sets it - test/ci.test.js)");
