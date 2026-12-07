@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-ap7z+wbzRMUn6OocUAtPJpguiCxqqtKgblaoM1IEWOc=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-EywqrxsybHfuTG5JvRTDFOc7aCHkMG4EfBIRNj33L5I=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-OE1SWHvMlRUajgDXQyIcmvHeFe+2L/QnvaNonSIa0z4=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-W8oKUsYZWkIbL1gHV737lS0yGkzuBE4ccgCulxe3/f4=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-EywqrxsybHfuTG5JvRTDFOc7aCHkMG4EfBIRNj33L5I=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-vlfUo9ajVu0i12XsYQlfjDPpEkoOZwhb1m+ZPyv8lNw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06k";
+    var APP_VERSION = "2026.12.06l";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -17017,6 +17017,7 @@ function CallSchedule() {
       console.warn("Recent errors: the clipboard refused the copy:", e);
     }
     if (!copied) {
+      const had = document.activeElement;
       try {
         const ta = document.createElement("textarea");
         ta.value = text;
@@ -17028,6 +17029,13 @@ function CallSchedule() {
         document.body.removeChild(ta);
       } catch (e) {
         console.warn("Recent errors: the fallback copy failed:", e);
+      }
+      if (had && typeof had.focus === "function" && document.contains(had)) {
+        try {
+          had.focus();
+        } catch (e) {
+          console.warn("Recent errors: could not return focus after the copy", e);
+        }
       }
     }
     setErrorCopied(copied ? text : "!" + text);
