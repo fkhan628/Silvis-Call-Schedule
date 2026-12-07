@@ -7809,6 +7809,69 @@ function typedConfirmReady(input, word) {
   return (typeof input === "string" ? input : "").trim() === word;
 }
 
+// C3 group D (12/6, SEC 2025 / DAV 2020): what Setup > Clear schedule (range) empties, as ONE plan over a map and the range
+// the click took. clearSchedulePlan(map, start, end) -> { start, end, days, slots, covers, key }:
+//   days   - the map's rows in the range, sorted (the dialog's "N day(s)");
+//   slots  - each slot the clear nulls, { day, role, holder, external }: an UNLOCKED primary held by a roster surgeon or an
+//            outside cover (external), an UNLOCKED backup. A locked slot and an open one are not in it;
+//   covers - each day cover that goes with a nulled primary, { day, holder, start, end } (dayCoverOf - a cover beside a locked
+//            primary stays, so it is not in it);
+//   key    - the whole plan as one comparable string.
+// The dialog counts the plan over the click's map. After the dialog and the snapshot (both asynchronous) the clear takes the
+// plan again over the map as it is then and goes ahead only on the same key: a day row added or gone, a holder changed, a
+// lock flipped either way, a cover added, removed or moved all make two keys differ (clearSchedulePlanChangedDays names the
+// days). The clear itself is built from the plan (clearScheduleApply), so the count, the re-check and the write are one
+// reading. A missing or reversed range plans nothing.
+function clearSchedulePlan(map, start, end) {
+  const m = map && typeof map === "object" ? map : {};
+  const s = typeof start === "string" ? start : "", e = typeof end === "string" ? end : "";
+  const days = s && e && e >= s ? Object.keys(m).filter(d => d >= s && d <= e).sort() : [];
+  const slots = [], covers = [];
+  days.forEach(d => {
+    const a = m[d];
+    if (!a || typeof a !== "object") return;
+    if (!a.primaryLocked && (a.primary || a.externalCover)) {
+      slots.push({ day: d, role: "primary", holder: a.primary || null, external: a.externalCover || null });
+      const c = dayCoverOf(a);
+      if (c) covers.push({ day: d, holder: c.id, start: c.start, end: c.end });
+    }
+    if (!a.backupLocked && a.backup) slots.push({ day: d, role: "backup", holder: a.backup, external: null });
+  });
+  const key = JSON.stringify([days, slots.map(x => [x.day, x.role, x.holder, x.external]), covers.map(c => [c.day, c.holder, c.start, c.end])]);
+  return { start: s, end: e, days: days, slots: slots, covers: covers, key: key };
+}
+// clearScheduleApply(map, plan) -> { next, cleared }: a new map with exactly the plan's slots nulled - a nulled primary takes
+// its outside cover and the day cover's three keys with it, as the clear always did - and every other key and day as it is.
+// Each day of the plan's range gets a fresh row object; `cleared` counts the nulled slots.
+function clearScheduleApply(map, plan) {
+  const next = { ...(map && typeof map === "object" ? map : {}) };
+  const p = plan && typeof plan === "object" ? plan : {};
+  const prim = new Set(), back = new Set();
+  (Array.isArray(p.slots) ? p.slots : []).forEach(x => { if (x && x.role === "primary") prim.add(x.day); else if (x && x.role === "backup") back.add(x.day); });
+  let cleared = 0;
+  (Array.isArray(p.days) ? p.days : []).forEach(d => {
+    const a = { ...next[d] };
+    if (prim.has(d)) { a.primary = null; a.externalCover = null; delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; cleared++; }
+    if (back.has(d)) { a.backup = null; cleared++; }
+    next[d] = a;
+  });
+  return { next: next, cleared: cleared };
+}
+// clearSchedulePlanChangedDays(a, b) -> the days, sorted, whose part of two plans differs: a row in one plan's range and not
+// in the other's, or a day whose slots or cover differ. Empty exactly when the two keys are equal.
+function clearSchedulePlanChangedDays(a, b) {
+  const perDay = (p) => {
+    const out = {};
+    const add = (d, v) => { (out[d] = out[d] || []).push(v); };
+    (p && Array.isArray(p.days) ? p.days : []).forEach(d => add(d, ["row"]));
+    (p && Array.isArray(p.slots) ? p.slots : []).forEach(x => add(x.day, [x.role, x.holder, x.external]));
+    (p && Array.isArray(p.covers) ? p.covers : []).forEach(c => add(c.day, ["cover", c.holder, c.start, c.end]));
+    return out;
+  };
+  const A = perDay(a), B = perDay(b);
+  return Array.from(new Set(Object.keys(A).concat(Object.keys(B)))).filter(d => JSON.stringify(A[d] || []) !== JSON.stringify(B[d] || [])).sort();
+}
+
 // (d) The line under "Show a test pop-up": "sent" only when new Notification() really showed one. Push UX (b) (10/11): the
 // Pop-ups box's buttons read "Allow pop-ups" / "Show a test pop-up" (they were confusable with the push box's Enable / Send
 // test), and the lines that name them follow.
@@ -8317,7 +8380,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
-    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
+    GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,

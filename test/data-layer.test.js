@@ -8068,7 +8068,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // every push site hands over both maps
       // pin moved deliberately 10/1 (Prompt 25 step 3): acceptHolidayPlan is the sixth site - pushUndo(base, next) over the
       // map the plan rows were merged into (the current map, or the one re-read after the snapshot)
-      for (const site of ["pushUndo(schedule, { ...schedule, [day]: after });", "pushUndo(schedule, next);", "pushUndo(cur, next);", "pushUndo(scheduleRef.current || schedule, m.next);", "pushUndo(scheduleRef.current, sched);", "pushUndo(base, next);"]) assert.strictEqual(B1count(B1SRC, site), 1, "push site: " + site);
+      // pin moved deliberately 12/6 (C3 group D): Clear schedule pushes over the map it re-read after its dialog and snapshot -
+      // pushUndo(cur, next), like Generate's Accept (acceptMerged) - not the closure's schedule
+      for (const [site, n] of [["pushUndo(schedule, { ...schedule, [day]: after });", 1], ["pushUndo(cur, next);", 2], ["pushUndo(scheduleRef.current || schedule, m.next);", 1], ["pushUndo(scheduleRef.current, sched);", 1], ["pushUndo(base, next);", 1]]) assert.strictEqual(B1count(B1SRC, site), n, "push site: " + site);
+      assert.strictEqual(B1count(B1SRC, "pushUndo(schedule, next);"), 0, "no push of the closure's schedule is left (Clear schedule's was the last)");
       assert.strictEqual(B1count(B1SRC, "pushUndo("), 6, "the six sites and nothing else - no one-argument push left");
       assert.strictEqual(B1count(B1SRC, "setScheduleHistory("), 1, "the state setter is reached only through setHistory (ref + state together)");
       assert.ok(B1SRC.includes('data-testid="undo-btn"'), "the smoke's handle on the button");
@@ -15243,7 +15246,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // the plumbing in CallSchedule
       assert.strictEqual(cnt("const askConfirm = (opts) => new Promise((resolve) => {"), 1, "one askConfirm");
       assert.ok(IS.includes('if (confirmAskRef.current) { console.warn("confirm dialog: one is already open - this ask answers a cancel", opts && opts.title); resolve({ ok: false, typed: null }); return; }'), "one ask at a time - a second answers a cancel (nothing written)");
-      assert.ok(IS.includes("const ask = { ...(opts || {}), id: ++confirmSeqRef.current, opener: document.activeElement, resolve };"), "each ask records its opener and its own id");
+      // pin moved deliberately 12/6 (C3 group D, DAV 2020 note 2): the ask also carries its session guard (sessionMoved)
+      assert.ok(IS.includes("const ask = { ...o, id: ++confirmSeqRef.current, opener: document.activeElement, resolve, sessionMoved: guarded ? () => confirmSessionKey() !== key0 : null };"), "each ask records its opener, its own id and its session guard");
       assert.ok(IS.includes("if (back && back !== document.body && typeof back.focus === \"function\" && document.contains(back)) { try { back.focus(); }") && IS.includes("ask.resolve(result && result.ok === true ? { ok: true, typed: typeof result.typed === \"string\" ? result.typed : null } : { ok: false, typed: null });"), "finishConfirm: the focus back to the opener, then ONE answer - ok only for OK, typed text or null");
       assert.ok(IS.includes("useEffect(() => () => { const a = confirmAskRef.current; confirmAskRef.current = null; if (a) a.resolve({ ok: false, typed: null }); }, []);"), "an ask open at unmount answers a cancel");
       assert.strictEqual(cnt("<ConfirmDialog "), 1, "rendered once");
@@ -15254,23 +15258,29 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const D = IS.slice(d0, d1);
       assert.ok(D.includes('role="dialog" aria-modal="true" aria-labelledby={idBase + "-title"} aria-describedby={idBase + "-message"} tabIndex={-1} onKeyDown={keyDown}'), "role dialog, aria-modal, labelled by the title, described by the message; focusable so a click inside keeps the keys");
       assert.ok(D.includes('data-testid="confirm-message" style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", whiteSpace: "pre-wrap", overflowWrap: "anywhere"') && D.includes("{String(ask.message || \"\")}</div>"), "the message is the prompt's text as text (pre-wrap, never markup), in its own scroll box - the field and buttons stay on screen");
-      assert.ok(D.includes("const first = (word || copyText !== null) ? fieldRef.current : cancelRef.current;") && !/okRef|autoFocus/.test(D), "the focus opens on the typed field, the copy field, or Cancel - never on OK");
+      // pin moved deliberately 12/6 (C3 group D): the info dialog has OK alone, so the focus opens there - and only there
+      assert.ok(D.includes("const first = (word || copyText !== null) ? fieldRef.current : info ? infoOkRef.current : cancelRef.current;") && !/autoFocus/.test(D) && D.split("infoOkRef").length - 1 === 3 && D.includes("ref={info ? infoOkRef : undefined}"), "the focus opens on the typed field, the copy field, or Cancel - on OK only in the info dialog (OK alone)");
       assert.ok(D.includes("const next = focusTrapNext(e.shiftKey, focusables(), document.activeElement);") && D.includes("if (panelRef.current && panelRef.current.contains(document.activeElement)) return;") && D.includes('else if (e.key === "Tab") trapTab(e);'), "Tab stays inside (focusTrapNext) - from the page behind too");
       assert.ok(D.includes('if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); return; }') && D.includes('if (e.key === "Escape") { e.preventDefault(); cancel(); }'), "Escape cancels, inside the panel and from the page");
       assert.ok(D.includes("onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && downOnBackdrop.current) cancel(); downOnBackdrop.current = false; }}"), "the backdrop cancels only for a press that starts and ends on it (a drag out of the field does not)");
       assert.ok(D.includes('body.style.overflow = "hidden";') && D.includes("body.style.overflow = prevOverflow;") && D.includes('window.removeEventListener("keydown", onKey);'), "the page behind does not scroll while the dialog is open, and both come back");
-      assert.ok(D.includes("const ready = !word || typedConfirmReady(value, word);") && D.includes('aria-disabled={ready ? undefined : "true"}') && !/\sdisabled=/.test(D), "OK is held with aria-disabled - never [disabled], which would take it out of the Tab order");
+      // pin moved deliberately 12/6 (C3 group D): OK is held for the word or for a session boundary (held = !ready || moved)
+      assert.ok(D.includes("const ready = !word || typedConfirmReady(value, word);") && D.includes("const held = !ready || moved;") && D.includes('aria-disabled={held ? "true" : undefined}') && !/\sdisabled=/.test(D), "OK is held with aria-disabled - never [disabled], which would take it out of the Tab order");
       assert.ok(D.includes("if (!ready) { if (fieldRef.current) { try { fieldRef.current.focus(); } catch (e) { /* the field went away */ } } return; }") && D.includes('onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); ok(); } }}'), "a click or Enter before the word does nothing (the field gets the focus)");
-      assert.ok(D.includes("onDone({ ok: true, typed: word ? value.trim() : null });") && D.includes("const cancel = () => onDone({ ok: false, typed: null });"), "OK answers the trimmed text; every way out but OK answers a cancel");
+      // pin moved deliberately 12/6 (C3 group D): in the info dialog every way out is OK (no caller reads its answer)
+      assert.ok(D.includes("onDone({ ok: true, typed: word ? value.trim() : null });") && D.includes("const cancel = () => onDone(info ? { ok: true, typed: null } : { ok: false, typed: null });"), "OK answers the trimmed text; every way out but OK answers a cancel (in the info dialog, OK)");
       assert.ok(D.includes('autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" aria-describedby={idBase + "-instruction"}') && D.includes('type="text"'), "the field takes no help from the phone, and the instruction under it is its description (DAV 1756)");
-      assert.ok(D.includes('data-testid="confirm-copy-field" type="text" readOnly value={copyText}') && D.includes("if (copyText !== null) first.select();") && D.includes('data-testid="confirm-copy" onClick={copyNow}') && D.includes('{copyText === null && <button type="button" ref={cancelRef} data-testid="confirm-cancel"'), "copy mode: the text read-only and selected, Copy, and Done alone (no Cancel)");
+      // pin moved deliberately 12/6 (C3 group D): the info dialog has no Cancel either
+      assert.ok(D.includes('data-testid="confirm-copy-field" type="text" readOnly value={copyText}') && D.includes("if (copyText !== null) first.select();") && D.includes('data-testid="confirm-copy" onClick={copyNow}') && D.includes('{copyText === null && !info && <button type="button" ref={cancelRef} data-testid="confirm-cancel"'), "copy mode: the text read-only and selected, Copy, and Done alone (no Cancel)");
       assert.ok(!/#[0-9A-Fa-f]{3,6}\b/.test(D.replace(/\/\/.*$/gm, "").replace(/rgba\([^)]*\)/g, "")) && !D.includes("THEME."), "theme tokens only (T) - no hex literal, no THEME.light hard-wired");
     });
     check("[C3] the four typed guards and their two plain confirms, and the copy fallback, are the in-app dialog: no browser prompt() is left in the page's code; each typed guard carries its word, and the caller's own check of the word stays behind it", () => {
       const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
       const code = IS.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
       assert.ok(!/(^|[^A-Za-z_.])prompt\(/.test(code) && !/window\.prompt\(/.test(code), "no prompt( call outside comments");
-      assert.strictEqual((code.match(/askConfirm\(\{|askConfirm\(replacing/g) || []).length, 6, "six asks: Generate's Accept (typed or plain), the plan's first ask (typed) and its plain confirm, the plan's second REPLACE, Reset all data, the copy fallback");
+      // count moved deliberately 12/6 (C3 group D): + Clear schedule, the seed Apply, Restore, Import, the restore / import
+      // summary (info), the digest test and Settings' Refresh
+      assert.strictEqual((code.match(/askConfirm\(\{|askConfirm\(replacing/g) || []).length, 13, "thirteen asks: Generate's Accept (typed or plain), the plan's first ask (typed) and its plain confirm, the plan's second REPLACE, Reset all data, the copy fallback; and group D's seven");
       assert.strictEqual(code.split('word: "REPLACE"').length - 1, 3, "three REPLACE guards");
       assert.strictEqual(code.split('word: "RESET"').length - 1, 1, "one RESET guard");
       // Reset all data: RESET typed, before the snapshot - its refusal unchanged
@@ -15378,8 +15388,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const bannerBtn = (label) => '<button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>' + label + "</button>";
       assert.ok(PSRC.includes(bannerBtn("Reload now")) && PSRC.includes(bannerBtn("Tap to reload")), "Reload now and Tap to reload both call reloadForUpdate");
       assert.strictEqual(cntP(PSRC, "onClick={reloadForUpdate}"), 2);
-      assert.strictEqual(cntP(PSRC, "window.__silvisHardReset(); else window.location.reload();"), 2, "reloadForUpdate and Settings' Refresh (its own confirm; Settings is off Mine) - no other hard-reset call");
-      assert.ok(PSRC.includes('<button onClick={()=>{ if (confirm("Refresh the app? This clears the local cache and reloads the latest version. No data is lost.")) { if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); } }}'), "the other one is Settings' Refresh");
+      assert.strictEqual(cntP(PSRC, "window.__silvisHardReset(); else window.location.reload();"), 2, "reloadForUpdate and Settings' Refresh (its own question; Settings is off Mine) - no other hard-reset call");
+      // pin moved deliberately 12/6 (C3 group D): Settings' Refresh asks in the in-app dialog (session: false - a reload writes nothing)
+      assert.ok(PSRC.includes('<button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.", okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }}'), "the other one is Settings' Refresh");
       { // run it: Cancel = no reset and the question stays armed; OK = the flag, then one reset; off Mine / no taps = no question
         const I = instance(2, false), g = I.render("myschedule");
         assert.deepStrictEqual([g.reloadForUpdate(), I.asked, I.win.resets, I.unload.confirmed], [false, [H.appDaysLeaveWords(2, "reload")], 0, false], "Cancel: nothing cleared, beforeunload stays armed");
@@ -18352,10 +18363,12 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const c0 = src.indexOf("  const clearSchedule = async () => {"), c1 = src.indexOf("  // SETUP VIEW WRITE PATHS (Prompt 6 Slice E).", c0);
       assert.ok(c0 > 0 && c1 > c0, "clearSchedule is where the test expects it");
       const body = src.slice(c0, src.lastIndexOf("  // ====", c1));
+      // lift moved deliberately 12/6 (C3 group D): the question is askConfirm (the in-app dialog; its message is the text the
+      // confirm() carried) and the plan is helpers.clearSchedulePlan / clearScheduleApply - the assertions below are unchanged
       const run = async (schedule, answer) => {
         const st = { asked: [], set: [], synced: [], audits: [], toasts: [] };
-        const clear = new Function("isScheduler", "clearStart", "clearEnd", "schedule", "showToast", "dayCoverOf", "confirm", "fmtMD", "setSaveStatus", "snapshots", "pushUndo", "setSchedule", "scheduleRef", "noteSnapshotTaken", "intentionalScheduleWipeRef", "syncScheduleDays", "logAudit", "setTimeout", body + "\nreturn clearSchedule;")(
-          true, "2026-12-07", "2026-12-10", schedule, (m, k) => st.toasts.push([m, k]), H.dayCoverOf, (q) => { st.asked.push(q); return answer; }, H.fmtMD, () => {}, { capture: async () => ({ ok: true }) }, () => {}, (s) => st.set.push(s), ref(schedule), () => {}, ref(false),
+        const clear = new Function("isScheduler", "clearStart", "clearEnd", "schedule", "showToast", "clearSchedulePlan", "clearScheduleApply", "clearSchedulePlanChangedDays", "askConfirm", "fmtMD", "setSaveStatus", "snapshots", "pushUndo", "setSchedule", "scheduleRef", "noteSnapshotTaken", "intentionalScheduleWipeRef", "syncScheduleDays", "logAudit", "setTimeout", body + "\nreturn clearSchedule;")(
+          true, "2026-12-07", "2026-12-10", schedule, (m, k) => st.toasts.push([m, k]), H.clearSchedulePlan, H.clearScheduleApply, H.clearSchedulePlanChangedDays, async (o) => { st.asked.push(o.message); return { ok: answer, typed: null }; }, H.fmtMD, () => {}, { capture: async () => ({ ok: true }) }, () => {}, (s) => st.set.push(s), ref(schedule), () => {}, ref(false),
           async (s) => { st.synced.push(s); return { ok: true }; }, (...a) => st.audits.push(a), () => 0);
         await clear();
         return st;
@@ -18376,6 +18389,344 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(one.asked[0].includes(" Locked slots are kept. 1 day cover on those days goes with the primary. Vacations and setup are untouched."), one.asked[0]);
       const none = await run({ "2026-12-07": A("s5", "s4"), "2026-12-09": A("s2", "s1") }, false);
       assert.ok(none.asked[0].startsWith("Clear primary and backup on 2 day(s) from 12/7 to 12/10? Locked slots are kept. Vacations and setup are untouched."), none.asked[0]);
+    });
+    // ---- [C3 D] C3 group D (12/6, SEC 2025 / DAV 2020): the data-management asks in the in-app dialog ----
+    check("[C3 D] helpers.clearSchedulePlan / clearScheduleApply / clearSchedulePlanChangedDays: the plan is the range's rows, each unlocked held slot with its holder (an outside cover too) and each cover that goes with a nulled primary; its key moves on a holder, a lock either way, a cover or a day row in the range - never on a row outside it, a note, or a locked slot's holder; the clear built from it is the inline clear it replaced, byte for byte (300 random maps); the changed days are empty exactly when the keys are equal", () => {
+      const P = H.clearSchedulePlan, AP = H.clearScheduleApply, CH = H.clearSchedulePlanChangedDays;
+      assert.deepStrictEqual([typeof P, typeof AP, typeof CH], ["function", "function", "function"], "exported to Node");
+      const M = {
+        "2026-12-06": A("s1", "s2"),                                                       // before the range
+        "2026-12-07": A("s5", "s4", COV("s3")),                                            // primary + its cover + backup
+        "2026-12-08": A("s2", "s1", Object.assign({ primaryLocked: true }, COV("s3"))),    // a locked primary keeps his cover; the backup goes
+        "2026-12-09": A(null, "s6", { externalCover: "Dr. Outside" }),                     // an outside cover stands for the primary
+        "2026-12-10": A(null, null),                                                       // an open row: a day, no slot
+        "2026-12-11": A("s3", "s4", { backupLocked: true }),                               // a locked backup is kept
+        "2026-12-12": A("s1", "s2"),                                                       // after the range
+      };
+      const R0 = "2026-12-07", R1 = "2026-12-11";
+      const p = P(M, R0, R1);
+      assert.deepStrictEqual(p.days, ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
+      assert.deepStrictEqual(p.slots.map(x => [x.day, x.role, x.holder, x.external]), [
+        ["2026-12-07", "primary", "s5", null], ["2026-12-07", "backup", "s4", null], ["2026-12-08", "backup", "s1", null],
+        ["2026-12-09", "primary", null, "Dr. Outside"], ["2026-12-09", "backup", "s6", null], ["2026-12-11", "primary", "s3", null]]);
+      assert.deepStrictEqual(p.covers, [{ day: "2026-12-07", holder: "s3", start: "07:00", end: "17:00" }], "the locked primary's cover stays, so it is not in the plan");
+      assert.deepStrictEqual([P(M, R1, R0).days, P(M, "", R1).days, P(M, R0, null).days, P(null, R0, R1).days, P(M, R0, R1).key === p.key], [[], [], [], [], true], "a reversed or missing range, or no map, plans nothing; the same map plans the same key");
+      const ap = AP(M, p);
+      assert.strictEqual(ap.cleared, 6, "the plan's six slots");
+      assert.deepStrictEqual([ap.next["2026-12-07"].primary, ap.next["2026-12-07"].backup, ["dayCover", "dayCoverStart", "dayCoverEnd"].filter(k => k in ap.next["2026-12-07"])], [null, null, []], "a nulled primary takes its cover's three keys");
+      assert.deepStrictEqual([ap.next["2026-12-08"].primary, ap.next["2026-12-08"].backup, H.dayCoverOf(ap.next["2026-12-08"])], ["s2", null, { id: "s3", start: "07:00", end: "17:00" }], "a locked primary keeps his cover");
+      assert.deepStrictEqual([ap.next["2026-12-09"].externalCover, ap.next["2026-12-11"].primary, ap.next["2026-12-11"].backup], [null, null, "s4"]);
+      assert.ok(ap.next["2026-12-06"] === M["2026-12-06"] && ap.next["2026-12-12"] === M["2026-12-12"] && ap.next !== M, "a new map; the rows outside the range as they were");
+      const keyOf = (m) => P(m, R0, R1).key;
+      const with1 = (day, row) => Object.assign({}, M, { [day]: row });
+      const without = (day) => { const m = Object.assign({}, M); delete m[day]; return m; };
+      const moves = [
+        ["a holder changed", with1("2026-12-07", A("s6", "s4", COV("s3"))), ["2026-12-07"]],
+        ["unlocked -> locked", with1("2026-12-07", A("s5", "s4", Object.assign({ primaryLocked: true }, COV("s3")))), ["2026-12-07"]],
+        ["locked -> unlocked", with1("2026-12-08", A("s2", "s1", COV("s3"))), ["2026-12-08"]],
+        ["a backup's lock lifted", with1("2026-12-11", A("s3", "s4")), ["2026-12-11"]],
+        ["a cover added", with1("2026-12-11", A("s3", "s4", Object.assign({ backupLocked: true }, COV("s5")))), ["2026-12-11"]],
+        ["a cover removed", with1("2026-12-07", A("s5", "s4")), ["2026-12-07"]],
+        ["a cover's hours", with1("2026-12-07", A("s5", "s4", COV("s3", "08:00", "16:00"))), ["2026-12-07"]],
+        ["a cover's holder", with1("2026-12-07", A("s5", "s4", COV("s6"))), ["2026-12-07"]],
+        ["an outside cover's name", with1("2026-12-09", A(null, "s6", { externalCover: "Dr. Other" })), ["2026-12-09"]],
+        ["an open slot filled", with1("2026-12-10", A("s2", null)), ["2026-12-10"]],
+        ["a day row gone", without("2026-12-10"), ["2026-12-10"]],
+        ["two days", Object.assign(with1("2026-12-07", A("s6", "s4", COV("s3"))), { "2026-12-09": A("s1", "s6") }), ["2026-12-07", "2026-12-09"]],
+      ];
+      for (const [what, m, days] of moves) {
+        assert.notStrictEqual(keyOf(m), p.key, what + ": the key moves");
+        assert.deepStrictEqual(CH(p, P(m, R0, R1)), days, what + ": the changed days");
+      }
+      assert.deepStrictEqual(CH(P(without("2026-12-10"), R0, R1), p), ["2026-12-10"], "a day row added (the other way round)");
+      const stays = [
+        ["a row changed outside the range", with1("2026-12-12", A("s6", "s5"))],
+        ["a row added after it", with1("2026-12-20", A("s6", "s5"))],
+        ["a note", with1("2026-12-07", A("s5", "s4", Object.assign({ note: "x" }, COV("s3"))))],
+        ["a locked slot's holder", with1("2026-12-08", A("s6", "s1", Object.assign({ primaryLocked: true }, COV("s3"))))],
+        ["an open slot's lock", with1("2026-12-10", A(null, null, { primaryLocked: true }))],
+        ["a copy", JSON.parse(JSON.stringify(M))],
+      ];
+      for (const [what, m] of stays) {
+        assert.strictEqual(keyOf(m), p.key, what + ": the key stays (the clear empties the same)");
+        assert.deepStrictEqual(CH(p, P(m, R0, R1)), [], what + ": no day named");
+      }
+      // the inline clear as it stood before group D (main e6d41da), verbatim - the plan + apply must equal it on any map
+      const oldClear = (schedule, start, end) => {
+        const days = Object.keys(schedule).filter(d => d >= start && d <= end);
+        const coversGone = days.filter(d => { const a = schedule[d]; return !!a && !a.primaryLocked && !!(a.primary || a.externalCover) && !!H.dayCoverOf(a); }).length;
+        const next = { ...schedule };
+        let cleared = 0;
+        days.forEach(d => {
+          const a = { ...next[d] };
+          if (!a.primaryLocked && (a.primary || a.externalCover)) { a.primary = null; a.externalCover = null; delete a.dayCover; delete a.dayCoverStart; delete a.dayCoverEnd; cleared++; }
+          if (!a.backupLocked && a.backup) { a.backup = null; cleared++; }
+          next[d] = a;
+        });
+        return { next, cleared, days: days.length, coversGone };
+      };
+      let seed = 20261206;
+      const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+      const IDS = ["s1", "s2", "s3", "s4", "s5", "s6", null];
+      const dayN = (n) => "2026-12-" + String(n).padStart(2, "0");
+      let ran = 0, keyPairs = 0;
+      for (let i = 0; i < 300; i++) {
+        const m = {};
+        for (let d = 1; d <= 20; d++) {
+          if (rnd() < 0.15) continue;
+          if (rnd() < 0.05) { m[dayN(d)] = null; continue; }
+          const row = A(pick(IDS), pick(IDS), { primaryLocked: rnd() < 0.25, backupLocked: rnd() < 0.25 });
+          if (!row.primary && rnd() < 0.3) row.externalCover = "Dr. Outside";
+          if (row.primary && rnd() < 0.35) Object.assign(row, COV(pick(["s1", "s3", "s6"]), pick(["07:00", "08:00"]), pick(["17:00", "15:30"])));
+          m[dayN(d)] = row;
+        }
+        const sN = 1 + Math.floor(rnd() * 20), s = dayN(sN), e = dayN(sN + Math.floor(rnd() * (21 - sN)));
+        const o = oldClear(m, s, e), pl = P(m, s, e), n = AP(m, pl);
+        assert.deepStrictEqual([n.next, n.cleared, pl.days.length, pl.covers.length, pl.slots.length], [o.next, o.cleared, o.days, o.coversGone, o.cleared], "map " + i + " " + s + ".." + e);
+        ran++;
+        // one random change to one day of the map: the changed days are empty exactly when the keys are equal
+        const d = dayN(1 + Math.floor(rnd() * 20));
+        const m2 = Object.assign({}, m, { [d]: rnd() < 0.5 ? A(pick(IDS), pick(IDS), { primaryLocked: rnd() < 0.5 }) : Object.assign({}, m[d] || A(null, null), { note: "n" }) });
+        const pl2 = P(m2, s, e);
+        assert.strictEqual(CH(pl, pl2).length === 0, pl.key === pl2.key, "map " + i + ": changed days vs keys on " + d);
+        if (pl.key !== pl2.key) keyPairs++;
+      }
+      assert.ok(ran === 300 && keyPairs > 20, `every map ran (${ran}) and enough of the changes moved the key (${keyPairs})`);
+    });
+    await acheck43("[C3 D] Clear schedule (lifted and run; SEC 2025's three conditions, DAV 2020's notes): the range is the click's, the dialog counts the plan, and after the snapshot the plan is taken again over the map as it is then - a row landing in the range (during the ask or the snapshot), a lock flipped either way, a cover added or a day row appearing in the range is refused (the snapshot saved; nothing set, synced, audited or pushed to Undo; the toast names the day); a row landing outside the range - or past the click's end - is cleared over the current map and survives Undo; four mutants (no re-read, the clear and its Undo built from the closure's schedule, the end taken from the re-read map, the re-read before the snapshot) each turn their case red", async () => {
+      const c0 = src.indexOf("  const clearSchedule = async () => {"), c1 = src.indexOf("  // SETUP VIEW WRITE PATHS (Prompt 6 Slice E).", c0);
+      assert.ok(c0 > 0 && c1 > c0, "clearSchedule is where the test expects it");
+      const body0 = src.slice(c0, src.lastIndexOf("  // ====", c1));
+      const NAMES = ["isScheduler", "clearStart", "clearEnd", "schedule", "showToast", "clearSchedulePlan", "clearScheduleApply", "clearSchedulePlanChangedDays", "askConfirm", "fmtMD", "setSaveStatus", "snapshots", "pushUndo", "setSchedule", "scheduleRef", "noteSnapshotTaken", "intentionalScheduleWipeRef", "syncScheduleDays", "logAudit", "setTimeout"];
+      // run(body, map, { end, answer, duringAsk(ref), duringSnap(ref) }): the closure's `schedule` is the click's map; scheduleRef moves under it
+      const run = async (body, map, o) => {
+        const opt = o || {};
+        const st = { asks: [], set: [], synced: [], audits: [], toasts: [], undo: [], snaps: 0 };
+        const sref = ref(map);
+        const clear = new Function(...NAMES, body + "\nreturn clearSchedule;")(
+          true, "2026-12-07", opt.end === undefined ? "2026-12-10" : opt.end, map, (m, k) => st.toasts.push([m, k]), H.clearSchedulePlan, H.clearScheduleApply, H.clearSchedulePlanChangedDays,
+          async (q) => { st.asks.push(q); if (opt.duringAsk) opt.duringAsk(sref); return { ok: opt.answer !== false, typed: null }; },
+          H.fmtMD, () => {}, { capture: async () => { st.snaps++; if (opt.duringSnap) opt.duringSnap(sref); return { ok: true }; } }, (prev, next) => st.undo.push([prev, next]), (s) => st.set.push(s), sref, () => {}, ref(false),
+          async (s) => { st.synced.push(s); return { ok: true }; }, (...a) => st.audits.push(a), () => 0);
+        await clear();
+        return st;
+      };
+      const S = { "2026-12-07": A("s5", "s4"), "2026-12-08": A("s2", "s1", { primaryLocked: true }), "2026-12-09": A("s2", "s1"), "2026-12-10": A("s3", "s6", COV("s1")), "2026-12-11": A("s5", "s4") };
+      const land = (day, row) => (r) => { r.current = Object.assign({}, r.current, { [day]: row }); };
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const refusedFor = (st, days) => st.snaps === 1 && st.set.length === 0 && st.synced.length === 0 && st.audits.length === 0 && st.undo.length === 0
+        && st.toasts.length === 1 && st.toasts[0][1] === "error" && st.toasts[0][0] === "Nothing was cleared (the snapshot was saved) - the range changed while you were answering: " + days + ". Clear it again.";
+      const cases = async (body) => {
+        const R = {};
+        const b = await run(body, S);
+        R["nothing moves: cleared as asked"] = b.asks.length === 1 && b.asks[0].title === "Clear schedule (range)" && b.asks[0].okLabel === "Clear the range" && !("word" in b.asks[0]) && !("info" in b.asks[0]) && !("session" in b.asks[0])
+          && b.asks[0].message.startsWith("Clear primary and backup on 4 day(s) from 12/7 to 12/10? Locked slots are kept. 1 day cover on those days goes with the primary. Vacations and setup are untouched.")
+          && b.snaps === 1 && b.set.length === 1 && b.synced.length === 1 && b.synced[0] === b.set[0] && b.audits.length === 1 && b.audits[0][2].cleared === 7 && b.toasts.length === 0;
+        R["in the range during the ask: refused"] = refusedFor(await run(body, S, { duringAsk: land("2026-12-09", A("s6", "s1")) }), "12/9");
+        R["in the range during the snapshot: refused"] = refusedFor(await run(body, S, { duringSnap: land("2026-12-09", A("s6", "s1")) }), "12/9");
+        R["unlocked -> locked: refused"] = refusedFor(await run(body, S, { duringAsk: land("2026-12-07", A("s5", "s4", { primaryLocked: true })) }), "12/7");
+        R["locked -> unlocked: refused"] = refusedFor(await run(body, S, { duringAsk: land("2026-12-08", A("s2", "s1")) }), "12/8");
+        R["a cover added: refused"] = refusedFor(await run(body, S, { duringAsk: land("2026-12-07", A("s5", "s4", COV("s3"))) }), "12/7");
+        R["a day row appears in the range: refused"] = refusedFor(await run(body, S, { end: "2026-12-12", duringAsk: land("2026-12-12", A(null, null)) }), "12/12");
+        const out = await run(body, S, { duringAsk: land("2026-12-20", A("s2", "s3")) });
+        const after = out.set[0] || {};
+        R["outside the range: cleared over the current map"] = out.toasts.length === 0 && out.synced.length === 1 && out.synced[0] === after && same(after["2026-12-20"], A("s2", "s3")) && after["2026-12-07"].primary === null && after["2026-12-09"].backup === null && !("dayCover" in after["2026-12-10"]);
+        const entry = out.undo.length === 1 ? H.undoEntry(out.undo[0][0], out.undo[0][1], {}) : null;
+        const undone = entry ? H.undoApply(entry, after, {}) : null;
+        R["outside the range: it survives Undo"] = !!undone && undone.skipped.length === 0 && same(undone.next["2026-12-20"], A("s2", "s3")) && same(undone.next["2026-12-07"], S["2026-12-07"]) && same(undone.next["2026-12-10"], S["2026-12-10"]);
+        const past = await run(body, S, { end: "", duringAsk: land("2026-12-15", A("s2", "s3")) });
+        R["past the click's end: the range is not widened"] = past.toasts.length === 0 && past.set.length === 1 && past.asks[0].message.includes(" from 12/7 to 12/11? ") && same(past.set[0]["2026-12-15"], A("s2", "s3")) && past.set[0]["2026-12-11"].primary === null
+          && past.audits.length === 1 && past.audits[0][1] === "Cleared 9 slot(s) 12/7 - 12/11" && past.audits[0][2].end === "2026-12-11";
+        const no = await run(body, S, { answer: false });
+        R["Cancel: nothing, not even the snapshot"] = no.snaps === 0 && no.set.length === 0 && no.synced.length === 0 && no.audits.length === 0 && no.undo.length === 0 && no.toasts.length === 0;
+        return R;
+      };
+      const real = await cases(body0);
+      assert.deepStrictEqual(Object.keys(real).filter(k => real[k] !== true), [], "every case holds on the page's clearSchedule");
+      const swap = (body, from, to) => { assert.strictEqual(body.split(from).length - 1, 1, "the mutant's anchor: " + from.slice(0, 60)); return body.split(from).join(to); };
+      const mutants = [
+        ["no re-read after the snapshot (the click's plan reused)", swap(body0, "    const plan = clearSchedulePlan(cur, start, end);\n", "    const plan = plan0;\n"), "in the range during the ask: refused"],
+        ["the clear and its Undo built from the closure's schedule", swap(body0, "    const { next, cleared } = clearScheduleApply(cur, plan);\n    pushUndo(cur, next);\n", "    const { next, cleared } = clearScheduleApply(schedule, plan);\n    pushUndo(schedule, next);\n"), "outside the range: cleared over the current map"],
+        ["the end taken again from the re-read map", swap(body0, "    const plan = clearSchedulePlan(cur, start, end);\n", "    const plan = clearSchedulePlan(cur, start, clearEnd || Object.keys(cur).sort().slice(-1)[0] || clearStart);\n"), "past the click's end: the range is not widened"],
+        ["the re-read before the snapshot", swap(swap(body0, "    noteSnapshotTaken();\n    const cur = scheduleRef.current || schedule;\n    const plan = clearSchedulePlan(cur, start, end);\n", "    noteSnapshotTaken();\n"), '    setSaveStatus("Saving backup snapshot");\n', '    const cur = scheduleRef.current || schedule;\n    const plan = clearSchedulePlan(cur, start, end);\n    setSaveStatus("Saving backup snapshot");\n'), "in the range during the snapshot: refused"],
+      ];
+      for (const [what, body, killer] of mutants) {
+        const r = await cases(body);
+        assert.strictEqual(r[killer], false, "mutant '" + what + "' must turn '" + killer + "' red");
+      }
+    });
+    check("[C3 D] the eight data-management sites (SEC 2025 / DAV 2020): no browser confirm() / alert() / prompt() is left at any of them; each acting ask comes before its first write (the backup's file is read and checked before its ask); the restore / import summary is the ONE info ask, not awaited, and nothing reads its answer (the toast follows it, as it followed the alert); the digest is a plain ask (the focus on Cancel, session-guarded) answered by a toast with the alert's text - none sent is info; a non-scheduler's Reset all data is a toast that returns before the ask, the snapshot and the delete; Settings' Refresh is the only ask with session: false", () => {
+      const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+      const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+      const fnBody = (head, endMark) => { const a = IS.indexOf(head), b = IS.indexOf(endMark, a + head.length); assert.ok(a > 0 && b > a, head + " found"); return IS.slice(a, b); };
+      const sites = {
+        clearSchedule: fnBody("  const clearSchedule = async () => {", "\n  };\n"),
+        applySeedImport: fnBody("  const applySeedImport = async () => {", "\n  };\n"),
+        resetAllData: fnBody("  const resetAllData = async () => {", "\n  };\n"),
+        triggerDigestTest: fnBody("  const triggerDigestTest = async () => {", "\n  };\n"),
+        afterPayloadApplied: fnBody("  const afterPayloadApplied = (r, what) => {", "\n  };\n"),
+        restoreSnapshot: fnBody("  const restoreSnapshot = async (snap) => {", "\n  };\n"),
+        importBackupFile: fnBody("  const importBackupFile = async (file) => {", "\n  };\n"),
+        refresh: fnBody('<button data-testid="settings-refresh"', "</button>"),
+      };
+      for (const [k, b] of Object.entries(sites)) {
+        const c = strip(b);
+        assert.ok(!/(^|[^A-Za-z_.])(confirm|alert|prompt)\(/.test(c) && !/window\.(confirm|alert|prompt)\(/.test(c), k + ": no browser confirm() / alert() / prompt() left");
+        if (k !== "resetAllData") assert.ok(c.includes("askConfirm({"), k + ": asks in the in-app dialog");
+      }
+      const order = (k, ask, ...later) => { const b = sites[k], i = b.indexOf(ask); assert.ok(i > 0, k + ": the ask " + ask); later.forEach(w => { const j = b.indexOf(w); assert.ok(j > i, k + ": " + w + " comes after the ask"); }); };
+      order("clearSchedule", "const ans = await askConfirm({", 'await snapshots.capture("clear_schedule");', "pushUndo(cur, next);", "await syncScheduleDays(next);");
+      order("applySeedImport", "if (!(await askConfirm({", "setSeedState(s => ({ ...s, applying: true, result: null }));", "const chk = await fetch(", 'await snapshots.capture("seed_import");');
+      order("restoreSnapshot", "if (!(await askConfirm({", "setRestoreBusyId(snap.id);", "await snapshots.restore(snap.id,");
+      order("importBackupFile", "if (!(await askConfirm({", "await snapshots.applyPayload(obj,");
+      order("triggerDigestTest", "if (!(await askConfirm({", "setOfficeNotifBusy(true);", "await authFetch(");
+      assert.ok(sites.importBackupFile.indexOf("normalized = snapshots.normalizePayload(obj);") < sites.importBackupFile.indexOf("await askConfirm("), "the backup's file is read and checked before its ask");
+      // #8: the non-scheduler's refusal is a toast and returns before the ask, the snapshot and the delete
+      const rb = sites.resetAllData, rT = rb.indexOf('if (!isScheduler) { showToast("Only a scheduler or the admin account can reset all data.", "error"); return; }');
+      assert.ok(rT > 0 && rT < rb.indexOf("await askConfirm(") && rT < rb.indexOf("snapshots.capture(") && rT < rb.indexOf("fetch("), "reset: the toast returns first");
+      // #5: ONE info ask - the summary - not awaited; its .then takes no answer, so nothing branches on it
+      const code = strip(IS);
+      assert.strictEqual(code.split("info: true").length - 1, 1, "one info ask");
+      const ab = sites.afterPayloadApplied;
+      assert.ok(ab.includes('\n    askConfirm({ title: what + " summary", message: `${what} complete${na.length ? " (PARTIAL)" : ""}.\\n\\nRESTORED: ') && ab.includes(', info: true, okLabel: "OK" })\n      .then(() => showToast(na.length ? '), "the summary: the info dialog with the alert's text, then the toast - the .then takes no answer");
+      assert.ok(!/await\s+askConfirm\(\{ title: what/.test(ab) && !/\.then\(\s*\(?[A-Za-z_]/.test(ab), "nothing awaits the summary or reads its answer");
+      // #6: a plain, guarded ask (no word, no info, no session opt-out - the focus opens on Cancel); the result as a toast
+      const db = sites.triggerDigestTest, dAsk = db.slice(db.indexOf("askConfirm({"), db.indexOf("})).ok) return;"));
+      assert.ok(dAsk.includes('message: "Manually fire the weekly digest now? This will send emails if any changes are detected since the last digest snapshot."') && !/word:|info:|session:|copy:/.test(dAsk), "the digest's ask: the alert's text, a plain guarded confirm");
+      assert.ok(db.includes("showToast(`Digest run: ${body.sent ?? 0} email(s) sent. Affected surgeons: ${(Array.isArray(body.affected_surgeons) ? body.affected_surgeons : []).join(\", \") || \"(none)\"}`, sent > 0 ? \"success\" : \"info\");") && db.includes("const sent = Number(body.sent) || 0;"), "the result: the alert's text as a toast - none sent is info, a send is success");
+      assert.ok(db.includes('"Digest failed: " + JSON.stringify(body).slice(0, 200), "error")') && db.includes('showToast("Digest error: " + (e?.message || e), "error");'), "failures stay error toasts with their reason");
+      // #7: the one ask that opts out of the session guard
+      assert.strictEqual(code.split("session: false").length - 1, 1, "only Settings' Refresh opts out of the session guard");
+      assert.ok(sites.refresh.includes('okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }}'), "Refresh: asks, then the hard reset");
+      // the Clear range card's fields and button carry the smoke's testids
+      assert.ok(IS.includes('<input data-testid="clear-start" type="date" value={clearStart}') && IS.includes('<input data-testid="clear-end" type="date" value={clearEnd}') && IS.includes('<button data-testid="clear-range" onClick={clearSchedule}'), "the Clear range card's testids");
+    });
+    await acheck43("[C3 D] askConfirm's session guard (lifted and run, DAV 2020 note 2): an acting ask records the session it was asked in - the page's session counter, its account and the stored session's account - and reads 'moved' once any of them changed: another account stored (a sign-in in another tab), the stored session gone (a sign-out), the page's counter (its sign-out / account switch) or its account; a token refresh of the same account, and an undecodable token that stays so, do not move it; the copy, info and session: false asks carry no guard and a caller cannot bring its own; a second ask while one is open answers a cancel; mutants without the stored account or without the counter each miss their case", async () => {
+      const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+      const a0 = IS.indexOf("  const confirmSessionKey = () => {"), a1 = IS.indexOf("  const finishConfirm = (result) => {", a0);
+      assert.ok(a0 > 0 && a1 > a0, "confirmSessionKey and askConfirm are where the test expects them");
+      const block0 = IS.slice(a0, a1);
+      const realJwtClaims = vm.runInContext("jwtClaims", sandbox); // config.js's own reader
+      const tok = (sub, n) => "eyJhbGciOiJIUzI1NiJ9." + Buffer.from(JSON.stringify({ sub, n })).toString("base64url") + ".c2ln";
+      const lift = (text) => {
+        const env = { stored: tok("u1", 1), asks: [] };
+        const refs = { epoch: ref(0), user: ref({ id: "u1" }), open: ref(null), seq: ref(0) };
+        const askConfirm = new Function("auth", "jwtClaims", "sessionEpochRef", "authUserRef", "confirmAskRef", "confirmSeqRef", "setConfirmAsk", "document", "console", text + "\nreturn askConfirm;")(
+          { getSession: () => (env.stored ? { access_token: env.stored, refresh_token: "r" } : null) }, realJwtClaims, refs.epoch, refs.user, refs.open, refs.seq, (a) => env.asks.push(a), { activeElement: null }, { warn() {} });
+        const ask = (o) => { askConfirm(Object.assign({ title: "t", message: "m" }, o || {})); const a = env.asks[env.asks.length - 1]; refs.open.current = null; return a; }; // closed (finishConfirm) before the next
+        return { env, refs, askConfirm, ask };
+      };
+      const cases = async (text) => {
+        const R = {};
+        const { env, refs, askConfirm, ask } = lift(text);
+        let a = ask();
+        R["guarded"] = typeof a.sessionMoved === "function";
+        R["nothing moved"] = a.sessionMoved() === false;
+        env.stored = tok("u1", 2); R["a token refresh of the same account"] = a.sessionMoved() === false;
+        env.stored = tok("u2", 1); R["another account stored"] = a.sessionMoved() === true;
+        env.stored = tok("u1", 3); R["back to the same account"] = a.sessionMoved() === false;
+        env.stored = null; R["the stored session gone"] = a.sessionMoved() === true;
+        env.stored = tok("u1", 4);
+        a = ask(); refs.epoch.current++; R["the page's session counter moved"] = a.sessionMoved() === true;
+        a = ask(); refs.user.current = { id: "u3" }; R["the page's account changed"] = a.sessionMoved() === true; refs.user.current = { id: "u1" };
+        env.stored = "not-a-jwt"; a = ask(); R["an undecodable token that stays so"] = a.sessionMoved() === false; env.stored = tok("u1", 5);
+        R["copy, info and session: false carry no guard"] = [{ copy: "https://example.invalid/x" }, { info: true }, { session: false }].every(o => ask(o).sessionMoved === null);
+        a = ask({ sessionMoved: () => false }); env.stored = null; R["a caller cannot bring its own guard"] = a.sessionMoved() === true; env.stored = tok("u1", 6);
+        const first = askConfirm({ title: "first", message: "m" });
+        const second = await askConfirm({ title: "second", message: "m" });
+        R["one at a time: a second ask answers a cancel"] = second.ok === false && second.typed === null && env.asks[env.asks.length - 1].title === "first";
+        refs.open.current = null; void first;
+        return R;
+      };
+      const real = await cases(block0);
+      assert.deepStrictEqual(Object.keys(real).filter(k => real[k] !== true), [], "every case holds on the page's askConfirm");
+      const keyLine = '    return sessionEpochRef.current + "|" + ((authUserRef.current && authUserRef.current.id) || "") + "|" + stored;\n';
+      const swap = (from, to) => { assert.strictEqual(block0.split(from).length - 1, 1, "the mutant's anchor"); return block0.split(from).join(to); };
+      const noStored = await cases(swap(keyLine, '    return sessionEpochRef.current + "|" + ((authUserRef.current && authUserRef.current.id) || "");\n'));
+      assert.deepStrictEqual([noStored["another account stored"], noStored["the stored session gone"]], [false, false], "mutant without the stored account: the other tab's sign-in and sign-out go unseen");
+      const noEpoch = await cases(swap(keyLine, '    return ((authUserRef.current && authUserRef.current.id) || "") + "|" + stored;\n'));
+      assert.strictEqual(noEpoch["the page's session counter moved"], false, "mutant without the counter: the page's own sign-out / switch goes unseen");
+    });
+    check("[C3 D] ConfirmDialog (lifted, transpiled and run on a stand-in React): across a session boundary an OK is HELD - data-moved, the line (role alert), aria-disabled; a second press does nothing and reads no guard; Cancel and Escape still answer a cancel; unmoved, OK answers as before and reads the guard once; a typed guard holds for the word first (the guard unread), then for the session, and says so under the field; the info dialog has OK alone and OK, Escape and the backdrop all answer OK; a plain ask's backdrop still cancels; a mutant without the guard check answers OK across the boundary", () => {
+      const babel = require("@babel/core");
+      const IS = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+      const d0 = IS.indexOf("function ConfirmDialog({ ask, onDone, T, dk }) {"), d1 = IS.indexOf("\n}\n", d0) + 3;
+      assert.ok(d0 > 0 && d1 > d0, "ConfirmDialog found");
+      const dialogSrc = IS.slice(d0, d1);
+      const T = { surface: "#ffffff", text: "#111111", border: "#cccccc", raised: "#eeeeee", muted: "#555555", inputBg: "#ffffff", inputBorder: "#999999", primaryStart: "#112233", primaryEnd: "#223344", onPrimary: "#ffffff" };
+      const lift = (text) => {
+        const code = babel.transformSync(text, { babelrc: false, configFile: false, presets: [["@babel/preset-react", { runtime: "classic" }]] }).code;
+        const box = { console, JSON, Math, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Set, Map, setTimeout, clearTimeout, font: "f", mono: "m",
+          navigator: {}, window: { isSecureContext: false, addEventListener() {}, removeEventListener() {} }, document: { activeElement: null, body: { style: {} } },
+          focusTrapNext: H.focusTrapNext, typedConfirmReady: H.typedConfirmReady };
+        vm.createContext(box);
+        let slots = [], cursor = 0;
+        box.React = {
+          createElement: (type, props, ...children) => ({ type, props: props || {}, children }), Fragment: "Fragment",
+          useState: (init) => { const i = cursor++; if (i >= slots.length) slots.push(typeof init === "function" ? init() : init); return [slots[i], (v) => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }]; },
+          useRef: (init) => { const i = cursor++; if (i >= slots.length) slots.push({ current: init }); return slots[i]; },
+          useEffect: () => {},
+        };
+        const CD = vm.runInContext(code + "\n;ConfirmDialog", box, { filename: "ConfirmDialog.jsx" });
+        return (ask) => {
+          slots = [];
+          const answers = [];
+          let tree = null;
+          const render = () => { cursor = 0; tree = CD({ ask, onDone: (r) => answers.push(JSON.parse(JSON.stringify(r))), T, dk: false }); }; // the answer, out of the vm's realm
+          render();
+          const kids = (n) => (n && n.children ? n.children : []).flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== true);
+          const all = (n, pred, out = []) => { if (n && typeof n === "object") { if (pred(n)) out.push(n); kids(n).forEach(c => all(c, pred, out)); } return out; };
+          const node = (id) => all(tree, x => x.props && x.props["data-testid"] === id)[0] || null;
+          const text = (n) => typeof n === "string" || typeof n === "number" ? String(n) : kids(n).map(text).join("");
+          return {
+            answers, node, text,
+            press: (id) => { const n = node(id); assert.ok(n && typeof n.props.onClick === "function", "no button " + id); n.props.onClick({ target: n, currentTarget: n }); render(); },
+            key: (k) => { node("confirm-dialog").props.onKeyDown({ key: k, shiftKey: false, preventDefault() {}, stopPropagation() {} }); render(); },
+            backdrop: () => { const b = node("confirm-backdrop"), ev = { target: b, currentTarget: b }; b.props.onPointerDown(ev); b.props.onClick(ev); render(); },
+            type: (v) => { node("confirm-input").props.onChange({ target: { value: v } }); render(); },
+            okHeld: () => node("confirm-ok").props["aria-disabled"] === "true",
+            moved: () => node("confirm-dialog").props["data-moved"] === "1",
+            kind: () => node("confirm-dialog").props["data-kind"],
+          };
+        };
+      };
+      const open = lift(dialogSrc);
+      let reads = 0;
+      const guard = (v) => () => { reads++; return v; };
+      reads = 0; const plain = open({ id: 1, title: "t", message: "m", sessionMoved: guard(false) });
+      plain.press("confirm-ok");
+      assert.deepStrictEqual([plain.answers, reads, plain.kind()], [[{ ok: true, typed: null }], 1, "confirm"], "unmoved: OK answers as before, the guard read once");
+      reads = 0; const mv = open({ id: 2, title: "t", message: "m", sessionMoved: guard(true) });
+      assert.deepStrictEqual([mv.okHeld(), mv.moved(), mv.node("confirm-moved")], [false, false, null], "before the press: nothing held, no line");
+      mv.press("confirm-ok");
+      const line = mv.node("confirm-moved");
+      assert.deepStrictEqual([mv.answers, reads, mv.moved(), mv.okHeld(), !!line && line.props.role, !!line && /^The sign-in on this device changed while this was open \(a sign-out, or another account - here or in another tab\)\. OK does nothing now: Cancel, then sign in again and start over\.$/.test(mv.text(line).trim())], [[], 1, true, true, "alert", true], "moved: OK held with the line, no answer");
+      mv.press("confirm-ok");
+      assert.deepStrictEqual([mv.answers, reads], [[], 1], "a second press: nothing, and the guard is not read again");
+      mv.press("confirm-cancel");
+      assert.deepStrictEqual(mv.answers, [{ ok: false, typed: null }], "Cancel still answers a cancel");
+      reads = 0; const ty = open({ id: 3, title: "t", message: "m", word: "RESET", sessionMoved: guard(true) });
+      ty.press("confirm-ok");
+      assert.deepStrictEqual([ty.answers, reads, ty.moved(), ty.okHeld()], [[], 0, false, true], "a typed guard: the word first, the session guard unread");
+      ty.type(" RESET "); ty.press("confirm-ok");
+      assert.deepStrictEqual([ty.answers, reads, ty.moved(), ty.okHeld(), ty.text(ty.node("confirm-instruction"))], [[], 1, true, true, "OK is off - the sign-in changed (below)."], "then the session: held, and said under the field");
+      ty.key("Escape");
+      assert.deepStrictEqual(ty.answers, [{ ok: false, typed: null }], "Escape still cancels");
+      for (const way of ["OK", "Escape", "the backdrop"]) {
+        const inf = open({ id: 4, title: "Restore summary", message: "Restore complete.", info: true, okLabel: "OK", sessionMoved: null });
+        assert.deepStrictEqual([inf.kind(), inf.node("confirm-cancel"), inf.okHeld(), inf.text(inf.node("confirm-ok"))], ["info", null, false, "OK"], "info: OK alone");
+        if (way === "OK") inf.press("confirm-ok"); else if (way === "Escape") inf.key("Escape"); else inf.backdrop();
+        assert.deepStrictEqual(inf.answers, [{ ok: true, typed: null }], "info: " + way + " answers OK");
+      }
+      const pb = open({ id: 5, title: "t", message: "m", sessionMoved: guard(false) });
+      pb.backdrop();
+      assert.deepStrictEqual(pb.answers, [{ ok: false, typed: null }], "a plain ask's backdrop still cancels");
+      const anchor = 'if (typeof ask.sessionMoved === "function" && ask.sessionMoved()) {';
+      assert.strictEqual(dialogSrc.split(anchor).length - 1, 1, "the mutant's anchor");
+      const mm = lift(dialogSrc.replace(anchor, "if (false) {"))({ id: 6, title: "t", message: "m", sessionMoved: () => true });
+      mm.press("confirm-ok");
+      assert.deepStrictEqual(mm.answers, [{ ok: true, typed: null }], "the mutant answers OK across the boundary - so the hold above is the guard's doing");
     });
     check("P43 review (lifted and run): Setup's default hours - with no groupRules.dayCover on file the first edit of ONE field writes BOTH (the other from the built-in default the field was showing), so the save is not refused for a missing half; with the pair on file each field is edited alone", () => {
       const g0 = src.indexOf("  const setDayCoverDefault = (key, v) => {"), g1 = src.indexOf("  // Weight keys: the engine defaults plus any numeric extra", g0);
