@@ -4358,7 +4358,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     styles = require(path.join(ROOT, "app-styles.js"));
     for (const k of ["THEME", "SURGEON_COLOR_BY_ID", "OUTSIDE_SURGEON_COLOR", "OPENING", "rosterColors", "rosterNameColor"]) assert.ok(styles && styles[k], "missing export " + k);
   });
-  check("O.1 light tokens carry the exact hex values (navy #13294B, accent #FF5F05, orange text #C2410C, tint #FFECE2 - 12/6: from #FFE8DB, one shade lighter so the bold \"newer\" chip reads 4.53:1 (SEC 1410 #4), page #F6F8FB, card #FFFFFF, text #1F2A3A, muted #5B6B82, OPEN #B91C1C)", () => {
+  check("O.1 light tokens carry the exact hex values (navy #13294B, accent #FF5F05, orange text #C2410C, tint #FFECE2 - 12/6: from #FFE8DB, one shade lighter so the bold \"newer\" chip reads 4.52:1 (SEC 1410 #4), page #F6F8FB, card #FFFFFF, text #1F2A3A, muted #5B6B82, OPEN #B91C1C)", () => {
     const L = styles.THEME.light;
     assert.deepStrictEqual(
       { navy: L.navy, accent: L.accent, accentText: L.accentText, accentTint: L.accentTint, bg: L.bg, surface: L.surface, text: L.text, muted: L.muted, open: L.open, onAccent: L.onAccent },
@@ -4407,10 +4407,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.deepStrictEqual({ "icon-512.png": sha("icon-512.png").slice(0, 12), "icon-192.png": sha("icon-192.png").slice(0, 12), "apple-touch-icon.png": sha("apple-touch-icon.png").slice(0, 12) },
       { "icon-512.png": "de6f32a6c6cc", "icon-192.png": "4a712c33e8ca", "apple-touch-icon.png": "55c55e57ad28" });
   });
-  check("R.3 the opening gradient is the orange #FF5F05 -> #E8520A with white text, defined once (OPENING) and used by the sign-in / biometric / loading tiles, the opening buttons + links and the crash screen", () => {
-    assert.deepStrictEqual({ start: styles.OPENING.start, end: styles.OPENING.end, text: styles.OPENING.text }, { start: "#FF5F05", end: "#E8520A", text: "#FFFFFF" });
-    assert.strictEqual(styles.OPENING.gradient, "linear-gradient(135deg,#FF5F05,#E8520A)");
+  // pin moved deliberately 12/6 18:03 (Faraz, "You can darken"): the stops were #FF5F05 -> #E8520A (white 3.05 / 3.72:1); kept
+  // intent - one OPENING orange gradient with white text, read by every opening surface, its white now >= 4.5:1 on both stops.
+  check("R.3 the opening gradient is the orange #CC4C04 -> #C34508 with white text (12/6: a step darker than #FF5F05 -> #E8520A, so the white reads 4.56 / 5.03:1), defined once (OPENING) and used by the sign-in / biometric / loading tiles, the opening buttons + links and the crash screen (its border and fallbacks follow OPENING)", () => {
+    assert.deepStrictEqual({ start: styles.OPENING.start, end: styles.OPENING.end, text: styles.OPENING.text }, { start: "#CC4C04", end: "#C34508", text: "#FFFFFF" });
+    assert.strictEqual(styles.OPENING.gradient, "linear-gradient(135deg,#CC4C04,#C34508)");
     assert.ok(count("OPENING.gradient") >= 5, "opening tiles + crash button use OPENING.gradient (found " + count("OPENING.gradient") + ")");
+    assert.ok(src.includes('style: { background: (typeof OPENING !== "undefined" ? OPENING.gradient : "#CC4C04"), border: "1px solid " + (typeof OPENING !== "undefined" ? OPENING.end : "#C34508"), color: "#fff"'), "the crash screen's Reload button: OPENING's gradient and end, fallbacks the same stops");
     assert.ok(count("css.cta") >= 4, "the sign-in / create / reset / set-password / biometric buttons use css.cta (found " + count("css.cta") + ")");
     assert.ok(count("color:T.accentText") + count("color: T.accentText") >= 4, "opening links use the orange text token");
   });
@@ -15151,7 +15154,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const cm = fs.readFileSync(path.join(ROOT, "test", "ui", "contrast.mjs"), "utf8");
       assert.ok(cm.includes("for (const r of rows) r.ok = r.exact >= r.min;") && cm.includes("ok: contrastRatioExact(fg, bg) >= min });"), "both tables compare contrastRatioExact");
     });
-    check("A11Y 12/6 (SEC 1410 #4; Faraz 14:52 \"5 yes to all\"): contrast.mjs holds every row to WCAG's own class - text 4.5:1 (the 11.5 px / 600 pill names, chips, badges and button labels included), large and graphic 3:1 - and LISTS the rows below it: KNOWN_BELOW names exactly the painter's three armed brush labels (both themes) and the two OPENING rows, each passing only at its floor; the gate bites on Burchett's old #D9561A, on a KNOWN row below its floor, on a stale entry (the row meets its minimum) and on an entry that names no row", () => {
+    // pin moved deliberately 12/6 18:03 (Faraz, "You can darken"): KNOWN_BELOW listed the painter's three armed brush ends (both
+    // themes) and the two OPENING stops; app-styles.js darkened each to 4.5:1 instead, so the list is empty. Kept intent: every row
+    // meets WCAG's own class or is listed with its floor, and the listing rules bite - now on lists the probe plants.
+    check("A11Y 12/6 (SEC 1410 #4; Faraz 14:52 \"5 yes to all\", 18:03 \"You can darken\"): contrast.mjs holds every row to WCAG's own class - text 4.5:1 (the 11.5 px / 600 pill names, chips, badges and button labels included), large and graphic 3:1 - and LISTS any row below it in KNOWN_BELOW, empty since the painter's three armed brush ends and the two OPENING stops were darkened to 4.5:1; the gate bites on Burchett's old #D9561A and on the eight looks as they were, and a planted list still bites: a KNOWN row passes only at or above its floor, fails below it, fails as a stale entry (the row meets its minimum) and as an entry that names no row", () => {
       const { pathToFileURL } = require("url");
       const cmUrl = pathToFileURL(path.join(ROOT, "test", "ui", "contrast.mjs")).href;
       const script = `import { createRequire } from "node:module"; import { contrastTable, KNOWN_BELOW, KLASS_MIN } from ${JSON.stringify(cmUrl)};
@@ -15159,16 +15165,24 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const rows = contrastTable(m);
         const fails = (t) => t.filter(r => !r.ok).map(r => r.theme + " | " + r.pair + (r.stale ? " (stale)" : ""));
         const withS2 = (tx) => ({ ...m, SURGEON_COLOR_BY_ID: { ...m.SURGEON_COLOR_BY_ID, s2: { ...m.SURGEON_COLOR_BY_ID.s2, tx } } });
-        const backupEnd = (hex) => ({ ...m, OFFER_BRUSH: { ...m.OFFER_BRUSH, backup: { ...m.OFFER_BRUSH.backup, gradient: m.OFFER_BRUSH.backup.gradient.replace("#B08A30", hex) } } });
+        const endOf = (g) => (String(g).match(/#[0-9A-Fa-f]{6}/g) || [])[1];
+        const withEnds = (base, ends) => ({ ...base, OFFER_BRUSH: Object.fromEntries(Object.entries(base.OFFER_BRUSH).map(([k, b]) => [k, ends[k] ? { ...b, gradient: b.gradient.replace(endOf(b.gradient), ends[k]) } : b])) });
+        const asWas = { ...withEnds(m, { backup: "#B08A30", either: "#149C90", clear: "#7A8A98" }), OPENING: { ...m.OPENING, start: "#FF5F05", end: "#E8520A" } };
+        const plant = (keys, floor) => Object.fromEntries(keys.map(k => [k, { floor, why: "planted by the A11Y check" }]));
+        const BK = ["light", "dark"].map(t => t + " | brush backup armed label on its gradient end");
+        const CK = ["light", "dark"].map(t => t + " | brush clear armed label on its gradient end");
         const noClear = { ...m, OFFER_BRUSH: Object.fromEntries(Object.entries(m.OFFER_BRUSH).filter(([k]) => k !== "clear")) };
+        const atFloor = contrastTable(withEnds(m, { backup: "#B08A30" }), plant(BK, 3.21));
         console.log(JSON.stringify({
           classes: Array.from(new Set(rows.map(r => r.klass))).sort(), mins: KLASS_MIN,
           names: Array.from(new Set(rows.filter(r => /^(pill |name |held pill |outside surgeon |fallback pill )/.test(r.pair)).map(r => r.klass + " " + r.ok + " " + !!r.known))),
           nNames: rows.filter(r => /^(pill |name |held pill |outside surgeon |fallback pill )/.test(r.pair)).length,
           known: rows.filter(r => r.known).map(r => r.theme + " | " + r.pair).sort(), knownKeys: Object.keys(KNOWN_BELOW).sort(),
-          knownOk: rows.filter(r => r.known).every(r => r.ok && r.exact < r.min && r.exact >= r.floor),
-          failsNow: fails(rows), oldS2: fails(contrastTable(withS2("#D9561A"))),
-          belowFloor: fails(contrastTable(backupEnd("#C09A40"))), stale: fails(contrastTable(backupEnd("#6A5418"))), noRow: fails(contrastTable(noClear)),
+          ends: Object.fromEntries(["backup", "either", "clear"].map(k => [k, endOf(m.OFFER_BRUSH[k].gradient)])), opening: [m.OPENING.start, m.OPENING.end],
+          failsNow: fails(rows), oldS2: fails(contrastTable(withS2("#D9561A"))), asWas: fails(contrastTable(asWas)),
+          atFloor: atFloor.filter(r => r.known).map(r => [r.theme + " | " + r.pair, r.ok, r.exact < r.min, r.exact >= r.floor]), atFloorFails: fails(atFloor),
+          belowFloor: fails(contrastTable(withEnds(m, { backup: "#C09A40" }), plant(BK, 3.21))), stale: fails(contrastTable(m, plant(BK, 3.21))),
+          noRow: fails(contrastTable(noClear, plant(CK, 3.54))),
         }));`;
       const r = require("child_process").spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
       assert.strictEqual(r.status, 0, "contrast probe crashed: " + String(r.stderr || "").slice(0, 400));
@@ -15176,12 +15190,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(out.classes, ["graphic", "text"], "every row is text or graphic (no row is large text today) - the old 'label' class is gone");
       assert.deepStrictEqual(out.mins, { text: 4.5, large: 3, graphic: 3 }, "WCAG's minimums");
       assert.ok(out.nNames >= 40 && JSON.stringify(out.names) === JSON.stringify(["text true false"]), "every pill / name row is the text class and meets 4.5:1 outright: " + JSON.stringify(out));
-      const K = ["light", "dark"].flatMap(t => ["backup", "either", "clear"].map(k => t + " | brush " + k + " armed label on its gradient end")).concat(["start", "end"].map(e => "opening | white SSC / button label on the orange gradient " + e)).sort();
-      assert.deepStrictEqual(out.knownKeys, K, "KNOWN_BELOW names exactly the three armed brush labels (both themes) and the two OPENING rows");
-      assert.deepStrictEqual(out.known, K, "...and each names a row of this tree's table");
-      assert.ok(out.knownOk, "each KNOWN row is below its minimum, at or above its floor, and passes");
+      assert.deepStrictEqual(out.knownKeys, [], "KNOWN_BELOW is empty - Faraz 12/6 18:03 \"You can darken\": the eight rows it listed meet 4.5:1 now");
+      assert.deepStrictEqual(out.known, [], "...and no row of this tree's table is a KNOWN row");
+      assert.deepStrictEqual({ ends: out.ends, opening: out.opening }, { ends: { backup: "#917127", either: "#11847A", clear: "#677785" }, opening: ["#CC4C04", "#C34508"] }, "the darkened stops (4.57 / 4.56 / 4.61 and 4.56 / 5.03 under white)");
       assert.deepStrictEqual(out.failsNow, [], "this tree's table passes");
       assert.deepStrictEqual(out.oldS2, ["light | pill s2 name on its tint", "light | name s2 on page", "light | name s2 on card", "light | held pill s2 name on the weekend tint", "light | held pill s2 name on the holiday tint", "dark | pill s2 name on its tint"], "Burchett's old #D9561A fails every row it is drawn on (3.43-3.96:1)");
+      assert.deepStrictEqual(out.asWas, ["light | brush backup armed label on its gradient end", "light | brush either armed label on its gradient end", "light | brush clear armed label on its gradient end", "dark | brush backup armed label on its gradient end", "dark | brush either armed label on its gradient end", "dark | brush clear armed label on its gradient end", "opening | white SSC / button label on the orange gradient start", "opening | white SSC / button label on the orange gradient end"], "the eight looks as they were (3.05-3.72:1) fail with nothing listed");
+      assert.deepStrictEqual(out.atFloor, [["light | brush backup armed label on its gradient end", true, true, true], ["dark | brush backup armed label on its gradient end", true, true, true]], "a planted KNOWN row at its floor (the old backup end, 3.2188 over 3.21) is below its minimum and passes");
+      assert.deepStrictEqual(out.atFloorFails, [], "...and nothing else in that table fails");
       assert.deepStrictEqual(out.belowFloor, ["light | brush backup armed label on its gradient end", "dark | brush backup armed label on its gradient end"], "a KNOWN row below its floor fails");
       assert.deepStrictEqual(out.stale, ["light | brush backup armed label on its gradient end (stale)", "dark | brush backup armed label on its gradient end (stale)"], "a KNOWN row that meets its minimum is a stale entry - it fails until removed");
       assert.deepStrictEqual(out.noRow, ["light | brush clear armed label on its gradient end (KNOWN_BELOW names no such row) (stale)", "dark | brush clear armed label on its gradient end (KNOWN_BELOW names no such row) (stale)"], "an entry that names no row fails");

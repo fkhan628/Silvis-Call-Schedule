@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.06h";
+    var APP_VERSION = "2026.12.06i";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -15431,7 +15431,7 @@ class ErrorBoundary extends React.Component {
           React.createElement("div", { style: { fontFamily: (typeof mono !== "undefined" ? mono : "monospace"), fontSize: 11, color: "#a04040", background: "#fcecec", border: "1px solid #f0d0d0", borderRadius: 6, padding: "8px 10px", marginBottom: 16, wordBreak: "break-word", textAlign: "left" } }, msg),
           React.createElement(
             "button",
-            { onClick: function () { try { window.location.reload(); } catch (e) { /* reload blocked */ } }, style: { background: (typeof OPENING !== "undefined" ? OPENING.gradient : "#FF5F05"), border: "1px solid #E8520A", color: "#fff", borderRadius: 8, padding: "10px 22px", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: (typeof font !== "undefined" ? font : "system-ui, sans-serif") } },
+            { onClick: function () { try { window.location.reload(); } catch (e) { /* reload blocked */ } }, style: { background: (typeof OPENING !== "undefined" ? OPENING.gradient : "#CC4C04"), border: "1px solid " + (typeof OPENING !== "undefined" ? OPENING.end : "#C34508"), color: "#fff", borderRadius: 8, padding: "10px 22px", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: (typeof font !== "undefined" ? font : "system-ui, sans-serif") } },
             "Reload app"
           )
         )
