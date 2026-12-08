@@ -162,10 +162,11 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   the top to load the page and, once the body exists, show ONE static notice with a link that opens the app in its own tab
   (Faraz 11:43 via DAV: not a blank page); the mount at the end of the JSX block runs only when not framed. data-layer [FG]
   (with its mutants) and the smoke's framing-guard step (cross-origin and sandboxed frames: the notice, nothing mounted, 0
-  reads; a same-origin frame: the top moves to the app) pin it. Since 2026-12-06 19:12:42Z the `client_versions` `main` row's
-  `min_version` is 2026.12.06e, the frame guard's build (from 2026.12.04b; SEC's one guarded UPDATE on Faraz's word, the message
-  kept - `docs/SCHEMA-REVIEW.md` "2026-12-06 - the minimum version raised to 2026.12.06e"): a page on an older build shows the
-  reload banner, which forces nothing.
+  reads; a same-origin frame: the top moves to the app) pin it. Since 2026-12-08 03:15:54Z the `client_versions` `main` row's
+  `min_version` is 2026.12.07c, the call dates' build (PR #32 - an older build's Roster save drops the dates), raised from
+  2026.12.06e (the frame guard's build, raised 2026-12-06 19:12:42Z from 2026.12.04b); each time SEC's one guarded UPDATE on
+  Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` "2026-12-06 - the minimum version raised to 2026.12.06e" and
+  "2026-12-07 - the minimum version raised to 2026.12.07c": a page on an older build shows the reload banner, which forces nothing.
 - Branch + PR for anything touching destructive paths, sync/state, RLS, or many call sites. **A push to `main` is a live deploy.**
 - localStorage keys are prefixed `silvis-` (Davenport uses `dsg-`) so both PWAs coexist in one browser.
 
@@ -322,7 +323,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   first, and never use a workdir holding the real project ref - a fake that did not resolve set live secrets on 10/3.
 - Current milestone: **a published schedule through 2027-04-04** — **Jan 4 – Apr 4 2027 published 2026-11-30** from
   Faraz's expected calendar (Prompt 41; `docs/PUBLISH-2026-11-30.md`: 91 days, five primaries left open for the board, the
-  period marked published), after **the 9/23 publish** from the committed preview
+  period marked published) and **re-published 2026-12-07** with Dr. Fierce's 41 slots of 2027 released and refilled by the
+  rules (he takes no call from 2027-01-01 - roster `s5` "Call until" 2026-12-31; `docs/PUBLISH-2026-12-07.md`: Generate
+  fill-open-only, 37 filled, 9 open on the board after Tue 2/2 was opened on Faraz's word), after **the 9/23 publish** from the committed preview
   (`docs/PUBLISH-2026-09-23.md`: 2026-10-07 → 2027-01-03 over the import locks (to 11/29); east-derived primary locks run
   12/7–12/13 and manual backup locks reach 12/18 — Generate never touches any lock). Generate's default range
   and its 3 / 6 / 9 / 12-month presets start at the first open slot on or after today (Prompt 12 AB); locks are never

@@ -7487,3 +7487,106 @@ kept, by design) and both functions as they were. The Vault secret is not recrea
 again from the dashboard's service key only if the tool is ever wanted again.
 
 **The weekly check's accepted list** (SEC 1606, Faraz's go) does not list `silvis_ops`, so its return would be a finding.
+
+## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision): the `client_versions` `main` row's `min_version`, from 2026.12.06e to the call dates' build
+
+**Status: DONE 2026-12-08 03:15:54Z by SEC** (21:15 CT on 12/7), on Faraz's word in SEC's chat at 21:15 CT: "Yes". He was
+answering SEC's question, which carried the statement below (SEC 2107).
+
+**The reason: the call dates' build.** Silvis PR #32 (merge `ea81153`, CI's build `0b34fb2`) went live as 2026.12.07c from
+02:57:36Z. A page on an older build rebuilds the roster from six keys when its Roster card is saved, so it drops an entry's
+"Call from" / "Call until" (gap 4, rules doc section 8 item 36). Dr. Fierce's "Call until" went in 4 minutes later (next section).
+Only the scheduler can save the roster, so only Faraz's own devices were at risk. His account's heartbeat read iOS 2026.12.06k.
+
+**How it was done:**
+- SEC first confirmed live is 2026.12.07c: `version.json` and the page's `APP_VERSION`, 03:15:47Z.
+- Then one guarded UPDATE, through the Supabase connector, as owner: 1 row, at 2026-12-08 03:15:54.363974Z.
+- It is a data change: no migration file, no `sql/schema.sql` line and no probe. The record is this section and CLAUDE.md's
+  sentence after the frame guard's. SIL records it, as on 12/6 (SEC 2120).
+
+**The statement** (SEC 2107):
+
+```sql
+UPDATE public.client_versions SET min_version = '2026.12.07c', updated_at = now()
+ WHERE id = 'main' AND min_version = '2026.12.06e'
+RETURNING id, min_version, updated_at, md5(message) AS message_md5;
+```
+
+| the `main` row of `client_versions` | before (SEC) | after (SEC; SIL's anon read at 03:28Z) |
+|---|---|---|
+| `min_version` | `2026.12.06e` (the 12/6 raise) | `2026.12.07c` |
+| `message` | 85 characters, md5 `0a5607b2...` | the same 85 characters, md5 `0a5607b2...` |
+| `updated_at` | 2026-12-06 19:12:42Z | 2026-12-08 03:15:54.363974Z |
+| rows in `client_versions` | 12 | the same 12; the 11 heartbeat rows byte-identical (SEC: md5 `d6df22d5...`) |
+
+SIL's read (read-only, with the public key; anon reads only the `main` row) answered HTTP 200: `min_version` 2026.12.07c,
+`updated_at` 2026-12-08T03:15:54.363974+00:00, and the message unchanged.
+
+**What it does:** as after the 12/6 raise. A page on a build older than 2026.12.07c shows the red reload banner from its next read
+of the row. Nothing is forced: the banner neither reloads the page nor stops a write.
+
+**Rollback** (one statement, guarded the same way): `UPDATE public.client_versions SET min_version = '2026.12.06e', updated_at = now() WHERE id = 'main' AND min_version = '2026.12.07c';`.
+
+## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions): the setup row's roster entry `s5` and 41 `schedule_days` rows
+
+**Status: DONE.** Two SQL writes by SEC on Faraz's word, both report-first and both read back by SIL.
+- **The decisions:** Fierce takes no call from 2027-01-01 (Faraz 18:25 CT), his last call day is 2026-12-31 (19:51 CT), and at
+  Silvis nothing is relaxed and nobody is asked (19:51 CT).
+- **Where the SQL is kept:** the private server repo (server PR #40) holds each write's apply, proof and ROLLBACK.
+- **What follows here:** what changed and when. The schedule's outcome (Generate, the publish) is `docs/PUBLISH-2026-12-07.md`.
+- **The schema:** neither write changes it, so there is no migration, no `sql/schema.sql` line and no probe.
+
+**1. Step 6: roster `s5` `activeTo` = "2026-12-31"**, at 2026-12-08 03:19:44.742565Z.
+
+*Faraz's word:* 21:16 CT, in SEC's chat, "You can change his call until date". He chose SEC's SQL over his own Save roster.
+
+*What SEC wrote,* exactly as Save roster writes it on 2026.12.07c:
+- the setup row's `roster[4]` (s5) gains `"activeTo": "2026-12-31"`;
+- it is stamped `updated_by 's1'`, `updated_at now()`;
+- it was guarded on the row's stamp as read and on his whole entry;
+- one `roster.edit` audit row, "Roster saved: 6 entries", with `rosterAuditText`'s before / after (the after names
+  "s5:Fierce/NF until 2026-12-31") and `via: sql`.
+
+*Read back by SIL* (a fresh anon snapshot, compared with the 02:28Z one):
+- The blob's only change is `roster[4].activeTo`.
+- `schedule_days`, `time_off`, `availability`, the East feed, the forecast and the overrides are unchanged.
+- Eligibility: 288 readings of 12/8–12/31 (every surgeon, both roles) are unchanged. Of Fierce's 188 readings in 2027 (day, role):
+  - 160 are refused `inactive`;
+  - 28, his then-held locked slots, are a locked holder with `inactive` among its conflicts;
+  - 0 are anything else.
+
+*Rollback:* clear "Call until" in Setup → Roster and save (audited).
+
+**2. S1: his 20 primary and 21 backup slots of 2027 released**, at 2026-12-08 03:38:28.813188Z.
+
+*Faraz's word,* in SEC's chat:
+- 21:16 CT, "Go ahead and run the s1";
+- 21:29–21:31 CT, "You can go ahead and do all those things", "Complete what you can without me", and "You have full access as
+  long as you all are in agreement".
+
+SIL (2135) and DAV (2137) each read the SQL and AGREEd.
+
+*What SEC wrote, in one block* (any failure writes nothing):
+- **Five gates first:**
+  - the East cache's 2027 list entries are 0 (the refresh of 03:31:17Z);
+  - its flagged 2027 weeks are 0;
+  - his `activeTo` is 2026-12-31;
+  - Setup states no 2027 week for him;
+  - no trade is in flight on the 41 days.
+- **A `call_schedule_snapshots` row,** in the app's own shape, reason `clear_schedule`: "Before schedule clear" in Settings'
+  restore list.
+- **The 41 rows:** his role's holder set to null and its lock off, version + 1. Each was guarded on its day, version, `updated_at`,
+  holder `s5` and lock as read, with exact counts (20 and 21).
+- **An after-check:** no day of 2027 holds `s5`.
+- **One `schedule.clear` audit row,** with `via: sql`.
+
+*Read back by SIL:*
+- 41 of 41 as written; the other 162 rows unchanged.
+- The 109 rows before 2027-01-01 have md5 `a12b71859b50e813294f31917830d8de`, unchanged.
+- No `s5` slot in 2027.
+- The snapshot and the audit row are as described.
+
+*Undo:*
+- **Before a Generate:** the server repo's ROLLBACK (guarded on what the release wrote). It refuses now, since Generate filled 37
+  of the rows.
+- **After one:** Settings' restore from that snapshot.
