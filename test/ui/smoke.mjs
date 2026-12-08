@@ -7014,6 +7014,18 @@ try {
 
   // ---- Publish dialog: the diff line shows a real arrow, not the text "\u2192" ----
   if (day) {
+    // 12/8 (SIL; the live data of 12/7-12/8): every write is intercepted, so the background poll that Do first 2 waits for
+    // drops this run's row-less `day` edit (refreshDays deletes a persisted row-less day outright - freshPollWindow's note).
+    // The line check below passed only while a LIVE change since the last publish happened to read "P OPEN -> Burchett";
+    // the publish of 12/8 03:42Z left none. So the dialog opens at the top of a fresh poll interval with `day` holding the
+    // run's edit (made again when the poll dropped it), and its own line - "<m/d> P OPEN -> Burchett" - is the one asked for.
+    await freshPollWindow("publish dialog");
+    if ((await cellAttr(day, "data-primary").catch(() => null)) !== "s2") {
+      await editDay(day, "primary", "s2");
+      noteEdit(day, { primary_id: "s2" });
+      await page.waitForTimeout(1200);
+      console.log(`     (publish dialog: the poll had dropped this run's ${day} edit - P -> Burchett made again before the dialog)`);
+    }
     await clickTab(page, "settings");
     const btn = page.locator("button:has-text('Publish and notify office')");
     if (!(await btn.isVisible().catch(() => false))) { await page.click("text=Office notifications"); }
@@ -7025,7 +7037,7 @@ try {
     const arrowLines = text.split("\n").filter(l => /\u2192/.test(l));
     if (/\\u2192/.test(text)) fail("publish dialog renders the literal text \\u2192 instead of an arrow: " + text.split("\n").find(l => /u2192/.test(l)));
     else if (arrowLines.length === 0) fail("publish dialog has no line with the arrow character; dialog text: " + text.slice(0, 300).replace(/\n/g, " | "));
-    else if (!arrowLines.some(l => /P OPEN \u2192 Burchett$/.test(l.trim()))) fail("publish dialog arrow lines do not include the edit '<m/d> P OPEN -> Burchett': " + arrowLines.join(" | "));
+    else if (!arrowLines.some(l => l.trim() === mdOf(day) + " P OPEN \u2192 Burchett")) fail("publish dialog arrow lines do not include this run's edit '" + mdOf(day) + " P OPEN -> Burchett': " + arrowLines.join(" | "));
     else ok(`publish dialog: ${arrowLines.length} change line(s) with a real arrow, e.g. "${arrowLines[0].trim()}"`);
     // finding safe-2: the close button must not read as undo - the changes are already saved
     if (!/already saved for every viewer/.test(text) || !(await page.$("[data-testid=publish-skip]:has-text('Skip the notice')"))) fail("publish dialog: expected the 'already saved' note and a 'Skip the notice' close button (not 'Cancel'): " + text.slice(0, 200).replace(/\n/g, " | "));
@@ -9701,17 +9713,29 @@ try {
       const t = [d, isoAddDays(d, 1), isoAddDays(d, 2)];
       if (t.every(x => rowless(x) && !holidayUnitDays.has(x))) rowlessTriples.push(t);
     }
-    // Smoke clean on main (9/29): the premise of (2) and (3) - Fierce (s5) may hold all three days of the triple as a block
-    // member - is read from the rules on this page (rulesHardOn: eligibility(..., 's5', { asBlockMember, assume: the other
-    // two days }) empty on each day), never taken for granted on the first row-less triple (2027-01-08..10 until 9/29, where
+    // Smoke clean on main (9/29): the premise of (2) and (3) - the block member may hold all three days of the triple as a block
+    // member - is read from the rules on this page (rulesHardOn: eligibility(..., <the block member>, { asBlockMember, assume: the
+    // other two days }) empty on each day), never taken for granted on the first row-less triple (2027-01-08..10 until 9/29, where
     // the served East / forecast / offers / rows decide it - a data fact, not the block-member rule under test). The first
     // two such triples are used; without one, the first row-less triples still carry the Item E3 override save and the
     // weekend-block unit text, and the block-member half is named as not exercised (with the rules' reasons).
-    const blkQ = rowlessTriples.flatMap(t => t.map(d => ({ day: d, role: "primary", id: "s5", opts: { asBlockMember: true, assume: t.filter(x => x !== d).map(x => ({ date: x, role: "primary" })) } })));
+    // 12/8 (SIL): the block member is read from the data - the first pool entry other than Khan (s1, the trade step's sender
+    // below) whose Setup weekendStyle is "block" and who may hold a row-less triple's three days; until 12/7 it was Fierce (s5)
+    // by name, and his "Call until" 2026-12-31 (live since 12/8 03:19Z) makes him inactive on every row-less triple - those are
+    // all in 2027 since the publish through 4/4. Without a qualifying entry the first block-style one is asked and the
+    // block-member half is named as not exercised; with none at all, s5 as before.
+    const blkRoster = (Array.isArray(gcBlobEarly.roster) ? gcBlobEarly.roster : []).filter(r => r && r.id && r.id !== "s1" && r.active !== false && r.type !== "external" && ((gcBlobEarly.surgeonRules || {})[r.id] || {}).weekendStyle === "block");
+    const blkCands = blkRoster.length ? blkRoster.map(r => r.id) : ["s5"];
+    const blkQ = blkCands.flatMap(id => rowlessTriples.flatMap(t => t.map(d => ({ day: d, role: "primary", id, opts: { asBlockMember: true, assume: t.filter(x => x !== d).map(x => ({ date: x, role: "primary" })) } }))));
     const blkRh = blkQ.length ? await rulesHardOn(page, blkQ) : { out: [] };
     if (blkRh.error) fail("small items: the rules context could not be read for the block-member premise: " + blkRh.error);
-    const blkHardOf = (i) => [0, 1, 2].map(k => ((blkRh.out || [])[i * 3 + k]) || ["unread"]);
-    const blockOkIdx = rowlessTriples.map((t, i) => i).filter(i => blkHardOf(i).every(h => h.length === 0));
+    const blkHardFor = (c, i) => [0, 1, 2].map(k => ((blkRh.out || [])[(c * rowlessTriples.length + i) * 3 + k]) || ["unread"]);
+    const blkOkFor = (c) => rowlessTriples.map((t, i) => i).filter(i => blkHardFor(c, i).every(h => h.length === 0));
+    const blkC = Math.max(0, blkCands.findIndex((id, c) => blkOkFor(c).length > 0));
+    const BLK = blkCands[blkC];
+    const blkName = ((Array.isArray(gcBlobEarly.roster) ? gcBlobEarly.roster : []).find(r => r && r.id === BLK) || {}).name || BLK;
+    const blkHardOf = (i) => blkHardFor(blkC, i);
+    const blockOkIdx = blkOkFor(blkC);
     const pickA = blockOkIdx.length ? blockOkIdx[0] : 0;
     const pickB = blockOkIdx.length > 1 ? blockOkIdx[1] : rowlessTriples.findIndex((t, i) => i !== pickA && !blockOkIdx.includes(i));
     const weekendTriples = [rowlessTriples[pickA], rowlessTriples[pickB]].filter(Boolean);
@@ -9723,14 +9747,20 @@ try {
     // assumed block days - a block-style surgeon who cannot hold his own block is a rule/data contradiction). FAIL when
     // (a) any day asked WITH asBlockMember still reads weekend-block-only, (b) a triple is excluded by block-rule codes
     // alone, (c) none of the row-less triples qualifies (not a plausible data state). 'Not exercised' stays only for
-    // triples excluded by at least one data code (East, forecast, time off, offers, caps, rows).
+    // triples excluded by at least one data code (East, forecast, time off, offers, caps, rows). 12/8: (a) and (b) are asked of
+    // every block-style candidate; (c) is now a data state like any other - no block-style pool entry but Khan takes call on a
+    // row-less triple (the call dates, a whitelist of weeks) - and is named as not exercised.
     const isBlockRuleCode = (h) => h === "weekend-block-only" || String(h).startsWith("max-consecutive:");
     if (!blkRh.error && rowlessTriples.length) {
-      const wboIdx = rowlessTriples.map((t, i) => i).filter(i => blkHardOf(i).some(h => h.includes("weekend-block-only")));
-      const ruleOnlyIdx = rowlessTriples.map((t, i) => i).filter(i => !blockOkIdx.includes(i) && blkHardOf(i).flat().length && blkHardOf(i).flat().every(isBlockRuleCode));
-      if (wboIdx.length) fail(`block-member premise: eligibility(..., 's5', { asBlockMember: true }) still reads weekend-block-only on ${wboIdx.length} triple(s) - asBlockMember is not relaxing it: ${wboIdx.slice(0, 3).map(blockWhy).join(" | ")}`);
-      if (ruleOnlyIdx.length) fail(`block-member premise: ${ruleOnlyIdx.length} row-less triple(s) excluded by block-rule codes alone - eligibility() is not honouring asBlockMember / assume: ${ruleOnlyIdx.slice(0, 3).map(blockWhy).join(" | ")}`);
-      if (!blockOkIdx.length) fail(`block-member premise: none of the first ${rowlessTriples.length} row-less Fri-Sun triples lets Fierce hold all three days as a block member - not a plausible data state: ${blockWhy(0)}`);
+      blkCands.forEach((id, c) => {
+        const why = (i) => rowlessTriples[i].map((d, k) => d + " [" + (blkHardFor(c, i)[k].join(", ") || "none") + "]").join(" ");
+        const okC = blkOkFor(c);
+        const wboIdx = rowlessTriples.map((t, i) => i).filter(i => blkHardFor(c, i).some(h => h.includes("weekend-block-only")));
+        const ruleOnlyIdx = rowlessTriples.map((t, i) => i).filter(i => !okC.includes(i) && blkHardFor(c, i).flat().length && blkHardFor(c, i).flat().every(isBlockRuleCode));
+        if (wboIdx.length) fail(`block-member premise: eligibility(..., '${id}', { asBlockMember: true }) still reads weekend-block-only on ${wboIdx.length} triple(s) - asBlockMember is not relaxing it: ${wboIdx.slice(0, 3).map(why).join(" | ")}`);
+        if (ruleOnlyIdx.length) fail(`block-member premise: ${ruleOnlyIdx.length} row-less triple(s) excluded for ${id} by block-rule codes alone - eligibility() is not honouring asBlockMember / assume: ${ruleOnlyIdx.slice(0, 3).map(why).join(" | ")}`);
+      });
+      if (!blockOkIdx.length) console.log(`     (block-member premise: no block-style pool entry but Khan (${blkCands.join(", ")}) may hold all three days of any of the first ${rowlessTriples.length} row-less Fri-Sun triples - a data state (call dates, weeks), not the rule: ${blkName} ${blockWhy(0)} - the block-member half is not exercised this run)`);
     }
     const tripleDays = new Set(weekendTriples.flat());
     // 11/2 (time travel 4/7/2027): the restored check below ('the same day opens with eligible options') needs a day someone may
@@ -9748,7 +9778,7 @@ try {
     if (fcIdx > 0) console.log(`     (small items: by the rules nobody may hold primary on ${fcCands.slice(0, fcIdx).join(", ")} - the fail-closed day moves to ${fcDay})`);
     else if (fcIdx < 0 && fcCands.length) console.log(`     (small items: by the rules nobody may hold primary on any of the next ${fcCands.length} row-less weekdays from ${fcCands[0]} - the restored check reads ${fcCands[0]})`);
     if (!fcDay || weekendTriples.length < 2) throw new Error(`no row-less weekday / holiday-free Fri-Sun triples between ${todayIso} and ${scanEnd} (fcDay ${fcDay}, triples ${weekendTriples.length})`);
-    console.log(`     (small items: fail-closed day ${fcDay}, block-member triple ${weekendTriples[0].join("/")}, trade-block triple ${weekendTriples[1].join("/")} - ${fcIdx >= 0 && !fcRh.error ? "the first row-less weekday a pool surgeon may hold as primary" : "the first row-less weekday (" + (fcRh.error ? "the rules context was unread" : "by the rules nobody may hold primary there") + ")"} and the first holiday-free Fri-Sun triples on/after today ${todayIso} untouched by this run where the rules let Fierce hold all three as a block member (${blockOkIdx.length} of the first ${rowlessTriples.length} row-less triples do${rowlessTriples[0] && !blockOkIdx.includes(0) ? "; not " + rowlessTriples[0][0] + ": " + blockWhy(0) : ""}); scan bounded by ${scanEnd} = last live row ${lastLiveDay} + 400 d; ${holidayUnitDays.size} holiday-unit day(s) in the blob)`);
+    console.log(`     (small items: fail-closed day ${fcDay}, block-member triple ${weekendTriples[0].join("/")}, trade-block triple ${weekendTriples[1].join("/")} - ${fcIdx >= 0 && !fcRh.error ? "the first row-less weekday a pool surgeon may hold as primary" : "the first row-less weekday (" + (fcRh.error ? "the rules context was unread" : "by the rules nobody may hold primary there") + ")"} and the first holiday-free Fri-Sun triples on/after today ${todayIso} untouched by this run where the rules let ${blkName} (${BLK}) hold all three as a block member (${blockOkIdx.length} of the first ${rowlessTriples.length} row-less triples do${rowlessTriples[0] && !blockOkIdx.includes(0) ? "; not " + rowlessTriples[0][0] + ": " + blockWhy(0) : ""}); scan bounded by ${scanEnd} = last live row ${lastLiveDay} + 400 d; ${holidayUnitDays.size} holiday-unit day(s) in the blob)`);
     await page.evaluate(() => { window.__realEligibility = window.eligibility; window.eligibility = () => { throw new Error("harness: synthetic rules failure"); }; });
     try {
       await showMonth(+fcDay.slice(0, 4), +fcDay.slice(5, 7) - 1);
@@ -9787,85 +9817,96 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForSelector("[data-testid=day-editor]", { state: "detached", timeout: 3000 });
 
-    // ---- (2) asBlockMember in the day editor: Fierce completes a Fri-Sun block by hand ----
-    // Sat and Sun of the first row-less triple -> Fierce primary (each alone is 'weekend-block-only'
-    // -> the harness accepts the override), then its Fri must list Fierce as ELIGIBLE: the other two
+    let e3Pending = false, e3Run = null; // 12/8: Item E3 runs on the first override save of (2) or (3)
+    // ---- (2) asBlockMember in the day editor: the block member (BLK - Fierce until 12/7) completes a Fri-Sun block by hand ----
+    // Sat and Sun of the first row-less triple -> BLK primary (each alone is 'weekend-block-only'
+    // -> the harness accepts the override), then its Fri must list BLK as ELIGIBLE: the other two
     // block days are his in the saved rows, so the editor asks rules.js as a block member.
     {
       const blk = weekendTriples[0];
       const blkHeld = await Promise.all(blk.map(d => cellAttr(d, "data-primary").catch(() => null)));
       if (blkHeld.some(Boolean)) fail(`block-member check: the derived row-less triple ${blk.join("/")} already holds a primary in the grid (${blkHeld.join(", ")}) - the row-less derivation is broken`);
       const wOv = writes.length, warnOv = consoleWarns.length;
-      const ovReasons = await editDay(blk[1], "primary", "s5"); noteEdit(blk[1], { primary_id: "s5" });
+      const ovReasons = await editDay(blk[1], "primary", BLK); noteEdit(blk[1], { primary_id: BLK });
       // Item E3 (Faraz 9/25: "Overrides stop writing reason codes into schedule_days.note; the schedule.override audit row
-      // already keeps them") - observed on this override save (review 9/25): the schedule_days write for the day carries
+      // already keeps them") - observed on an override save (review 9/25): the schedule_days write for the day carries
       // no '[override: ...]' tag and none of the reasons, the schedule.override audit row names them, and the
-      // schedule.day_edit row carries them in detail.overrides.
-      if (!ovReasons) console.log(`     (Item E3: ${blk[1]} Fierce primary needed no override this run - the override-write check is vacuous)`);
-      else {
+      // schedule.day_edit row carries them in detail.overrides. 12/8 (SIL): run on the FIRST override save of the two steps
+      // below - the block member's Saturday when it needs one (Fierce's always did, inactive in 2027), else the trade step's
+      // first Khan day that needs one - so a block member who may hold the Saturday alone does not leave E3 unexercised.
+      const e3Check = async (e3Day, ovReasons, wOv, warnOv) => {
         const e3Body = (w) => { try { return JSON.parse(w.body || "null"); } catch (e) { return null; } };
         let dayRow = null, ovAudit = null, deAudit = null;
         for (let i = 0; i < 30 && !(dayRow && ovAudit && deAudit); i++) {
           await page.waitForTimeout(200);
           const since = writes.slice(wOv);
-          since.filter(w => w.path.startsWith("/rest/v1/schedule_days")).forEach(w => { const b = e3Body(w); (Array.isArray(b) ? b : [b]).forEach(r => { if (r && r.day === blk[1]) dayRow = r; }); });
+          since.filter(w => w.path.startsWith("/rest/v1/schedule_days")).forEach(w => { const b = e3Body(w); (Array.isArray(b) ? b : [b]).forEach(r => { if (r && r.day === e3Day) dayRow = r; }); });
           const audits = since.filter(w => w.path.startsWith("/rest/v1/audit_log")).map(e3Body).filter(Boolean);
-          ovAudit = audits.find(b => b.action === "schedule.override" && b.detail && b.detail.day === blk[1]) || null;
-          deAudit = audits.find(b => b.action === "schedule.day_edit" && b.detail && b.detail.day === blk[1]) || null;
+          ovAudit = audits.find(b => b.action === "schedule.override" && b.detail && b.detail.day === e3Day) || null;
+          deAudit = audits.find(b => b.action === "schedule.day_edit" && b.detail && b.detail.day === e3Day) || null;
         }
         const noteW = dayRow ? dayRow.note : undefined;
         const leaked = typeof noteW === "string" ? ovReasons.filter(r => noteW.indexOf(r) >= 0) : [];
         const ovListed = ovAudit && Array.isArray(ovAudit.detail.overrides) && ovAudit.detail.overrides[0] && Array.isArray(ovAudit.detail.overrides[0].reasons) ? ovAudit.detail.overrides[0].reasons : [];
         const deListed = deAudit && Array.isArray(deAudit.detail.overrides) && deAudit.detail.overrides[0] && Array.isArray(deAudit.detail.overrides[0].reasons) ? deAudit.detail.overrides[0].reasons : [];
-        if (!dayRow) fail(`Item E3 (override save ${blk[1]}): no schedule_days write for the day within 6 s of the save`);
-        else if (/\[override:/.test(noteW || "") || leaked.length) fail(`Item E3 (override save ${blk[1]}): the anon-readable note carries the override (${JSON.stringify(noteW)}${leaked.length ? " - reasons " + leaked.join(", ") : ""})`);
-        else if (!ovAudit || !ovListed.length || !/despite /.test(String(ovAudit.detail.summary || ""))) fail(`Item E3 (override save ${blk[1]}): no schedule.override audit row naming the reasons: ${JSON.stringify(ovAudit)}`);
-        else if (!deAudit || !deListed.length) fail(`Item E3 (override save ${blk[1]}): the schedule.day_edit audit row lacks detail.overrides[0].reasons: ${JSON.stringify(deAudit && deAudit.detail)}`);
-        else ok(`Item E3 (override save ${blk[1]}): the schedule_days write's note is ${JSON.stringify(noteW)} (no tag, no reason); schedule.override reads '${String(ovAudit.detail.summary).slice(0, 110)}' and schedule.day_edit carries overrides [${deListed.join(", ")}]`);
+        if (!dayRow) fail(`Item E3 (override save ${e3Day}): no schedule_days write for the day within 6 s of the save`);
+        else if (/\[override:/.test(noteW || "") || leaked.length) fail(`Item E3 (override save ${e3Day}): the anon-readable note carries the override (${JSON.stringify(noteW)}${leaked.length ? " - reasons " + leaked.join(", ") : ""})`);
+        else if (!ovAudit || !ovListed.length || !/despite /.test(String(ovAudit.detail.summary || ""))) fail(`Item E3 (override save ${e3Day}): no schedule.override audit row naming the reasons: ${JSON.stringify(ovAudit)}`);
+        else if (!deAudit || !deListed.length) fail(`Item E3 (override save ${e3Day}): the schedule.day_edit audit row lacks detail.overrides[0].reasons: ${JSON.stringify(deAudit && deAudit.detail)}`);
+        else ok(`Item E3 (override save ${e3Day}): the schedule_days write's note is ${JSON.stringify(noteW)} (no tag, no reason); schedule.override reads '${String(ovAudit.detail.summary).slice(0, 110)}' and schedule.day_edit carries overrides [${deListed.join(", ")}]`);
         // Prompt 21 step 2 (Faraz 9/26): both override audit rows went out with Prefer: return=minimal and were answered 201
         // with no row (the route above) - the page must read that as written: logAudit resolves true, so no "audit log
         // insert failed" warning and no "refused both rows" toast.
         if (ovAudit && deAudit) {
           await page.waitForTimeout(400);
-          const ovPosts = writes.slice(wOv).filter(w => w.method === "POST" && w.path === "/rest/v1/audit_log" && ["schedule.override", "schedule.day_edit"].includes((e3Body(w) || {}).action) && ((e3Body(w) || {}).detail || {}).day === blk[1]);
+          const ovPosts = writes.slice(wOv).filter(w => w.method === "POST" && w.path === "/rest/v1/audit_log" && ["schedule.override", "schedule.day_edit"].includes((e3Body(w) || {}).action) && ((e3Body(w) || {}).detail || {}).day === e3Day);
           const auditWarns = consoleWarns.slice(warnOv).filter(t => /audit log (insert )?failed/.test(t));
           const refusedToast = /the audit log refused both rows/.test(await bodyText());
-          if (ovPosts.length < 2 || !ovPosts.every(w => w.prefer === "return=minimal")) fail(`P21 S2 (override save ${blk[1]}): the two override audit POSTs must carry Prefer: return=minimal: ` + JSON.stringify(ovPosts.map(w => w.prefer)));
-          else if (auditWarns.length || refusedToast) fail(`P21 S2 (override save ${blk[1]}): a 201 with no row was read as a refused audit row (warnings ${JSON.stringify(auditWarns.slice(0, 2))}, refused toast ${refusedToast})`);
-          else ok(`P21 S2 (override save ${blk[1]}): both audit POSTs carry Prefer: return=minimal; their 201 answers with no row read as written (no 'audit log insert failed', no refused-rows toast)`);
+          if (ovPosts.length < 2 || !ovPosts.every(w => w.prefer === "return=minimal")) fail(`P21 S2 (override save ${e3Day}): the two override audit POSTs must carry Prefer: return=minimal: ` + JSON.stringify(ovPosts.map(w => w.prefer)));
+          else if (auditWarns.length || refusedToast) fail(`P21 S2 (override save ${e3Day}): a 201 with no row was read as a refused audit row (warnings ${JSON.stringify(auditWarns.slice(0, 2))}, refused toast ${refusedToast})`);
+          else ok(`P21 S2 (override save ${e3Day}): both audit POSTs carry Prefer: return=minimal; their 201 answers with no row read as written (no 'audit log insert failed', no refused-rows toast)`);
         }
-      }
-      await editDay(blk[2], "primary", "s5"); noteEdit(blk[2], { primary_id: "s5" });
+      };
+      e3Pending = true;
+      if (ovReasons) { e3Pending = false; await e3Check(blk[1], ovReasons, wOv, warnOv); }
+      else console.log(`     (Item E3: ${blk[1]} ${blkName} primary needed no override this run - E3 is checked on the trade step's first override save instead)`);
+      e3Run = e3Check;
+      await editDay(blk[2], "primary", BLK); noteEdit(blk[2], { primary_id: BLK });
       await showMonth(+blk[0].slice(0, 4), +blk[0].slice(5, 7) - 1);
       await page.click(`[data-day="${blk[0]}"]`);
       await page.waitForSelector("[data-testid=day-editor]", { timeout: 5000 });
       const friOpts = await page.$$eval("[data-testid=editor-primary] option", els => els.map(o => ({ value: o.value, text: o.textContent.trim(), eligible: o.getAttribute("data-eligible") })));
-      const friFierce = friOpts.find(o => o.value === "s5");
-      if (!friFierce) fail(`Day editor ${blk[0]}: Fierce is not in the Primary dropdown: ` + JSON.stringify(friOpts));
-      else if (!blockOk[0]) console.log(`     (Day editor ${blk[0]}: no row-less Fri-Sun triple in the first ${rowlessTriples.length} lets Fierce hold all three days as a block member by the rules on this page (${blockWhy(pickA)}) - the block-member eligibility half is not exercised this run; the editor reads '${friFierce.text}' [${friFierce.eligible}])`);
+      const friFierce = friOpts.find(o => o.value === BLK);
+      if (!friFierce) fail(`Day editor ${blk[0]}: ${blkName} is not in the Primary dropdown: ` + JSON.stringify(friOpts));
+      else if (!blockOk[0]) console.log(`     (Day editor ${blk[0]}: no row-less Fri-Sun triple in the first ${rowlessTriples.length} lets ${blkName} hold all three days as a block member by the rules on this page (${blockWhy(pickA)}) - the block-member eligibility half is not exercised this run; the editor reads '${friFierce.text}' [${friFierce.eligible}])`);
       else if (friFierce.eligible !== "true") {
         // 11/30: say what the page held when the Friday read him ineligible - the grid's primary on the block's other two days
         // (the saved rows the editor's block test reads) and the editor's own options - so a failure names its cause
         const heldNow = await Promise.all([blk[1], blk[2]].map(d => cellAttr(d, "data-primary").catch(() => "(no cell)")));
-        fail(`Day editor ${blk[0]}: Fierce holds Sat+Sun (${blk[1]}, ${blk[2]}) and must be ELIGIBLE for the Friday as a block member, got '${friFierce.text}' [${friFierce.eligible}] - the grid's primary on ${blk[1]} / ${blk[2]}: ${JSON.stringify(heldNow)}; the Friday's options: ${JSON.stringify(friOpts.map(o => o.value + ":" + o.eligible))}`);
+        fail(`Day editor ${blk[0]}: ${blkName} holds Sat+Sun (${blk[1]}, ${blk[2]}) and must be ELIGIBLE for the Friday as a block member, got '${friFierce.text}' [${friFierce.eligible}] - the grid's primary on ${blk[1]} / ${blk[2]}: ${JSON.stringify(heldNow)}; the Friday's options: ${JSON.stringify(friOpts.map(o => o.value + ":" + o.eligible))}`);
       }
       else {
-        await page.selectOption("[data-testid=editor-primary]", "s5");
+        await page.selectOption("[data-testid=editor-primary]", BLK);
         await page.waitForTimeout(250);
         const friOverride = await page.$("[data-testid=override-confirm]");
-        if (friOverride) fail(`Day editor ${blk[0]}: picking Fierce (block member) must not open the override confirm`);
-        else ok(`Day editor ${blk[0]}: Fierce reads eligible as the third day of his Fri-Sun block ${blk[0]}-${blk[2]} ('${friFierce.text}'), no override on the pick`);
+        if (friOverride) fail(`Day editor ${blk[0]}: picking ${blkName} (block member) must not open the override confirm`);
+        else ok(`Day editor ${blk[0]}: ${blkName} (${BLK}) reads eligible as the third day of his Fri-Sun block ${blk[0]}-${blk[2]} ('${friFierce.text}'), no override on the pick`);
       }
       await page.screenshot({ path: path.join(OUT, "day-editor-block-member.png") });
-      await discardEditor(); // the Fierce pick left a dirty draft - since Prompt 16 B9 (b) Escape asks before dropping it
+      await discardEditor(); // the block member's pick left a dirty draft - since Prompt 16 B9 (b) Escape asks before dropping it
     }
 
-    // ---- (3) asBlockMember in the trade path: Fierce can receive Khan's Fri-Sun block ----
+    // ---- (3) asBlockMember in the trade path: the block member (BLK - Fierce until 12/7) can receive Khan's Fri-Sun block ----
     // Fri-Sun of the second row-less triple -> Khan primary (block style), then the trade card offers
-    // the three days as one weekend-block unit; Fierce must read ELIGIBLE as the counter-party.
+    // the three days as one weekend-block unit; BLK must read ELIGIBLE as the counter-party.
     {
       const wk = weekendTriples[1];
-      for (const d of wk) { await editDay(d, "primary", "s1"); noteEdit(d, { primary_id: "s1" }); }
+      for (const d of wk) {
+        const wOv3 = writes.length, warnOv3 = consoleWarns.length;
+        const ov3 = await editDay(d, "primary", "s1"); noteEdit(d, { primary_id: "s1" });
+        if (ov3 && e3Pending && e3Run) { e3Pending = false; await e3Run(d, ov3, wOv3, warnOv3); }
+      }
+      if (e3Pending) console.log(`     (Item E3: no override save in the block-member or the trade-block step this run - the override-write check is vacuous)`);
       await page.click('button[data-tab="timeoff"]');
       await page.waitForSelector("[data-testid=trade-card]", { timeout: 5000 });
       await page.selectOption("[data-testid=trade-from]", "s1");
@@ -9877,12 +9918,12 @@ try {
         await page.waitForTimeout(200);
         const unitText = await page.$eval("[data-testid=trade-unit]", el => el.innerText.replace(/\s+/g, " ")).catch(() => "");
         const blockOpts = await readToOpts();
-        const fierceOpt = blockOpts.find(o => o.value === "s5");
+        const fierceOpt = blockOpts.find(o => o.value === BLK);
         if (!unitText.includes("weekend block")) fail(`Trades block: ${wk[0]} primary is not offered as a weekend-block unit: ` + JSON.stringify(unitText));
-        else if (!fierceOpt) fail("Trades block: Fierce is not a counter-party option: " + JSON.stringify(blockOpts));
-        else if (!blockOk[1]) console.log(`     (Trades block: the rules on this page do not let Fierce hold ${wk[0]}-${wk[2]} as a block member (${blockWhy(pickB)}) - no second such row-less triple in the first ${rowlessTriples.length}; the receiver half is not exercised this run (option '${fierceOpt.text}' [${fierceOpt.eligible}]))`);
-        else if (fierceOpt.eligible !== "true") fail(`Trades block: Fierce must be ELIGIBLE to receive the whole Fri-Sun block ${wk[0]}-${wk[2]} (asBlockMember), got '${fierceOpt.text}' [${fierceOpt.eligible}]`);
-        else ok(`Trades block: Khan's ${wk[0]}-${wk[2]} primary is one weekend-block unit and Fierce reads eligible to receive it ('${fierceOpt.text}')`);
+        else if (!fierceOpt) fail(`Trades block: ${blkName} is not a counter-party option: ` + JSON.stringify(blockOpts));
+        else if (!blockOk[1]) console.log(`     (Trades block: the rules on this page do not let ${blkName} hold ${wk[0]}-${wk[2]} as a block member (${blockWhy(pickB)}) - no second such row-less triple in the first ${rowlessTriples.length}; the receiver half is not exercised this run (option '${fierceOpt.text}' [${fierceOpt.eligible}]))`);
+        else if (fierceOpt.eligible !== "true") fail(`Trades block: ${blkName} must be ELIGIBLE to receive the whole Fri-Sun block ${wk[0]}-${wk[2]} (asBlockMember), got '${fierceOpt.text}' [${fierceOpt.eligible}]`);
+        else ok(`Trades block: Khan's ${wk[0]}-${wk[2]} primary is one weekend-block unit and ${blkName} (${BLK}) reads eligible to receive it ('${fierceOpt.text}')`);
         await page.screenshot({ path: path.join(OUT, "trade-block-receiver.png") });
         await page.selectOption("[data-testid=trade-mine-pick]", "");
       }
@@ -12976,51 +13017,60 @@ try {
     // its six keys and the roster.edit audit row names it; cleared and saved again, the entry carries its six keys only. Every
     // write is intercepted (the live blob is never touched) and the next poll re-adopts the live roster either way - the block
     // starts at the top of a fresh poll interval so that poll cannot land between a save and its read.
+    // 12/8 (SIL): the entry is read from the live roster - the last pool entry with no call dates (until 12/7 s5 by name; his
+    // "Call until" 2026-12-31 is live since 12/8 03:19Z). Another entry's live dates must ride through every save unchanged.
     {
       try {
+        const rdLive = (Array.isArray(gcBlobEarly.roster) ? gcBlobEarly.roster : []).filter(r => r && r.id && r.type !== "external");
+        const rdDates = (r) => JSON.stringify([r && r.activeFrom || null, r && r.activeTo || null]);
+        const rdEntry = rdLive.slice().reverse().find(r => r.active !== false && !r.activeFrom && !r.activeTo); // the last such entry: never the scheduler while another qualifies
+        if (!rdEntry) throw new Error("no pool entry without call dates in the live roster - the step needs one: " + rdLive.map(r => r.id + rdDates(r)).join(" "));
+        const rd = rdEntry.id;
+        const liveDatesOf = (id) => rdDates(rdLive.find(r => r.id === id));
         await freshPollWindow("roster call dates");
         const card = await openCard("setup_roster");
         if (!card) throw new Error("setup_roster card missing");
-        await page.waitForSelector("[data-testid=roster-until-s5]", { timeout: 5000 });
+        await page.waitForSelector(`[data-testid=roster-until-${rd}]`, { timeout: 5000 });
         const help = await page.$eval("[data-testid=roster-dates-help]", el => el.textContent).catch(() => "");
-        const types = await page.$$eval("[data-testid=roster-from-s5], [data-testid=roster-until-s5]", els => els.map(el => el.getAttribute("type") + ":" + el.value));
-        if (!/^Call from \/ Call until \(optional\)/.test(help) || JSON.stringify(types) !== JSON.stringify(["date:", "date:"])) fail("Roster dates: the help line and s5's two empty date fields must show: " + JSON.stringify({ help: help.slice(0, 60), types }));
-        else ok("Roster dates: Setup > Roster shows empty 'Call from' / 'Call until' date fields for s5, with their help line");
+        const types = await page.$$eval(`[data-testid=roster-from-${rd}], [data-testid=roster-until-${rd}]`, els => els.map(el => el.getAttribute("type") + ":" + el.value));
+        if (!/^Call from \/ Call until \(optional\)/.test(help) || JSON.stringify(types) !== JSON.stringify(["date:", "date:"])) fail(`Roster dates: the help line and ${rd}'s two empty date fields must show: ` + JSON.stringify({ help: help.slice(0, 60), types }));
+        else ok(`Roster dates: Setup > Roster shows empty 'Call from' / 'Call until' date fields for ${rd}, with their help line`);
         const before = writes.length;
         const rosterBlobs = (n) => writesSince(n, "/rest/v1/call_schedule_data").map(w => { try { return JSON.parse(w.body); } catch (e) { return null; } }).filter(b => b && b.data && Array.isArray(b.data.roster));
-        await page.fill("[data-testid=roster-from-s5]", "2027-02-01");
-        await page.fill("[data-testid=roster-until-s5]", "2027-01-31");
+        await page.fill(`[data-testid=roster-from-${rd}]`, "2027-02-01");
+        await page.fill(`[data-testid=roster-until-${rd}]`, "2027-01-31");
         await page.click("[data-testid=roster-save]");
         await page.waitForTimeout(1200);
-        const refused = (await bodyText()).includes('Roster entry s5: "Call from" (2027-02-01) is after "Call until" (2027-01-31).');
-        if (!refused || rosterBlobs(before).length) fail(`Roster dates: a 'Call from' after the 'Call until' must be refused with a toast naming s5 and no blob write (refused=${refused}, writes=${rosterBlobs(before).length})`);
-        else ok("Roster dates: 'Call from' 2027-02-01 after 'Call until' 2027-01-31 is refused with a toast naming s5, nothing written");
-        await page.fill("[data-testid=roster-from-s5]", "");
-        await page.fill("[data-testid=roster-until-s5]", "2026-12-31");
+        const refused = (await bodyText()).includes(`Roster entry ${rd}: "Call from" (2027-02-01) is after "Call until" (2027-01-31).`);
+        if (!refused || rosterBlobs(before).length) fail(`Roster dates: a 'Call from' after the 'Call until' must be refused with a toast naming ${rd} and no blob write (refused=${refused}, writes=${rosterBlobs(before).length})`);
+        else ok(`Roster dates: 'Call from' 2027-02-01 after 'Call until' 2027-01-31 is refused with a toast naming ${rd}, nothing written`);
+        await page.fill(`[data-testid=roster-from-${rd}]`, "");
+        await page.fill(`[data-testid=roster-until-${rd}]`, "2026-12-31");
         await page.click("[data-testid=roster-save]");
-        const savedWith = () => rosterBlobs(before).find(b => b.data.roster.some(r => r.id === "s5" && r.activeTo === "2026-12-31"));
-        if (!(await waitFor(() => !!savedWith(), 4000, 100))) fail("Roster dates: no blob autosave carrying s5 activeTo 2026-12-31 after Save roster");
+        const savedWith = () => rosterBlobs(before).find(b => b.data.roster.some(r => r.id === rd && r.activeTo === "2026-12-31"));
+        if (!(await waitFor(() => !!savedWith(), 4000, 100))) fail(`Roster dates: no blob autosave carrying ${rd} activeTo 2026-12-31 after Save roster`);
         else {
           const roster = savedWith().data.roster;
-          const s5 = roster.find(r => r.id === "s5");
-          const others = roster.filter(r => r.id !== "s5" && ("activeFrom" in r || "activeTo" in r)).map(r => r.id);
-          if (JSON.stringify(Object.keys(s5)) !== JSON.stringify(["id", "name", "code", "fullName", "active", "roles", "activeTo"]) || others.length) fail("Roster dates: the saved s5 must be its six keys then activeTo, and no other entry may gain a date: " + JSON.stringify({ s5, others }));
-          else ok("Roster dates: Save -> the blob autosave carries s5 as its six keys then activeTo 2026-12-31; no other entry gains a date");
+          const saved = roster.find(r => r.id === rd);
+          const others = roster.filter(r => r.id !== rd && r.type !== "external" && rdDates(r) !== liveDatesOf(r.id)).map(r => r.id);
+          if (JSON.stringify(Object.keys(saved)) !== JSON.stringify(["id", "name", "code", "fullName", "active", "roles", "activeTo"]) || others.length) fail(`Roster dates: the saved ${rd} must be its six keys then activeTo, and no other entry's dates may change: ` + JSON.stringify({ saved, others }));
+          else ok(`Roster dates: Save -> the blob autosave carries ${rd} as its six keys then activeTo 2026-12-31; every other entry keeps its live dates`);
         }
-        const audit = () => writesSince(before, "/rest/v1/audit_log").map(w => { try { return JSON.parse(w.body); } catch (e) { return null; } }).find(b => b && b.action === "roster.edit" && b.detail && /(^|, )s5:[^,]* until 2026-12-31(,|$)/.test(String(b.detail.after || "")));
-        if (!(await waitFor(() => !!audit(), 4000, 100))) fail("Roster dates: no roster.edit audit row whose 'after' names s5 until 2026-12-31: " + JSON.stringify(writesSince(before, "/rest/v1/audit_log").map(w => w.body.slice(0, 160))));
-        else if (/until/.test(String(audit().detail.before || ""))) fail("Roster dates: the audit row's 'before' must read the roster without dates: " + JSON.stringify(audit().detail.before));
-        else ok("Roster dates: the roster.edit audit row names it - after '... s5:... until 2026-12-31 ...', before without a date");
+        const audit = () => writesSince(before, "/rest/v1/audit_log").map(w => { try { return JSON.parse(w.body); } catch (e) { return null; } }).find(b => b && b.action === "roster.edit" && b.detail && new RegExp("(^|, )" + rd + ":[^,]* until 2026-12-31(,|$)").test(String(b.detail.after || "")));
+        if (!(await waitFor(() => !!audit(), 4000, 100))) fail(`Roster dates: no roster.edit audit row whose 'after' names ${rd} until 2026-12-31: ` + JSON.stringify(writesSince(before, "/rest/v1/audit_log").map(w => w.body.slice(0, 160))));
+        else if (new RegExp("(^|, )" + rd + ":[^,]* (from|until) ").test(String(audit().detail.before || ""))) fail(`Roster dates: the audit row's 'before' must read ${rd} without dates: ` + JSON.stringify(audit().detail.before));
+        else ok(`Roster dates: the roster.edit audit row names it - after '... ${rd}:... until 2026-12-31 ...', before with no date for ${rd}`);
         await page.locator("[data-testid=roster-editor]").screenshot({ path: path.join(OUT, "setup-roster-dates.png") }).catch(() => {});
         const before2 = writes.length;
-        await page.fill("[data-testid=roster-until-s5]", "");
+        await page.fill(`[data-testid=roster-until-${rd}]`, "");
         await page.click("[data-testid=roster-save]");
-        const cleared = () => rosterBlobs(before2).find(b => b.data.roster.some(r => r.id === "s5"));
-        if (!(await waitFor(() => !!cleared(), 4000, 100))) fail("Roster dates: no blob autosave after clearing s5's 'Call until' and saving again");
+        const cleared = () => rosterBlobs(before2).find(b => b.data.roster.some(r => r.id === rd));
+        if (!(await waitFor(() => !!cleared(), 4000, 100))) fail(`Roster dates: no blob autosave after clearing ${rd}'s 'Call until' and saving again`);
         else {
-          const s5c = cleared().data.roster.find(r => r.id === "s5");
-          if (JSON.stringify(Object.keys(s5c)) !== JSON.stringify(["id", "name", "code", "fullName", "active", "roles"])) fail("Roster dates: cleared and saved again, s5 must carry its six keys only: " + JSON.stringify(s5c));
-          else ok("Roster dates: cleared and saved again, s5 saves with its six keys only - no residue");
+          const c = cleared().data.roster.find(r => r.id === rd);
+          const othersC = cleared().data.roster.filter(r => r.id !== rd && r.type !== "external" && rdDates(r) !== liveDatesOf(r.id)).map(r => r.id);
+          if (JSON.stringify(Object.keys(c)) !== JSON.stringify(["id", "name", "code", "fullName", "active", "roles"]) || othersC.length) fail(`Roster dates: cleared and saved again, ${rd} must carry its six keys only and every other entry its live dates: ` + JSON.stringify({ c, othersC }));
+          else ok(`Roster dates: cleared and saved again, ${rd} saves with its six keys only - no residue; every other entry keeps its live dates`);
         }
       } catch (e) { fail("roster call dates (gap 4): " + errLine(e)); }
     }
@@ -13235,6 +13285,13 @@ try {
       // + 1 availability insert -> Apply (confirm accepted) -> snapshot 'seed_import' BEFORE the
       // blob PATCH and the availability POST; no schedule_days / time_off write; audit seed.import.
       const seed3 = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "silvis-seed.json"), "utf8"));
+      // 12/8 (SIL, gap 4): an import never drops a call date set in Setup - Apply is refused ("Apply refused (call dates)", the CLI
+      // refuses too) until the seed's roster carries it - and since 12/8 03:19Z the live roster holds one (s5 "Call until"
+      // 2026-12-31). So the live dates are written into this seed's roster first, as the refusal says to, for every entry that
+      // has one; the plans below are built from seed3 and restate them.
+      const liveDated = (Array.isArray(gcBlobEarly.roster) ? gcBlobEarly.roster : []).filter(r => r && r.id && (r.activeFrom || r.activeTo));
+      liveDated.forEach(lr => { const sr = (Array.isArray(seed3.roster) ? seed3.roster : []).find(r => r && r.id === lr.id); if (sr) { if (lr.activeFrom) sr.activeFrom = lr.activeFrom; if (lr.activeTo) sr.activeTo = lr.activeTo; } });
+      if (liveDated.length) console.log(`     (import: the live call dates written into the seed's roster first, as the importer asks: ${liveDated.map(r => r.id + (r.activeFrom ? " from " + r.activeFrom : "") + (r.activeTo ? " until " + r.activeTo : "")).join(", ")})`);
       // 11/2 (date bombs, #4 + critic): the extra date is DERIVED - the period-aware plan never offers a day before today (importer OF001),
       // so the fixed first isolated December 2026 day (12/03) stopped planning an offer from 12/4. Tier 1: the first day on/after today,
       // inside a period s2 is submitted in, in the month of one of his plain tagged lists, free (no list names it, not in his seed or live
@@ -14193,6 +14250,12 @@ try {
       if (m.tabColor !== "rgb(255, 255, 255)" || m.tabColor === m.inactiveTabColor) fail(`month ${theme}: the active tab label is ${m.tabColor} (inactive ${m.inactiveTabColor}) - expected white, distinct from the inactive tabs`); else ok(`month ${theme}: active tab label white, inactive ${m.inactiveTabColor}`);
       // the .ics download buttons carry the id-keyed pill colours (text on its own tint, >= 3:1) in both themes
       const icsBad = [];
+      // 12/8 (SIL): this run's own outside surgeon (Prompt 12 M: x1 'Locum', LOC - an intercepted save) is in the app's roster
+      // until a poll re-adopts the live blob; whether that poll has come by now is a timer fact. His pill is not one of the
+      // id-keyed pool colours this check is about - named, not judged.
+      const runsOwn = (b) => b.code === "LOC" && !seedRoster.some(r => r.code === "LOC");
+      if (m.ics.some(runsOwn)) console.log(`     (month ${theme}: the run's outside surgeon LOC still has an .ics pill - not one of the id-keyed pool colours; not judged)`);
+      m.ics = m.ics.filter(b => !runsOwn(b));
       for (const b of m.ics) {
         const entry = seedRoster.find(r => r.code === b.code); const c = entry ? themeMod.rosterColors(entry, 0) : null;
         const ratio = hexOfRgb(b.color) && hexOfRgb(b.bg) ? contrastRatio(hexOfRgb(b.color), hexOfRgb(b.bg)) : 0;
