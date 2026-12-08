@@ -35,8 +35,15 @@ node scripts/fierce-2027/measure-fill.js --snap ~/silvis-snaps/anon.json --signe
 node scripts/fierce-2027/s1-release-list.js --snap ~/silvis-snaps/anon.json --id s5 --from 2027-01-01
 ```
 
-**Every output path is refused inside this checkout.** A snapshot is a copy of live rows. A run with `--signed-in` carries
-reasons read from offers and reviews, and the signed-in tables are never anon-readable.
+**Every output path is refused inside any git checkout**, this one or another: each tool walks up from the path for a `.git`
+entry. A snapshot is a copy of live rows. A run with `--signed-in` carries reasons read from offers and reviews, and the
+signed-in tables are never anon-readable.
+
+**An output never overwrites an input.** `measure-fill.js` refuses an `--out` whose `.json` is the scenario, the snapshot or
+the signed-in file, and `s1-release-list.js` refuses a `--json` that is its `--snap`. On 12/7 an `--out` named like its scenario
+wrote over it.
+
+**An empty read proves nothing.** `snapshot-anon.js` writes no snapshot when the blob or `schedule_days` reads no row.
 
 ## Scenario format
 

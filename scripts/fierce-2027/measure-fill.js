@@ -11,8 +11,10 @@
 //              - the SELECT in scripts/publish-preview.js's header; scripts/live-ctx.js readSignedIn. Private: it never
 //              enters a git checkout. Without it the rules context is rules only, as publish-preview reads it.
 // --repo       the code to measure (default: this checkout) - e.g. a second checkout with a change in it.
-// --out        writes <prefix>.json (the summary and the run's schedule); refused inside this checkout, since with
-//              --signed-in the result carries reasons read from offers and reviews.
+// --out        writes <prefix>.json (the summary and the run's schedule); refused inside any git checkout (this one or
+//              another - DAV 2103 (b)), since with --signed-in the result carries reasons read from offers and reviews,
+//              and refused when <prefix>.json is one of the inputs (the scenario, the snapshot, the signed-in file) - on
+//              12/7 an --out named like its scenario wrote over it.
 //
 // A scenario is JSON (scripts/fierce-2027/scenarios/):
 //   { name, today, start, end, seed?, bestOf?, fillOpenOnly? (default true),
@@ -54,10 +56,24 @@ function parseArgs(argv) {
   if (!a.snap || !a.scenario) return { error: "--snap and --scenario are required" };
   return a;
 }
+// Inside THIS checkout, or inside ANY git checkout (DAV 2103 (b)): walk up from the path's directory for a .git entry (a
+// directory in a clone, a file in a worktree). The same function sits in each of the three tools.
 function insideCheckout(p) {
-  const rel = path.relative(ROOT, path.resolve(p));
-  return !rel.startsWith("..") && !path.isAbsolute(rel);
+  const abs = path.resolve(p);
+  const rel = path.relative(ROOT, abs);
+  if (!rel.startsWith("..") && !path.isAbsolute(rel)) return true;
+  for (let dir = path.dirname(abs); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, ".git"))) return true;
+    if (path.dirname(dir) === dir) return false;
+  }
 }
+// The output file is one of the inputs (it would be written over): compared as resolved paths.
+function outIsInput(out, inputs) {
+  const o = path.resolve(out + ".json");
+  return inputs.filter(Boolean).some((p) => path.resolve(p) === o);
+}
+// One over-the-soft-limit day as printed: rules.js overSoftLimitDays' entry { day, id, month, count, limit }.
+function overSoftText(x, names) { return x.day + " " + ((names && names[x.id]) || x.id) + " " + x.count + " (limit " + x.limit + ")"; }
 const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 function addDays(s, k) { const t = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) + k * 86400000; return new Date(t).toISOString().slice(0, 10); }
 function wdName(d) { return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(d + "T12:00:00Z").getUTCDay()]; }
@@ -67,7 +83,8 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { usage(); return 0; }
   if (args.error) { console.error(args.error); usage(); return 1; }
-  if (args.out && insideCheckout(args.out)) { console.error("refused: --out " + args.out + " lies inside this checkout - results are written outside the repo"); return 1; }
+  if (args.out && insideCheckout(args.out)) { console.error("refused: --out " + args.out + " lies inside a git checkout - results are written outside every repo"); return 1; }
+  if (args.out && outIsInput(args.out, [args.scenario, args.snap, args.signedIn])) { console.error("refused: --out " + args.out + " would write " + args.out + ".json over an input (the scenario, the snapshot or the signed-in file) - pick another prefix"); return 1; }
   const SC = JSON.parse(fs.readFileSync(args.scenario, "utf8"));
   if (!isDay(SC.today) || !isDay(SC.start) || !isDay(SC.end) || SC.start > SC.end) { console.error("scenario: today, start and end must be days 'YYYY-MM-DD', start not after end"); return 1; }
   if (SC.release && typeof SC.releaseId !== "string") { console.error("scenario: release needs releaseId (a roster id)"); return 1; }
@@ -154,8 +171,9 @@ async function main() {
     poolIds: dg.impliedTargets && dg.impliedTargets.pool,
     hardViolations: dg.hardViolations.length, lockViolations: (dg.lockViolations || []).length,
     lockViolationSample: (dg.lockViolations || []).slice(0, 5).map((x) => x.day + " " + x.role + " " + x.id + " " + (x.reasons || []).join(",")),
+    lockViolationList: (dg.lockViolations || []).map((x) => x.day + " " + x.role + " " + x.id + " " + (x.reasons || []).join(",")),
     softByReason: dg.softByReason,
-    overSoftLimit: (dg.overSoftLimit || []).map((x) => x.day + " " + (NAMES[x.id] || x.id) + " #" + x.ordinal),
+    overSoftLimit: (dg.overSoftLimit || []).map((x) => overSoftText(x, NAMES)),
     uncovered: (dg.uncovered || []).map((u) => ({ slot: u.day + " " + wdName(u.day) + " " + u.role, why: Object.keys(u.reasons).map((id) => (NAMES[id] || id) + ":" + u.reasons[id].slice(0, 3).join("+")).join("; ") })),
     before: tally(before), after: tally(after),
     runs: Object.fromEntries(IDS.map((id) => [NAMES[id], { primary: longestRun(after, id, false), any: longestRun(after, id, true) }])),
@@ -189,4 +207,4 @@ async function main() {
 }
 
 if (require.main === module) main().then((c) => { process.exitCode = c; }).catch((e) => { console.error("FAIL " + (e && e.stack || e)); process.exitCode = 1; });
-module.exports = { parseArgs, insideCheckout };
+module.exports = { parseArgs, insideCheckout, outIsInput, overSoftText };

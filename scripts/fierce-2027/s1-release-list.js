@@ -8,7 +8,8 @@
 // (version, updated_at, both lock flags, source), the counts by role and by month, and two fingerprints: the md5 of every
 // row BEFORE --from (they must not move) and the md5 of the slot list itself (what SEC's guarded statement checks). The
 // list is re-read from a fresh snapshot right before the statement is written: the guard values change with any edit.
-// --json writes the same as data (outside every git checkout). It never writes to the database.
+// --json writes the same as data: refused inside any git checkout (DAV 2103 (b)) and over the snapshot it read. It never
+// writes to the database.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -34,9 +35,16 @@ function parseArgs(argv) {
   if (!a.snap || !a.id || !/^\d{4}-\d{2}-\d{2}$/.test(a.from || "")) return { error: "--snap, --id and --from YYYY-MM-DD are required" };
   return a;
 }
+// Inside THIS checkout, or inside ANY git checkout (DAV 2103 (b)): walk up from the path's directory for a .git entry (a
+// directory in a clone, a file in a worktree). The same function sits in each of the three tools.
 function insideCheckout(p) {
-  const rel = path.relative(ROOT, path.resolve(p));
-  return !rel.startsWith("..") && !path.isAbsolute(rel);
+  const abs = path.resolve(p);
+  const rel = path.relative(ROOT, abs);
+  if (!rel.startsWith("..") && !path.isAbsolute(rel)) return true;
+  for (let dir = path.dirname(abs); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, ".git"))) return true;
+    if (path.dirname(dir) === dir) return false;
+  }
 }
 const md5 = (v) => crypto.createHash("md5").update(JSON.stringify(v)).digest("hex");
 // releaseList(dayRows, id, from) -> { slots, byRole, byMonth, beforeRows, beforeMd5, listMd5 } (pure)
@@ -61,7 +69,8 @@ function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) { usage(); return 0; }
   if (args.error) { console.error(args.error); usage(); return 1; }
-  if (args.json && insideCheckout(args.json)) { console.error("refused: --json " + args.json + " lies inside this checkout - written outside the repo"); return 1; }
+  if (args.json && insideCheckout(args.json)) { console.error("refused: --json " + args.json + " lies inside a git checkout - written outside every repo"); return 1; }
+  if (args.json && path.resolve(args.json) === path.resolve(args.snap)) { console.error("refused: --json " + args.json + " is the snapshot itself - it would be written over"); return 1; }
   const snap = JSON.parse(fs.readFileSync(args.snap, "utf8"));
   const L = releaseList(snap.dayRows, args.id, args.from);
   console.log(`snapshot read at ${snap.readAt}; ${snap.dayRows.length} schedule_days rows; ${args.id}'s slots on or after ${args.from}: ${L.slots.length}`);
