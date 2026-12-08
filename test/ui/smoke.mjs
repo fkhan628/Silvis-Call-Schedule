@@ -12971,6 +12971,89 @@ try {
       await page.waitForSelector("[data-testid=card-setup_issues]", { timeout: 5000 }).catch(() => {});
     }
 
+    // ---- U17 (Silvis M10, 12/7): an unsaved Setup draft is asked about before it goes ----
+    // Acton's rules get a typed monthly target (a draft; nothing is saved). Closing the Rules card with the question DISMISSED
+    // keeps the card open with the draft; a tab switch DISMISSED stays on Setup with it; a tab switch ACCEPTED leaves, and Setup
+    // opened again shows the saved rules (the draft is gone). A second draft closed with an OK closes the card. A clean card
+    // closes, and a tab switches, with no question. Every question is helpers.setupLeaveWords' text, the draft named; no
+    // call_schedule_data write during the step.
+    {
+      const dialogs = []; let answer = false;
+      const onU17 = (d) => { dialogs.push(d.message()); (answer ? d.accept() : d.dismiss()).catch(() => {}); };
+      page.on("dialog", onU17);
+      try {
+        const before = writes.length;
+        const openRules = async () => {
+          if (!(await openCard("setup_rules"))) throw new Error("setup_rules card missing");
+          await page.click("[data-testid=rules-pick-s3]");
+          await page.waitForSelector("[data-testid=rules-summary]", { timeout: 5000 });
+          await ensureRuleField(page, "monthlyTarget"); // Acton uses no monthly target: the field comes from the menu (no draft)
+          await page.waitForSelector("[data-testid=rules-monthly-target]", { timeout: 5000 });
+        };
+        const state = () => page.evaluate(() => {
+          const card = document.querySelector("[data-testid=card-setup_rules]"), st = document.querySelector("[data-testid=rules-status]"), box = document.querySelector("[data-testid=rules-monthly-target]");
+          return { open: card ? card.getAttribute("data-open") : null, status: st ? st.textContent.trim() : null, target: box ? box.value : null, onSetup: !!document.querySelector("[data-testid=card-setup_issues]") };
+        });
+        const CLOSE = HELPERS.setupLeaveWords(["Acton's rules"], "close"), LEAVE = HELPERS.setupLeaveWords(["Acton's rules"], "leave");
+        await clickTab(page, "setup");
+        await page.waitForSelector("[data-testid=card-setup_issues]", { timeout: 5000 });
+        await openRules();
+        const saved = await page.$eval("[data-testid=rules-monthly-target]", el => el.value);
+        const typed = saved === "9" ? "8" : "9";
+        await page.fill("[data-testid=rules-monthly-target]", typed);
+        await page.waitForTimeout(150);
+        const s0 = await state();
+        answer = false;
+        await page.click("[data-testid=card-toggle-setup_rules]");      // close - Cancel
+        await page.waitForTimeout(300);
+        const s1 = await state();
+        await clickTab(page, "calendar");                               // leave - Cancel
+        await page.waitForTimeout(400);
+        const s2 = await state();
+        answer = true;
+        await clickTab(page, "calendar");                               // leave - OK
+        await page.waitForSelector("[data-testid=card-setup_issues]", { state: "detached", timeout: 5000 });
+        const left = dialogs.length;
+        await clickTab(page, "setup");
+        await page.waitForSelector("[data-testid=card-setup_issues]", { timeout: 5000 });
+        await openRules();
+        const s3 = await state();
+        await page.fill("[data-testid=rules-monthly-target]", typed);   // a second draft, closed with an OK
+        await page.waitForTimeout(150);
+        await page.click("[data-testid=card-toggle-setup_rules]");
+        await page.waitForTimeout(300);
+        const s4 = await state();
+        const n4 = dialogs.length;
+        await openRules();                                              // clean: closes, and a tab switches, with no question
+        await page.click("[data-testid=card-toggle-setup_rules]");
+        await page.waitForTimeout(300);
+        const s5 = await state();
+        await clickTab(page, "calendar");
+        await page.waitForSelector("[data-testid=card-setup_issues]", { state: "detached", timeout: 5000 });
+        const blob = writesSince(before, "/rest/v1/call_schedule_data").length;
+        const want = [CLOSE, LEAVE, LEAVE, CLOSE];
+        if (s0.status !== "Unsaved" || s0.target !== typed) fail(`U17: the typed target did not make a draft: ${JSON.stringify(s0)}`);
+        else if (s1.open !== "1" || s1.status !== "Unsaved" || s1.target !== typed) fail(`U17: Cancel on the close question must keep the card open with the draft: ${JSON.stringify(s1)}`);
+        else if (!s2.onSetup || s2.status !== "Unsaved" || s2.target !== typed) fail(`U17: Cancel on the leave question must stay on Setup with the draft: ${JSON.stringify(s2)}`);
+        else if (left !== 3 || s3.status !== "Saved" || s3.target !== saved) fail(`U17: OK on the leave question must leave Setup and drop the draft (${left} questions; Setup again: ${JSON.stringify(s3)}, saved '${saved}')`);
+        else if (s4.open !== "0" || n4 !== 4) fail(`U17: OK on the close question must close the card (${JSON.stringify(s4)}, ${n4} questions)`);
+        else if (s5.open !== "0" || dialogs.length !== 4 || JSON.stringify(dialogs) !== JSON.stringify(want)) fail(`U17: expected exactly the four questions ${JSON.stringify(want)} (a clean card and a clean leave ask nothing), saw ${JSON.stringify(dialogs)}`);
+        else if (blob !== 0) fail(`U17: a discarded draft must write nothing - ${blob} call_schedule_data write(s)`);
+        else ok(`U17: an unsaved Setup draft (Acton's monthly target ${saved || "(none)"} -> ${typed}) is asked about - close and leave declined keep it, leave accepted drops it (Setup shows ${saved || "(none)"} again), close accepted closes; a clean card and a clean leave ask nothing; no blob write`);
+      } catch (e) { fail("U17: " + errLine(e)); }
+      finally {
+        // back on Setup with no draft left behind (a failure above may have left one): leave with any question accepted, return
+        page.off("dialog", onU17);
+        const acc = (d) => d.accept().catch(() => {});
+        page.on("dialog", acc);
+        await clickTab(page, "calendar").catch(() => {});
+        await page.waitForSelector("[data-testid=card-setup_issues]", { state: "detached", timeout: 5000 }).catch(() => {});
+        await clickTab(page, "setup").catch(() => {});
+        await page.waitForSelector("[data-testid=card-setup_issues]", { timeout: 5000 }).catch(() => {});
+        page.off("dialog", acc);
+      }
+    }
+
     // ---- Import seed: dry run shows zero changes against the live rows and writes nothing ----
     let rf2Drift = false; // RF2 e: set by the dry run below when the LIVE blob still carries the retired settings.seedRevisions key (one extra settings=update until the re-import)
     {

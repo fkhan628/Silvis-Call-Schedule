@@ -7649,6 +7649,21 @@ function appDaysLeaveWords(n, why) {
   if (why === "reload") return "Discard " + what + " and reload?\n\nCancel keeps them - tap Save first, then reload.";
   return "Discard " + what + " and leave Mine?\n\nCancel stays on My APP shifts - tap Save to keep them.";
 }
+// setupLeaveWords(labels, why) -> the question Setup asks before unsaved edits go (U17, Silvis M10, 12/7 - BEHAVIOUR; spec F's
+// model above, for the Setup cards): labels = what holds a draft, in the page's words ("the roster", "Khan's rules", "the
+// holiday plan") - each named once, in order, anything not a non-empty string dropped; why "close" = closing that card,
+// "signin" = the session-expired banner's Sign in again (the sign-in card replaces the app), "reload" = an update banner's
+// reload, anything else = leaving Setup for another tab. OK lets the drafts go; Cancel keeps them where they are.
+function setupLeaveWords(labels, why) {
+  const seen = [];
+  (Array.isArray(labels) ? labels : []).forEach(l => { const t = typeof l === "string" ? l.trim() : ""; if (t && seen.indexOf(t) < 0) seen.push(t); });
+  const list = seen.length > 1 ? seen.slice(0, -1).join(", ") + " and " + seen[seen.length - 1] : (seen[0] || "");
+  const what = " and discard your unsaved changes" + (list ? " to " + list : "") + "?\n\n";
+  if (why === "close") return "Close this card" + what + "Cancel keeps the card open - save them first.";
+  if (why === "signin") return "Sign in again" + what + "Cancel keeps them on Setup (note them, then sign in again).";
+  if (why === "reload") return "Reload" + what + "Cancel keeps them - save them first, then reload.";
+  return "Leave Setup" + what + "Cancel stays on Setup - save them first.";
+}
 // appDaysReadFailureState(status, bodyText) - a non-2xx answer to the APP reads: "unavailable" when the table or the
 // function does not exist yet (the migration not applied, or rolled back): 404 PGRST205 (table) / PGRST202 (function), a
 // 42P01 - payReadFailureState's reading plus PGRST202; anything else is "failed" (never an empty list).
@@ -8421,7 +8436,7 @@ function payLogAuditText(verb, name, row) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
+    APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, setupLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
     GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, CRASH_LINE_MAX, crashLine, crashFromApp, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
