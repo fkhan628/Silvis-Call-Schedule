@@ -12017,7 +12017,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
     // Gap 5 (Faraz 12/7: Dr. Fierce takes no call from 2027-01-01; 23:14, a surgeon with on-site windows counts "Only on her
     // window days"): a day counts only the active surgeons who take call that day. The scenarios run against helpers as built and
-    // then against twelve anchored mutants of helpers.js: each mutant must turn a scenario red with an assertion (a crash proves
+    // then against fifteen anchored mutants of helpers.js (three added 12/8 from DAV 0012): each mutant must turn a scenario red with an assertion (a crash proves
     // nothing). The database's silvis_call_eligible reads the same (revision an; test/schema.test.js pins its text).
     const vg5Scenarios = (HX) => {
       const R = [{ id: "s1", code: "FAK" }, { id: "s2" }, { id: "s3" }, { id: "s4" }, { id: "s5", activeTo: "2026-12-31" }, { id: "s6" }];
@@ -12056,6 +12056,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(also.alsoOff, [{ id: "s3", ranges: [{ start: "2027-03-20", end: "2027-03-20", east: false }] }], "s5 and s6 take no call on their days here");
       const alsoIn = gg({ personId: "s2", start: "2027-03-18", end: "2027-03-20", timeOffRows: [row("h", "s6", "2027-03-17", "2027-03-20")] });
       assert.deepStrictEqual(alsoIn.alsoOff, [{ id: "s6", ranges: [{ start: "2027-03-17", end: "2027-03-20", east: false }] }], "a range that holds one of her window days is listed whole");
+      // DAV 0012 section 2 (D1-D3, 12/8): only the typed days are asked - a range is listed when he takes call on one of ITS days
+      // that the typed range holds, never on a day of it before or after them - and a day that is not checked counts only who
+      // takes call that day as off
+      const d1 = gg({ personId: "s2", start: "2027-03-20", end: "2027-03-22", timeOffRows: [row("k", "s6", "2027-03-15", "2027-03-25")] });
+      assert.deepStrictEqual([d1.alsoOff, HX.vacationGuardLine(d1, nameOf, { mine: true })], [[], "Nobody else is off then - after yours, 3 of 4 are around 3/20-3/22"], "D1: her range's window days (3/15-3/18) lie before the typed days - she is not listed");
+      const d2 = gg({ personId: "s2", start: "2027-03-12", end: "2027-03-14", surgeonRules: { s6: { availableWindows: [{ start: "2027-03-20", end: "2027-03-22" }] } }, timeOffRows: [row("k", "s6", "2027-03-10", "2027-03-25")] });
+      assert.deepStrictEqual([d2.alsoOff, HX.vacationGuardLine(d2, nameOf, { mine: true })], [[], "Nobody else is off then - after yours, 3 of 4 are around 3/12-3/14"], "D2: her range's window days (3/20-3/22) lie after the typed days - she is not listed");
+      const d3 = gg({ personId: "s6", start: "2027-03-19", end: "2027-03-20", timeOffRows: [row("m", "s5", "2027-03-01", "2027-03-31")] });
+      assert.deepStrictEqual(d3.days.map((x) => [x.day, x.checked, x.total, x.around, x.off.join(",")]), [["2027-03-19", false, 4, 4, ""], ["2027-03-20", false, 4, 4, ""]], "D3: her days outside her window are not checked, and Fierce's 2027 row is not counted off on them");
+      assert.strictEqual(HX.vacationGuardLine(d3, nameOf, { mine: true }), "Nobody else is off then - after yours, 4 of 4 are around 3/19, 3/20", "D3: the line says so");
       // surgeonRules absent: no windows (the call dates still read from the roster)
       const noSR = HX.vacationGuard({ roster: R, groupRules: {}, personId: "s2", start: "2027-03-19", end: "2027-03-19", timeOffRows: rows });
       assert.deepStrictEqual([noSR.days[0].total, noSR.days[0].around, noSR.ok], [5, 2, true], "without surgeonRules s6 counts every day");
@@ -12065,7 +12075,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const wd = HX.eastVacationWarnDays(ew);
       assert.deepStrictEqual([wd["2027-03-18"][0].active, wd["2027-03-19"][0].active], [5, 4], "the day editor's East line says the day's own total");
     };
-    check("VG gap 5 (Faraz 12/7): a day counts only the active surgeons who take call that day - inside their call dates (roster activeFrom / activeTo) and, with a non-empty availableWindows list (surgeonRules), inside a window; the day's total is that count and closes the message when the over days share it, else each group carries its own; the person's own day outside them is not checked; alsoOff lists a range only when it holds a day he takes call; surgeonRules absent = no windows; the East warnings read the day's total; twelve mutants each turn a scenario red", () => {
+    check("VG gap 5 (Faraz 12/7): a day counts only the active surgeons who take call that day - inside their call dates (roster activeFrom / activeTo) and, with a non-empty availableWindows list (surgeonRules), inside a window; the day's total is that count and closes the message when the over days share it, else each group carries its own; the person's own day outside them is not checked; alsoOff lists a range only when it holds a day he takes call; surgeonRules absent = no windows; the East warnings read the day's total; a range is asked about only on the typed days and an unchecked day counts only who takes call (DAV 0012, 12/8); fifteen mutants each turn a scenario red", () => {
       vg5Scenarios(H);
       const HSRC = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8");
       const loadH = (src) => { const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports); return m.exports; };
@@ -12083,6 +12093,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         ["the override's total is the roster", "around, active: total, minimum: g.minAround };", "around, active: g.active, minimum: g.minAround };"],
         ["the East line's total is the roster", "active: typeof x.total === \"number\" ? x.total : w.active, minimum: w.minimum", "active: w.active, minimum: w.minimum"],
         ["the East warnings drop surgeonRules", "roster: opts.roster, surgeonRules: opts.surgeonRules, groupRules: opts.groupRules", "roster: opts.roster, groupRules: opts.groupRules"],
+        // DAV 0012 section 2 (12/8): the three display survivors of DAV's read, pinned by D1-D3 above
+        ["alsoOff not clipped to the typed range's first day", "for (let d = s < start ? start : s, last = e > end ? end : e;", "for (let d = s, last = e > end ? end : e;"],
+        ["alsoOff not clipped to the typed range's last day", "for (let d = s < start ? start : s, last = e > end ? end : e;", "for (let d = s < start ? start : s, last = e;"],
+        ["an unchecked day counts off from the whole roster", "    const others = inCall.filter((id) => id !== pid && offOn(id, d));\n", "    const others = active.filter((id) => id !== pid && offOn(id, d));\n"],
       ];
       for (const [name, from, to] of mutants) {
         assert.strictEqual(HSRC.split(from).length - 1, 1, "mutant '" + name + "': its anchor must be in helpers.js exactly once");
