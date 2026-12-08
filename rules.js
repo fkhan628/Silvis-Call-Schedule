@@ -1209,6 +1209,10 @@ function buildContext(input) {
       // counts through the Silvis primary days he holds instead.
       if (w.silvisRole === "backup") P.eastPrimaryDays.add(d);
       if (rdInfo(d).n < fromN) continue;
+      // Faraz 12/7 (SIL gap 2): "Starting Jan 1 2027, Dr Fierce is no longer taking call" - a derived week never reaches
+      // past his call dates: a day outside his roster activeFrom / activeTo is no derived day (no lock, no held pill, no
+      // unit added from it), read exactly as eligibility reads 'inactive'. He is still on East call there if East says so.
+      if ((P.activeFrom && d < P.activeFrom) || (P.activeTo && d > P.activeTo)) continue;
       P.derived[d] = w.silvisRole;
       var slot = ctx.derivedByDay[d] || (ctx.derivedByDay[d] = {});
       slot[w.silvisRole] = w.surgeonId;
@@ -1288,7 +1292,8 @@ function rdDerivedUnitsAndVacations(ctx) {
       var key = u.name + "|" + u.days[0] + "|" + role;
       if (seen[key]) return;
       seen[key] = true;
-      var own = u.days.filter(function (x) { return ctx.holidayByDay[x] === u && rdIsDateStr(x) && rdInfo(x).n >= fromN; });
+      // gap 2 (12/7): never a unit day outside his call dates either (read as eligibility reads 'inactive')
+      var own = u.days.filter(function (x) { return ctx.holidayByDay[x] === u && rdIsDateStr(x) && rdInfo(x).n >= fromN && !(P.activeFrom && x < P.activeFrom) && !(P.activeTo && x > P.activeTo); });
       // (2) first, per role: a vacation that refuses him this role on ANY day of the unit yields his days of the unit in
       // this role (the other role of a unit two weeks meet on is judged on its own turn through this loop)
       if (own.some(function (x) { return refusal(P, x, role); })) {

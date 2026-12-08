@@ -475,6 +475,59 @@ step("G1: the derived East week - a unit on any day of one takes him in that wee
   ok(bad.warnings.some((w) => /^east\.eastDerived\[0\]: ignored/.test(w)), "a malformed row is named");
 }
 
+step("G1b (Faraz 12/7, SIL gap 2): the plan reads his call dates - a derived week never takes a unit past his last day (rules.js reads the same)");
+{
+  // "Starting Jan 1 2027, Dr Fierce is no longer taking call": his roster "Call until". Before 12/7 the plan's derived map ran
+  // over every day of the week, so a week across his last day still forced the unit after it on him - and, he being refused
+  // there as inactive, "nobody can hold that slot": the unit stayed open. Fixture: Thanksgiving 2027 is Thu 11/25 - Sun 11/28.
+  const sr = { f: { eastFeed: { enabled: true } } };
+  const east = { eastDerived: [{ surgeonId: "f", weekMonday: "2027-11-22", silvisRole: "primary" }] };
+  const withLast = (day) => R6.map((r) => (r.id === "f" ? Object.assign({}, r, { activeTo: day }) : r));
+  const p = plan(2027, { roster: withLast("2027-11-24"), surgeonRules: sr, east });
+  const tg = byName(p, "Thanksgiving");
+  ok(tg.primary && tg.primary !== "f" && tg.backup && tg.backup !== "f", "his last day is Wed 11/24: Thanksgiving is someone else's, both roles (before: its primary open) - " + JSON.stringify([tg.primary, tg.backup]));
+  eq(blockedOf(p, "Thanksgiving", "a", "primary"), [], "nobody is kept off it by his week past his last day (before: derived-lock-held:f)");
+  ok(blockedOf(p, "Thanksgiving", "f", "primary").indexOf("inactive") >= 0, "he is refused there as inactive");
+  ok(!p.warnings.some((w) => /derived East week makes Foxtrot/.test(w)), "no 'nobody can hold that slot' warning: " + JSON.stringify(p.warnings));
+  // (no wellFormed here: with Foxtrot inactive for the year's majors, five surgeons share its six major slots - one holds two)
+  eq(byName(plan(2027, { roster: withLast("2027-11-28"), surgeonRules: sr, east }), "Thanksgiving").primary, "f", "a last day on the unit's own last day keeps the unit his, as before");
+  // pin moved deliberately 12/7 (DAV 2124): the first-day case asserts the unit is HELD, by someone who is not him, with nobody kept
+  // off it by his week (it read only `primary !== "f"`, which an open unit passes too - the plan's map, A5, survived on it)
+  const withFirst = (day) => R6.map((r) => (r.id === "f" ? Object.assign({}, r, { activeFrom: day }) : r));
+  const pf = plan(2027, { roster: withFirst("2027-11-29"), surgeonRules: sr, east });
+  const tf = byName(pf, "Thanksgiving");
+  ok(typeof tf.primary === "string" && tf.primary !== "f" && typeof tf.backup === "string" && tf.backup !== "f", "a first day after the unit: the week before it takes nothing - Thanksgiving is someone else's, both roles, never open - " + JSON.stringify([tf.primary, tf.backup]));
+  eq(blockedOf(pf, "Thanksgiving", "a", "primary").filter((x) => /^derived-lock-held/.test(x)), [], "nobody is kept off it by his week before his first day (no derived-lock-held:f)");
+  ok(!pf.warnings.some((w) => /derived East week makes Foxtrot/.test(w)), "no 'nobody can hold that slot' warning: " + JSON.stringify(pf.warnings));
+  eq(byName(plan(2027, { roster: withFirst("2027-11-25"), surgeonRules: sr, east }), "Thanksgiving").primary, "f", "a first day on the unit's own first day keeps the unit his, as before");
+}
+
+step("G1c (DAV 2124, 12/7): the plan's map reads BOTH call dates - an anchored mutant of helpers.js hplPrepare without either side turns a G1b case red with an assertion");
+{
+  const sr = { f: { eastFeed: { enabled: true } } };
+  const east = { eastDerived: [{ surgeonId: "f", weekMonday: "2027-11-22", silvisRole: "primary" }] };
+  const rosterWith = (k, day) => R6.map((r) => (r.id === "f" ? Object.assign({}, r, { [k]: day }) : r));
+  // g1b(HX) throws an AssertionError when a case reads wrong: his week does not take Thanksgiving past his last day or before his first
+  const g1b = (HX) => {
+    const run = (roster) => HX.planHolidays(2027, { units: UNITS(2027), roster, surgeonRules: sr, groupRules: {}, history: [], east, vacations: [] });
+    [rosterWith("activeTo", "2027-11-24"), rosterWith("activeFrom", "2027-11-29")].forEach((roster, i) => {
+      const p = run(roster), u = p.assignments.find((a) => a.unit.name === "Thanksgiving");
+      const held = (u.blocked || []).filter((b) => b.id === "a" && b.role === "primary").map((b) => b.reasons).reduce((x, y) => x.concat(y), []);
+      assert.ok(typeof u.primary === "string" && u.primary !== "f" && held.every((x) => !/^derived-lock-held/.test(x)), (i ? "first" : "last") + "-day case: Thanksgiving held by someone else, nobody kept off it - " + JSON.stringify([u.primary, held]));
+    });
+  };
+  g1b(H);
+  const HSRC = fs.readFileSync(path.join(__dirname, "..", "helpers.js"), "utf8");
+  const loadH = (src) => { const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports); return m.exports; };
+  [["A5: the plan's map runs before his first day", "if ((suIsIso(rr.activeFrom) && d < rr.activeFrom) || (suIsIso(rr.activeTo) && d > rr.activeTo)) continue;", "if ((suIsIso(rr.activeTo) && d > rr.activeTo)) continue;"],
+   ["the plan's map runs past his last day", "if ((suIsIso(rr.activeFrom) && d < rr.activeFrom) || (suIsIso(rr.activeTo) && d > rr.activeTo)) continue;", "if ((suIsIso(rr.activeFrom) && d < rr.activeFrom)) continue;"]].forEach(([name, from, to]) => {
+    eq(HSRC.split(from).length - 1, 1, "mutant '" + name + "': its anchor is in helpers.js exactly once;");
+    let err = null;
+    try { g1b(loadH(HSRC.split(from).join(to))); } catch (e) { err = e; }
+    ok(err instanceof assert.AssertionError, "mutant '" + name + "' " + (err ? (err instanceof assert.AssertionError ? "fails a G1b case" : "crashed: " + err.message) : "passes every case - the check does not bind"));
+  });
+}
+
 step("G2: a derived holder who is refused leaves the slot OPEN - said loudly, never filled by someone the week excludes");
 {
   // refused by something that is NOT his vacation (his own holiday opt-out): the derived week still holds the slot

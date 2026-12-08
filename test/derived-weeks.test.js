@@ -396,8 +396,153 @@ const DW_RUNS = { n: 0 };
   CUR.range = "-"; CUR.seed = "-"; CUR.day = "-";
 }
 
+/* -------- Faraz 12/7 (SIL gaps 2 + 1): his call dates cut his derived weeks and the equal-share pool */
+// "Starting Jan 1 2027, Dr Fierce is no longer taking call" - his roster "Call until" is 2026-12-31 (Setup data since PR B).
+// rules.js has always read it in eligibility (hard 'inactive'), but before 12/7 a derived week ran past it: buildContext set
+// P.derived / ctx.derivedByDay for every day of the week, the generator seeded the lock on days eligibility reads 'inactive'
+// (a lockViolation 'inactive' on each), a holiday unit was extended from them, and genPoolIds kept him in the equal-share
+// pool of a run lying wholly after his last day. Fixture weeks, never the live lists: a primary week 2026-12-28 - 2027-01-03
+// that straddles his last day AND the 2026 New Year's unit (12/31 + 1/1), and a backup week 2027-02-22 wholly after it.
+// Every check runs against the real rules.js / generator.js and then against each mutant below (copies in a temp folder),
+// each of which must turn one red - the four lines of the fix, each needed.
+const CD_RUNS = { n: 0 };
+{
+  const os = require("os");
+  const LAST = "2026-12-31";
+  const seedD = Object.assign({}, seed, { roster: seed.roster.map((r) => r.id === FIERCE ? Object.assign({}, r, { activeTo: LAST }) : r) });
+  const WEEKS = [{ weekMonday: "2026-12-28", surgeonId: FIERCE, silvisRole: P }, { weekMonday: "2027-02-22", surgeonId: FIERCE, silvisRole: B }];
+  const NY = (seed.holidays.units["2026"] || []).find((u) => u.name === "New Year's");
+  eq(NY && NY.days.slice().sort(), ["2026-12-31", "2027-01-01"], "seed: the 2026 New Year's unit runs 12/31 - 1/1 (it straddles his last day)");
+  eq(seed.roster.find((r) => r.id === FIERCE).activeTo, undefined, "seed: Fierce's roster entry carries no call date (the fixture adds it)");
+  const MINE = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"];
+  // checks(Rm, GENm, seeds) -> { ctx, unit, gen, pool, plain }: each true when that part reads as Faraz decided
+  const checks = (Rm, GENm, seeds) => {
+    const out = { ctx: false, unit: false, gen: false, pool: false, plain: false };
+    const input = (s, extra) => SA.seedToContextInput(s, Object.assign({ eastDerived: WEEKS, eastBusyDays: {}, schedule: {} }, extra || {}));
+    const c = Rm.buildContext(input(seedD));
+    const PF = c.per[FIERCE];
+    const his = Object.keys(c.derivedByDay).filter((d) => c.derivedByDay[d][P] === FIERCE || c.derivedByDay[d][B] === FIERCE).sort();
+    out.ctx = c.warnings.length === 0 && JSON.stringify(PF.derived) === JSON.stringify({ "2026-12-28": P, "2026-12-29": P, "2026-12-30": P, "2026-12-31": P })
+      && JSON.stringify(his) === JSON.stringify(MINE)
+      && Rm.derivedPending(c, {}, "2026-12-31")[P] === FIERCE && Rm.derivedPending(c, {}, "2027-01-01")[P] === null && Rm.derivedPending(c, {}, "2027-02-22")[B] === null
+      && Rm.eligibility(c, "2027-01-01", P, FIERCE).hard.indexOf("inactive") >= 0 && Rm.eligibility(c, LAST, P, FIERCE).hard.indexOf("inactive") < 0;
+    out.unit = JSON.stringify(c.derivedUnitDays) === "[]";
+    // a run over the straddling week: his four days are his locked primary, nothing of his after them, no lock of his breaks a rule
+    let gen = true, pool = true;
+    seeds.forEach((s) => {
+      CUR.range = "Faraz 12/7 call dates (2026-12-21 - 2027-01-10)"; CUR.seed = s; CUR.day = "-";
+      const g = GENm.generate(c, "2026-12-21", "2027-01-10", { seed: s, bestOf: 2 }), S = g.schedule, D = g.diagnostics;
+      CD_RUNS.n++;
+      gen = gen && D.hardViolations.length === 0 && !D.warnings.some((w) => /generator bug/.test(w))
+        && MINE.every((d) => S[d].primary === FIERCE && S[d].primaryLocked === true && S[d].source === "east-derived")
+        && daysList("2027-01-01", "2027-01-10").every((d) => S[d].primary !== FIERCE && S[d].backup !== FIERCE)
+        && D.lockViolations.filter((l) => l.id === FIERCE).length === 0
+        // 1/1 is the New Year's unit's second day: filled by someone else, or open with his own reason 'inactive' (a unit's reasons
+        // carry "@<day>"; with his 12/31 locked the unit's one holder is his, so the fixture leaves it open - settled by hand)
+        && (S["2027-01-01"].primary !== null || D.uncovered.some((u) => u.day === "2027-01-01" && u.role === P && (u.reasons[FIERCE] || []).some((r) => r.split("@")[0] === "inactive")));
+      pool = pool && (D.impliedTargets.pool || []).indexOf(FIERCE) >= 0; // his dates cut this range: he stays in its pool
+      // a run wholly after his last day (three weeks around his February backup week): no share, no seeded lock, nothing of his
+      CUR.range = "Faraz 12/7 call dates (2027-02-15 - 2027-03-07)";
+      const j = GENm.generate(c, "2027-02-15", "2027-03-07", { seed: s, bestOf: 2 }), JS = j.schedule, JD = j.diagnostics;
+      CD_RUNS.n++;
+      gen = gen && JD.hardViolations.length === 0 && Object.keys(JS).every((d) => JS[d].primary !== FIERCE && JS[d].backup !== FIERCE) && JD.lockViolations.filter((l) => l.id === FIERCE).length === 0;
+      const JM = JD.impliedTargets.months || {};
+      pool = pool && (JD.impliedTargets.pool || []).indexOf(FIERCE) < 0 && Object.keys(JM).length === 2
+        && Object.keys(JM).every((m) => { const me = (JM[m].members || {})[FIERCE]; return !!me && me.primaryTarget === null && me.backupTarget === null; }); // no share (before: 0, and 7 backups in February)
+    });
+    out.gen = gen; out.pool = pool;
+    // without his call date the same two weeks are his whole, as before 12/7 (the fix reads the date, nothing else)
+    const c0 = Rm.buildContext(input(seed));
+    out.plain = Object.keys(c0.per[FIERCE].derived).length === 14 && c0.per[FIERCE].derived["2027-01-03"] === P && c0.per[FIERCE].derived["2027-02-28"] === B;
+    CUR.range = "-"; CUR.seed = "-"; CUR.day = "-";
+    return out;
+  };
+  const KEYS = ["ctx", "unit", "gen", "pool", "plain"];
+  const real = checks(R, GEN, [1, 2, 3]);
+  eq(KEYS.filter((k) => real[k] !== true), [], "Faraz 12/7: his derived days end on his last day (Mon 12/28 - Thu 12/31: nothing held, pending or locked after it, 1/1 'inactive' and never seeded), the New Year's unit adds no day past it, a run over the straddling week keeps his four days and places him nowhere after them with no lock violation, a run wholly after it has no share or day of his, and without the date both weeks are his whole");
+  // DAV 2124 (12/7): the FIRST day, pinned the same way. His roster "Call from" 2027-01-01 - the New Year's unit's second day - over
+  // the same two fixture weeks: the primary week 12/28 - 1/3 is his from 1/1 on only, the February backup week (wholly after his
+  // first day) whole; the unit adds no day before it (12/31); a run over the straddling week keeps 1/1 - 1/3 and places him nowhere
+  // before them; a run wholly before his first day (11/30 - 12/20) has no share or day of his.
+  const FIRST = "2027-01-01";
+  const seedF = Object.assign({}, seed, { roster: seed.roster.map((r) => r.id === FIERCE ? Object.assign({}, r, { activeFrom: FIRST }) : r) });
+  const MINE_F = ["2027-01-01", "2027-01-02", "2027-01-03"], FEB = daysList("2027-02-22", "2027-02-28");
+  const sortedEntries = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
+  const checksFirst = (Rm, GENm, seeds) => {
+    const out = { ctx: false, unit: false, gen: false, pool: false };
+    const c = Rm.buildContext(SA.seedToContextInput(seedF, { eastDerived: WEEKS, eastBusyDays: {}, schedule: {} }));
+    const PF = c.per[FIERCE], want = {};
+    MINE_F.forEach((d) => { want[d] = P; }); FEB.forEach((d) => { want[d] = B; });
+    const his = Object.keys(c.derivedByDay).filter((d) => c.derivedByDay[d][P] === FIERCE || c.derivedByDay[d][B] === FIERCE).sort();
+    out.ctx = c.warnings.length === 0 && sortedEntries(PF.derived) === sortedEntries(want) && JSON.stringify(his) === JSON.stringify(MINE_F.concat(FEB))
+      && Rm.derivedPending(c, {}, "2026-12-31")[P] === null && Rm.derivedPending(c, {}, FIRST)[P] === FIERCE && Rm.derivedPending(c, {}, "2027-02-22")[B] === FIERCE
+      && Rm.eligibility(c, "2026-12-31", P, FIERCE).hard.indexOf("inactive") >= 0 && Rm.eligibility(c, FIRST, P, FIERCE).hard.indexOf("inactive") < 0;
+    out.unit = JSON.stringify(c.derivedUnitDays) === "[]";
+    let gen = true, pool = true;
+    seeds.forEach((s) => {
+      CUR.range = "DAV 2124 first day (2026-12-21 - 2027-01-10)"; CUR.seed = s; CUR.day = "-";
+      const g = GENm.generate(c, "2026-12-21", "2027-01-10", { seed: s, bestOf: 2 }), S = g.schedule, D = g.diagnostics;
+      CD_RUNS.n++;
+      gen = gen && D.hardViolations.length === 0 && !D.warnings.some((w) => /generator bug/.test(w))
+        && MINE_F.every((d) => S[d].primary === FIERCE && S[d].primaryLocked === true && S[d].source === "east-derived")
+        && daysList("2026-12-21", "2026-12-31").every((d) => S[d].primary !== FIERCE && S[d].backup !== FIERCE)
+        && D.lockViolations.filter((l) => l.id === FIERCE).length === 0
+        // 12/31 is the New Year's unit's first day: filled by someone else, or open with his own reason 'inactive' (his 1/1 is locked)
+        && (S["2026-12-31"].primary !== null || D.uncovered.some((u) => u.day === "2026-12-31" && u.role === P && (u.reasons[FIERCE] || []).some((r) => r.split("@")[0] === "inactive")));
+      pool = pool && (D.impliedTargets.pool || []).indexOf(FIERCE) >= 0; // his first day cuts this range: he stays in its pool
+      CUR.range = "DAV 2124 first day (2026-11-30 - 2026-12-20)";
+      const j = GENm.generate(c, "2026-11-30", "2026-12-20", { seed: s, bestOf: 2 }), JS = j.schedule, JD = j.diagnostics;
+      CD_RUNS.n++;
+      gen = gen && JD.hardViolations.length === 0 && Object.keys(JS).every((d) => JS[d].primary !== FIERCE && JS[d].backup !== FIERCE) && JD.lockViolations.filter((l) => l.id === FIERCE).length === 0;
+      const JM = JD.impliedTargets.months || {};
+      pool = pool && (JD.impliedTargets.pool || []).indexOf(FIERCE) < 0 && Object.keys(JM).length === 2
+        && Object.keys(JM).every((m) => { const me = (JM[m].members || {})[FIERCE]; return !!me && me.primaryTarget === null && me.backupTarget === null; });
+    });
+    out.gen = gen; out.pool = pool;
+    CUR.range = "-"; CUR.seed = "-"; CUR.day = "-";
+    return out;
+  };
+  const KEYS_F = ["ctx", "unit", "gen", "pool"];
+  const realF = checksFirst(R, GEN, [1, 2, 3]);
+  eq(KEYS_F.filter((k) => realF[k] !== true), [], "DAV 2124: his derived days begin on his first day (Fri 1/1 - Sun 1/3 of the straddling week, nothing held or pending before it, 12/31 'inactive'; the February week whole), the New Year's unit adds no day before it, a run over the straddling week keeps his three days and places him nowhere before them with no lock violation, and a run wholly before it has no share or day of his");
+  // the mutants: copies of rules.js and generator.js in a temp folder, one line changed each; each must turn a check red
+  const SRC = { "rules.js": fs.readFileSync(path.join(__dirname, "..", "rules.js"), "utf8"), "generator.js": fs.readFileSync(path.join(__dirname, "..", "generator.js"), "utf8") };
+  const MUTANTS = [
+    ["rules.js", "a derived week runs past his last day", "      if ((P.activeFrom && d < P.activeFrom) || (P.activeTo && d > P.activeTo)) continue;\n", ""],
+    ["rules.js", "his last day itself cut", "(P.activeTo && d > P.activeTo)) continue;", "(P.activeTo && d >= P.activeTo)) continue;"],
+    ["rules.js", "a holiday unit extended past his last day", " && !(P.activeFrom && x < P.activeFrom) && !(P.activeTo && x > P.activeTo); });", "; });"],
+    ["generator.js", "the pool keeps a surgeon whose dates leave the run", " && !(P.activeTo && P.activeTo < G.start) && !(P.activeFrom && P.activeFrom > G.end); });", "; });"],
+    ["generator.js", "the pool drops a surgeon whose dates cut the run", "!(P.activeTo && P.activeTo < G.start)", "!(P.activeTo && P.activeTo < G.end)"],
+    // DAV 2124 (12/7): the first-day side of each site - A1 (the derived days), A2 (the unit filter), A3 (the pool) - and the two
+    // boundary mutants mirrored from the last day's; each must turn a behaviour check red (the plan's map, A5, is helpers.js - G1b)
+    ["rules.js", "A1: a derived week runs before his first day", "      if ((P.activeFrom && d < P.activeFrom) || (P.activeTo && d > P.activeTo)) continue;\n", "      if ((P.activeTo && d > P.activeTo)) continue;\n"],
+    ["rules.js", "his first day itself cut", "(P.activeFrom && d < P.activeFrom) || (P.activeTo && d > P.activeTo)) continue;", "(P.activeFrom && d <= P.activeFrom) || (P.activeTo && d > P.activeTo)) continue;"],
+    ["rules.js", "A2: a holiday unit extended before his first day", " && !(P.activeFrom && x < P.activeFrom) && !(P.activeTo && x > P.activeTo); });", " && !(P.activeTo && x > P.activeTo); });"],
+    ["generator.js", "A3: the pool keeps a surgeon whose dates begin after the run", " && !(P.activeFrom && P.activeFrom > G.end); });", "; });"],
+    ["generator.js", "the pool drops a surgeon whose first day cuts the run", "!(P.activeFrom && P.activeFrom > G.end)", "!(P.activeFrom && P.activeFrom > G.start)"],
+  ];
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-cd-"));
+  const survived = [], unanchored = [];
+  try {
+    MUTANTS.forEach(([file, label, from, to], i) => {
+      if (SRC[file].split(from).length - 1 !== 1) { unanchored.push(label); return; }
+      const dir = path.join(tmp, "m" + i);
+      fs.mkdirSync(dir);
+      Object.keys(SRC).forEach((f) => fs.writeFileSync(path.join(dir, f), f === file ? SRC[f].replace(from, () => to) : SRC[f]));
+      const Rm = require(path.join(dir, "rules.js")), GENm = require(path.join(dir, "generator.js"));
+      const res = checks(Rm, GENm, [1]), resF = checksFirst(Rm, GENm, [1]);
+      if (KEYS.every((k) => res[k] === true) && KEYS_F.every((k) => resF[k] === true)) survived.push(label);
+    });
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  eq({ unanchored, survived }, { unanchored: [], survived: [] }, "Faraz 12/7 / DAV 2124: every mutant of the call-date fix (" + MUTANTS.length + ", each anchor found exactly once; the last day's and the first day's) turns a behaviour check red");
+}
+
 const total = Date.now() - T_FILE;
 // the run count is asserted (8 seeds x 4 + 2 seeds x 13 + 4 seeds x 14 - the block's 31 call sites): an emptied loop must not pass
 eq(DW_RUNS.n, 114, "the derived-week runs");
+// Faraz 12/7: 3 seeds x 2 runs for the real code, then 1 seed x 2 runs for each of the 5 mutants
+// pin moved deliberately 12/7 (DAV 2124, the first day): the real code runs 3 seeds x 2 runs over each fixture (the last day's and
+// the first day's), and each of the 10 mutants 1 seed x 2 runs over each - 12 + 40 (it read 16: one fixture, 5 mutants)
+eq(CD_RUNS.n, 52, "the call-date runs");
 ok(total <= BUDGET_MS, "test file took " + total + " ms (budget " + BUDGET_MS + " ms" + (process.env.SILVIS_GEN_BUDGET_MS ? " via SILVIS_GEN_BUDGET_MS" : "") + ") - the derived-week runs must stay under it; never downgrade this to a warning");
-console.log("ok " + N + " assertions (derived weeks: " + DW_RUNS.n + " runs - a derived week, a holiday unit and his own vacation, Faraz 11/11; " + total + " ms; budget " + BUDGET_MS + " ms" + (process.env.SILVIS_GEN_BUDGET_MS ? " via SILVIS_GEN_BUDGET_MS" : "") + ")");
+console.log("ok " + N + " assertions (derived weeks: " + DW_RUNS.n + " runs - a derived week, a holiday unit and his own vacation, Faraz 11/11; " + CD_RUNS.n + " runs - his call dates cut them, Faraz 12/7; " + total + " ms; budget " + BUDGET_MS + " ms" + (process.env.SILVIS_GEN_BUDGET_MS ? " via SILVIS_GEN_BUDGET_MS" : "") + ")");

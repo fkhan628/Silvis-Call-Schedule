@@ -91,9 +91,12 @@ and the `roster.edit` audit row names them. The seed importer carries a seed's d
 impRosterDates`; a bad one refuses the import as `ROSTER_DATE_INVALID`), and **an import never drops a live one**: the dry
 run lists every call-date difference (`roster call dates (live -> plan)`) and both apply paths - Setup → Import's Apply and
 `scripts/import-seed.js --apply`, flag or no flag - refuse a plan that would drop or change a date set in Setup (write it
-into the seed's roster first, or change it in Setup). Still reading `active` alone until their own fixes land (SIL 1929):
-the East feed's derived weeks (gap 2), the generator's pool list (gap 1), the vacation guard (gap 5) and the offer pools
-(gap 6). Item 36 (§8).
+into the seed's roster first, or change it in Setup). **A derived East week stops at them too** (SIL gap 2, item 37):
+a day outside them is no derived day, so no lock, no held name and no holiday unit added from it, in `rules.js` and in the
+holiday plan alike. **A Generate run that lies wholly outside them leaves him out of the equal-share pool** (gap 1): no
+share and no target row. A run they only cut keeps him, and the water-fill clips his share to the days he can hold.
+Still reading `active` alone until their own fixes land (SIL 1929): the vacation guard (gap 5) and the offer pools
+(gap 6). Items 36 and 37 (§8).
 
 **Atwell is not in the roster** (Faraz, 9/21). His legacy primary week 9/28–10/4 is imported as `externalCover: "Atwell"`
 so those days render as covered rather than OPEN and count toward nobody's tallies. If that changes, Faraz will say so.
@@ -1970,3 +1973,21 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     mutants), `test/importer.test.js` (gap 4 step) and the smoke's roster-dates pass. Not in this item (SIL 1929): the
     derived East weeks (gap 2), the generator's pool list (gap 1), the vacation guard (gap 5) and the offer pools (gap 6)
     still read `active` alone.
+37. **The derived weeks, the holiday plan and the pool read the call dates (Faraz 12/7; SIL 1929 gaps 2 and 1) — built
+    12/7, to be read without rush; merged after the January publish, never inside the freeze (SEC 1954 step 10).** Item 36
+    gave Setup the dates. What still ran past them: (a) **a derived East week** - `rules.js` `buildContext` set
+    `P.derived` / `ctx.derivedByDay` on every day of the week, so the generator seeded his lock on days eligibility reads
+    `inactive` (one lock violation `inactive` on each), the calendar drew his held name there, and `rdDerivedUnitsAndVacations`
+    extended a holiday unit from them (a week across 12/31 took 1/1 of the New Year's unit). Now a day outside his
+    `activeFrom` / `activeTo` is no derived day, read exactly as eligibility reads `inactive`; he stays on East call there if
+    East says so. (b) **The holiday plan** (`helpers.js` `planHolidays`) built its own derived map the same way and forced a
+    unit past his last day on him, which then read "nobody can hold that slot". It now skips those days, so the unit is
+    planned like any other. (c) **The equal-share pool** (`generator.js` `genPoolIds`) kept a surgeon whose dates leave the
+    whole run - a share of 0 (and 7 backups in a February the week touched), a target row and a weekend / holiday spread
+    pinned at 0. Now he is out of the pool of such a run; a run his dates cut keeps him, and the water-fill clips his share.
+    Under route A′ (the Davenport relabel first) the January release needs none of this: the relabel leaves no 2027 week to
+    derive (SIL 1949: 0 of 182 slots differ). It closes the gap for any later week, and it ends the standing caution "nobody
+    marks a 2027 Fierce week in Davenport's Setup" (SEC 1954). Proof: `test/derived-weeks.test.js` (a fixture week across
+    12/31 and the New Year's unit, and a backup week after it: the real code and five mutants, each caught) and
+    `test/holiday-plan.test.js` G1b (Thanksgiving after his last day). Nothing else moves: without a date every week reads
+    as before.
