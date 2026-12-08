@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-MdsD+07BYu0wtza8zJlVJl5eGP3R98SQHI7vbJRVeL8=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-/IM8oOIp65SDSqfKw8ig3RnkukPd+H/9rtfENntw9qs=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-ZSLlQbQMIPumMmuBVllgvFy2MmR+6Gk8CCSonZNqHi0=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-f9eDhgU3UGdIpep0f2US5RlCSiGJ1gXsVlE82FhkIws=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-B7NaJdQdaas6YLzGTbyywSABqlIaq0euHDinCX7x3sI=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-P9+uo1+P2eFcbMGDSKmDFMuqPc9doEDXKAJ8bHWs3DQ=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.07b";
+    var APP_VERSION = "2026.12.07c";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -7601,6 +7601,31 @@ function vacationLeadNote(start, today, rules) {
 
 
 
+function rosterIsoDay(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const t = Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10));
+  return new Date(t).toISOString().slice(0, 10) === v ? v : null;
+}
+function rosterCallDates(entry) {
+  const r = entry && typeof entry === "object" ? entry : {};
+  const dates = {};
+  const words = { activeFrom: "Call from", activeTo: "Call until" };
+  for (const k of ["activeFrom", "activeTo"]) {
+    const v = r[k];
+    if (v === undefined || v === null || v === "") continue;
+    const day = rosterIsoDay(v);
+    if (!day) return { ok: false, error: '"' + words[k] + '" must be a date (YYYY-MM-DD) or empty' };
+    dates[k] = day;
+  }
+  if (dates.activeFrom && dates.activeTo && dates.activeFrom > dates.activeTo) return { ok: false, error: '"Call from" (' + dates.activeFrom + ') is after "Call until" (' + dates.activeTo + ")" };
+  return { ok: true, dates };
+}
+function rosterAuditText(roster) {
+  return (Array.isArray(roster) ? roster : []).filter((s) => s && typeof s === "object").map((s) => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "") + (rosterIsoDay(s.activeFrom) ? " from " + s.activeFrom : "") + (rosterIsoDay(s.activeTo) ? " until " + s.activeTo : "")).join(", ");
+}
+
+
+
 const VACATION_GUARD_DEFAULTS = { minSurgeonsAround: 2 };
 const VG_CODE = "VACATION_TOO_FEW_AROUND";
 const VG_TAIL = " - pick other dates or ask the scheduler";
@@ -10509,6 +10534,7 @@ if (typeof module !== "undefined" && module.exports) {
     OP_NOTICE_DEFAULTS, offerDeadlineNotices, offerPeriodLeadWarnings,
     offerFreezeRollcall, offerFreezeWords, offerFreezeDay, offerHeadsUpWords,
     offerPeriodJump, vacationLeadNote, tradesWaitingOn, tradeWaitingUnitLine, countPendingProposals, tradeProposalKey,
+    rosterIsoDay, rosterCallDates, rosterAuditText,
     VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
     vacationGuardOverride, vacationGuardOverrideText,
     derivedVacationMap, derivedVacationSignature, vacationMapWithExtra, eastVacationOwnWarnings, eastVacationWarnDays, eastVacationWarnText,
@@ -19594,11 +19620,11 @@ function CallSchedule() {
   }, [holidays]);
   const saveRoster = rows => {
     if (!isScheduler) return;
-    const before = surgeons.map(s => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "")).join(", ");
+    const before = rosterAuditText(surgeons);
     setSurgeons(rows);
     logAudit("roster.edit", `Roster saved: ${rows.length} entr${rows.length === 1 ? "y" : "ies"}`, {
       before,
-      after: rows.map(s => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "")).join(", ")
+      after: rosterAuditText(rows)
     });
     showToast("Roster saved - it lands in the shared setup with the next autosave.", "success");
   };
@@ -21027,6 +21053,11 @@ function CallSchedule() {
     if (!isScheduler || !st.plan || !st.diff || st.applying) return;
     if ((st.periodGap || 0) > 0) {
       showToast(`Apply refused: the seed carries ${st.periodGap} offer period(s) - the app writes no call_periods / call_offers rows and deletes none of the availability rows a period retires; apply it with the CLI (scripts/import-seed.js --apply). Nothing was written.`, "error");
+      return;
+    }
+    const datesDropped = seedDatesDropped(st.diff);
+    if (datesDropped.length) {
+      showToast(`Apply refused: the seed would drop or change the call dates set in Setup for ${datesDropped.map(id => nameOf(id)).join(", ")} - write them into the seed's roster first (or change them in Setup). Nothing was written.`, "error");
       return;
     }
     if (!blobLoadedRef.current) {
@@ -40968,18 +40999,23 @@ function RosterEditor({
         showToast(`Roster code ${c} is used twice.`, "error");
         return;
       }
+      const cd = rosterCallDates(r);
+      if (!cd.ok) {
+        showToast(`Roster entry ${r.id}: ${cd.error}.`, "error");
+        return;
+      }
       ids.add(r.id);
       codes.add(c);
     }
     const clean = rows.map(r => {
-      const base = {
+      const base = _objectSpread({
         id: r.id,
         name: String(r.name).trim(),
         code: String(r.code).trim().toUpperCase(),
         fullName: String(r.fullName || "").trim(),
         active: r.active !== false,
         roles: Array.isArray(r.roles) ? r.roles : String(r.roles || "surgeon").split(/[,\s]+/).filter(Boolean)
-      };
+      }, rosterCallDates(r).dates);
       if (r.type !== "external") return base;
       const note = String(r.note || "").trim();
       return _objectSpread(_objectSpread({}, base), {}, {
@@ -41010,12 +41046,24 @@ function RosterEditor({
       margin: "0 0 8px",
       lineHeight: 1.5
     }
-  }, "Names and codes only - the schedule stores ids, the calendar shows last names, narrow cells show the code. Contact details never live here (accounts are linked under Users; addresses stay in Supabase Auth). Outside surgeons (internal locums, 9/22) get their own button: written in by hand in the day editor, never generated, tallied under their own heading; their note is operational only (no personal wording - the setup is readable with the public key)."), React.createElement("div", {
+  }, "Names and codes only - the schedule stores ids, the calendar shows last names, narrow cells show the code. Contact details never live here (accounts are linked under Users; addresses stay in Supabase Auth). Outside surgeons (internal locums, 9/22) get their own button: written in by hand in the day editor, never generated, tallied under their own heading; their note is operational only (no personal wording - the setup is readable with the public key)."), React.createElement("p", {
+    "data-testid": "roster-dates-help",
+    style: {
+      fontSize: 12,
+      color: "#5B6B82",
+      margin: "0 0 8px",
+      lineHeight: 1.5
+    }
+  }, "Call from / Call until (optional): the first and the last day a surgeon takes call. Outside them he is not eligible for call (read as inactive), and the days before keep their history (schedule, Totals, pay). Empty means no limit."), React.createElement("div", {
     className: "table-wrap",
     style: css.tableWrap
   }, React.createElement("table", {
     className: "setup-table"
-  }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Id"), React.createElement("th", null, "Type"), React.createElement("th", null, "Last name"), React.createElement("th", null, "Code"), React.createElement("th", null, "Full name"), React.createElement("th", null, "Active"), React.createElement("th", null, "Roles"), React.createElement("th", null, "Note"), React.createElement("th", null))), React.createElement("tbody", null, rows.map((r, i) => React.createElement("tr", {
+  }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Id"), React.createElement("th", null, "Type"), React.createElement("th", null, "Last name"), React.createElement("th", null, "Code"), React.createElement("th", null, "Full name"), React.createElement("th", null, "Active"), React.createElement("th", {
+    title: "The first day he takes call (empty: no limit)"
+  }, "Call from"), React.createElement("th", {
+    title: "The last day he takes call (empty: no limit)"
+  }, "Call until"), React.createElement("th", null, "Roles"), React.createElement("th", null, "Note"), React.createElement("th", null))), React.createElement("tbody", null, rows.map((r, i) => React.createElement("tr", {
     key: r.id + ":" + i
   }, React.createElement("td", {
     style: {
@@ -41057,6 +41105,24 @@ function RosterEditor({
     type: "checkbox",
     checked: r.active !== false,
     onChange: e => edit(i, "active", e.target.checked)
+  })), React.createElement("td", null, React.createElement("input", {
+    type: "date",
+    "data-testid": "roster-from-" + r.id,
+    "aria-label": "Call from, " + (r.name || r.id),
+    value: r.activeFrom || "",
+    onChange: e => edit(i, "activeFrom", e.target.value || null),
+    style: _objectSpread(_objectSpread({}, inp), {}, {
+      width: 130
+    })
+  })), React.createElement("td", null, React.createElement("input", {
+    type: "date",
+    "data-testid": "roster-until-" + r.id,
+    "aria-label": "Call until, " + (r.name || r.id),
+    value: r.activeTo || "",
+    onChange: e => edit(i, "activeTo", e.target.value || null),
+    style: _objectSpread(_objectSpread({}, inp), {}, {
+      width: 130
+    })
   })), React.createElement("td", null, React.createElement("input", {
     type: "text",
     value: Array.isArray(r.roles) ? r.roles.join(", ") : r.roles || "",
@@ -46452,6 +46518,10 @@ function GeneratePanel({
     roster: roster
   })));
 }
+function seedDatesDropped(diff) {
+  const t = diff && diff.tables && diff.tables.call_schedule_data;
+  return t && Array.isArray(t.rosterDatesDropped) ? t.rosterDatesDropped : [];
+}
 function SeedImportCard({
   css,
   state,
@@ -46463,7 +46533,8 @@ function SeedImportCard({
   const d = state.diff;
   const t = d && d.tables;
   const periodBlocked = (state.periodGap || 0) > 0;
-  const canApply = !!(d && !state.applying && d.totalChanges > 0 && !periodBlocked);
+  const datesDropped = seedDatesDropped(d);
+  const canApply = !!(d && !state.applying && d.totalChanges > 0 && !periodBlocked && !datesDropped.length);
   return React.createElement("div", {
     "data-testid": "seed-card"
   }, React.createElement("p", {
@@ -46602,7 +46673,12 @@ function SeedImportCard({
     }
   }, state.plan.infoDeltas.map((l, i) => React.createElement("li", {
     key: i
-  }, l)))), periodBlocked && React.createElement("div", {
+  }, l)))), datesDropped.length > 0 && React.createElement("div", {
+    "data-testid": "seed-dates-block",
+    style: _objectSpread(_objectSpread({}, css.warnBox), {}, {
+      marginBottom: 8
+    })
+  }, React.createElement("strong", null, "Apply is refused for this seed:"), " it would drop or change the call dates set in Setup for ", React.createElement("strong", null, datesDropped.map(id => nameOf(id)).join(", ")), " (the \"roster call dates\" line above) - a surgeon whose call ended would be placed again. Write the dates into the seed's roster as they are (or change them in Setup), then run the dry run again."), periodBlocked && React.createElement("div", {
     "data-testid": "seed-period-block",
     style: _objectSpread(_objectSpread({}, css.warnBox), {}, {
       marginBottom: 8
@@ -46626,12 +46702,12 @@ function SeedImportCard({
       padding: "6px 14px",
       opacity: canApply ? 1 : 0.5
     })
-  }, state.applying ? "Applying" : periodBlocked ? "Apply refused (offer periods - use the CLI)" : d.totalChanges === 0 ? "Nothing to apply" : "Apply (snapshot first)"), React.createElement("span", {
+  }, state.applying ? "Applying" : periodBlocked ? "Apply refused (offer periods - use the CLI)" : datesDropped.length ? "Apply refused (call dates)" : d.totalChanges === 0 ? "Nothing to apply" : "Apply (snapshot first)"), React.createElement("span", {
     style: {
       fontSize: 11,
       color: "#5B6B82"
     }
-  }, periodBlocked ? "Dry run only - see the note above." : d.totalChanges === 0 ? "The live tables already match the plan." : "A snapshot is captured first; if that fails nothing is written."))), state.result && React.createElement("div", {
+  }, periodBlocked || datesDropped.length ? "Dry run only - see the note above." : d.totalChanges === 0 ? "The live tables already match the plan." : "A snapshot is captured first; if that fails nothing is written."))), state.result && React.createElement("div", {
     "data-testid": "seed-result",
     style: state.result.errors.length ? css.errBox : css.okBox
   }, React.createElement("strong", null, state.result.errors.length ? "Import finished with errors" : "Import applied"), " - blob ", state.result.counts.blob, "; availability inserted ", state.result.counts.availability_inserted, ", skipped ", state.result.counts.availability_skipped, "; time_off inserted ", state.result.counts.time_off_inserted, ", skipped ", state.result.counts.time_off_skipped, state.result.counts.time_off_failed.length ? ", refused " + state.result.counts.time_off_failed.length : "", "; schedule_days inserted ", state.result.counts.schedule_days_inserted, ", updated ", state.result.counts.schedule_days_updated, ", kept (app-edited) ", state.result.counts.schedule_days_skipped, ".", state.result.errors.map((e, i) => React.createElement("div", {
