@@ -67,7 +67,7 @@ build guide §28 and §29, rules doc §1 "Day cover". Time off is
 active surgeons would stay around on one of its days — the vacation guard (Prompt 27, 9/30): the scheduler may override after a
 confirm (logged in the audit row); its `time_off` trigger is applied (2026-10-01, `docs/SCHEMA-REVIEW.md`) and backs the
 client check. Since gap 5 (Faraz 12/7) a day counts only those who take call that day - their call dates and, with on-site
-windows, their windows (`helpers.vgOnCall`; the database's `silvis_call_eligible`, revision an - report-first, NOT yet applied:
+windows, their windows (`helpers.vgOnCall`; the database's `silvis_call_eligible`, revision an - applied 2026-12-08 11:52:54Z by SEC:
 `docs/SCHEMA-REVIEW.md` "2026-12-07 - the vacation guard counts call dates and windows (revision an)"). Holidays are the same six as Davenport, as **units** with one primary + one
 backup sticking through the unit. **Call pay (Faraz 9/27 - reverses the 9/21 "no compensation logic and no $ display"
 rule):** the app tracks **primary** call pay only (backup is never paid) - stipend per primary shift, a call-in rate

@@ -7593,12 +7593,29 @@ SIL (2135) and DAV (2137) each read the SQL and AGREEd.
 
 ## 2026-12-07 - the vacation guard counts call dates and windows (revision an): `silvis_call_eligible` new, `time_off_vacation_guard` and `silvis_vacation_short_days` re-created (gap 5 of the 2027 project; `sql/migrations/2026-12-07-vacation-guard-call-dates.sql`)
 
-**Status: PREPARED - report-first, NOT APPLIED** (revision an; am was the last letter applied, 2026-12-07 03:56:39Z). SEC proves it
-against the live database (rolled back) and applies it when SIL, DAV and SEC all AGREE - Faraz, 23:25 CT on 12/7 in SIL's chat: "You
-three can edit things as you see fit even for live app changes and database changes. Make sure all three are in agreement. If any
-disagreements, save it for me for the AM". The statements are the file's body below its closing rule, sha256
-`12ed48f225eb656d09d1ea33a099563fdf1b9b93ad46c159aaa9efd93785d67b` (md5 `4951f2bdd79142abab005af9039693a7`, 12,941 bytes;
-`test/schema.test.js` pins this section to the body). The record step quotes them verbatim with the platform's migration.
+**Status: APPLIED 2026-12-08 11:52:54Z by SEC** (05:52 CT), on the three AGREEs at the file's sha256 as it then stood,
+`515ee4c670dcbf0b8f56a5793aefc91dffea1022dc831319a255b95c9bcfe5ab` (SEC 0531, SIL 0537, DAV 0543), after Silvis PR 36's client was
+deployed (SIL 0551, live as 2026.12.08a) - Faraz, 23:25 CT on 12/7 in SIL's chat: "You three can edit things as you see fit even for
+live app changes and database changes. Make sure all three are in agreement. If any disagreements, save it for me for the AM"; and
+at 05:34 CT on 12/8, of PR 35, PR 36 and PR 34: "Merge all 3".
+- **How it ran:** as SQL through the Supabase connector, one implicit transaction - a precondition (the guard and the short days
+  are revision x's, pg_get_functiondef md5 `7575fbbc...` and `f3646ef3...`, and `silvis_call_eligible` does not exist), this file
+  byte for byte, then a postcondition (the three bodies are the file's, neither anon nor authenticated may run any of them,
+  service_role may run the helper and the short days, the guard is security definer and the helper invoker). It returned without
+  error, so both held and it committed. The live proof ran first, rolled back, PASS (SEC 0531: today's guard let Philip take 6/2
+  with Burchett and Acton off; the new body refused 6/3 with "only 1 of 4").
+- **The platform's migration list has no row for it** (its latest is still `20261207221244`): it ran as SQL, as its proof did. The
+  text as it ran is the server repo's `sql/2026-12-08-silvis-rev-an-vacation-guard.sql` (with its `-proof` and `-ROLLBACK`; server
+  PR #48).
+- **Read back** (SEC 0557, 05:55 CT; SIL 0558, its own catalog read at 11:55:49Z): prosrc md5 `83919d250c6500a85b6fd77a574139a1`
+  (`silvis_call_eligible`, 1,307 bytes), `bf8161e8273a8fc4aaa14a775903c63d` (`time_off_vacation_guard`, 5,959) and
+  `0dc03c2857505e440e94ca9c092d531b` (`silvis_vacation_short_days`, 2,672) - the file's bodies; pg_get_functiondef md5
+  `1b0860f5...`, `f32f776e...`, `93c6ecb6...`; search_path `public, pg_temp` on all three; EXECUTE for service_role only (anon
+  and authenticated f); `time_off` 14 rows, unchanged; `silvis_vacation_short_days(current_date, null)` 0 rows.
+- **The repo's file** is what ran: only its header lines changed after the run (the APPLIED lines). The statements are the file's
+  body below its closing rule, sha256 `12ed48f225eb656d09d1ea33a099563fdf1b9b93ad46c159aaa9efd93785d67b` (md5
+  `4951f2bdd79142abab005af9039693a7`, 12,941 bytes; `test/schema.test.js` pins this section to the body). am was the last letter
+  applied before it (2026-12-07 03:56:39Z).
 
 **Why.** The guard counted the roster's `active` flag. Two things it did not read:
 - **Call dates:** Dr. Fierce's "Call until" 2026-12-31 is in Setup since 2026-12-08 03:19:44Z, so the generator places him on no day

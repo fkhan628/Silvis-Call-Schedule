@@ -269,7 +269,7 @@
 -- executable by the API roles); client_versions_read_all (every signed-in member read every member's row) is replaced by
 -- client_versions_read_main (anon and authenticated, the main row) and client_versions_read_own_or_sched (authenticated: his own
 -- row, or every row for the scheduler). al was the last applied before it (C, 12/6, was a data change, not a migration).
--- Revision 2026-12-07 an (sql/migrations/2026-12-07-vacation-guard-call-dates.sql - report-first, NOT yet applied; the vacation
+-- Revision 2026-12-07 an (sql/migrations/2026-12-07-vacation-guard-call-dates.sql - applied 2026-12-08 11:52:54Z by SEC; the vacation
 -- guard counts call dates and windows - gap 5 of the 2027 project, Faraz 12/7): NEW silvis_call_eligible(entry, rules, day) - inside
 -- the roster entry's call dates (activeFrom / activeTo) and, with a non-empty availableWindows list in his surgeonRules, inside a window;
 -- stable sql, security invoker, search_path pinned, EXECUTE for service_role only. time_off_vacation_guard() and
@@ -533,7 +533,7 @@ alter function public.time_off_no_call_conflict() set search_path = '';
 -- longer exempts). The trigger, the time_off leg and everything else are the 9/30 body's.
 -- The days already under the minimum by this reading: silvis_vacation_short_days() (sql/probes/vacation-short-days.sql); the over-limit
 -- query above keeps the 9/30 reading.
--- Revision an (2026-12-07, gap 5; sql/migrations/2026-12-07-vacation-guard-call-dates.sql - report-first, NOT yet applied): a day
+-- Revision an (2026-12-07, gap 5; sql/migrations/2026-12-07-vacation-guard-call-dates.sql - applied 2026-12-08 11:52:54Z): a day
 -- counts only the active surgeons who take call that day - silvis_call_eligible(entry, rules, day): inside their call dates (roster
 -- activeFrom / activeTo) and, with a non-empty availableWindows list (surgeonRules), inside a window. The person's own day outside
 -- them is not checked; the refusal names each day's own total (helpers.js vacationGuard / vacationGuardMessage read the same).
