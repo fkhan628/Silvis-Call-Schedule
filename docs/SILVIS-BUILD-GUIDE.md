@@ -3850,7 +3850,10 @@ body) cached them on all 60 `east_feed` rows. The record, with v3's first schedu
 
 - **Tests (failing first):** `test/east-feed.test.js` (the parse, the cached copy, every guard verdict and its edges, the
   plan, the attach, precedence from unsorted lists, a Monday on both lists, `deriveFrom`, the failed-read keep end to end,
-  the words); `test/rules.test.js` and `test/holiday-plan.test.js` (the two calls, their edges and their switches);
+  the words; since 12/8, gap 3 of the 2027 project: Davenport's relabel of 12/7 end to end on the shapes read live that
+  night - a complete relabel trusted, as the live refresh of 12/7 21:31 CT was, and a partial one, an emptied list, a missing
+  key or a loss with only a stale witness kept, with five anchored mutants of the guard and the plan, each turning exactly
+  its named cases red); `test/rules.test.js` and `test/holiday-plan.test.js` (the two calls, their edges and their switches);
   `test/derived-weeks.test.js` (26.5); `test/edge-functions.test.js` (26.6); `test/data-layer.test.js` (the Refresh lifted
   and run: a trusted read written, every bad read kept, a dropped entry named; the pins); `test/ui/smoke.mjs` (Setup's list
   on lists the harness serves).
