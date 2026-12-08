@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-k2H9y/43xqc/m8nO/iQq6KmtWiCYVn/X6zXdeN4NMhs=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-hQBVgid5fsjaDIuB57WD6tdigo/trNACYTij03YFIjI=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-naQZ6euj+fas4+SwJ2jpyoy8CCz9CbnREp7afz418Ug=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-A/Ze7wPou8ND1L4E97WyoWP5sxQ5xWYD6qP/RBq5ewM=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-RA/5XTCYfPYWeG5eqcitBH6X80HDjELCgEQ7TcpYtBU=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-naQZ6euj+fas4+SwJ2jpyoy8CCz9CbnREp7afz418Ug=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.08a";
+    var APP_VERSION = "2026.12.08b";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -6237,7 +6237,9 @@ function hplPrepare(Y, o) {
     if (!w || typeof w.surgeonId !== "string" || !suIsIso(w.weekMonday) || (w.silvisRole !== "primary" && w.silvisRole !== "backup")) { warnings.push("east.eastDerived[" + i + "]: ignored - needs { surgeonId, weekMonday, silvisRole }"); return; }
     if (!inPool[w.surgeonId]) return;
     var from = (rulesOf(w.surgeonId).eastFeed || {}).deriveFrom, map = derived[w.surgeonId] || (derived[w.surgeonId] = {});
-    for (var k = 0; k < 7; k++) { var d = suAddDays(w.weekMonday, k); if (suIsIso(from) && d < from) continue; map[d] = w.silvisRole; }
+     
+    var rr = rosterById[w.surgeonId] || {};
+    for (var k = 0; k < 7; k++) { var d = suAddDays(w.weekMonday, k); if (suIsIso(from) && d < from) continue; if ((suIsIso(rr.activeFrom) && d < rr.activeFrom) || (suIsIso(rr.activeTo) && d > rr.activeTo)) continue; map[d] = w.silvisRole; }
   });
   var forced = units.map(function () { return { primary: null, backup: null }; });
   units.forEach(function (u, ui) {
@@ -11791,6 +11793,10 @@ function buildContext(input) {
        
       if (w.silvisRole === "backup") P.eastPrimaryDays.add(d);
       if (rdInfo(d).n < fromN) continue;
+       
+       
+       
+      if ((P.activeFrom && d < P.activeFrom) || (P.activeTo && d > P.activeTo)) continue;
       P.derived[d] = w.silvisRole;
       var slot = ctx.derivedByDay[d] || (ctx.derivedByDay[d] = {});
       slot[w.silvisRole] = w.surgeonId;
@@ -11870,7 +11876,8 @@ function rdDerivedUnitsAndVacations(ctx) {
       var key = u.name + "|" + u.days[0] + "|" + role;
       if (seen[key]) return;
       seen[key] = true;
-      var own = u.days.filter(function (x) { return ctx.holidayByDay[x] === u && rdIsDateStr(x) && rdInfo(x).n >= fromN; });
+       
+      var own = u.days.filter(function (x) { return ctx.holidayByDay[x] === u && rdIsDateStr(x) && rdInfo(x).n >= fromN && !(P.activeFrom && x < P.activeFrom) && !(P.activeTo && x > P.activeTo); });
        
        
       if (own.some(function (x) { return refusal(P, x, role); })) {
