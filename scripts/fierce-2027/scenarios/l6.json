@@ -1,0 +1,21 @@
+{
+  "name": "L6 Philip's backup cap 7 -> 9 a month, weekends 1 -> 2",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "release": true,
+  "releaseId": "s5",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  },
+  "surgeonRules": {
+    "s4": {
+      "backupCap": {
+        "perMonthDays": 9,
+        "weekendsPerMonth": 2
+      }
+    }
+  }
+}

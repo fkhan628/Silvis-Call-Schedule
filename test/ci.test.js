@@ -534,7 +534,11 @@ const docsSnapshot = () => JSON.stringify(walkFiles(docsDir, ""));
 }
 const docsBefore = docsSnapshot();
 const spawnScript = (f, arg) => cp.spawnSync(process.execPath, [path.join(scriptsDir, f), arg], { cwd: ROOT, encoding: "utf8", timeout: 60000, env: Object.assign({}, process.env, { SILVIS_SUPABASE_WORKDIR: "" }) });
-scriptFiles.forEach(f => {
+// SIL 12/7 (Fierce 2027): the read-only measuring tools in scripts/fierce-2027/ honour the same contract - help is
+// help, an unknown flag is refused, never a run (and every output path of theirs is refused inside the checkout)
+const toolFiles = fs.readdirSync(path.join(scriptsDir, "fierce-2027")).filter(f => /\.js$/.test(f)).sort().map(f => "fierce-2027/" + f);
+ok(JSON.stringify(toolFiles) === JSON.stringify(["fierce-2027/measure-fill.js", "fierce-2027/s1-release-list.js", "fierce-2027/snapshot-anon.js"]), "scripts/fierce-2027/ holds the three measuring tools (a new one is added here): " + toolFiles.join(", "));
+scriptFiles.concat(toolFiles).forEach(f => {
   ["--help", "-h"].forEach(flag => {
     const r = spawnScript(f, flag);
     ok(r.status === 0, "scripts/" + f + " " + flag + " exited " + r.status + " (expected 0; stderr: " + String(r.stderr || "").trim().slice(0, 200) + ")");
@@ -544,6 +548,66 @@ scriptFiles.forEach(f => {
   ok(u.status !== null && u.status !== 0, "scripts/" + f + " --no-such-flag-ci-test exited " + u.status + " (expected a non-zero refusal, never a run)");
   ok(/unknown argument/i.test((u.stderr || "") + (u.stdout || "")), "scripts/" + f + " did not name the unknown argument: " + String(u.stderr || "").trim().slice(0, 200));
 });
+// SIL 12/7: each measuring tool refuses an output path inside the checkout before it reads anything (a snapshot is a copy of
+// live rows; a run with the signed-in rows carries reasons read from offers) - nothing is written there
+{
+  const inside = path.join(ROOT, "docs", "ci-tools-refusal-probe.json");
+  [["fierce-2027/snapshot-anon.js", ["--out", inside]],
+   ["fierce-2027/measure-fill.js", ["--snap", inside, "--scenario", inside, "--out", path.join(ROOT, "docs", "ci-tools-refusal-probe")]],
+   ["fierce-2027/s1-release-list.js", ["--snap", inside, "--id", "s9", "--from", "2027-01-01", "--json", inside]]].forEach(([f, argv]) => {
+    const r = cp.spawnSync(process.execPath, [path.join(scriptsDir, f)].concat(argv), { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+    ok(r.status === 1 && /^refused: /m.test(r.stderr || ""), "scripts/" + f + " must refuse an output path inside the checkout (exit 1, 'refused: ...'): exit " + r.status + ", " + String(r.stderr || "").trim().slice(0, 160));
+    ok(!fs.existsSync(inside), "scripts/" + f + " wrote inside the checkout");
+  });
+}
+// DAV 2103 (b): ... and inside ANY other git checkout - a temp folder holding a .git entry stands in for one, the output two
+// folders below it (the walk up must find it); nothing is written there
+{
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-ci-other-checkout-"));
+  fs.mkdirSync(path.join(other, ".git"));
+  const deep = path.join(other, "a", "b");
+  const target = path.join(deep, "probe.json");
+  [["fierce-2027/snapshot-anon.js", ["--out", target]],
+   ["fierce-2027/measure-fill.js", ["--snap", target, "--scenario", target, "--out", path.join(deep, "out-probe")]],
+   ["fierce-2027/s1-release-list.js", ["--snap", target, "--id", "s9", "--from", "2027-01-01", "--json", target]]].forEach(([f, argv]) => {
+    const r = cp.spawnSync(process.execPath, [path.join(scriptsDir, f)].concat(argv), { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+    ok(r.status === 1 && /^refused: .*inside a git checkout/m.test(r.stderr || ""), "scripts/" + f + " must refuse an output path inside another git checkout (exit 1, 'refused: ... inside a git checkout'): exit " + r.status + ", " + String(r.stderr || "").trim().slice(0, 160));
+    ok(!fs.existsSync(deep), "scripts/" + f + " wrote inside another git checkout");
+  });
+  fs.rmSync(other, { recursive: true, force: true });
+}
+// SIL 12/7 (night): an output that IS one of the inputs is refused before anything is read (an --out named like its
+// scenario wrote over it), and DAV 2103 (a): snapshot-anon's empty-read refusal, and measure-fill's over-the-soft-limit text
+{
+  const free = fs.mkdtempSync(path.join(os.tmpdir(), "silvis-ci-tools-free-"));
+  const mf = require(path.join(scriptsDir, "fierce-2027", "measure-fill.js"));
+  const sa = require(path.join(scriptsDir, "fierce-2027", "snapshot-anon.js"));
+  if (mf.insideCheckout(path.join(free, "x.json"))) {
+    console.log("SKIP (loud): the temp folder " + free + " sits inside a git checkout here, so the input-overwrite probes cannot run - they run in CI");
+  } else {
+    const sc = path.join(free, "sc.json"), body = JSON.stringify({ name: "ci probe", today: "2027-01-01", start: "2027-01-04", end: "2027-01-10" });
+    fs.writeFileSync(sc, body);
+    [["--out", path.join(free, "sc")], ["--out", path.join(free, "snap")]].forEach((outArg) => {
+      const r = cp.spawnSync(process.execPath, [path.join(scriptsDir, "fierce-2027", "measure-fill.js"), "--snap", path.join(free, "snap.json"), "--scenario", sc].concat(outArg), { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+      ok(r.status === 1 && /^refused: .*over an input/m.test(r.stderr || ""), "measure-fill.js must refuse --out " + outArg[1] + " (its .json is an input): exit " + r.status + ", " + String(r.stderr || "").trim().slice(0, 160));
+    });
+    ok(fs.readFileSync(sc, "utf8") === body, "measure-fill.js wrote over its scenario");
+    ok(!fs.existsSync(path.join(free, "snap.json")), "measure-fill.js created the snapshot path it refused");
+    const snapF = path.join(free, "s1snap.json"), snapBody = JSON.stringify({ readAt: "x", dayRows: [] });
+    fs.writeFileSync(snapF, snapBody);
+    const r2 = cp.spawnSync(process.execPath, [path.join(scriptsDir, "fierce-2027", "s1-release-list.js"), "--snap", snapF, "--id", "s9", "--from", "2027-01-01", "--json", snapF], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+    ok(r2.status === 1 && /^refused: .*the snapshot itself/m.test(r2.stderr || ""), "s1-release-list.js must refuse --json equal to --snap: exit " + r2.status + ", " + String(r2.stderr || "").trim().slice(0, 160));
+    ok(fs.readFileSync(snapF, "utf8") === snapBody, "s1-release-list.js wrote over its snapshot");
+  }
+  fs.rmSync(free, { recursive: true, force: true });
+  const throwsWith = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(String(e && e.message)); } };
+  ok(throwsWith(() => sa.checkSnap({ blob: [], dayRows: [{ day: "2027-01-04" }] }), /'main' read no row/), "snapshot-anon checkSnap must refuse an empty blob read");
+  ok(throwsWith(() => sa.checkSnap({ blob: [{ data: {} }], dayRows: [] }), /schedule_days read no row/), "snapshot-anon checkSnap must refuse an empty schedule_days read (DAV 2103 (a))");
+  ok(throwsWith(() => sa.checkSnap({ blob: [{ data: {} }] }), /schedule_days read no row/), "snapshot-anon checkSnap must refuse a missing schedule_days list");
+  ok(!throwsWith(() => sa.checkSnap({ blob: [{ data: {} }], dayRows: [{ day: "2027-01-04" }] }), /./), "snapshot-anon checkSnap must pass a read with a blob row and a schedule_days row");
+  ok(mf.overSoftText({ day: "2027-01-15", id: "t1", month: "2027-01", count: 8, limit: 7 }, { t1: "Testa" }) === "2027-01-15 Testa 8 (limit 7)", "measure-fill overSoftText prints the day, the name, the count and the limit (it printed '#undefined' before 12/7 night)");
+  ok(mf.overSoftText({ day: "2027-01-15", id: "t2", count: 7.5, limit: 7 }, {}) === "2027-01-15 t2 7.5 (limit 7)", "measure-fill overSoftText falls back to the id and keeps a half day's count");
+}
 ok(docsSnapshot() === docsBefore, "a --help / unknown-flag run of a script created or modified a file under docs/");
 // rebase follow-up 9/23 (review, minor): the one SHELL script under scripts/ honours the same contract without being
 // run here (it probes the live project): its --help / unknown-argument arm sits BEFORE `set -u`, the config.js read

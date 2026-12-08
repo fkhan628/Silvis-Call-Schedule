@@ -1,0 +1,31 @@
+{
+  "name": "L4 max consecutive +1 for all four (primary hard, any-role soft)",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "release": true,
+  "releaseId": "s5",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  },
+  "surgeonRules": {
+    "s1": {
+      "maxConsecutiveDays": 4,
+      "maxConsecutiveAnyRole": 5
+    },
+    "s2": {
+      "maxConsecutiveDays": 3,
+      "maxConsecutiveAnyRole": 4
+    },
+    "s3": {
+      "maxConsecutiveDays": 4,
+      "maxConsecutiveAnyRole": 5
+    },
+    "s4": {
+      "maxConsecutiveDays": 5,
+      "maxConsecutiveAnyRole": 5
+    }
+  }
+}
