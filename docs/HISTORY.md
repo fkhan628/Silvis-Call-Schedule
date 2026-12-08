@@ -6,8 +6,9 @@ kept in the private OneDrive folder under `docs/history/` (not tracked; Faraz's 
 `docs/SILVIS-BUILD-GUIDE.md` (architecture), `docs/SILVIS-CALL-RULES.md` (the rules), `docs/silvis-seed.json` (the
 data), `docs/SCHEMA-REVIEW.md` (every applied migration with its observed probe), `docs/ONBOARDING.md` (users) and
 `edge-functions/README.md` (deploys and cron jobs). `docs/PUBLISH-2026-09-23.md` stays in the repo as the audit trail of
-the 9/23 publish, and `docs/PUBLISH-2026-11-30.md` as that of the Jan 4 - Apr 4 2027 publish (its private inputs: the
-`prompt-41/` row below).*
+the 9/23 publish, `docs/PUBLISH-2026-11-30.md` as that of the Jan 4 - Apr 4 2027 publish (its private inputs: the
+`prompt-41/` row below), and `docs/PUBLISH-2026-12-07.md` as that of its 12/7 re-publish (Dr. Fierce's 2027 slots released
+and refilled; its SQL records are in the private server repo).*
 
 | Document | Date | One line | Where |
 |---|---|---|---|
