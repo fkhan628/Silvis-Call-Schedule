@@ -1181,19 +1181,23 @@ function impMergeRoster(seedRoster, liveRoster) {
 
 // Faraz 12/7 (SIL gap 4): impRosterDatesDiff(liveRoster, nextRoster) -> the roster call dates (activeFrom / activeTo)
 // that differ between the live roster and the roster an import writes (impMergeRoster), by id - live order first, then
-// the plan's new ids: [{ id, live: { activeFrom, activeTo }, next: { activeFrom, activeTo }, drops }], a value that is no
-// real day reading as none (rules.js compares the strings, so only a real 'YYYY-MM-DD' limits anything). drops = the
-// live row carries a date that would not survive as it is (dropped or changed). The dates are Setup's: planDiff lists
+// the plan's new ids: [{ id, live: { activeFrom, activeTo }, next: { activeFrom, activeTo }, drops }]. A value is compared
+// AS STORED (DAV 2029 N1): rules.js limits on any non-empty string - "2026-12-31T00:00" still makes him inactive on 1/4 -
+// so a stored value that is no real day counts like a real one (a non-string reads as its JSON text); only an absent,
+// null or empty value is none. drops = the live row carries a value that would not survive byte for byte (dropped or
+// changed): no app writer stores a non-day value (Setup and the importer refuse one), so one written by hand is refused
+// too - fix it in Setup. The dates are Setup's: planDiff lists
 // every difference, and both apply paths - the app's Apply and scripts/import-seed.js --apply, flag or no flag - refuse
 // a plan that drops one, because a surgeon whose call ended would be placed again. The seed carries the date first, or
 // it is changed in Setup. A seed that ADDS a date where the live row has none applies as any roster update does.
 function impRosterDatesDiff(liveRoster, nextRoster) {
   var live = {}, next = {}, ids = [];
   var own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+  var stored = function (v) { return v === undefined || v === null || v === "" ? null : typeof v === "string" ? v : JSON.stringify(v); };
   var take = function (list, into) {
     (Array.isArray(list) ? list : []).forEach(function (r) {
       if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || own(into, r.id)) return;
-      into[r.id] = { activeFrom: impRosterIsoDay(r.activeFrom), activeTo: impRosterIsoDay(r.activeTo) };
+      into[r.id] = { activeFrom: stored(r.activeFrom), activeTo: stored(r.activeTo) };
       if (ids.indexOf(r.id) < 0) ids.push(r.id);
     });
   };

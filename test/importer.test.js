@@ -2337,7 +2337,20 @@ step("gap 4: roster call dates pass through impSeedRoster (a real day or refused
   const liveExtD = withDates(plan.blob, {}); liveExtD.roster.push(Object.assign(clone(LOCUM_ROW), { activeTo: "2027-03-28" }));
   const dExtD = IMP.planDiff(plan, liveOf(liveExtD));
   eq([dExtD.tables.call_schedule_data.keptExternals, dExtD.tables.call_schedule_data.rosterDates], [["x1"], []], "gap 4: a live outside surgeon keeps his date - nothing listed");
-  eq(IMP.planDiff(plan, liveOf(withDates(plan.blob, { s5: { activeTo: "soon" } }))).tables.call_schedule_data.rosterDates, [], "gap 4: a live value that is no real day limits nothing in rules.js, so nothing is dropped");
+  // DAV 2029 N1: a stored value is compared AS STORED - rules.js limits on any non-empty string, so a hand-written non-day value
+  // the plan lacks is a drop like a real day (before: read as none, listed nothing, and the import put him back in the pool)
+  const dJunk = IMP.planDiff(plan, liveOf(withDates(plan.blob, { s5: { activeTo: "2026-12-31T00:00" } })));
+  eq([dJunk.tables.call_schedule_data.rosterDatesDropped, dJunk.tables.call_schedule_data.rosterDates], [["s5"], [{ id: "s5", live: { activeFrom: null, activeTo: "2026-12-31T00:00" }, next: { activeFrom: null, activeTo: null }, drops: true }]], "gap 4 (DAV 2029 N1): a stored non-day 'Call until' is listed as stored and refused");
+  const ctxJunk = R.buildContext({ roster: withDates(plan.blob, { s5: { activeTo: "2026-12-31T00:00" } }).roster, surgeonRules: plan.blob.surgeonRules, groupRules: plan.blob.groupRules, holidays: plan.blob.holidays, schedule: {} });
+  ok(R.eligibility(ctxJunk, "2027-01-04", "primary", FIERCE).hard.indexOf("inactive") >= 0, "gap 4 (DAV 2029 N1): ...because rules.js reads that value as a limit (inactive on 2027-01-04)");
+  eq(IMP.planDiff(plan, liveOf(withDates(plan.blob, { s3: { activeFrom: "soon" } }))).tables.call_schedule_data.rosterDatesDropped, ["s3"], "gap 4 (DAV 2029 N1): a stored non-day 'Call from' (inactive every day in rules.js) is a drop too");
+  eq(IMP.planDiff(plan, liveOf(withDates(plan.blob, { s5: { activeTo: "", activeFrom: null } }))).tables.call_schedule_data.rosterDates, [], "gap 4: an empty or null stored value is none - nothing listed");
+  ok(IMP.planDiff(plan, liveOf(withDates(plan.blob, { s5: { activeTo: 20261231 } }))).text.indexOf("s5 until 20261231 -> none - APPLY REFUSED") >= 0, "gap 4 (DAV 2029 N1): a non-string stored value reads as its JSON text, and refuses");
+  // DAV 2029 N2: a live FIRST day the seed lacks is a drop too (pinned: a diff of activeTo alone, or a drop of the last day alone, fails here)
+  const dFirst = IMP.planDiff(plan, liveOf(withDates(plan.blob, { s3: { activeFrom: "2027-01-04" } })));
+  eq([dFirst.tables.call_schedule_data.rosterDatesDropped, dFirst.tables.call_schedule_data.rosterDates], [["s3"], [{ id: "s3", live: { activeFrom: "2027-01-04", activeTo: null }, next: { activeFrom: null, activeTo: null }, drops: true }]], "gap 4 (DAV 2029 N2): a live 'Call from' the seed lacks is listed and refused");
+  ok(dFirst.text.indexOf("  roster call dates (live -> plan): s3 from 2027-01-04 -> none - APPLY REFUSED") >= 0, "gap 4 (DAV 2029 N2): ...worded from -> none");
+  eq(CLI.decideApply(dFirst, editedOwner, true, Object.assign({}, argsD, { overwriteBlob: true })).code, 3, "gap 4 (DAV 2029 N2): ...and --apply refuses it (exit 3), --overwrite-blob or not");
   eq(IMP.impRosterDatesDiff(null, undefined), [], "gap 4: no rosters -> no entries");
   // the CLI reads ROSTER_DATE_INVALID as a refusal (exit 2, "REFUSED: ..."), like the other seed refusals - never a crash
   ok(/if \(\/\^\(CONTACT_DATA_REFUSED\|NOTE_DENYLIST\|OFFER_PERIOD_INVALID\|OFFER_SOURCE_INVALID\|ROSTER_DATE_INVALID\)\/\.test\(e\.message\)\) \{ console\.error\("REFUSED: " \+ e\.message\); return 2; \}/.test(require("fs").readFileSync(path.join(__dirname, "..", "scripts", "import-seed.js"), "utf8")), "gap 4: scripts/import-seed.js refuses a bad call date as exit 2 (REFUSED), not a crash");

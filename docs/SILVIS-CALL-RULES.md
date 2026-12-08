@@ -1956,7 +1956,9 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     without dates reads as before). (c) The **seed importer** carries a seed's dates (`impRosterDates`, the same reading,
     pinned to the helper in `test/importer.test.js`; a bad value refuses the import, `ROSTER_DATE_INVALID`). (d) **An
     import never drops a live date:** `planDiff` lists every call-date difference between the live roster and the
-    roster the import writes (`call_schedule_data.rosterDates`, the `roster call dates (live -> plan)` line), and a
+    roster the import writes (`call_schedule_data.rosterDates`, the `roster call dates (live -> plan)` line). A stored
+    value is compared as stored: `rules.js` limits on any non-empty string, so a value that is no real day, written by
+    hand, counts too (DAV 2029 N1). A
     plan that would drop or change a date set in Setup (`rosterDatesDropped`) is refused by Setup → Import's Apply (the
     button reads "Apply refused (call dates)", the card says for whom) and by `scripts/import-seed.js --apply` (exit 3,
     before the RF2 guard; `--overwrite-blob` does not lift it). A seed that adds a date where the live row has none
