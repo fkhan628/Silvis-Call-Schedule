@@ -103,6 +103,8 @@ const AD_FILE = "2026-12-03-day-cover.sql";
 // schedule_days_day_cover_guard (no DAY_COVER_BACKUP refusal) and call_pay_logs_guard (the 9/27 body again), and the file that drops
 // schedule_days_day_cover_backup
 const AE_FILE = "2026-12-04-day-cover-swap.sql";
+// Revision an (12/7, gap 5 of the 2027 project): the vacation guard counts only the surgeons who take call that day - prepared, not applied
+const AN_FILE = "2026-12-07-vacation-guard-call-dates.sql";
 // when revision ae was applied (the end of the migration call, 01:15:42Z - 01:15:58Z; by Claude Code through the Supabase connector on
 // Faraz's go in chat the evening of 12/4) - defined here because revision ad's block, which runs first, pins schema.sql's pay guard line
 const AE_APPLIED_AT = "2026-12-05 01:15:58Z";
@@ -132,7 +134,7 @@ function read(p) {
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's. The eighth (12/6, the C record step) is
 // the pass's one data change, not a revision: SEC's raise of the minimum version to the frame guard's build (its pins at the end).
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)", "## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision)", "## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)", "## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision)", "## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions)", "## 2026-12-07 - the vacation guard counts call dates and windows (revision an)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -3041,7 +3043,11 @@ step("vacation guard: schema.sql mirrors the trigger statements (after the on-ca
 // ran (sha256-pinned above) and its two trigger statements stay mirrored byte for byte. Re-derived exactly: the Prompt 31 Part A step below
 // pins the new body = the 9/30 body with its five East-leg edits.
 vgStmts.slice(1).forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this vacation guard statement byte for byte:\n" + st.slice(0, 300)));
-ok(functionText(schema, "time_off_vacation_guard") !== vgFn && functionText(schema, "time_off_vacation_guard") === functionText(read(path.join(ROOT, "sql", "migrations", "2026-10-14-east-vacations.sql")), "time_off_vacation_guard"), "time_off_vacation_guard(): schema.sql must mirror the revision x body (sql/migrations/2026-10-14-east-vacations.sql), not the 9/30 one");
+// pin moved deliberately 12/7 (revision an, gap 5): revision an re-creates time_off_vacation_guard() to count only the surgeons who take
+// call that day (sql/migrations/2026-12-07-vacation-guard-call-dates.sql), so schema.sql mirrors THAT body - the newest migration touching
+// it; it read "the revision x body". Kept intent: schema.sql carries the newest body, never an older one; the revision an step below pins
+// the new body against revision x's.
+ok(functionText(schema, "time_off_vacation_guard") !== vgFn && functionText(schema, "time_off_vacation_guard") !== functionText(read(path.join(ROOT, "sql", "migrations", "2026-10-14-east-vacations.sql")), "time_off_vacation_guard") && functionText(schema, "time_off_vacation_guard") === functionText(read(path.join(ROOT, "sql", "migrations", "2026-12-07-vacation-guard-call-dates.sql")), "time_off_vacation_guard"), "time_off_vacation_guard(): schema.sql must mirror the revision an body (sql/migrations/2026-12-07-vacation-guard-call-dates.sql), not the 9/30 or the revision x one");
 {
   const onCall = schema.indexOf("  for each row execute function public.time_off_no_call_conflict();");
   // pins moved deliberately 10/1 (the record step): the block comment and revision s read applied 2026-10-01 16:53:33Z
@@ -4841,7 +4847,8 @@ ok(/^alter table public\.push_subscriptions +enable row level security;$/m.test(
   // pin moved deliberately 11/18 (revision ac's record step): revision ac's three lines read applied 2026-11-18 03:04:10Z - its exclusion is gone
   // widened 12/3 for revision ad (the day cover, Prompt 43 - prepared, not applied): its four lines name its own file (counted in the ad block)
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
-  ok(schema.includes("\n-- ---------- phone push (Prompt 30, revision w; sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z)\n") && schema.includes("\n-- Prompt 30 (phone push, sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z): the two phone switches on an\n") && schema.includes("\n-- push_subscriptions (Prompt 30, revision w - report-first; applied 2026-10-03 16:30:43Z): own rows only.") && schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AE_FILE)).length === 0, "schema.sql's push comments (the revision line, the columns, the table block, the policies) read applied 2026-10-03 16:30:43Z (four places); no 'report-first, NOT yet applied' is left but on revision aa's own lines (revision z's record step, 10/22; revision aa prepared 10/21) and revision ab's (prepared 10/25) - revision ac's read applied since its record step (11/18)");
+  // widened 12/7 for revision an (the vacation guard counts call dates and windows - prepared, not applied): its lines name its own file
+  ok(schema.includes("\n-- ---------- phone push (Prompt 30, revision w; sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z)\n") && schema.includes("\n-- Prompt 30 (phone push, sql/migrations/2026-10-03-push-notifications.sql - report-first; applied 2026-10-03 16:30:43Z): the two phone switches on an\n") && schema.includes("\n-- push_subscriptions (Prompt 30, revision w - report-first; applied 2026-10-03 16:30:43Z): own rows only.") && schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AE_FILE) && !l.includes("sql/migrations/2026-12-07-vacation-guard-call-dates.sql")).length === 0, "schema.sql's push comments (the revision line, the columns, the table block, the policies) read applied 2026-10-03 16:30:43Z (four places); no 'report-first, NOT yet applied' is left but on revision aa's own lines (revision z's record step, 10/22; revision aa prepared 10/21) and revision ab's (prepared 10/25) - revision ac's read applied since its record step (11/18)");
 }
 
 step("Prompt 30: the probe - self-rolling-back, PROBE_SETUP (absent) first, the two column checks next, three throwaway users, random-tagged endpoints, 51 cases each stating its AFTER string in the header, readbacks as postgres");
@@ -5373,7 +5380,7 @@ eq(xvStmts.map((st) => st.split("\n")[0].replace(/ is '.*$/, " is ...")), [].con
 // `resetIsAa` (pin moved deliberately 10/21 - revision aa, prepared): true for schema.sql, whose east_vacation_reset_stale mirrors
 // sql/migrations/2026-10-21-east-reset-backstop.sql (the newest migration touching it) - its head and grants are still checked here,
 // its comment and body in the revision aa block (the body = revision x's plus exactly three insertions); x's own file keeps every check
-function checkEastVacations(n, s, resetIsAa) {
+function checkEastVacations(n, s, resetIsAa, shortIsAn) {
   XV_ORDER.forEach((f) => {
     const isSql = f !== "east_vacation_reset_stale";
     const fn = (isSql ? sqlFunctionText : functionText)(s, f);
@@ -5402,7 +5409,14 @@ function checkEastVacations(n, s, resetIsAa) {
   ok(short.includes("     where jsonb_typeof(e.r) = 'object' and coalesce(e.r ->> 'id', '') <> ''\n       and coalesce(e.r -> 'active', 'true'::jsonb) <> 'false'::jsonb and coalesce(e.r ->> 'type', '') <> 'external'") && short.includes("     where x.id in (select a.id from roster a)"), n + ": silvis_vacation_short_days counts the guard's ACTIVE roster only (active not false, not external) - another id's row changes nobody's count");
   ok(short.includes("select case when jsonb_typeof(b.data #> '{groupRules,vacations,minSurgeonsAround}') = 'number'\n                                 then case when (b.data #>> '{groupRules,vacations,minSurgeonsAround}')::numeric between 0 and 99\n                                            and (b.data #>> '{groupRules,vacations,minSurgeonsAround}')::numeric = trunc((b.data #>> '{groupRules,vacations,minSurgeonsAround}')::numeric)\n                                           then (b.data #>> '{groupRules,vacations,minSurgeonsAround}')::numeric::int end end\n                       from blob b), 2) as n"), n + ": silvis_vacation_short_days reads the guard's minimum (a whole number 0-99, absent / junk -> 2; nested CASE - never a cast error)");
   ok(short.includes("generate_series(greatest(x.s, coalesce(p_from, '-infinity'::date))::timestamp,\n                                         least(x.e, coalesce(p_to, 'infinity'::date))::timestamp, interval '1 day')"), n + ": silvis_vacation_short_days clips each row to [p_from, p_to] (a null bound is open)");
-  ok(short.includes("  having (select n from active_n) - count(*)::int < (select n from min_n)\n   order by p.d;"), n + ": silvis_vacation_short_days lists a day when the active count less those off is under the minimum, in day order");
+  // pin moved deliberately 12/7 (revision an, gap 5): in schema.sql the function is revision an's - a surgeon is off only on a day he takes
+  // call and the count is the day's own (silvis_call_eligible); it read the active roster's size there too. Kept intent: a day is listed
+  // when those around fall under the minimum, in day order; revision x's file keeps its own line.
+  if (shortIsAn) {
+    ok(short.includes("     where exists (select 1 from roster a where a.id = o.id and public.silvis_call_eligible(a.entry, a.rules, o.d))\n") && short.includes("    select x.d, (select count(*)::int from roster a where public.silvis_call_eligible(a.entry, a.rules, x.d)) as n\n") && short.includes("  having t.n - count(*)::int < (select n from min_n)\n   order by p.d;") && !short.includes("active_n"), n + ": silvis_vacation_short_days (revision an) counts only those who take call that day - off on such a day, the day's own total - and lists a day when those around fall under the minimum, in day order");
+  } else {
+    ok(short.includes("  having (select n from active_n) - count(*)::int < (select n from min_n)\n   order by p.d;"), n + ": silvis_vacation_short_days lists a day when the active count less those off is under the minimum, in day order");
+  }
   const reset = functionText(s, "east_vacation_reset_stale") || "";
   if (!resetIsAa) {
     const g1 = reset.indexOf("    if v_role in ('anon', 'authenticated') then\n      " + xvRaise("EV001"));
@@ -5446,12 +5460,18 @@ step("Prompt 31 Part A: schema.sql mirrors the migration (the five functions wit
 // pins moved deliberately 10/21 (revision aa, prepared): schema.sql's east_vacation_reset_stale and its comment are revision aa's
 // (sql/migrations/2026-10-21-east-reset-backstop.sql, the newest migration touching it - the revision aa block pins them), so the x ->
 // schema.sql equality and the statement mirror below skip the reset's create and comment; its grants stay x's, byte for byte
-checkEastVacations("schema.sql", schema, true);
-XV_ORDER.concat(["time_off_vacation_guard"]).filter((f) => f !== "east_vacation_reset_stale").forEach((f) => {
+// pin moved deliberately 12/7 (revision an): schema.sql's silvis_vacation_short_days is revision an's (the fourth argument)
+checkEastVacations("schema.sql", schema, true, true);
+// pins moved deliberately 12/7 (revision an, gap 5): schema.sql's time_off_vacation_guard and silvis_vacation_short_days (its create and its
+// comment) are revision an's (sql/migrations/2026-12-07-vacation-guard-call-dates.sql, the newest migration touching them - the revision an
+// step pins them and the generic newest-migration pin compares them), so the x -> schema.sql equality and the statement mirror skip those;
+// the short days' grants stay x's, byte for byte (revision an restates the same four lines). Kept intent: every other x statement is mirrored.
+const AN_TAKES = ["time_off_vacation_guard", "silvis_vacation_short_days"];
+XV_ORDER.concat(["time_off_vacation_guard"]).filter((f) => f !== "east_vacation_reset_stale" && !AN_TAKES.includes(f)).forEach((f) => {
   const isSql = f !== "east_vacation_reset_stale" && f !== "time_off_vacation_guard";
   ok((isSql ? sqlFunctionText : functionText)(schema, f) === (isSql ? sqlFunctionText : functionText)(xvMig, f), f + "(): schema.sql differs from sql/migrations/" + XV_FILE);
 });
-xvStmts.filter((st) => !/^notify pgrst/.test(st) && !st.startsWith("create or replace function public.east_vacation_reset_stale(") && !st.startsWith("comment on function public.east_vacation_reset_stale(date) is ")).forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this East vacations statement byte for byte:\n" + st.slice(0, 300)));
+xvStmts.filter((st) => !/^notify pgrst/.test(st) && !st.startsWith("create or replace function public.east_vacation_reset_stale(") && !st.startsWith("comment on function public.east_vacation_reset_stale(date) is ") && !st.startsWith("create or replace function public.silvis_vacation_short_days(") && !st.startsWith("comment on function public.silvis_vacation_short_days(date, date) is ") && !st.startsWith("create or replace function public.time_off_vacation_guard(")).forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this East vacations statement byte for byte:\n" + st.slice(0, 300)));
 eq(xvStmts.filter((st) => st.startsWith("create or replace function public.east_vacation_reset_stale(") || st.startsWith("comment on function public.east_vacation_reset_stale(date) is ")).length, 2, "the statement mirror skips exactly the reset's create and its comment;");
 {
   const at = (t) => schema.indexOf(t);
@@ -6786,7 +6806,8 @@ step("revision z: schema.sql - the header revision z line (after y, before the s
   // pin moved deliberately 11/18 (revision ac's record step): revision ac's three lines read applied 2026-11-18 03:04:10Z - its exclusion is gone
   // widened 12/3: revision ad's four lines (the day cover, prepared, not applied; they name its own file) are counted in the ad block
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
-  const zLines = schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AE_FILE));
+  // widened 12/7: revision an's lines (prepared, not applied; they name its own file) are counted in the an block
+  const zLines = schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AE_FILE) && !l.includes("sql/migrations/" + AN_FILE));
   eq(zLines.length, 0, "no schema.sql line says 'report-first, NOT yet applied' but revision aa's two (revision z's record step) and revision ab's (prepared 10/25) - revision ac's three read applied since its record step (11/18);");
   ok(!/push-followups\.sql[^\n]*NOT yet applied/.test(schema), "no schema.sql line says revision z's file is NOT yet applied (the record step)");
   ok(schema.includes("\n-- revision z (phone push follow-ups, sql/migrations/" + Z_FILE + " - report-first; applied 2026-10-22 04:33:15Z): the day-before shift\n") && schema.includes("\n-- ---------- phone push follow-ups (revision z; sql/migrations/" + Z_FILE + " - report-first; applied 2026-10-22 04:33:15Z)\n"), "the column's and the function's block comments read 'report-first; applied 2026-10-22 04:33:15Z' (Prompt 30's form)");
@@ -7531,7 +7552,8 @@ step("revision aa: schema.sql mirrors the migration (the reset, its grants and c
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): its two lines name its own file
   // pin moved deliberately 12/4 (revision ae's record step): revision ae's three lines read applied 2026-12-05 01:15:58Z - its exclusion is gone
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-25-locked-trade.sql")), [], "no schema.sql line says NOT yet applied since revision aa's record step (its header line and the derived block's line read applied; revision ab's two since its record step, 10/26; revision ae's three since its record step, 12/4);");
+  // widened 12/7: revision an's lines (prepared, not applied) name its own file
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision aa's record step (its header line and the derived block's line read applied; revision ab's two since its record step, 10/26; revision ae's three since its record step, 12/4);");
   ok(!/east-reset-backstop\.sql[^\n]*NOT yet applied/.test(schema) && (schema.match(/sql\/migrations\/2026-10-21-east-reset-backstop\.sql[^\n]*applied 2026-10-22 04:50:53Z/g) || []).length === 2, "revision aa's two schema.sql lines name its file and read applied 2026-10-22 04:50:53Z");
   // the md5 of each body's prosrc, derived from the files (PGlite read the same; a body edit must fail here until the gate's record moves)
   const bodyMd5 = (s) => { const t = functionText(s, "east_vacation_reset_stale") || "", a = t.indexOf("$$") + 2; return crypto.createHash("md5").update(t.slice(a, t.lastIndexOf("$$"))).digest("hex"); };
@@ -8202,7 +8224,8 @@ const AB_OBSERVED_SHA256 = "03d3eb7ae8d83b70ddaa2a27ab7f7deb02017a28c4013f3e0c8e
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared, NOT applied): its two lines name its own file; nothing else says it
   // pin moved deliberately 12/4 (revision ae's record step): revision ae's three lines read applied 2026-12-05 01:15:58Z - its exclusion is gone
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l)), [], "no schema.sql line says NOT yet applied since revision ab's record step (its header line and its block comment line read applied; revision ac's three since its record step, 11/18; revision ae's three since its record step, 12/4);");
+  // widened 12/7: revision an's lines (prepared, not applied) name its own file
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision ab's record step (its header line and its block comment line read applied; revision ac's three since its record step, 11/18; revision ae's three since its record step, 12/4);");
   eq((schema.match(/sql\/migrations\/2026-10-25-locked-trade\.sql[^\n]*applied 2026-10-26 03:50:31Z/g) || []).length, 2, "revision ab's two schema.sql lines name its file and read applied 2026-10-26 03:50:31Z;");
   const aaAt = header.search(/^-- Revision 2026-10-21 aa /m), abAt = header.search(/^-- Revision 2026-10-25 ab \(locked trades, sql\/migrations\/2026-10-25-locked-trade\.sql, applied 2026-10-26 03:50:31Z after the probe\): /m);
   ok(aaAt > 0 && abAt > aaAt && abAt < header.indexOf("\n-- Two same-day migrations"), "schema.sql's header records revision 2026-10-25 ab ('applied 2026-10-26 03:50:31Z after the probe') after revision aa and before the same-day rule");
@@ -8653,7 +8676,8 @@ acStmts.filter((st) => !/^notify pgrst/.test(st) && st !== AC_VAC_ENABLE && st !
   // widened 12/3 for revision ad's four prepared lines (the day cover; they name its own file and are counted in the ad block)
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
   // pin moved deliberately 12/4 (revision ae - prepared): its two lines name its own file
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AE_FILE)), [], "no schema.sql line says NOT yet applied since revision ac's record step (its header line, its block divider and its policy comment read applied);");
+  // widened 12/7: revision an's lines (prepared, not applied) name its own file
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AE_FILE) && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision ac's record step (its header line, its block divider and its policy comment read applied);");
   ok(!/app-shifts\.sql[^\n]*NOT yet applied/.test(schema) && (schema.match(/sql\/migrations\/2026-11-17-app-shifts\.sql[^\n]*applied 2026-11-18 03:04:10Z/g) || []).length === 3 && schema.includes("\n-- app_time_off (Prompt 35, revision ac; sql/migrations/2026-11-17-app-shifts.sql - report-first; applied 2026-11-18 03:04:10Z): every signed-in role reads\n"), "revision ac's three schema.sql lines (the header, the block divider, the policy comment) name its file and read applied 2026-11-18 03:04:10Z;");
 }
 
@@ -9216,7 +9240,8 @@ step("revision ad: schema.sql - the header's revision ad line after ac's (before
   ["day_cover_id", "schedule_days_day_cover_guard", "DAY_COVER_BACKUP", "time_off_no_call_conflict", "call_pay_logs_guard", "Letter u stays taken by the weekend pair claim; ac was the last applied before it (2026-11-18 03:04:10Z; independent - either order)."].forEach((t) => ok(adHdr.includes(t), "schema.sql's revision ad header line names: " + t));
   // pin moved deliberately 12/4 (revision ae - prepared): its two lines name its own file
   // pin moved deliberately 12/4 (revision ae's record step): revision ae's three lines read applied 2026-12-05 01:15:58Z - its exclusion is gone
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l)), [], "no schema.sql line says NOT yet applied since revision ad's record step (12/4) and revision ae's (12/4);");
+  // widened 12/7: revision an's lines (prepared, not applied) name its own file
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision ad's record step (12/4) and revision ae's (12/4);");
   const adLines = schema.split("\n").filter((l) => l.includes("sql/migrations/" + AD_FILE));
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): the pay guard's comment line is revision ae's now (schema.sql carries
   // ae's body), so revision ad's file is named on three lines (it was four - the header line, the divider, the two function comments)
@@ -9292,7 +9317,9 @@ step("revision ad: the other docs - the rules doc (section 1's Day cover row, th
   ok(!/\*\*NOT applied\*\*|until it is\./.test(dcRow), "the Day cover row no longer calls revision ae NOT applied");
   ok(/The readings taken: §8 item 34\. \| Faraz \*\*12\/3\*\*, \*\*12\/4\*\* \|$/.test(dcRow), "the Day cover row ends with the 12/4 amendment's readings (§8 item 34) and is signed Faraz 12/3, 12/4");
   // pin moved deliberately 12/4 (Prompt 44): the Call pay row keeps 12/3's half each struck and ends with the 12/4 rule
-  ok(/^\| Call pay \(9\/27\) \|[^\n]*~~a day with a day cover is paid half to its primary and half to its cover~~ \(the Day cover row; §8 item 33 e\)\. ⟶ \*\*12\/4 \(Faraz; Prompt 44 - it replaces the 12\/3 half each[^\n]*\*\*cover the whole stipend\*\* and nothing else - he logs no call-in that day[^\n]*its \*\*primary no stipend\*\*, and the call-in rate and his hours \*\*whole\*\* when he is called in[^\n]*\(the Day cover row; §8 item 34\)\. \| Khan \*\*9\/27\*\*, Faraz \*\*12\/3\*\*, \*\*12\/4\*\* \|$/m.test(rulesDoc) && /^\| Time off \|[^\n]*a vacation over a day the surgeon covers as a day cover is refused like one over a call day; the day before a vacation blocks the primary only \(the Day cover row\)\. \| /m.test(rulesDoc), "the Call pay and Time off rows point at the Day cover row");
+  // pin moved deliberately 12/7 (gap 5): the Time off row's 12/3 sentence may be followed by the 12/7 one (the guard counts only those who
+  // take call that day); it read "... (the Day cover row). | " - kept intent: the row points at the Day cover row, in those words
+  ok(/^\| Call pay \(9\/27\) \|[^\n]*~~a day with a day cover is paid half to its primary and half to its cover~~ \(the Day cover row; §8 item 33 e\)\. ⟶ \*\*12\/4 \(Faraz; Prompt 44 - it replaces the 12\/3 half each[^\n]*\*\*cover the whole stipend\*\* and nothing else - he logs no call-in that day[^\n]*its \*\*primary no stipend\*\*, and the call-in rate and his hours \*\*whole\*\* when he is called in[^\n]*\(the Day cover row; §8 item 34\)\. \| Khan \*\*9\/27\*\*, Faraz \*\*12\/3\*\*, \*\*12\/4\*\* \|$/m.test(rulesDoc) && /^\| Time off \|[^\n]*a vacation over a day the surgeon covers as a day cover is refused like one over a call day; the day before a vacation blocks the primary only \(the Day cover row\)\. (\| |⟶ \*\*12\/7 \(Faraz; gap 5 of the 2027 project\): the guard counts only those who take call that day\.\*\* )/m.test(rulesDoc), "the Call pay and Time off rows point at the Day cover row (the Time off row's 12/3 sentence ends its cell, or the 12/7 one follows it)");
   // section 8 item 33: the last item, its status line and the lettered readings in order
   // pin moved deliberately 12/4 (the record step): item 33's status line reads APPLIED (it read "is prepared, report-first, NOT applied" before)
   const i33 = rulesDoc.indexOf("\n33. **The day cover (Faraz 12/3, Prompt 43) — DECIDED 12/3; the database part APPLIED 2026-12-04 14:34 UTC (revision ad,\n    report-first); readings taken, confirm.**");
@@ -10348,7 +10375,9 @@ step("12/7 Dr. Fierce's call dates and the release: SCHEMA-REVIEW.md's section f
   const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
   const at11 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]), end11 = at11 < 0 ? -1 : review.indexOf("\n## ", at11 + 1);
   const sec = at11 < 0 ? "" : review.slice(at11 + 1, end11 < 0 ? review.length : end11), flat = sec.replace(/\s+/g, " ");
-  ok(SECURITY_PASS_HEADINGS.length === 12 && at11 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) > 0 && end11 < 0, "SCHEMA-REVIEW.md: the call dates' and release's section follows the 12/7 raise's and is the last section");
+  // pin moved deliberately 12/7 (revision an): revision an's section follows this one (it read "and is the last section"); kept intent: it
+  // follows the 12/7 raise's, and only the listed sections come after it
+  ok(SECURITY_PASS_HEADINGS.length === 13 && at11 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) > 0 && end11 > 0 && review.slice(end11 + 1).startsWith(SECURITY_PASS_HEADINGS[12]), "SCHEMA-REVIEW.md: the call dates' and release's section follows the 12/7 raise's, and revision an's follows it");
   ok(flat.includes("at 2026-12-08 03:19:44.742565Z") && flat.includes("\"You can change his call until date\"") && flat.includes("at 2026-12-08 03:38:28.813188Z") && flat.includes("\"Go ahead and run the s1\""), "both writes, with their times and Faraz's words");
   ok(flat.includes("(server PR #40)") && flat.includes("`docs/PUBLISH-2026-12-07.md`") && flat.includes("so there is no migration, no `sql/schema.sql` line and no probe"), "where the SQL and the outcome live; no schema change");
   ok(flat.includes("md5 `a12b71859b50e813294f31917830d8de`, unchanged"), "SIL's read-back: the rows before 2027 unchanged");
@@ -10357,6 +10386,95 @@ step("12/7 Dr. Fierce's call dates and the release: SCHEMA-REVIEW.md's section f
   ok(changes.length === 41 && pub.includes("## Changes (41)") && pub.includes("## Open slots remaining (9)"), "the publish record lists his 41 slots and the 9 open slots (" + changes.length + " change lines)");
   ok(changes.filter((l) => /-> OPEN/.test(l)).length === 5, "five of his slots stay open (3/15 B, 3/19 - 3/21 P, and Tue 2/2 after step 9)");
   [sec, pub].forEach((t, k) => ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(t) && !/eyJ|sb_secret_/.test(t) && !/\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}/.test(t), (k ? "the publish record" : "the section") + " holds no e-mail address, phone number or token"));
+}
+// ---- Revision an (12/7, gap 5 of the 2027 project): the vacation guard counts only the surgeons who take call that day ----
+// PREPARED - report-first, NOT APPLIED. Dr. Fierce's "Call until" 2026-12-31 is in Setup since 03:19:44Z, and the guard counted the
+// roster's active flag; Faraz 12/7 23:14 CT: a surgeon with on-site windows counts "Only on her window days". SEC proves it against the
+// live database and applies it on the three sessions' AGREE (Faraz 12/7 23:25 CT). Its record step will pin the applied body's sha256
+// and md5 here and read APPLIED; until then the body's sha256 is pinned against the SCHEMA-REVIEW section, so a change to one is a
+// change to the other.
+const AN_TOP = ["create or replace function public.silvis_call_eligible(p_entry jsonb, p_rules jsonb, p_day date) returns boolean",
+  "revoke all on function public.silvis_call_eligible(jsonb, jsonb, date) from public;",
+  "revoke all on function public.silvis_call_eligible(jsonb, jsonb, date) from anon;",
+  "revoke all on function public.silvis_call_eligible(jsonb, jsonb, date) from authenticated;",
+  "grant execute on function public.silvis_call_eligible(jsonb, jsonb, date) to service_role;",
+  "comment on function public.silvis_call_eligible(jsonb, jsonb, date) is 'Revision an (gap 5, Faraz 12/7): ",
+  "create or replace function public.time_off_vacation_guard() returns trigger",
+  "revoke execute on function public.time_off_vacation_guard() from public, anon, authenticated;",
+  "create or replace function public.silvis_vacation_short_days(p_from date, p_to date) returns table (day date, around int, active int, minimum int, off_ids text[], derived_only_ids text[])",
+  "revoke all on function public.silvis_vacation_short_days(date, date) from public;",
+  "revoke all on function public.silvis_vacation_short_days(date, date) from anon;",
+  "revoke all on function public.silvis_vacation_short_days(date, date) from authenticated;",
+  "grant execute on function public.silvis_vacation_short_days(date, date) to service_role;",
+  "comment on function public.silvis_vacation_short_days(date, date) is 'Prompt 31 Part A (revision x): ",
+  "notify pgrst, 'reload schema';"];
+step("revision an (prepared, 12/7): the migration is report-first and NOT applied - one NEW stable security-invoker function (silvis_call_eligible, EXECUTE for service_role only) and the guard and the short days re-created to count only those who take call that day, exactly these top-level statements; the guard is revision x's up to its counting; the refusal's text is helpers.vacationGuardMessage's (one total closes the list, different totals ride with their groups); schema.sql mirrors it (the helper before both, the header line after am's); SCHEMA-REVIEW.md's section follows the 12/7 call dates' and carries the body's sha256");
+{
+  const H = require(path.join(ROOT, "helpers.js"));
+  const anMig = read(path.join(ROOT, "sql", "migrations", AN_FILE));
+  ok(!/\r/.test(anMig) && /^[\x0a\x20-\x7e]*$/.test(anMig), AN_FILE + " is LF and ASCII");
+  const RULE = "\n-- ============================================================================\n";
+  const bodyAt = anMig.indexOf(RULE, 10) < 0 ? -1 : anMig.indexOf(RULE, 10) + RULE.length;
+  const hdr = bodyAt < 0 ? "" : anMig.slice(0, bodyAt), body = bodyAt < 0 ? "" : anMig.slice(bodyAt);
+  ok(bodyAt > 0 && anMig.startsWith("-- ============================================================================\n") && hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")), AN_FILE + ": a comment header between two rules, the body after it");
+  const hflat = hdr.replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
+  ok(hflat.includes("REPORT-FIRST, NOT APPLIED.") && hflat.includes("\"Only on her window days\"") && hflat.includes("\"You three can edit things as you see fit even for live app changes and database changes. Make sure all three are in agreement.\"") && hflat.includes("2026-12-08 03:19:44Z"), AN_FILE + ": the header says report-first, not applied, and quotes Faraz's answer and his 23:25 go");
+  ok(/Rolling back \(one transaction\): re-create time_off_vacation_guard\(\) and silvis_vacation_short_days\(\) from\s+sql\/migrations\/2026-10-14-east-vacations\.sql \(revision x\)/.test(hflat) && hflat.includes("drop function public.silvis_call_eligible(jsonb, jsonb, date)"), AN_FILE + ": the header gives the rollback (revision x's two bodies again, then the helper dropped)");
+  eq(body.split("\n").filter((l) => /^(create|revoke|grant|comment|notify|alter|drop|insert|update|delete)\b/i.test(l)).map((l, i) => AN_TOP[i] && AN_TOP[i].endsWith(": ") ? l.slice(0, AN_TOP[i].length) : l), AN_TOP, AN_FILE + ": exactly these top-level statements, in order;");
+  ok(!/\b(insert|update|delete|truncate)\s+(into\s+)?public\./i.test(body.replace(/'[^']*'/g, "''")), AN_FILE + ": no row statement");
+  // the helper: stable sql, security invoker, the path pinned; the call dates compared as text in byte order, the windows only when a
+  // non-empty array (the length read only after the type - a CASE branch, never an AND the planner may reorder)
+  const el = sqlFunctionText(body, "silvis_call_eligible") || "";
+  ok(el.startsWith("create or replace function public.silvis_call_eligible(p_entry jsonb, p_rules jsonb, p_day date) returns boolean\nlanguage sql stable security invoker set search_path = public, pg_temp as $$\n") && !/security\s+definer/i.test(el), "silvis_call_eligible: stable sql, security invoker, search_path public, pg_temp");
+  eq((el.match(/~ '\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\$'/g) || []).length, 4, "silvis_call_eligible reads four ISO strings (activeFrom, activeTo, a window's start and end) - helpers.js suIsIso;");
+  const typeAt = el.indexOf("    when jsonb_typeof(p_rules -> 'availableWindows') is distinct from 'array' then true\n"), lenAt = el.indexOf("    when jsonb_array_length(p_rules -> 'availableWindows') = 0 then true\n");
+  ok(typeAt > 0 && lenAt > typeAt && el.indexOf("then false", el.indexOf("activeFrom")) < typeAt && el.indexOf("then false", el.indexOf("activeTo")) < typeAt, "silvis_call_eligible: the call dates first, then the windows - the length read only on an array, in its own CASE branch");
+  ok(el.includes("to_char(p_day, 'YYYY-MM-DD') < ((p_entry ->> 'activeFrom') collate \"C\") then false") && el.includes("to_char(p_day, 'YYYY-MM-DD') > ((p_entry ->> 'activeTo') collate \"C\") then false") && el.includes("and to_char(p_day, 'YYYY-MM-DD') >= ((w.x ->> 'start') collate \"C\")\n                    and to_char(p_day, 'YYYY-MM-DD') <= ((w.x ->> 'end') collate \"C\"))"), "silvis_call_eligible: each end of the call dates and of a window is his (inclusive), compared in byte order (never the database's collation, never a cast that could throw)");
+  // the guard: revision x's up to its counting, byte for byte (the UPDATE exit, the lock, the scheduler / no-user exit, the minimum, the
+  // active roster and its exit); then the on-call leg
+  const xg = functionText(read(path.join(ROOT, "sql", "migrations", "2026-10-14-east-vacations.sql")), "time_off_vacation_guard") || "";
+  const ng = functionText(body, "time_off_vacation_guard") || "";
+  const cutAt = (t) => t.indexOf("  -- per checked day: ");
+  ok(cutAt(xg) > 0 && cutAt(ng) > 0 && ng.slice(0, cutAt(ng)) === xg.slice(0, cutAt(xg)), "time_off_vacation_guard (revision an) = revision x's, byte for byte, up to its counting");
+  ["  on_call as materialized (\n    select d.day, e.r->>'id' as id\n      from days d\n",
+   "       and coalesce(e.r->'active', 'true'::jsonb) <> 'false'::jsonb and coalesce(e.r->>'type', '') <> 'external'\n       and public.silvis_call_eligible(e.r, blob #> array['surgeonRules', e.r->>'id'], d.day)\n  ),\n",
+   "  off_before as (\n    select c.day, c.id\n      from on_call c\n",
+   "     where exists (select 1 from on_call c where c.day = d.day and c.id = new.person_id)\n       and not exists (select 1 from off_before o where o.day = d.day and o.id = new.person_id)\n",
+   "day - (row_number() over (partition by around, total order by day))::int as grp",
+   "  select case when count(distinct total) > 1\n              then string_agg(txt || ' only ' || around || ' of ' || total, '; on ' order by first_day)\n              else string_agg(txt || ' only ' || around, '; on ' order by first_day) || ' of ' || min(total) end\n    into over_txt from by_count;\n",
+   "    raise exception 'VACATION_TOO_FEW_AROUND: on % surgeons would be around (minimum %) - pick other dates or ask the scheduler',\n      over_txt, min_around using errcode = 'VG001';\n"].forEach((s) => ok(ng.includes(s), "time_off_vacation_guard (revision an) reads: " + s.trim().slice(0, 110)));
+  eq([(ng.match(/using errcode = 'VG001'/g) || []).length, (ng.match(/cardinality\(active\)/g) || []).length, (ng.match(/from public\.silvis_derived_vacations\(\) dv/g) || []).length], [1, 0, 1], "one VG001 raise, no roster-sized total, the derived East rows read once;");
+  ok(ng.endsWith("  return new;\nend $$;") && ng.startsWith("create or replace function public.time_off_vacation_guard() returns trigger\nlanguage plpgsql security definer set search_path = public, pg_temp as $$\n"), "the guard stays security definer with search_path public, pg_temp, and ends with return new");
+  // the refusal's text: the trigger's composition, restated, = helpers.vacationGuardMessage on one total and on two
+  const runs = (days) => H.vgDaysLabel(days);
+  const sqlText = (groups, min) => { const mixed = new Set(groups.map((g) => g.total)).size > 1; return "VACATION_TOO_FEW_AROUND: on " + (mixed ? groups.map((g) => runs(g.days) + " only " + g.around + " of " + g.total).join("; on ") : groups.map((g) => runs(g.days) + " only " + g.around).join("; on ") + " of " + groups[0].total) + " surgeons would be around (minimum " + min + ") - pick other dates or ask the scheduler"; };
+  const days = (g) => g.days.map((d) => ({ day: d, around: g.around, total: g.total }));
+  [[[{ days: ["2027-03-19"], around: 1, total: 4 }], 2],
+   [[{ days: ["2027-03-18", "2027-03-20"], around: 1, total: 6 }, { days: ["2027-03-19"], around: 0, total: 6 }], 2],
+   [[{ days: ["2027-03-18"], around: 1, total: 5 }, { days: ["2027-03-19", "2027-03-20", "2027-03-21"], around: 1, total: 4 }], 2],
+   [[{ days: ["2026-12-30", "2026-12-31"], around: 2, total: 6 }, { days: ["2027-01-01"], around: 2, total: 5 }], 3]].forEach(([groups, min]) =>
+    eq(sqlText(groups, min), H.vacationGuardMessage([].concat(...groups.map(days)), 99, min), "the trigger's text = helpers.vacationGuardMessage (" + groups.map((g) => g.around + "/" + g.total).join(", ") + ");"));
+  // the short days: revision an's reading (checkEastVacations pins the rest for schema.sql) and its grants, as x's
+  const sd = sqlFunctionText(body, "silvis_vacation_short_days") || "";
+  ok(sd.includes("    select e.r ->> 'id' as id, e.ord, e.r as entry, b.data #> array['surgeonRules', e.r ->> 'id'] as rules\n") && sd.includes("    join on_call_n t on t.d = p.d\n   group by p.d, t.n\n"), "silvis_vacation_short_days (revision an): each roster row carries its entry and rules; a day's total is its own");
+  // schema.sql: the helper once, in the vacation guard's block before the guard (and so before the short days' sql body, which needs it)
+  const once = (s, what) => { const a = schema.indexOf(s); ok(a > 0 && schema.indexOf(s, a + 1) < 0, "schema.sql carries " + what + " once"); return a; };
+  const elAt = once("\ncreate or replace function public.silvis_call_eligible(", "silvis_call_eligible's create");
+  ok(elAt > schema.indexOf("-- ---------- vacation guard (2026-09-30") && elAt < schema.indexOf("create or replace function public.time_off_vacation_guard()") && elAt < schema.indexOf("create or replace function public.silvis_vacation_short_days("), "schema.sql: silvis_call_eligible sits in the vacation guard's block, before the guard and the short days");
+  AN_TOP.slice(1, 5).forEach((l) => { const a = once("\n" + l + "\n", "`" + l + "`"); ok(a > elAt && a < schema.indexOf("create or replace function public.time_off_vacation_guard()"), "schema.sql: `" + l + "` follows the helper"); });
+  ok(schema.includes("\n-- Revision an (2026-12-07, gap 5; sql/migrations/" + AN_FILE + " - report-first, NOT yet applied): a day\n"), "schema.sql: the vacation guard block's revision an comment");
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  const anLine = hdrSchema.indexOf("\n-- Revision 2026-12-07 an (sql/migrations/" + AN_FILE + " - report-first, NOT yet applied; the vacation\n");
+  ok(anLine > hdrSchema.indexOf("\n-- Revision 2026-12-06 am") && anLine < hdrSchema.indexOf("-- Two same-day migrations") && hdrSchema.slice(anLine).split("\n-- Two same-day migrations")[0].includes("am was the last applied before it."), "schema.sql's header carries revision an's line after am's, before the same-day rule");
+  // SCHEMA-REVIEW.md: the section follows the call dates' (the last), prepared, with the body's sha256
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at12 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[12]), end12 = at12 < 0 ? -1 : review.indexOf("\n## ", at12 + 1);
+  const sec = at12 < 0 ? "" : review.slice(at12 + 1, end12 < 0 ? review.length : end12), flat = sec.replace(/\s+/g, " ");
+  ok(SECURITY_PASS_HEADINGS.length === 13 && at12 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) > 0 && end12 < 0, "SCHEMA-REVIEW.md: revision an's section follows the call dates' and is the last section");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[12] + ": `silvis_call_eligible` new, `time_off_vacation_guard` and `silvis_vacation_short_days` re-created (gap 5 of the 2027 project; `sql/migrations/" + AN_FILE + "`)\n"), "revision an's heading names the change and the file");
+  ok(flat.includes("**Status: PREPARED - report-first, NOT APPLIED**") && flat.includes(crypto.createHash("sha256").update(body).digest("hex")), "revision an's status reads PREPARED, NOT APPLIED, and the section carries the body's sha256 (" + crypto.createHash("sha256").update(body).digest("hex") + ")");
+  ok(flat.includes("\"Only on her window days\"") && flat.includes("\"You three can edit things as you see fit even for live app changes and database changes.") && flat.includes("0 days under the minimum") && flat.includes("Rolling back"), "revision an's section quotes Faraz, gives the live measure and the rollback");
+  ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(sec + anMig) && !/eyJ|sb_secret_/.test(sec + anMig) && !/winter/i.test(sec + anMig), "revision an's section and file carry no address, no key and no word of the other app's plans");
 }
 // S1 (12/6): every bash run of this file sits in a top-level block SCHEMA_SKIP_SCRIPTS=1 can skip - `if (scriptsBlock(...)) {`
 step("S1 (12/6): every bash run of this file sits in a block that SCHEMA_SKIP_SCRIPTS=1 can skip (a local opt-out: no workflow sets it - test/ci.test.js)");

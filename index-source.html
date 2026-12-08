@@ -7243,6 +7243,8 @@ function CallSchedule() {
   // unreviewed counts as away, the app's rule): who else is off on the typed days and how many stay around; ok false when
   // fewer than groupRules.vacations.minSurgeonsAround (default 2) active surgeons would be around. The database's time_off
   // trigger (time_off_vacation_guard, sql/migrations/2026-09-30-vacation-guard.sql) refuses the same with the same words.
+  // Gap 5 (Faraz 12/7): a day counts only those who take call that day - their call dates (roster) and, with on-site windows,
+  // their windows (surgeonRules) - so surgeonRules rides along (the trigger reads the same since revision an).
   // extraRows: rows not saved yet (the month painter's earlier entries). Empty East map in public mode (no Time off there).
   const vacEastAway = useMemo(() => {
     const m = {};
@@ -7265,7 +7267,7 @@ function CallSchedule() {
   // missing) a range may be reviewed 'home' unseen, so another surgeon's East range does not count toward a refusal
   // (eastReviewsLoaded false: the scheduler's line shows it "(East - reviews not loaded)", everyone else's leaves it out); the
   // database's trigger stays authoritative and its refusal is shown verbatim.
-  const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === "ok" });
+  const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === "ok" });
   // the gate every single vacation write runs before its request (toAdd, toEdit; the painter checks its whole draft itself): a
   // surgeon and the office coordinator are refused with the database's words (toast; the form keeps the refusal under it); the
   // scheduler gets a confirm instead and may proceed - the trigger lets silvis_is_sched() through - and his override is
@@ -7280,10 +7282,10 @@ function CallSchedule() {
   };
   // the line under the vacation form while the dates are typed (before Save): "Also off: ... - after yours, N of M are around ..."
   const vacGuardPreview = useMemo(() => (vacSurgeon && suIsIso(vacStart) && suIsIso(vacEnd) && vacEnd >= vacStart) ? vacGuardFor(vacSurgeon, vacStart, vacEnd, null) : null,
-    [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);
+    [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);
   // review 10/1 item 2: the same line under an Edit row - the edited row excluded (only its new days count, like the trigger)
   const vacEditGuardPreview = useMemo(() => (editVac && editVac.sid && suIsIso(editVac.start) && suIsIso(editVac.end) && editVac.end >= editVac.start) ? vacGuardFor(editVac.sid, editVac.start, editVac.end, editVac.rowId) : null,
-    [editVac, timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);
+    [editVac, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);
   // Review 10/1 item 4: a refusal box follows the data, not only the person and dates. The client's own refusal (db false) is
   // shown while the CURRENT guard over the same person / dates still refuses, in its current words - a realtime reload that
   // makes the range acceptable clears it, one that changes the count rewords it. The database's refusal (db true: the client's
@@ -7292,7 +7294,7 @@ function CallSchedule() {
   useEffect(() => {
     setVacGuardRefusal(r => (r && r.db ? { ...r, db: false } : r));
     setVacEditGuardRefusal(r => (r && r.db ? { ...r, db: false } : r));
-  }, [timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);
+  }, [timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);
   // Calendar markers: date -> [{ id, state, feedBusy? }] over the visible grid. Per DAY
   // from the rules ctx when it is available (review fix E3, 9/23 - the same picture the
   // day editor shows): unreviewed / away from P.eastVacationDays, home from P.eastClear;
@@ -7359,7 +7361,7 @@ function CallSchedule() {
   // (eastVacConflictRows, + a primary the day before). Never a block, a dropped range or a moved lock. The scheduler's only
   // (eastDetailsVisible): Setup > East feed and the Time off East card (EastVacWarnBox), the coverage strip's count and the
   // day editor's East lines (eastVacWarnByDay).
-  const eastVacWarnings = useMemo(() => eastDetailsVisible ? eastVacationOwnWarnings({ eastAway: vacEastAway, timeOffRows, roster: surgeons, groupRules, eastReviewsLoaded: eastVacReviewState === "ok", conflicts: eastVacConflictRows, today: todayStr }) : [], [eastDetailsVisible, vacEastAway, timeOffRows, surgeons, groupRules, eastVacReviewState, eastVacConflictRows, todayStr]);
+  const eastVacWarnings = useMemo(() => eastDetailsVisible ? eastVacationOwnWarnings({ eastAway: vacEastAway, timeOffRows, roster: surgeons, surgeonRules, groupRules, eastReviewsLoaded: eastVacReviewState === "ok", conflicts: eastVacConflictRows, today: todayStr }) : [], [eastDetailsVisible, vacEastAway, timeOffRows, surgeons, surgeonRules, groupRules, eastVacReviewState, eastVacConflictRows, todayStr]);
   const eastVacWarnByDay = useMemo(() => eastVacationWarnDays(eastVacWarnings), [eastVacWarnings]);
   // The strip's count opens where the decision is made: the scheduler's Setup ->
   // East feed panel (forced open), a surgeon's own Time off view. Since Item E3 (9/25) the strip item renders for the
@@ -9698,7 +9700,7 @@ function CallSchedule() {
             {!mySurgeon && !canEnterForAnyone && !isViewer ? <p style={muted}>Your account is not linked to a roster entry yet - the scheduler will link it.</p> : (
               <>
                 {/* Prompt 27 (Faraz 9/30): the vacation guard in one sentence - the minimum is data (groupRules.vacations) */}
-                {!isViewer && <p style={sectionNote} data-testid="vac-guard-note">At least {vacationRules(groupRules).minSurgeonsAround} surgeons must stay around on every day: an entry that would leave fewer is refused{isScheduler ? " (as the scheduler you are asked to confirm and may enter it anyway)" : ""}.</p>}
+                {!isViewer && <p style={sectionNote} data-testid="vac-guard-note">At least {vacationRules(groupRules).minSurgeonsAround} surgeons must stay around on every day (counting only those who take call that day): an entry that would leave fewer is refused{isScheduler ? " (as the scheduler you are asked to confirm and may enter it anyway)" : ""}.</p>}
                 {!isViewer && renderVacationForm(canEnterForAnyone ? poolSurgeons : poolSurgeons.filter(s => s.id === mySurgeon))}
                 <label style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:"#5B6B82",marginBottom:8,cursor:"pointer"}}>
                   <input type="checkbox" data-testid="vac-show-past" checked={showPastVacations} onChange={e=>setShowPastVacations(e.target.checked)}/> Show past
