@@ -9817,6 +9817,7 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForSelector("[data-testid=day-editor]", { state: "detached", timeout: 3000 });
 
+    let e3Pending = false, e3Run = null; // 12/8: Item E3 runs on the first override save of (2) or (3)
     // ---- (2) asBlockMember in the day editor: the block member (BLK - Fierce until 12/7) completes a Fri-Sun block by hand ----
     // Sat and Sun of the first row-less triple -> BLK primary (each alone is 'weekend-block-only'
     // -> the harness accepts the override), then its Fri must list BLK as ELIGIBLE: the other two
@@ -9828,43 +9829,48 @@ try {
       const wOv = writes.length, warnOv = consoleWarns.length;
       const ovReasons = await editDay(blk[1], "primary", BLK); noteEdit(blk[1], { primary_id: BLK });
       // Item E3 (Faraz 9/25: "Overrides stop writing reason codes into schedule_days.note; the schedule.override audit row
-      // already keeps them") - observed on this override save (review 9/25): the schedule_days write for the day carries
+      // already keeps them") - observed on an override save (review 9/25): the schedule_days write for the day carries
       // no '[override: ...]' tag and none of the reasons, the schedule.override audit row names them, and the
-      // schedule.day_edit row carries them in detail.overrides.
-      if (!ovReasons) console.log(`     (Item E3: ${blk[1]} ${blkName} primary needed no override this run - the override-write check is vacuous)`);
-      else {
+      // schedule.day_edit row carries them in detail.overrides. 12/8 (SIL): run on the FIRST override save of the two steps
+      // below - the block member's Saturday when it needs one (Fierce's always did, inactive in 2027), else the trade step's
+      // first Khan day that needs one - so a block member who may hold the Saturday alone does not leave E3 unexercised.
+      const e3Check = async (e3Day, ovReasons, wOv, warnOv) => {
         const e3Body = (w) => { try { return JSON.parse(w.body || "null"); } catch (e) { return null; } };
         let dayRow = null, ovAudit = null, deAudit = null;
         for (let i = 0; i < 30 && !(dayRow && ovAudit && deAudit); i++) {
           await page.waitForTimeout(200);
           const since = writes.slice(wOv);
-          since.filter(w => w.path.startsWith("/rest/v1/schedule_days")).forEach(w => { const b = e3Body(w); (Array.isArray(b) ? b : [b]).forEach(r => { if (r && r.day === blk[1]) dayRow = r; }); });
+          since.filter(w => w.path.startsWith("/rest/v1/schedule_days")).forEach(w => { const b = e3Body(w); (Array.isArray(b) ? b : [b]).forEach(r => { if (r && r.day === e3Day) dayRow = r; }); });
           const audits = since.filter(w => w.path.startsWith("/rest/v1/audit_log")).map(e3Body).filter(Boolean);
-          ovAudit = audits.find(b => b.action === "schedule.override" && b.detail && b.detail.day === blk[1]) || null;
-          deAudit = audits.find(b => b.action === "schedule.day_edit" && b.detail && b.detail.day === blk[1]) || null;
+          ovAudit = audits.find(b => b.action === "schedule.override" && b.detail && b.detail.day === e3Day) || null;
+          deAudit = audits.find(b => b.action === "schedule.day_edit" && b.detail && b.detail.day === e3Day) || null;
         }
         const noteW = dayRow ? dayRow.note : undefined;
         const leaked = typeof noteW === "string" ? ovReasons.filter(r => noteW.indexOf(r) >= 0) : [];
         const ovListed = ovAudit && Array.isArray(ovAudit.detail.overrides) && ovAudit.detail.overrides[0] && Array.isArray(ovAudit.detail.overrides[0].reasons) ? ovAudit.detail.overrides[0].reasons : [];
         const deListed = deAudit && Array.isArray(deAudit.detail.overrides) && deAudit.detail.overrides[0] && Array.isArray(deAudit.detail.overrides[0].reasons) ? deAudit.detail.overrides[0].reasons : [];
-        if (!dayRow) fail(`Item E3 (override save ${blk[1]}): no schedule_days write for the day within 6 s of the save`);
-        else if (/\[override:/.test(noteW || "") || leaked.length) fail(`Item E3 (override save ${blk[1]}): the anon-readable note carries the override (${JSON.stringify(noteW)}${leaked.length ? " - reasons " + leaked.join(", ") : ""})`);
-        else if (!ovAudit || !ovListed.length || !/despite /.test(String(ovAudit.detail.summary || ""))) fail(`Item E3 (override save ${blk[1]}): no schedule.override audit row naming the reasons: ${JSON.stringify(ovAudit)}`);
-        else if (!deAudit || !deListed.length) fail(`Item E3 (override save ${blk[1]}): the schedule.day_edit audit row lacks detail.overrides[0].reasons: ${JSON.stringify(deAudit && deAudit.detail)}`);
-        else ok(`Item E3 (override save ${blk[1]}): the schedule_days write's note is ${JSON.stringify(noteW)} (no tag, no reason); schedule.override reads '${String(ovAudit.detail.summary).slice(0, 110)}' and schedule.day_edit carries overrides [${deListed.join(", ")}]`);
+        if (!dayRow) fail(`Item E3 (override save ${e3Day}): no schedule_days write for the day within 6 s of the save`);
+        else if (/\[override:/.test(noteW || "") || leaked.length) fail(`Item E3 (override save ${e3Day}): the anon-readable note carries the override (${JSON.stringify(noteW)}${leaked.length ? " - reasons " + leaked.join(", ") : ""})`);
+        else if (!ovAudit || !ovListed.length || !/despite /.test(String(ovAudit.detail.summary || ""))) fail(`Item E3 (override save ${e3Day}): no schedule.override audit row naming the reasons: ${JSON.stringify(ovAudit)}`);
+        else if (!deAudit || !deListed.length) fail(`Item E3 (override save ${e3Day}): the schedule.day_edit audit row lacks detail.overrides[0].reasons: ${JSON.stringify(deAudit && deAudit.detail)}`);
+        else ok(`Item E3 (override save ${e3Day}): the schedule_days write's note is ${JSON.stringify(noteW)} (no tag, no reason); schedule.override reads '${String(ovAudit.detail.summary).slice(0, 110)}' and schedule.day_edit carries overrides [${deListed.join(", ")}]`);
         // Prompt 21 step 2 (Faraz 9/26): both override audit rows went out with Prefer: return=minimal and were answered 201
         // with no row (the route above) - the page must read that as written: logAudit resolves true, so no "audit log
         // insert failed" warning and no "refused both rows" toast.
         if (ovAudit && deAudit) {
           await page.waitForTimeout(400);
-          const ovPosts = writes.slice(wOv).filter(w => w.method === "POST" && w.path === "/rest/v1/audit_log" && ["schedule.override", "schedule.day_edit"].includes((e3Body(w) || {}).action) && ((e3Body(w) || {}).detail || {}).day === blk[1]);
+          const ovPosts = writes.slice(wOv).filter(w => w.method === "POST" && w.path === "/rest/v1/audit_log" && ["schedule.override", "schedule.day_edit"].includes((e3Body(w) || {}).action) && ((e3Body(w) || {}).detail || {}).day === e3Day);
           const auditWarns = consoleWarns.slice(warnOv).filter(t => /audit log (insert )?failed/.test(t));
           const refusedToast = /the audit log refused both rows/.test(await bodyText());
-          if (ovPosts.length < 2 || !ovPosts.every(w => w.prefer === "return=minimal")) fail(`P21 S2 (override save ${blk[1]}): the two override audit POSTs must carry Prefer: return=minimal: ` + JSON.stringify(ovPosts.map(w => w.prefer)));
-          else if (auditWarns.length || refusedToast) fail(`P21 S2 (override save ${blk[1]}): a 201 with no row was read as a refused audit row (warnings ${JSON.stringify(auditWarns.slice(0, 2))}, refused toast ${refusedToast})`);
-          else ok(`P21 S2 (override save ${blk[1]}): both audit POSTs carry Prefer: return=minimal; their 201 answers with no row read as written (no 'audit log insert failed', no refused-rows toast)`);
+          if (ovPosts.length < 2 || !ovPosts.every(w => w.prefer === "return=minimal")) fail(`P21 S2 (override save ${e3Day}): the two override audit POSTs must carry Prefer: return=minimal: ` + JSON.stringify(ovPosts.map(w => w.prefer)));
+          else if (auditWarns.length || refusedToast) fail(`P21 S2 (override save ${e3Day}): a 201 with no row was read as a refused audit row (warnings ${JSON.stringify(auditWarns.slice(0, 2))}, refused toast ${refusedToast})`);
+          else ok(`P21 S2 (override save ${e3Day}): both audit POSTs carry Prefer: return=minimal; their 201 answers with no row read as written (no 'audit log insert failed', no refused-rows toast)`);
         }
-      }
+      };
+      e3Pending = true;
+      if (ovReasons) { e3Pending = false; await e3Check(blk[1], ovReasons, wOv, warnOv); }
+      else console.log(`     (Item E3: ${blk[1]} ${blkName} primary needed no override this run - E3 is checked on the trade step's first override save instead)`);
+      e3Run = e3Check;
       await editDay(blk[2], "primary", BLK); noteEdit(blk[2], { primary_id: BLK });
       await showMonth(+blk[0].slice(0, 4), +blk[0].slice(5, 7) - 1);
       await page.click(`[data-day="${blk[0]}"]`);
@@ -9895,7 +9901,12 @@ try {
     // the three days as one weekend-block unit; BLK must read ELIGIBLE as the counter-party.
     {
       const wk = weekendTriples[1];
-      for (const d of wk) { await editDay(d, "primary", "s1"); noteEdit(d, { primary_id: "s1" }); }
+      for (const d of wk) {
+        const wOv3 = writes.length, warnOv3 = consoleWarns.length;
+        const ov3 = await editDay(d, "primary", "s1"); noteEdit(d, { primary_id: "s1" });
+        if (ov3 && e3Pending && e3Run) { e3Pending = false; await e3Run(d, ov3, wOv3, warnOv3); }
+      }
+      if (e3Pending) console.log(`     (Item E3: no override save in the block-member or the trade-block step this run - the override-write check is vacuous)`);
       await page.click('button[data-tab="timeoff"]');
       await page.waitForSelector("[data-testid=trade-card]", { timeout: 5000 });
       await page.selectOption("[data-testid=trade-from]", "s1");
