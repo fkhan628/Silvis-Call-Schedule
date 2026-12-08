@@ -54,6 +54,29 @@ check("offerPoolIds(roster) == fixture: active, non-external entries with an id,
   eq(H.offerPoolIds(null), []);
   eq(H.offerPoolIds("junk"), []);
 });
+// Gap 6 (Faraz 12/7): a period's own pool - call dates that leave the whole period drop the surgeon (fixture.poolByPeriod)
+const PB = FIX.poolByPeriod;
+check("gap 6: offerPoolIds(roster, period) == fixture.poolByPeriod (" + PB.cases.length + " cases: call dates that leave the whole period drop him, one day inside keeps him, a non-ISO date is no bound, outside / inactive never; no period or none usable = the whole pool)", () => {
+  PB.cases.forEach((c, i) => eq(H.offerPoolIds(PB.roster, c.period), c.expected, "case " + i + " (" + c.name + ")"));
+  eq([H.offerPoolIds(PB.roster), H.offerPoolIds(PB.roster, null), H.offerPoolIds(PB.roster, "junk")], [PB.whole, PB.whole, PB.whole], "no period (or junk) = the whole pool");
+  eq(H.offerPoolIds(RC.roster, per(RC.period)), RC.expectedPoolIds, "a roster without call dates is the whole pool for any period");
+});
+check("gap 6: five anchored mutants of helpers.js offerPoolIds (each end ignored, each end off by one day, the period ignored) each turn a fixture case red with an assertion", () => {
+  const HSRC = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8");
+  const loadH = (src) => { const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports); return m.exports; };
+  const runCases = (HX) => PB.cases.forEach((c, i) => eq(HX.offerPoolIds(PB.roster, c.period), c.expected, "case " + i + " (" + c.name + ")"));
+  runCases(loadH(HSRC));
+  [["activeTo ignored", "(suIsIso(r.activeTo) && r.activeTo < b.start) || ", ""],
+   ["activeFrom ignored", " || (suIsIso(r.activeFrom) && r.activeFrom > b.end)", ""],
+   ["the last day dropped", "r.activeTo < b.start", "r.activeTo <= b.start"],
+   ["the first day dropped", "r.activeFrom > b.end", "r.activeFrom >= b.end"],
+   ["the period ignored", "  const b = period === undefined || period === null ? null : opBounds(period);\n", "  const b = null;\n"]].forEach(([name, from, to]) => {
+    assert.strictEqual(HSRC.split(from).length - 1, 1, "mutant '" + name + "': its anchor must be in helpers.js exactly once");
+    let err = null;
+    try { runCases(loadH(HSRC.split(from).join(to))); } catch (e) { err = e; }
+    assert.ok(err instanceof assert.AssertionError, "mutant '" + name + "' " + (err ? "crashed: " + err.message : "passes every case - the check does not bind"));
+  });
+});
 check("offerRollcall(period, offers, ids) == fixture: status like offerStatus, offered = distinct days inside [start_day, end_day] (end inclusive, a timestamp-shaped day read by its date, outside days and junk rows ignored), ids order kept", () => {
   const out = H.offerRollcall(per(RC.period), RC.offers, RC.expectedPoolIds);
   eq(out, RC.expected);
@@ -156,6 +179,30 @@ check("mirror otmPoolIds / otmRollcall / otmStatus == fixture == helpers", () =>
   eq(m.rollcall(per(RC.period), RC.offers, RC.expectedPoolIds), H.offerRollcall(per(RC.period), RC.offers, RC.expectedPoolIds));
   RC.expectedPoolIds.forEach(id => assert.strictEqual(m.status(per(RC.period), RC.offers, id), H.offerStatus(per(RC.period), RC.offers, id), "status parity " + id));
   eq(m.rollcall({ label: "no dates" }, RC.offers, RC.expectedPoolIds), []);
+});
+check("gap 6: mirror otmPoolIds(roster, period) == fixture.poolByPeriod == helpers.offerPoolIds, and == helpers on 400 seeded random rosters x periods (call dates, junk dates, timestamp-shaped and missing period dates)", () => {
+  const m = loadMirror();
+  PB.cases.forEach((c, i) => {
+    eq(m.poolIds(PB.roster, c.period), c.expected, "mirror case " + i + " (" + c.name + ")");
+    eq(m.poolIds(PB.roster, c.period), H.offerPoolIds(PB.roster, c.period), "mirror == helpers, case " + i);
+  });
+  eq([m.poolIds(PB.roster), m.poolIds(PB.roster, null), m.poolIds(PB.roster, "junk")], [PB.whole, PB.whole, PB.whole]);
+  const r = prng(1207);
+  const day = (n) => { const d = new Date(Date.UTC(2026, 9, 1 + n)); return d.toISOString().slice(0, 10); };
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  for (let k = 0; k < 400; k++) {
+    const roster = ["s1", "s2", "s3", "s4", "s5", "s6", "x1"].map((id) => {
+      const e = { id };
+      if (r() < 0.1) e.active = false;
+      if (id === "x1" || r() < 0.05) e.type = "external";
+      if (r() < 0.4) e.activeFrom = r() < 0.9 ? day(Math.floor(r() * 400)) : pick(["4/5/2027", 20270405, "", null, true]);
+      if (r() < 0.4) e.activeTo = r() < 0.9 ? day(Math.floor(r() * 400)) : pick(["12/31/2026", 20261231, "", null]);
+      return e;
+    });
+    const a = Math.floor(r() * 400), len = Math.floor(r() * 120) - 5;
+    const period = pick([{ start_day: day(a), end_day: day(a + len) }, { start_day: day(a) + "T00:00:00+00:00", end_day: day(a + len) }, { start: day(a), end: day(a + len) }, { label: "no dates" }, null]);
+    eq(m.poolIds(roster, period), H.offerPoolIds(roster, period), "random case " + k + " " + JSON.stringify({ roster, period }));
+  }
 });
 check("PD / 9-24 / 9-27 / 9-30 / 11-22: the mirror agrees on the seed's two periods - published -> none (status:published) on 9/29 and 10/2; Jan 2027 - Apr 2027 (Jan 2027 - Jun 2027 from 9/30 until 11/22) -> remind 11/9 + 11/20, close 11/23; a new period from the live lengthMonths 6; the deployed mirror still reads a 3-entry list generically (the 9/27 [42, 14, 3])", () => {
   // pin moved deliberately 9/30 (TASK 2, Jan - Jun 2027 fold): Feb - Apr 2027 (p2) is gone from the seed and the seed's list is

@@ -513,12 +513,25 @@ check("E10 (Prompt 26): offerHeadsUpWords = the first reminder's subject and bod
 check("E11 (Prompt 26): the app's notice per role - a linked pool surgeon (mySurgeon, in offerPoolIds of the roster, any status) on his own My schedule, never the public page / a viewer / the office / a follower (no roster link); no count badge on the nav", () => {
   const src = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8");
   assert.ok(src.includes("const offerPool = useMemo(() => offerPoolIds(surgeons), [surgeons]);"), "the pool is offerPoolIds of the roster");
-  assert.ok(src.includes("return mySurgeon && !isPublicMode ? offerDeadlineNotices({ periods: periodRows, offers: offerRows, personId: mySurgeon, poolIds: offerPool, today: todayStr, groupRules }) : [];"), "a linked account (mySurgeon) outside ?public=1, gated on the pool inside the helper - viewers / the office / followers have no mySurgeon");
+  // pin moved deliberately 12/7 (gap 6): the roster rides along (a period his call dates leave gets no notice); kept intent: gated on the pool inside the helper
+  assert.ok(src.includes("return mySurgeon && !isPublicMode ? offerDeadlineNotices({ periods: periodRows, offers: offerRows, personId: mySurgeon, poolIds: offerPool, roster: surgeons, today: todayStr, groupRules }) : [];"), "a linked account (mySurgeon) outside ?public=1, gated on the pool inside the helper - viewers / the office / followers have no mySurgeon");
   const hs = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8");
   const fnBody = hs.slice(hs.indexOf("function offerDeadlineNotices("), hs.indexOf("function offerPeriodLeadWarnings("));
   assert.ok(fnBody.length > 200 && !/!== "not_started"|=== "not_started"/.test(fnBody), "offerDeadlineNotices filters on no status any more");
   assert.strictEqual(src.includes("offer-deadline-badge"), false, "the nav's count badge is removed (not hidden)");
   assert.ok(src.includes('{pid === mySurgeon && offerNoticeBox(offerNotices, "mine")}'), "My schedule shows it on his own page only");
+});
+check("E12 gap 6 (Faraz 12/7): with the roster, a period the person's call dates leave WHOLE gets no notice (offerPoolIds(roster, period) inside offerDeadlineNotices); one day inside keeps it; without the roster, as before; poolIds still gates first", () => {
+  const P = [{ id: "a", label: "Dec 2026", start_day: "2026-12-14", end_day: "2026-12-31", offers_close_at: "2026-11-30", status: "upcoming" },
+    { id: "b", label: "Jan 2027 - Apr 2027", start_day: "2027-01-04", end_day: "2027-04-04", offers_close_at: "2026-11-30", status: "upcoming" }];
+  const roster = [{ id: "s2" }, { id: "s5", activeTo: "2026-12-31" }, { id: "s3", activeTo: "2027-01-04" }, { id: "s6", activeFrom: "2027-04-05" }];
+  const n = (pid, extra) => H.offerDeadlineNotices(Object.assign({ periods: P, offers: [], personId: pid, today: "2026-11-20", groupRules: GR }, extra || {})).map(x => x.periodId);
+  eq(n("s5", { roster }), ["a"], "s5's last call day is 12/31: the Jan - Apr period is not his");
+  eq(n("s3", { roster }), ["a", "b"], "s3's last day is the period's first: kept for both");
+  eq(n("s6", { roster }), [], "s6's first day is after both periods");
+  eq(n("s2", { roster }), ["a", "b"], "no call dates: every period");
+  eq(n("s5"), ["a", "b"], "without the roster: as before (the caller's pool only)");
+  eq(n("s5", { roster, poolIds: ["s2"] }), [], "poolIds still gates first");
 });
 
 /* ---------------- F. Prompt 28 (10/1): No primary days - the painter's pure helpers ---------------- */

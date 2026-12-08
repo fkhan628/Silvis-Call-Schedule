@@ -99,6 +99,12 @@ const DAY_COVER_DEPLOYED_SHA256 = {
   "daily-reminder": "125cbd9be65c352a9a057338417e062f71dfb0d75c03310f048c4c31b51d6749",
   "office-notifications": "186bcd29e359a652341685040612b9bfc1cfa9402ae81b10b57ec02ce42e8e04",
 };
+// 2026-12-07 (gap 6 of the 2027 project - the offers mode asks only those whose call dates meet the period; README section 3,
+// "2026-12-07 - the offers mode asks only those whose call dates meet the period"): daily-reminder changed again, so it is no
+// longer the deployed v13 (DAY_COVER_DEPLOYED_SHA256 above stays the record of v13's bytes - the deploy's backup must equal it).
+// Its header's THE DAY COVER paragraph flipped to deployed, as the flip rule says, and THE PERIOD'S OWN POOL is the new pending
+// paragraph - v14 on base v13, prepared, NOT deployed. This is the PREPARED file, raw bytes; a source change moves this pin.
+const GAP6_PREPARED_SHA256 = { "daily-reminder": "fa6a08e86182227d5fccb6ee67ae4a30549eaa6cf70ab14859deb34631d71ae0" };
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -1733,7 +1739,7 @@ const P26_COORD_PREFS = [
 ];
 // runOffers' reminder branch, replayed in dryRun (the lines are the runner's own - pinned in the source check below)
 function p26DryRunRemind(period, today, rules, roster, offers, linked, prefRows, cProfiles, cPrefRows) {
-  const poolIds = OTM.otmPoolIds(roster);
+  const poolIds = OTM.otmPoolIds(roster, period);   // gap 6 (v14): the period's own pool, as runOffers reads it
   const plan = OTM.otmCronPlan(period, today, rules);
   if (!plan || plan.action !== "remind") return { plan, entry: null, composed: [] };
   const t = OTM.otmTimeline(period, rules);
@@ -1871,6 +1877,23 @@ check("P26 audience (last call 11/20, and a middle reminder): the same pool surg
   assert.ok(only.kind === "first" && only.entry.recipients.some((x) => x.person_id === "coordinator-c0a1b2c3" && x.status === "dry_run_composed"), "a single offset: the coordinators ride that one reminder");
   only.composed.filter((c) => c.audience === "surgeon").forEach((c) => assert.strictEqual(c.subject, P26_SUBJECT, "a single offset has no last call - the full text"));
   assert.strictEqual(p26DryRunRemind(P26_PERIOD, "2026-11-20", R1, P26_ROSTER, P26_OFFERS, P26_LINKED, P26_PREFS, P26_COORDS, P26_COORD_PREFS).entry, null, "[14]: nothing on 11/20");
+});
+
+check("gap 6 (v14, 12/7): the offers mode reads each period's OWN pool - a surgeon whose call dates leave the whole period (Dr. Fierce, activeTo 2026-12-31, for a 2027 period) gets no heads-up and is not on its roll call; one whose last day falls inside it keeps both; runOffers computes poolIds inside its period loop from otmPoolIds(blob.roster, period), never once for every period; a roster without call dates is the v13 picture", () => {
+  if (!OFM || !OTM) throw new Error("blocks did not load");
+  const ended = P26_ROSTER.map((r) => (r.id === "s5" ? Object.assign({}, r, { activeTo: "2026-12-31" }) : r.id === "s3" ? Object.assign({}, r, { activeTo: "2027-01-04" }) : r));
+  const r = p26DryRunRemind(P26_PERIOD, "2026-11-09", P26_SEED_RULES, ended, P26_OFFERS, P26_LINKED, P26_PREFS, P26_COORDS, P26_COORD_PREFS);
+  assert.deepStrictEqual(r.roll.map((x) => x.id), ["s1", "s2", "s3", "s4", "s6"], "s5 is not on the 2027 period's roll call; s3 (last day 1/4, its first day) is");
+  assert.ok(!r.entry.recipients.some((x) => x.person_id === "s5") && r.entry.recipients.some((x) => x.person_id === "s3"), "s5 gets no heads-up for it; s3 does");
+  const plain = p26DryRunRemind(P26_PERIOD, "2026-11-09", P26_SEED_RULES, P26_ROSTER, P26_OFFERS, P26_LINKED, P26_PREFS, P26_COORDS, P26_COORD_PREFS);
+  assert.deepStrictEqual(plain.roll.map((x) => x.id), ["s1", "s2", "s3", "s4", "s5", "s6"], "a roster without call dates: the whole pool, as in v13");
+  const i = drSrc.indexOf("async function runOffers("), j = drSrc.indexOf("\n// ------", i);
+  const run = drSrc.slice(i, j);
+  const loopAt = run.indexOf("  for (const { period, plan } of due) {\n    const t = otmTimeline(period, blob.rules);\n");
+  const poolAt = run.indexOf("    const poolIds: string[] = otmPoolIds(blob.roster, period);\n");
+  assert.ok(loopAt > 0 && poolAt > loopAt && poolAt < run.indexOf("const roll = otmRollcall(period, Array.isArray(offers) ? offers : [], poolIds);"), "the pool is the period's, computed at the top of its loop, before the roll call");
+  assert.strictEqual(run.split("otmPoolIds(").length - 1, 1, "runOffers computes the pool once per period - no pool for every period");
+  assert.strictEqual(drSrc.split("otmPoolIds(blob.roster)").length - 1, 0, "no call without the period is left");
 });
 
 check("P26 offersCoordinators / offersHeadsUpPlan edge cases: a coordinator's prefs row is the one keyed by HIS profile_id (a missing row -> on); a surgeon's person_id row never decides for him; a duplicate pool id is mailed once; a pool id with no linked account is skipped_no_email; an empty office adds nobody", () => {
@@ -5146,10 +5169,15 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   // on base v12; the source is the PREPARED v13 (DAY_COVER_PREPARED_SHA256) - CLOSE_TEXT_DEPLOYED_SHA256 keeps v12's bytes as the record;
   // pin kept deliberately 12/5 (the deploy's record step): that v13 is deployed (2026-12-05 15:21:30 UTC) - DAY_COVER_DEPLOYED_SHA256
   assert.ok(/^\/\/ THE CLOSE SUMMARY AS TEXT \(Prompt 38, Faraz 2026-11-27; v12 - deployed 2026-11-28 15:41:28 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && !/v12 on base v11 - prepared/.test(head), "the close summary's paragraph records v12 as deployed 2026-11-28 15:41:28 UTC (the flip at this source change)");
-  assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v13 on base v12 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v13 on base v12 - prepared, NOT deployed");
+  // pins moved deliberately 12/7 (gap 6, the next source change): THE DAY COVER paragraph records v13 as deployed (2026-12-05
+  // 15:21:30 UTC), as the flip rule said; THE PERIOD'S OWN POOL is the pending v14 on base v13; the source is the PREPARED v14
+  // (GAP6_PREPARED_SHA256) - DAY_COVER_DEPLOYED_SHA256 keeps v13's bytes as the record
+  assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v13 - deployed 2026-12-05 15:21:30 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head) && !/v13 on base v12 - prepared/.test(head), "the day cover's paragraph records v13 as deployed 2026-12-05 15:21:30 UTC (the flip at this source change)");
+  assert.ok(/^\/\/ THE PERIOD'S OWN POOL \(gap 6 of the 2027 project - Faraz 2026-12-07; v14 on base v13 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"\): /m.test(head), "the new paragraph: v14 on base v13 - prepared, NOT deployed");
   assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "the source is no longer the deployed v12 (it carries the day cover)");
-  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts is the deployed v13 (the day cover, 2026-12-05) - the file deploy-day-cover-functions-r2.sh staged; a source change moves this pin and that script's hash together");
+  assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "the source is no longer the deployed v13 (it carries the period's own pool)");
+  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), GAP6_PREPARED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts is the prepared v14 (gap 6, the period's own pool) - a source change moves this pin");
   assert.ok(!/OneSignal push \(send-push/.test(head) && /shift_reminders_push/.test(head) && /VAPID_PUBLIC_KEY,\n\/\/ VAPID_PRIVATE_KEY, VAPID_SUBJECT/.test(head), "the header no longer says push was dropped; it names the switch and the three secrets");
   assert.ok(/^\/\/ Deploy: supabase functions deploy daily-reminder --workdir <linked dir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api$/m.test(head), "the deploy line");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(drSrc), "the source is ASCII");
@@ -5437,7 +5465,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // versions are deployed (2026-12-05: calendar-sync v9 15:21:25, office-notifications v9 15:21:27, daily-reminder v13 15:21:30 UTC)
   // - DAY_COVER_DEPLOYED_SHA256
   const FLIPPED = { "calendar-sync": "TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz;", "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] };
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": GAP6_PREPARED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5446,7 +5474,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - deployed 2026-11-30 18:43:25 UTC; calendar-sync v9, daily-reminder v13 and office-notifications v9, the day cover - prepared 2026-12-04, NOT deployed) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - deployed 2026-11-30 18:43:25 UTC; calendar-sync v9 and office-notifications v9, the day cover - deployed 2026-12-05; daily-reminder v14, the period's own pool - prepared 2026-12-08, NOT deployed) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -6622,9 +6650,12 @@ function dcvRecord() {
   assert.ok(i > 0, "section 3 has the record");
   return { s3, rec: s3.slice(i, j < 0 ? undefined : j) };
 }
-check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "' is the LAST record and reads DEPLOYED 2026-12-05 15:21:30 UTC by Faraz (the three version steps, the script; the observed paragraphs - the deploy, the proof and the first hourly runs): why; the change per function (the shared '@dayCover' reading; the cover's events and the Day cover line; the third reminder and its words; the digest's line, the baseline's d and its version 2); a day without a cover unchanged; what the first runs do; the order (revision ad first, applied; not from :50 to :05; the client's calendar file either side); the deploy script and what it checks (the three deployed versions' bytes, the columns read first, DEPLOY, --no-verify-jwt --use-api, the live checks); the proof (pg_net, the Vault secret, both dry runs' own answers) and the rollback, both ways; ASCII, no machine path", () => {
+check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "' is followed only by gap 6's record (12/7) and reads DEPLOYED 2026-12-05 15:21:30 UTC by Faraz (the three version steps, the script; the observed paragraphs - the deploy, the proof and the first hourly runs): why; the change per function (the shared '@dayCover' reading; the cover's events and the Day cover line; the third reminder and its words; the digest's line, the baseline's d and its version 2); a day without a cover unchanged; what the first runs do; the order (revision ad first, applied; not from :50 to :05; the client's calendar file either side); the deploy script and what it checks (the three deployed versions' bytes, the columns read first, DEPLOY, --no-verify-jwt --use-api, the live checks); the proof (pg_net, the Vault secret, both dry runs' own answers) and the rollback, both ways; ASCII, no machine path", () => {
   const { s3, rec } = dcvRecord(), flat = rec.replace(/\s+/g, " ");
-  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.lastIndexOf("\n### ") === s3.indexOf("\n### " + DCV_TITLE), "the record follows the v8 record and is the last of section 3");
+  // pin moved deliberately 12/7 (gap 6): the prepared v14's record follows this one (it read "and is the last of section 3"); kept
+  // intent: the record follows the v8 record, and only the records listed after it come after it
+  const GAP6_TITLE = "### 2026-12-07 - the offers mode asks only those whose call dates meet the period (daily-reminder v14; gap 6 of the 2027 project)";
+  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + GAP6_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 2, "the record follows the v8 record, and gap 6's record alone follows it (the last of section 3)");
   // pin moved deliberately 12/4 evening (built again on top of Prompt 44): the status names the second branch (it read "...his go to
   // start it 12/4) - NOT deployed." before)
   // pin moved deliberately 12/5 (the deploy's record step): PREPARED -> DEPLOYED, and the observed paragraph from the log; it read

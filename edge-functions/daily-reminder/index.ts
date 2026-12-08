@@ -82,7 +82,7 @@
 // Windows PowerShell 5.1 arrives without its inner quotes), an unknown key or a non-object is a 400 before any read, never
 // the live hourly reminder v11 ran on such a body. The crons' bodies ({}, {"mode":"offers"}, {"mode":"open-shifts"}) pass.
 //
-// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v13 on base v12 - prepared, NOT deployed; edge-functions/README.md
+// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v13 - deployed 2026-12-05 15:21:30 UTC by Faraz; edge-functions/README.md
 // section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"): tomorrow's row may name a day cover
 // (schedule_days.day_cover_id / day_cover_start / day_cover_end, revision ad - one of the roster's surgeons takes the DAY part
 // of the primary's shift, the primary keeps the rest). The hourly reminder then has a THIRD person on call: the cover is
@@ -102,6 +102,14 @@
 // not read a cover (an open slot is a missing primary or backup). The read names the three columns, so this version needs
 // revision ad in the database (applied 2026-12-04): without them the read is a 400 and the run answers 502 - never a
 // reminder that silently leaves the cover out.
+//
+// THE PERIOD'S OWN POOL (gap 6 of the 2027 project - Faraz 2026-12-07; v14 on base v13 - prepared, NOT deployed; edge-functions/README.md
+// section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"): mode offers asks, reminds and
+// rolls each period's own pool - otmPoolIds(roster, period), the mirror of helpers.js offerPoolIds: a surgeon whose call dates
+// (roster activeFrom / activeTo) leave the WHOLE period - his last day before its start_day, or his first after its end_day -
+// gets no heads-up for it and is not on its roll call or its close summary (Dr. Fierce takes no call from 2027-01-01). A
+// roster without call dates is asked, reminded and rolled exactly as in v13. The hourly reminder and the open-shifts mode
+// are untouched.
 //
 // Dropped from Davenport on purpose: OneSignal (send-push does not exist in
 // the Silvis project - the reminder's phone push is Silvis's own Web Push, 6.
@@ -1642,7 +1650,7 @@ async function runOpenShifts(now: { ymd: string; hour: number; weekday: string }
 // ---------------------------------------------------------------------------
 // @offerTimeline-mirror-start
 // MIRROR of helpers.js offerTimeline(period, rules), offerCronPlan(period,
-// today, rules), offerRollcall(period, offers, ids), offerPoolIds(roster) and
+// today, rules), offerRollcall(period, offers, ids), offerPoolIds(roster, period) and
 // offerStatus(period, offers, personId) - written as plain JavaScript on
 // purpose (no type annotations, nothing from outside this block):
 // test/offers-timeline.test.js extracts the text between the two markers,
@@ -1706,10 +1714,16 @@ function otmTimeline(period, rules) {
   const publish = otmDay(period.publish_by) || otmAdd(start, -7 * pubW);
   return { start_day: start, end_day: end, length_months: months, offers_close_at: close, publish_by: publish, remind_on: remind.map((n) => otmAdd(close, -n)).sort(), presets: Array.isArray(Rz.presets) ? Rz.presets.slice() : OTM_DEFAULTS.presets.slice() };
 }
-function otmPoolIds(roster) {
+function otmPoolIds(roster, period) {
   if (!Array.isArray(roster)) return [];
+  const b = period === undefined || period === null ? null : otmBounds(period);
+  const iso = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
   const out = [];
-  roster.forEach((r) => { if (r && typeof r === "object" && r.id && r.active !== false && r.type !== "external") out.push(String(r.id)); });
+  roster.forEach((r) => {
+    if (!r || typeof r !== "object" || !r.id || r.active === false || r.type === "external") return;
+    if (b && ((iso(r.activeTo) && r.activeTo < b.start) || (iso(r.activeFrom) && r.activeFrom > b.end))) return;
+    out.push(String(r.id));
+  });
   return out;
 }
 function otmRollcall(period, offers, ids) {
@@ -2015,7 +2029,6 @@ async function runOffers(now: { ymd: string; hour: number; weekday: string }, dr
   const names: Record<string, string> = {};
   for (const r of blob.roster) if (r?.id) names[String(r.id)] = r.name || String(r.id);
   const nameOf = (id: string) => names[id] || id;
-  const poolIds: string[] = otmPoolIds(blob.roster);
 
   const results: any[] = [];
   let reminded = 0, closed = 0, sent = 0, failed = 0, prefOff = 0, noEmail = 0;
@@ -2084,6 +2097,8 @@ async function runOffers(now: { ymd: string; hour: number; weekday: string }, dr
 
   for (const { period, plan } of due) {
     const t = otmTimeline(period, blob.rules);
+    // gap 6 (v14): the period's own pool - a surgeon whose call dates leave the whole period is not asked, reminded or rolled
+    const poolIds: string[] = otmPoolIds(blob.roster, period);
     // The effective reminder offsets (days before the close, largest first) for the mail's footer.
     const remindDays: number[] = t.remind_on.map((d: string) => otmDaysBetween(d, t.offers_close_at)).sort((a: number, b: number) => b - a);
     const offers = await rest(`call_offers?select=person_id,day,role_pref&day=gte.${t.start_day}&day=lte.${t.end_day}`);

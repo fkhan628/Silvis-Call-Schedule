@@ -6570,7 +6570,7 @@ function CallSchedule() {
   // everyone else as following their rules (helpers.offerFreezeRollcall / offerFreezeWords) - never "nothing" / "not started".
   const closePeriodNow = async (p) => {
     if (!isScheduler || !p || !p.id) return { ok: false };
-    const roll = offerFreezeRollcall(p, offerRows, timeOffRows, offerPoolIds(surgeons));
+    const roll = offerFreezeRollcall(p, offerRows, timeOffRows, offerPoolIds(surgeons, p)); // gap 6: the period's own pool (call dates)
     const words = roll.map(r => `${nameOf(r.id)}: ${offerFreezeWords(r)}`).join("; ");
     if (!confirm(`Close offers for ${p.label} now?\n\nSurgeons can no longer paint days or change their mode for it (you still can, as the scheduler). Standing now - ${words}.\n\nThe status becomes 'closed'. Nothing is generated, published or e-mailed by this.`)) { showToast("Nothing was changed - the period stays open.", "info"); return { ok: false, cancelled: true }; }
     setPrdBusy(true);
@@ -6596,7 +6596,7 @@ function CallSchedule() {
   // Prompt 30 review 10/3: the channels are independent - e-mail off alone does not stop it (the push still goes); it is
   // refused here only when BOTH are off (helpers.remindChannels), and the outcome is worded by channel (remindOutcome).
   const remindOffers = async (p, personId) => {
-    if (!isScheduler || !p || !p.id || !personId || !offerPoolIds(surgeons).includes(String(personId))) return { ok: false }; // pool surgeons only (an outside surgeon is never asked)
+    if (!isScheduler || !p || !p.id || !personId || !offerPoolIds(surgeons, p).includes(String(personId))) return { ok: false }; // pool surgeons only (an outside surgeon is never asked; gap 6: nor one whose call dates leave the period)
     const key = p.id + ":" + personId;
     const ch = remindChannels(notifPrefs && notifPrefs[personId]);
     if (ch.blocked) {
@@ -7534,7 +7534,7 @@ function CallSchedule() {
   // followers, viewers, the office and ?public=1 never see it. Display only.
   // (the rows go in under a local name: the ctxInputs memo stays the one site that hands offerRows over as "offers" - data-layer U3c pin)
   const offerPool = useMemo(() => offerPoolIds(surgeons), [surgeons]);
-  const offerNotices = useMemo(() => { return mySurgeon && !isPublicMode ? offerDeadlineNotices({ periods: periodRows, offers: offerRows, personId: mySurgeon, poolIds: offerPool, today: todayStr, groupRules }) : []; }, [mySurgeon, isPublicMode, periodRows, offerRows, offerPool, todayStr, groupRules]);
+  const offerNotices = useMemo(() => { return mySurgeon && !isPublicMode ? offerDeadlineNotices({ periods: periodRows, offers: offerRows, personId: mySurgeon, poolIds: offerPool, roster: surgeons, today: todayStr, groupRules }) : []; }, [mySurgeon, isPublicMode, periodRows, offerRows, offerPool, surgeons, todayStr, groupRules]);
   // Setup -> Periods' publish-by line (helpers.offerPeriodLeadWarnings) reads the open slots from today on inside each
   // period's range (helpers.openSlots) - the app never flips a status to published, so "slots still open" is the reading.
   const prdOpenCounts = useMemo(() => {
@@ -15347,7 +15347,6 @@ function PeriodsSection({ css, periods, offers, timeOff, roster, groupRules, tod
   const inp = { ...css.inp, padding: "3px 6px", fontSize: 12 };
   const rules = (groupRules && groupRules.offerPeriods) || {};
   const presets = Array.isArray(rules.presets) && rules.presets.length ? rules.presets : OP_PERIOD_DEFAULTS.presets;
-  const ids = React.useMemo(() => offerPoolIds(roster || []), [roster]);
   const day = (v) => (v === undefined || v === null ? "" : String(v).slice(0, 10));
   const all = React.useMemo(() => (periods || []).filter(p => p && suIsIso(day(p.start_day)) && suIsIso(day(p.end_day))).slice().sort((a, b) => day(a.start_day) < day(b.start_day) ? -1 : 1), [periods]);
   const shown = all.filter(p => day(p.end_day) >= today);
@@ -15456,7 +15455,7 @@ function PeriodsSection({ css, periods, offers, timeOff, roster, groupRules, tod
       )}
       {shown.length === 0 && !draft && <div style={{ fontSize: 12, color: "#5B6B82", fontStyle: "italic", marginBottom: 8 }}>Create the next period from a preset above; the seed's first period arrives with the offers import.</div>}
       {shown.map(p => {
-        const roll = offerFreezeRollcall(p, offers || [], timeOff || [], ids); // offerRollcall's rows + the vacations overlapping the period
+        const roll = offerFreezeRollcall(p, offers || [], timeOff || [], offerPoolIds(roster || [], p)); // offerRollcall's rows + the vacations overlapping the period; gap 6: the period's own pool
         const status = p.status || "upcoming";
         const open = offerPeriodOpen(p, today);
         const close = day(p.offers_close_at), pub = day(p.publish_by);
