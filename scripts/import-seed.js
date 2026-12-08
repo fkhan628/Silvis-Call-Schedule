@@ -63,9 +63,13 @@
 // 1 error (incl. a rolled-back transaction) or not fully applied (or, under
 // --strict-blocked, app-edited days that appeared during the run: 'APPLIED, but ...') /
 // 2 refusal (contact data, or a denylist word left in
-// the blob - see importer.js header "Rule-note scrub") /
+// the blob - see importer.js header "Rule-note scrub"; 12/7: a roster call date that is
+// no real day, or a first day after the last - ROSTER_DATE_INVALID) /
 // 3 refused to apply over app-edited days - --strict-blocked only (without the flag
-// they are kept, see above) / 4 refused to apply over an app-edited blob (re-run with
+// they are kept, see above); also, flag or no flag, a planned offer inside a live
+// vacation (P5) or a roster call date set in Setup that the plan would drop or
+// change (12/7 gap 4: write it into the seed's roster first) / 4 refused to apply
+// over an app-edited blob (re-run with
 // --overwrite-blob after mirroring the Setup edits into the seed).
 // --dry-run also prints the scrub inventory (path -> drop): every note-like key
 // of surgeonRules, groupRules and holidays is dropped from the blob - no category
@@ -270,6 +274,7 @@ function keptSummary(diff) {
 // decideApply(diff, owner, coreWouldChange, args) -> { code, proceed, lines }: what --apply does BEFORE any SQL runs,
 // in the order the refusals always had. The caller prints lines (stderr on a refusal).
 //   3  blocked days AND --strict-blocked: the old fail-closed refusal, nothing written
+//   3  (gap 4, 12/7) a roster call date set in Setup would not survive as it is - flag or no flag, nothing written
 //   4  RF2: the blob was edited in the app and a core key would change, without --overwrite-blob (untouched by IB)
 //   1  no --workdir
 //   0  proceed: true - the SQL runs; blocked days, if any, are kept and the KEPT block lists them as the dry run does
@@ -284,6 +289,14 @@ function decideApply(diff, owner, coreWouldChange, args) {
     lines.push("REFUSING TO APPLY: " + diff.blockedOffers.length + " planned offer(s) lie inside a live vacation (the DB trigger OF002 would refuse the row and the whole transaction):");
     diff.blockedOffers.forEach((l) => lines.push("  " + l));
     lines.push("Drop the day from the seed list (or the vacation in the app) and re-run.");
+    return { code: 3, proceed: false, lines };
+  }
+  // Faraz 12/7 (SIL gap 4): a roster call date set in Setup (an entry's activeFrom / activeTo) never drops by an import,
+  // flag or no flag - a surgeon whose call ended would be placed again. planDiff lists it (importer.impRosterDatesDiff).
+  const datesDropped = (diff.tables && diff.tables.call_schedule_data && diff.tables.call_schedule_data.rosterDatesDropped) || [];
+  if (datesDropped.length) {
+    lines.push("REFUSING TO APPLY: the plan would drop or change the roster call date(s) set in Setup for " + datesDropped.join(", ") + " (the 'roster call dates' line above) - a surgeon whose call ended would be placed again.");
+    lines.push("Write the live dates into docs/silvis-seed.json's roster as they are (or change them in Setup) and re-run - no flag lifts this.");
     return { code: 3, proceed: false, lines };
   }
   if (blockedDays.length && args.strictBlocked) {
@@ -350,7 +363,7 @@ async function main() {
   try {
     plan = IMP.importPlan(seed, { now: new Date().toISOString(), offerPeriods: true });   // P5: the CLI always plans the offer periods
   } catch (e) {
-    if (/^(CONTACT_DATA_REFUSED|NOTE_DENYLIST|OFFER_PERIOD_INVALID|OFFER_SOURCE_INVALID)/.test(e.message)) { console.error("REFUSED: " + e.message); return 2; }
+    if (/^(CONTACT_DATA_REFUSED|NOTE_DENYLIST|OFFER_PERIOD_INVALID|OFFER_SOURCE_INVALID|ROSTER_DATE_INVALID)/.test(e.message)) { console.error("REFUSED: " + e.message); return 2; }
     throw e;
   }
 

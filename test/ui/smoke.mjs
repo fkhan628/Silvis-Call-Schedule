@@ -12971,6 +12971,60 @@ try {
       await page.waitForSelector("[data-testid=card-setup_issues]", { timeout: 5000 }).catch(() => {});
     }
 
+    // ---- gap 4 (Faraz 12/7: "Starting Jan 1 2027, Dr Fierce is no longer taking call"): Setup > Roster's call dates ----
+    // A "Call from" after the "Call until" is refused with nothing written; a real "Call until" rides on the saved entry after
+    // its six keys and the roster.edit audit row names it; cleared and saved again, the entry carries its six keys only. Every
+    // write is intercepted (the live blob is never touched) and the next poll re-adopts the live roster either way - the block
+    // starts at the top of a fresh poll interval so that poll cannot land between a save and its read.
+    {
+      try {
+        await freshPollWindow("roster call dates");
+        const card = await openCard("setup_roster");
+        if (!card) throw new Error("setup_roster card missing");
+        await page.waitForSelector("[data-testid=roster-until-s5]", { timeout: 5000 });
+        const help = await page.$eval("[data-testid=roster-dates-help]", el => el.textContent).catch(() => "");
+        const types = await page.$$eval("[data-testid=roster-from-s5], [data-testid=roster-until-s5]", els => els.map(el => el.getAttribute("type") + ":" + el.value));
+        if (!/^Call from \/ Call until \(optional\)/.test(help) || JSON.stringify(types) !== JSON.stringify(["date:", "date:"])) fail("Roster dates: the help line and s5's two empty date fields must show: " + JSON.stringify({ help: help.slice(0, 60), types }));
+        else ok("Roster dates: Setup > Roster shows empty 'Call from' / 'Call until' date fields for s5, with their help line");
+        const before = writes.length;
+        const rosterBlobs = (n) => writesSince(n, "/rest/v1/call_schedule_data").map(w => { try { return JSON.parse(w.body); } catch (e) { return null; } }).filter(b => b && b.data && Array.isArray(b.data.roster));
+        await page.fill("[data-testid=roster-from-s5]", "2027-02-01");
+        await page.fill("[data-testid=roster-until-s5]", "2027-01-31");
+        await page.click("[data-testid=roster-save]");
+        await page.waitForTimeout(1200);
+        const refused = (await bodyText()).includes('Roster entry s5: "Call from" (2027-02-01) is after "Call until" (2027-01-31).');
+        if (!refused || rosterBlobs(before).length) fail(`Roster dates: a 'Call from' after the 'Call until' must be refused with a toast naming s5 and no blob write (refused=${refused}, writes=${rosterBlobs(before).length})`);
+        else ok("Roster dates: 'Call from' 2027-02-01 after 'Call until' 2027-01-31 is refused with a toast naming s5, nothing written");
+        await page.fill("[data-testid=roster-from-s5]", "");
+        await page.fill("[data-testid=roster-until-s5]", "2026-12-31");
+        await page.click("[data-testid=roster-save]");
+        const savedWith = () => rosterBlobs(before).find(b => b.data.roster.some(r => r.id === "s5" && r.activeTo === "2026-12-31"));
+        if (!(await waitFor(() => !!savedWith(), 4000, 100))) fail("Roster dates: no blob autosave carrying s5 activeTo 2026-12-31 after Save roster");
+        else {
+          const roster = savedWith().data.roster;
+          const s5 = roster.find(r => r.id === "s5");
+          const others = roster.filter(r => r.id !== "s5" && ("activeFrom" in r || "activeTo" in r)).map(r => r.id);
+          if (JSON.stringify(Object.keys(s5)) !== JSON.stringify(["id", "name", "code", "fullName", "active", "roles", "activeTo"]) || others.length) fail("Roster dates: the saved s5 must be its six keys then activeTo, and no other entry may gain a date: " + JSON.stringify({ s5, others }));
+          else ok("Roster dates: Save -> the blob autosave carries s5 as its six keys then activeTo 2026-12-31; no other entry gains a date");
+        }
+        const audit = () => writesSince(before, "/rest/v1/audit_log").map(w => { try { return JSON.parse(w.body); } catch (e) { return null; } }).find(b => b && b.action === "roster.edit" && b.detail && /(^|, )s5:[^,]* until 2026-12-31(,|$)/.test(String(b.detail.after || "")));
+        if (!(await waitFor(() => !!audit(), 4000, 100))) fail("Roster dates: no roster.edit audit row whose 'after' names s5 until 2026-12-31: " + JSON.stringify(writesSince(before, "/rest/v1/audit_log").map(w => w.body.slice(0, 160))));
+        else if (/until/.test(String(audit().detail.before || ""))) fail("Roster dates: the audit row's 'before' must read the roster without dates: " + JSON.stringify(audit().detail.before));
+        else ok("Roster dates: the roster.edit audit row names it - after '... s5:... until 2026-12-31 ...', before without a date");
+        await page.locator("[data-testid=roster-editor]").screenshot({ path: path.join(OUT, "setup-roster-dates.png") }).catch(() => {});
+        const before2 = writes.length;
+        await page.fill("[data-testid=roster-until-s5]", "");
+        await page.click("[data-testid=roster-save]");
+        const cleared = () => rosterBlobs(before2).find(b => b.data.roster.some(r => r.id === "s5"));
+        if (!(await waitFor(() => !!cleared(), 4000, 100))) fail("Roster dates: no blob autosave after clearing s5's 'Call until' and saving again");
+        else {
+          const s5c = cleared().data.roster.find(r => r.id === "s5");
+          if (JSON.stringify(Object.keys(s5c)) !== JSON.stringify(["id", "name", "code", "fullName", "active", "roles"])) fail("Roster dates: cleared and saved again, s5 must carry its six keys only: " + JSON.stringify(s5c));
+          else ok("Roster dates: cleared and saved again, s5 saves with its six keys only - no residue");
+        }
+      } catch (e) { fail("roster call dates (gap 4): " + errLine(e)); }
+    }
+
     // ---- U17 (Silvis M10, 12/7): an unsaved Setup draft is asked about before it goes ----
     // Acton's rules get a typed monthly target (a draft; nothing is saved). Closing the Rules card with the question DISMISSED
     // keeps the card open with the draft; a tab switch DISMISSED stays on Setup with it; a tab switch ACCEPTED leaves, and Setup

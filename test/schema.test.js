@@ -9296,7 +9296,8 @@ step("revision ad: the other docs - the rules doc (section 1's Day cover row, th
   // section 8 item 33: the last item, its status line and the lettered readings in order
   // pin moved deliberately 12/4 (the record step): item 33's status line reads APPLIED (it read "is prepared, report-first, NOT applied" before)
   const i33 = rulesDoc.indexOf("\n33. **The day cover (Faraz 12/3, Prompt 43) — DECIDED 12/3; the database part APPLIED 2026-12-04 14:34 UTC (revision ad,\n    report-first); readings taken, confirm.**");
-  ok(i33 > rulesDoc.indexOf("\n32. **Khan's monthly backup target and the East-day switch") && rulesDoc.indexOf("\n32. **Khan's monthly backup target") > 0 && Array.from(rulesDoc.slice(i33 + 5).matchAll(/\n(\d+)\. \*\*/g)).map((m) => m[1]).join(",") === "34,35" && !/\n## /.test(rulesDoc.slice(i33)), "the rules doc's section 8 item 33 follows item 32 and items 34 and 35 follow it, item 35 the last item of the document");
+  ok(i33 > rulesDoc.indexOf("\n32. **Khan's monthly backup target and the East-day switch") && rulesDoc.indexOf("\n32. **Khan's monthly backup target") > 0 && Array.from(rulesDoc.slice(i33 + 5).matchAll(/\n(\d+)\. \*\*/g)).map((m) => m[1]).join(",") === "34,35,36" && !/\n## /.test(rulesDoc.slice(i33)), "the rules doc's section 8 item 33 follows item 32 and items 34, 35 and 36 follow it, item 36 the last item of the document");
+  // pin moved deliberately 12/7 (SIL gap 4 - roster call dates): item 36 follows item 35 (it read "items 34 and 35 follow it, item 35 the last item")
   // pin moved deliberately 12/4 evening (Prompt 43's second ship, built again on top of Prompt 44): item 35 - the second ship's readings -
   // follows item 34 (it read "only item 34 follows it, the last item of the document" before)
   // pin moved deliberately 12/4 (Prompt 44): item 34 follows item 33 (it read "item 33 ... is the last item" before)
@@ -9541,7 +9542,10 @@ step("revision ae: the docs - SCHEMA-REVIEW.md's section (APPLIED 2026-12-05 01:
   // ends where it begins (it read "item 34 ... is the last item of the document" and ran to the end before)
   const i34 = rulesDoc.indexOf("\n34. **The day cover swap and the cover's pay (Faraz 12/4, Prompt 44) — DECIDED 12/4; the database part APPLIED\n    2026-12-05 01:15 UTC (revision ae, report-first); readings taken, confirm.**");
   const i35 = rulesDoc.indexOf("\n35. **The day cover in the calendars, the reminder and the digest (Faraz 12/3, Prompt 43 part D - the second ship)");
-  ok(i34 > rulesDoc.indexOf("\n33. **The day cover (Faraz 12/3, Prompt 43)") && i35 > i34 && !/\n\d+\. \*\*/.test(rulesDoc.slice(i34 + 5, i35)) && !/\n\d+\. \*\*/.test(rulesDoc.slice(i35 + 5)) && !/\n## /.test(rulesDoc.slice(i34)), "the rules doc's section 8 item 34 follows item 33, and item 35 follows it as the last item of the document");
+  // pin moved deliberately 12/7 (SIL gap 4): item 36 (roster call dates) follows item 35 and is the last item (it read "item 35 follows
+  // it as the last item of the document", with nothing numbered after item 35)
+  const i36 = rulesDoc.indexOf("\n36. **Roster call dates kept by every writer (Faraz 12/7");
+  ok(i34 > rulesDoc.indexOf("\n33. **The day cover (Faraz 12/3, Prompt 43)") && i35 > i34 && i36 > i35 && !/\n\d+\. \*\*/.test(rulesDoc.slice(i34 + 5, i35)) && !/\n\d+\. \*\*/.test(rulesDoc.slice(i35 + 5, i36)) && !/\n\d+\. \*\*/.test(rulesDoc.slice(i36 + 5)) && !/\n## /.test(rulesDoc.slice(i34)), "the rules doc's section 8 item 34 follows item 33, item 35 follows it, and item 36 (12/7) is the last item of the document");
   const item34 = flatOf(rulesDoc.slice(i34, i35));
   eq(Array.from(item34.matchAll(/ \(([a-z])\) \*\*/g)).map((m) => m[1]).join(""), "abcdefghij", "item 34's readings are lettered (a)-(j), in order;");
   ok(Array.from(item34.matchAll(/\*\*confirm\*\*/g)).length === 9, "item 34 marks nine readings **confirm** ((a)-(i); (j) is a statement about the older builds)");

@@ -4247,9 +4247,9 @@ function CallSchedule() {
   }, [holidays]);
   const saveRoster = (rows) => {
     if (!isScheduler) return;
-    const before = surgeons.map(s => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "")).join(", ");
+    const before = rosterAuditText(surgeons); // gap 4 (12/7): the entries' call dates in the row too - an entry without dates reads as before
     setSurgeons(rows);
-    logAudit("roster.edit", `Roster saved: ${rows.length} entr${rows.length === 1 ? "y" : "ies"}`, { before, after: rows.map(s => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "")).join(", ") });
+    logAudit("roster.edit", `Roster saved: ${rows.length} entr${rows.length === 1 ? "y" : "ies"}`, { before, after: rosterAuditText(rows) });
     showToast("Roster saved - it lands in the shared setup with the next autosave.", "success");
   };
   const saveSurgeonRules = (id, rules) => {
@@ -5237,6 +5237,9 @@ function CallSchedule() {
     const st = seedState;
     if (!isScheduler || !st.plan || !st.diff || st.applying) return;
     if ((st.periodGap || 0) > 0) { showToast(`Apply refused: the seed carries ${st.periodGap} offer period(s) - the app writes no call_periods / call_offers rows and deletes none of the availability rows a period retires; apply it with the CLI (scripts/import-seed.js --apply). Nothing was written.`, "error"); return; }
+    // Faraz 12/7 (SIL gap 4): a call date set in Setup never drops by an import (importer.impRosterDatesDiff; the CLI refuses too)
+    const datesDropped = seedDatesDropped(st.diff);
+    if (datesDropped.length) { showToast(`Apply refused: the seed would drop or change the call dates set in Setup for ${datesDropped.map(id => nameOf(id)).join(", ")} - write them into the seed's roster first (or change them in Setup). Nothing was written.`, "error"); return; }
     if (!blobLoadedRef.current) { showToast("The shared setup has not loaded this session - reload before importing (a blob merge over unread data is refused).", "error"); return; }
     const IMP = window.SilvisImporter;
     // C3 group D (12/6): the in-app dialog, the same text. Its answer decides nothing over the map: the setup's stamp is read
@@ -13812,10 +13815,14 @@ function RosterEditor({ css, roster, schedule, availabilityRows, timeOffRows, on
       if (ids.has(r.id)) { showToast(`Roster id ${r.id} is used twice.`, "error"); return; }
       const c = String(r.code).trim().toUpperCase();
       if (codes.has(c)) { showToast(`Roster code ${c} is used twice.`, "error"); return; }
+      // Faraz 12/7 (gap 4): "Call from" / "Call until" - a real day or empty, the first not after the last
+      const cd = rosterCallDates(r);
+      if (!cd.ok) { showToast(`Roster entry ${r.id}: ${cd.error}.`, "error"); return; }
       ids.add(r.id); codes.add(c);
     }
+    // the dates ride on the entry after its six keys (absent when empty, so a roster without dates saves byte for byte as before)
     const clean = rows.map(r => {
-      const base = { id: r.id, name: String(r.name).trim(), code: String(r.code).trim().toUpperCase(), fullName: String(r.fullName || "").trim(), active: r.active !== false, roles: Array.isArray(r.roles) ? r.roles : String(r.roles || "surgeon").split(/[,\s]+/).filter(Boolean) };
+      const base = { id: r.id, name: String(r.name).trim(), code: String(r.code).trim().toUpperCase(), fullName: String(r.fullName || "").trim(), active: r.active !== false, roles: Array.isArray(r.roles) ? r.roles : String(r.roles || "surgeon").split(/[,\s]+/).filter(Boolean), ...rosterCallDates(r).dates };
       if (r.type !== "external") return base;
       const note = String(r.note || "").trim();
       return { ...base, type: "external", ...(note ? { note } : {}) };
@@ -13829,9 +13836,10 @@ function RosterEditor({ css, roster, schedule, availabilityRows, timeOffRows, on
   return (
     <div data-testid="roster-editor">
       <p style={{ fontSize: 12, color: "#5B6B82", margin: "0 0 8px", lineHeight: 1.5 }}>Names and codes only - the schedule stores ids, the calendar shows last names, narrow cells show the code. Contact details never live here (accounts are linked under Users; addresses stay in Supabase Auth). Outside surgeons (internal locums, 9/22) get their own button: written in by hand in the day editor, never generated, tallied under their own heading; their note is operational only (no personal wording - the setup is readable with the public key).</p>
+      <p data-testid="roster-dates-help" style={{ fontSize: 12, color: "#5B6B82", margin: "0 0 8px", lineHeight: 1.5 }}>Call from / Call until (optional): the first and the last day a surgeon takes call. Outside them he is not eligible for call (read as inactive), and the days before keep their history (schedule, Totals, pay). Empty means no limit.</p>
       <div className="table-wrap" style={css.tableWrap}>
         <table className="setup-table">
-          <thead><tr><th>Id</th><th>Type</th><th>Last name</th><th>Code</th><th>Full name</th><th>Active</th><th>Roles</th><th>Note</th><th></th></tr></thead>
+          <thead><tr><th>Id</th><th>Type</th><th>Last name</th><th>Code</th><th>Full name</th><th>Active</th><th title="The first day he takes call (empty: no limit)">Call from</th><th title="The last day he takes call (empty: no limit)">Call until</th><th>Roles</th><th>Note</th><th></th></tr></thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={r.id + ":" + i}>
@@ -13841,6 +13849,8 @@ function RosterEditor({ css, roster, schedule, availabilityRows, timeOffRows, on
                 <td><input type="text" data-testid={"roster-code-" + r.id} value={r.code || ""} maxLength={4} onChange={e => edit(i, "code", e.target.value.toUpperCase())} style={{ ...inp, width: 60, fontFamily: mono }} /></td>
                 <td><input type="text" value={r.fullName || ""} onChange={e => edit(i, "fullName", e.target.value)} style={{ ...inp, width: 190 }} /></td>
                 <td><input type="checkbox" checked={r.active !== false} onChange={e => edit(i, "active", e.target.checked)} /></td>
+                <td><input type="date" data-testid={"roster-from-" + r.id} aria-label={"Call from, " + (r.name || r.id)} value={r.activeFrom || ""} onChange={e => edit(i, "activeFrom", e.target.value || null)} style={{ ...inp, width: 130 }} /></td>
+                <td><input type="date" data-testid={"roster-until-" + r.id} aria-label={"Call until, " + (r.name || r.id)} value={r.activeTo || ""} onChange={e => edit(i, "activeTo", e.target.value || null)} style={{ ...inp, width: 130 }} /></td>
                 <td><input type="text" value={Array.isArray(r.roles) ? r.roles.join(", ") : (r.roles || "")} onChange={e => edit(i, "roles", e.target.value.split(/[,\s]+/).filter(Boolean))} style={{ ...inp, width: 120 }} /></td>
                 <td>{r.type === "external" ? <input type="text" data-testid={"roster-note-" + r.id} value={r.note || ""} maxLength={120} onChange={e => edit(i, "note", e.target.value)} placeholder="operational note (shown here only)" title="Operational only - the setup is readable with the public key; never a personal reason" style={{ ...inp, width: 200 }} /> : <span style={{ color: "#b0b8c0", fontSize: 11 }}>-</span>}</td>
                 <td><button onClick={() => remove(i)} style={css.danger} title="Remove (refused while the id is referenced)">Remove</button></td>
@@ -15546,13 +15556,20 @@ function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, preview, o
   );
 }
 
+// Faraz 12/7 (SIL gap 4): the roster ids whose call dates (set in Setup) a seed plan would drop or change -
+// importer.planDiff's call_schedule_data.rosterDatesDropped; [] for no diff or an older importer.js.
+function seedDatesDropped(diff) {
+  const t = diff && diff.tables && diff.tables.call_schedule_data;
+  return t && Array.isArray(t.rosterDatesDropped) ? t.rosterDatesDropped : [];
+}
 // --- Seed import: file -> importPlan -> planDiff (dry run) -> Apply ---
 function SeedImportCard({ css, state, onPick, onApply, nameOf }) {
   const fileRef = React.useRef(null);
   const d = state.diff;
   const t = d && d.tables;
   const periodBlocked = (state.periodGap || 0) > 0; // Prompt 14 IP: the plan carries offer periods - its call_periods / call_offers legs are the CLI's to apply; dry run only here
-  const canApply = !!(d && !state.applying && (d.totalChanges > 0) && !periodBlocked);
+  const datesDropped = seedDatesDropped(d); // gap 4 (12/7): a call date set in Setup the seed would drop - Apply refused (the CLI refuses too)
+  const canApply = !!(d && !state.applying && (d.totalChanges > 0) && !periodBlocked && !datesDropped.length);
   return (
     <div data-testid="seed-card">
       <p style={{ fontSize: 12, color: "#5B6B82", margin: "0 0 8px", lineHeight: 1.5 }}>Reads docs/silvis-seed.json (repo or OneDrive copy) through importer.importPlan - a file that carries contact data is refused before anything is read into the app. The dry run diffs the plan against freshly read live rows. Apply snapshots first, merges the blob, inserts only missing availability / vacation rows and writes schedule days only where a day is missing or still source "import" (an app-edited day is never overwritten) through the compare-and-swap sync. A seed that carries offer periods is planned period-aware (as the CLI plans it) and is dry-run only here: its call_periods / call_offers legs and the retirement of the availability rows they replace are the CLI's to apply. Once a period is live, never apply the seed here with its offerPeriods removed: the app cannot see call_periods, and a period-free plan re-adds the available rows the period retired.</p>
@@ -15590,14 +15607,19 @@ function SeedImportCard({ css, state, onPick, onApply, nameOf }) {
             </div>
           )}
           {state.plan && state.plan.infoDeltas && state.plan.infoDeltas.length > 0 && <details style={{ fontSize: 11, marginBottom: 8 }}><summary>{state.plan.infoDeltas.length} email update(s) already applied inside the seed (informational)</summary><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{state.plan.infoDeltas.map((l, i) => <li key={i}>{l}</li>)}</ul></details>}
+          {datesDropped.length > 0 && (
+            <div data-testid="seed-dates-block" style={{ ...css.warnBox, marginBottom: 8 }}>
+              <strong>Apply is refused for this seed:</strong> it would drop or change the call dates set in Setup for <strong>{datesDropped.map(id => nameOf(id)).join(", ")}</strong> (the "roster call dates" line above) - a surgeon whose call ended would be placed again. Write the dates into the seed's roster as they are (or change them in Setup), then run the dry run again.
+            </div>
+          )}
           {periodBlocked && (
             <div data-testid="seed-period-block" style={{ ...css.warnBox, marginBottom: 8 }}>
               <strong>Apply is refused in the app for this seed:</strong> it carries {state.periodGap} offer period(s). The dry run plans them exactly as the CLI does, but the app has no writer for call_periods / call_offers and never deletes the availability rows a period retires - applying the other tables alone would leave the period half-applied. Apply it from the repo with the CLI: <span style={{ fontFamily: mono }}>node scripts/import-seed.js --apply --workdir &lt;linked dir&gt;</span> (dry run first). The dry run above is informational only.
             </div>
           )}
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button data-testid="seed-apply" onClick={onApply} disabled={!canApply} style={{ ...css.btn(true), padding: "6px 14px", opacity: canApply ? 1 : 0.5 }}>{state.applying ? "Applying" : periodBlocked ? "Apply refused (offer periods - use the CLI)" : d.totalChanges === 0 ? "Nothing to apply" : "Apply (snapshot first)"}</button>
-            <span style={{ fontSize: 11, color: "#5B6B82" }}>{periodBlocked ? "Dry run only - see the note above." : d.totalChanges === 0 ? "The live tables already match the plan." : "A snapshot is captured first; if that fails nothing is written."}</span>
+            <button data-testid="seed-apply" onClick={onApply} disabled={!canApply} style={{ ...css.btn(true), padding: "6px 14px", opacity: canApply ? 1 : 0.5 }}>{state.applying ? "Applying" : periodBlocked ? "Apply refused (offer periods - use the CLI)" : datesDropped.length ? "Apply refused (call dates)" : d.totalChanges === 0 ? "Nothing to apply" : "Apply (snapshot first)"}</button>
+            <span style={{ fontSize: 11, color: "#5B6B82" }}>{periodBlocked || datesDropped.length ? "Dry run only - see the note above." : d.totalChanges === 0 ? "The live tables already match the plan." : "A snapshot is captured first; if that fails nothing is written."}</span>
           </div>
         </div>
       )}

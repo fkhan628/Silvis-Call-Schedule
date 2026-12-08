@@ -81,6 +81,20 @@ and Setup issues never ask for his rules. He is kept out of the vacation form, a
 him. Written in over a slot fact through the override confirm he is locked exactly like a plain pick, and the "written in
 by hand" line is an info line, never the red error hint.
 
+**Call dates (Faraz 12/7: "Starting Jan 1 2027, Dr Fierce is no longer taking call"; SIL gap 4):** a roster entry may
+carry `activeFrom` / `activeTo` - the first and the last day the surgeon takes call, `'YYYY-MM-DD'`, both optional, both
+days included. Outside them `rules.js` eligibility reads him as `inactive` (a hard reason: the generator does not place him)
+and the holiday tools leave him out (`helpers.js`); the days before keep their history (schedule, Totals, pay) and `active`
+stays as it is. Setup → Roster edits them ("Call from" / "Call until"; empty = no limit); the roster save keeps them after
+the entry's six keys and refuses a value that is no real day, or a first day after the last (`helpers.js rosterCallDates`),
+and the `roster.edit` audit row names them. The seed importer carries a seed's dates the same way (`importer.js
+impRosterDates`; a bad one refuses the import as `ROSTER_DATE_INVALID`), and **an import never drops a live one**: the dry
+run lists every call-date difference (`roster call dates (live -> plan)`) and both apply paths - Setup → Import's Apply and
+`scripts/import-seed.js --apply`, flag or no flag - refuse a plan that would drop or change a date set in Setup (write it
+into the seed's roster first, or change it in Setup). Still reading `active` alone until their own fixes land (SIL 1929):
+the East feed's derived weeks (gap 2), the generator's pool list (gap 1), the vacation guard (gap 5) and the offer pools
+(gap 6). Item 36 (§8).
+
 **Atwell is not in the roster** (Faraz, 9/21). His legacy primary week 9/28–10/4 is imported as `externalCover: "Atwell"`
 so those days render as covered rather than OPEN and count toward nobody's tallies. If that changes, Faraz will say so.
 
@@ -1929,3 +1943,30 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     is deployed, a swap a publish notice already announced is not reported again: the notice prints the cover and
     the backup without the swap's words (item 34 j), and the baseline it writes holds the swap; a notice sent before
     the deploy writes v8's baseline, so the first digest lists the swap once more (as (g) says for covers). **confirm**
+36. **Roster call dates kept by every writer (Faraz 12/7, "Starting Jan 1 2027, Dr Fierce is no longer taking call";
+    SIL 1929 gap 4) — built 12/7, awaiting another session's read; no data changes with it.** `rules.js` has read a
+    roster entry's `activeFrom` / `activeTo` since the start (eligibility's hard `inactive` outside them), but no writer
+    kept them: Setup's roster save rebuilt each entry from its six keys, so a date written any other way was erased by
+    the next roster save, and the seed importer mapped the same six keys, so a re-import erased a live date without a
+    word - the surgeon back in the pool. What was built: (a) **Setup → Roster** has "Call from" / "Call until" date
+    fields per entry; Save keeps a real day after the six keys (an outside surgeon's type and note after them), adds no
+    key for an empty field - a roster without dates saves byte for byte as before - and refuses, with a toast naming the
+    entry, a day that is not a real day or a first day after the last (`helpers.js rosterIsoDay` / `rosterCallDates`).
+    (b) The **`roster.edit` audit row** names the dates ("s5:Fierce/NF until 2026-12-31"; `rosterAuditText`; an entry
+    without dates reads as before). (c) The **seed importer** carries a seed's dates (`impRosterDates`, the same reading,
+    pinned to the helper in `test/importer.test.js`; a bad value refuses the import, `ROSTER_DATE_INVALID`). (d) **An
+    import never drops a live date:** `planDiff` lists every call-date difference between the live roster and the
+    roster the import writes (`call_schedule_data.rosterDates`, the `roster call dates (live -> plan)` line). A stored
+    value is compared as stored: `rules.js` limits on any non-empty string, so a value that is no real day, written by
+    hand, counts too (DAV 2029 N1). A
+    plan that would drop or change a date set in Setup (`rosterDatesDropped`) is refused by Setup → Import's Apply (the
+    button reads "Apply refused (call dates)", the card says for whom) and by `scripts/import-seed.js --apply` (exit 3,
+    before the RF2 guard; `--overwrite-blob` does not lift it). A seed that adds a date where the live row has none
+    applies as any roster update does. Setting Dr. Fierce's date is a separate data step that waits for Faraz's go.
+    The seed does not carry it: the seed is also the suites' shared fixture, and his 2027 weeks are their example of a
+    derived week. So until someone writes the date into the seed's roster (with that fixture work), every seed import is
+    refused, and its dry run says why. Proof:
+    `test/data-layer.test.js` [RD] (the helpers, the roster editor, the audit and the import card executed, 16
+    mutants), `test/importer.test.js` (gap 4 step) and the smoke's roster-dates pass. Not in this item (SIL 1929): the
+    derived East weeks (gap 2), the generator's pool list (gap 1), the vacation guard (gap 5) and the offer pools (gap 6)
+    still read `active` alone.
