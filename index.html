@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-A/Ze7wPou8ND1L4E97WyoWP5sxQ5xWYD6qP/RBq5ewM=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-RA/5XTCYfPYWeG5eqcitBH6X80HDjELCgEQ7TcpYtBU=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-naQZ6euj+fas4+SwJ2jpyoy8CCz9CbnREp7afz418Ug=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-Gor0op6wEd6Vvx2pbG2u0VmZTt7hLoHlfy7Wzcq0HN4=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-axOWNLnHkOWlXYz+FNcF/dJe/dZS0u1fYOTtyehnEfw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.08b";
+    var APP_VERSION = "2026.12.08c";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -7101,10 +7101,19 @@ function offerTimeline(period, rules) {
 
  
  
-function offerPoolIds(roster) {
+ 
+ 
+ 
+ 
+function offerPoolIds(roster, period) {
   if (!Array.isArray(roster)) return [];
+  const b = period === undefined || period === null ? null : opBounds(period);
   const out = [];
-  roster.forEach(r => { if (r && typeof r === "object" && r.id && r.active !== false && r.type !== "external") out.push(String(r.id)); });
+  roster.forEach(r => {
+    if (!r || typeof r !== "object" || !r.id || r.active === false || r.type === "external") return;
+    if (b && ((suIsIso(r.activeTo) && r.activeTo < b.start) || (suIsIso(r.activeFrom) && r.activeFrom > b.end))) return;
+    out.push(String(r.id));
+  });
   return out;
 }
  
@@ -7439,6 +7448,7 @@ function opNoticeRules(groupRules) {
  
  
  
+ 
 function offerDeadlineNotices(args) {
   const a = args && typeof args === "object" ? args : {};
   const today = opDay(a.today);
@@ -7450,6 +7460,7 @@ function offerDeadlineNotices(args) {
     if (!p || typeof p !== "object" || !opBounds(p)) return;
     const status = p.status === undefined || p.status === null || p.status === "" ? "upcoming" : String(p.status);
     if (status !== "upcoming") return;
+    if (Array.isArray(a.roster) && offerPoolIds(a.roster, p).indexOf(String(a.personId)) < 0) return;
     const t = offerTimeline(p, N.rules);
     if (!t || !(t.offers_close_at > today)) return;
     const daysToClose = suDaysBetween(today, t.offers_close_at);
@@ -23077,7 +23088,7 @@ function CallSchedule() {
     if (!isScheduler || !p || !p.id) return {
       ok: false
     };
-    const roll = offerFreezeRollcall(p, offerRows, timeOffRows, offerPoolIds(surgeons));
+    const roll = offerFreezeRollcall(p, offerRows, timeOffRows, offerPoolIds(surgeons, p));
     const words = roll.map(r => `${nameOf(r.id)}: ${offerFreezeWords(r)}`).join("; ");
     if (!confirm(`Close offers for ${p.label} now?\n\nSurgeons can no longer paint days or change their mode for it (you still can, as the scheduler). Standing now - ${words}.\n\nThe status becomes 'closed'. Nothing is generated, published or e-mailed by this.`)) {
       showToast("Nothing was changed - the period stays open.", "info");
@@ -23147,7 +23158,7 @@ function CallSchedule() {
     }
   };
   const remindOffers = async (p, personId) => {
-    if (!isScheduler || !p || !p.id || !personId || !offerPoolIds(surgeons).includes(String(personId))) return {
+    if (!isScheduler || !p || !p.id || !personId || !offerPoolIds(surgeons, p).includes(String(personId))) return {
       ok: false
     };
     const key = p.id + ":" + personId;
@@ -24322,10 +24333,11 @@ function CallSchedule() {
       offers: offerRows,
       personId: mySurgeon,
       poolIds: offerPool,
+      roster: surgeons,
       today: todayStr,
       groupRules
     }) : [];
-  }, [mySurgeon, isPublicMode, periodRows, offerRows, offerPool, todayStr, groupRules]);
+  }, [mySurgeon, isPublicMode, periodRows, offerRows, offerPool, surgeons, todayStr, groupRules]);
   const prdOpenCounts = useMemo(() => {
     const out = {};
     if (!isScheduler) return out;
@@ -45865,7 +45877,6 @@ function PeriodsSection({
   });
   const rules = groupRules && groupRules.offerPeriods || {};
   const presets = Array.isArray(rules.presets) && rules.presets.length ? rules.presets : OP_PERIOD_DEFAULTS.presets;
-  const ids = React.useMemo(() => offerPoolIds(roster || []), [roster]);
   const day = v => v === undefined || v === null ? "" : String(v).slice(0, 10);
   const all = React.useMemo(() => (periods || []).filter(p => p && suIsIso(day(p.start_day)) && suIsIso(day(p.end_day))).slice().sort((a, b) => day(a.start_day) < day(b.start_day) ? -1 : 1), [periods]);
   const shown = all.filter(p => day(p.end_day) >= today);
@@ -46161,7 +46172,7 @@ function PeriodsSection({
       marginBottom: 8
     }
   }, "Create the next period from a preset above; the seed's first period arrives with the offers import."), shown.map(p => {
-    const roll = offerFreezeRollcall(p, offers || [], timeOff || [], ids);
+    const roll = offerFreezeRollcall(p, offers || [], timeOff || [], offerPoolIds(roster || [], p));
     const status = p.status || "upcoming";
     const open = offerPeriodOpen(p, today);
     const close = day(p.offers_close_at),
