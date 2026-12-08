@@ -1,0 +1,18 @@
+{
+  "name": "L3 the group's soft 7 -> 9",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "release": true,
+  "releaseId": "s5",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  },
+  "groupRules": {
+    "defaultMonthlyCap": {
+      "preferred": 9
+    }
+  }
+}

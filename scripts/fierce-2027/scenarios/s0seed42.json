@@ -1,0 +1,14 @@
+{
+  "name": "S0 seed 42",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "seed": 42,
+  "release": true,
+  "releaseId": "s5",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  }
+}

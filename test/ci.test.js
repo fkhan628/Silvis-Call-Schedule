@@ -534,7 +534,11 @@ const docsSnapshot = () => JSON.stringify(walkFiles(docsDir, ""));
 }
 const docsBefore = docsSnapshot();
 const spawnScript = (f, arg) => cp.spawnSync(process.execPath, [path.join(scriptsDir, f), arg], { cwd: ROOT, encoding: "utf8", timeout: 60000, env: Object.assign({}, process.env, { SILVIS_SUPABASE_WORKDIR: "" }) });
-scriptFiles.forEach(f => {
+// SIL 12/7 (Fierce 2027): the read-only measuring tools in scripts/fierce-2027/ honour the same contract - help is
+// help, an unknown flag is refused, never a run (and every output path of theirs is refused inside the checkout)
+const toolFiles = fs.readdirSync(path.join(scriptsDir, "fierce-2027")).filter(f => /\.js$/.test(f)).sort().map(f => "fierce-2027/" + f);
+ok(JSON.stringify(toolFiles) === JSON.stringify(["fierce-2027/measure-fill.js", "fierce-2027/s1-release-list.js", "fierce-2027/snapshot-anon.js"]), "scripts/fierce-2027/ holds the three measuring tools (a new one is added here): " + toolFiles.join(", "));
+scriptFiles.concat(toolFiles).forEach(f => {
   ["--help", "-h"].forEach(flag => {
     const r = spawnScript(f, flag);
     ok(r.status === 0, "scripts/" + f + " " + flag + " exited " + r.status + " (expected 0; stderr: " + String(r.stderr || "").trim().slice(0, 200) + ")");
@@ -544,6 +548,18 @@ scriptFiles.forEach(f => {
   ok(u.status !== null && u.status !== 0, "scripts/" + f + " --no-such-flag-ci-test exited " + u.status + " (expected a non-zero refusal, never a run)");
   ok(/unknown argument/i.test((u.stderr || "") + (u.stdout || "")), "scripts/" + f + " did not name the unknown argument: " + String(u.stderr || "").trim().slice(0, 200));
 });
+// SIL 12/7: each measuring tool refuses an output path inside the checkout before it reads anything (a snapshot is a copy of
+// live rows; a run with the signed-in rows carries reasons read from offers) - nothing is written there
+{
+  const inside = path.join(ROOT, "docs", "ci-tools-refusal-probe.json");
+  [["fierce-2027/snapshot-anon.js", ["--out", inside]],
+   ["fierce-2027/measure-fill.js", ["--snap", inside, "--scenario", inside, "--out", path.join(ROOT, "docs", "ci-tools-refusal-probe")]],
+   ["fierce-2027/s1-release-list.js", ["--snap", inside, "--id", "s9", "--from", "2027-01-01", "--json", inside]]].forEach(([f, argv]) => {
+    const r = cp.spawnSync(process.execPath, [path.join(scriptsDir, f)].concat(argv), { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+    ok(r.status === 1 && /^refused: /m.test(r.stderr || ""), "scripts/" + f + " must refuse an output path inside the checkout (exit 1, 'refused: ...'): exit " + r.status + ", " + String(r.stderr || "").trim().slice(0, 160));
+    ok(!fs.existsSync(inside), "scripts/" + f + " wrote inside the checkout");
+  });
+}
 ok(docsSnapshot() === docsBefore, "a --help / unknown-flag run of a script created or modified a file under docs/");
 // rebase follow-up 9/23 (review, minor): the one SHELL script under scripts/ honours the same contract without being
 // run here (it probes the live project): its --help / unknown-argument arm sits BEFORE `set -u`, the config.js read

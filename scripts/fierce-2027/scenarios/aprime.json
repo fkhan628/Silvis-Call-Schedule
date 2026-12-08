@@ -1,0 +1,14 @@
+{
+  "name": "A': Davenport relabel first (lists + Jan 4/Feb 1 flags), TODAY'S code, activeTo 2026-12-31, released, fill-open-only",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "release": true,
+  "releaseId": "s5",
+  "relabelFrom": "2027-01-01",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  }
+}

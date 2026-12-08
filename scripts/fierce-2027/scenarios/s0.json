@@ -1,0 +1,13 @@
+{
+  "name": "S0: Fierce activeTo 2026-12-31, his 41 slots released, fill-open-only",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "release": true,
+  "releaseId": "s5",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  }
+}

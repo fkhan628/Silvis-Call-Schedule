@@ -1,0 +1,21 @@
+{
+  "name": "L2 Burchett's hard cap 7 -> 8 (soft 7 kept)",
+  "today": "2026-12-21",
+  "start": "2027-01-04",
+  "end": "2027-04-04",
+  "release": true,
+  "releaseId": "s5",
+  "roster": {
+    "s5": {
+      "activeTo": "2026-12-31"
+    }
+  },
+  "surgeonRules": {
+    "s2": {
+      "monthlyCap": {
+        "primary": 8,
+        "preferred": 7
+      }
+    }
+  }
+}
