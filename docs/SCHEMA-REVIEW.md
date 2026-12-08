@@ -7622,7 +7622,8 @@ composition against it.
 
 **The client** (same PR): `helpers.js` `vgOnCall` and `vacationGuard` read the same - the page passes `surgeonRules`. The Time off
 line, a scheduler's override and the day editor's East lines say the day's own total. The Time off card says "(counting only those who
-take call that day)". `test/data-layer.test.js` "VG gap 5" runs the scenarios and twelve anchored mutants of `helpers.js`.
+take call that day)". `test/data-layer.test.js` "VG gap 5" runs the scenarios and fifteen anchored mutants of `helpers.js` (three
+added 12/8 from DAV 0012's read).
 
 **Blast radius.**
 - **Who it binds:** every `time_off` write by a signed-in surgeon or the office coordinator. The scheduler and a no-user session pass,
