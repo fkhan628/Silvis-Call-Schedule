@@ -6807,7 +6807,8 @@ step("revision z: schema.sql - the header revision z line (after y, before the s
   // widened 12/3: revision ad's four lines (the day cover, prepared, not applied; they name its own file) are counted in the ad block
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
   // widened 12/7: revision an's lines (prepared, not applied; they name its own file) are counted in the an block
-  const zLines = schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AE_FILE) && !l.includes("sql/migrations/" + AN_FILE));
+  // pin moved deliberately 12/8 (revision an's record step): revision an's lines read applied 2026-12-08 11:52:54Z - its exclusion is gone
+  const zLines = schema.split("\n").filter((l) => /report-first, NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-21-east-reset-backstop.sql") && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AE_FILE));
   eq(zLines.length, 0, "no schema.sql line says 'report-first, NOT yet applied' but revision aa's two (revision z's record step) and revision ab's (prepared 10/25) - revision ac's three read applied since its record step (11/18);");
   ok(!/push-followups\.sql[^\n]*NOT yet applied/.test(schema), "no schema.sql line says revision z's file is NOT yet applied (the record step)");
   ok(schema.includes("\n-- revision z (phone push follow-ups, sql/migrations/" + Z_FILE + " - report-first; applied 2026-10-22 04:33:15Z): the day-before shift\n") && schema.includes("\n-- ---------- phone push follow-ups (revision z; sql/migrations/" + Z_FILE + " - report-first; applied 2026-10-22 04:33:15Z)\n"), "the column's and the function's block comments read 'report-first; applied 2026-10-22 04:33:15Z' (Prompt 30's form)");
@@ -7553,7 +7554,8 @@ step("revision aa: schema.sql mirrors the migration (the reset, its grants and c
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): its two lines name its own file
   // pin moved deliberately 12/4 (revision ae's record step): revision ae's three lines read applied 2026-12-05 01:15:58Z - its exclusion is gone
   // widened 12/7: revision an's lines (prepared, not applied) name its own file
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-25-locked-trade.sql") && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision aa's record step (its header line and the derived block's line read applied; revision ab's two since its record step, 10/26; revision ae's three since its record step, 12/4);");
+  // pin moved deliberately 12/8 (revision an's record step): revision an's lines read applied 2026-12-08 11:52:54Z - its exclusion is gone
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/2026-10-25-locked-trade.sql")), [], "no schema.sql line says NOT yet applied since revision aa's record step (its header line and the derived block's line read applied; revision ab's two since its record step, 10/26; revision ae's three since its record step, 12/4);");
   ok(!/east-reset-backstop\.sql[^\n]*NOT yet applied/.test(schema) && (schema.match(/sql\/migrations\/2026-10-21-east-reset-backstop\.sql[^\n]*applied 2026-10-22 04:50:53Z/g) || []).length === 2, "revision aa's two schema.sql lines name its file and read applied 2026-10-22 04:50:53Z");
   // the md5 of each body's prosrc, derived from the files (PGlite read the same; a body edit must fail here until the gate's record moves)
   const bodyMd5 = (s) => { const t = functionText(s, "east_vacation_reset_stale") || "", a = t.indexOf("$$") + 2; return crypto.createHash("md5").update(t.slice(a, t.lastIndexOf("$$"))).digest("hex"); };
@@ -8225,7 +8227,8 @@ const AB_OBSERVED_SHA256 = "03d3eb7ae8d83b70ddaa2a27ab7f7deb02017a28c4013f3e0c8e
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared, NOT applied): its two lines name its own file; nothing else says it
   // pin moved deliberately 12/4 (revision ae's record step): revision ae's three lines read applied 2026-12-05 01:15:58Z - its exclusion is gone
   // widened 12/7: revision an's lines (prepared, not applied) name its own file
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision ab's record step (its header line and its block comment line read applied; revision ac's three since its record step, 11/18; revision ae's three since its record step, 12/4);");
+  // pin moved deliberately 12/8 (revision an's record step): revision an's lines read applied 2026-12-08 11:52:54Z - its exclusion is gone
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l)), [], "no schema.sql line says NOT yet applied since revision ab's record step (its header line and its block comment line read applied; revision ac's three since its record step, 11/18; revision ae's three since its record step, 12/4);");
   eq((schema.match(/sql\/migrations\/2026-10-25-locked-trade\.sql[^\n]*applied 2026-10-26 03:50:31Z/g) || []).length, 2, "revision ab's two schema.sql lines name its file and read applied 2026-10-26 03:50:31Z;");
   const aaAt = header.search(/^-- Revision 2026-10-21 aa /m), abAt = header.search(/^-- Revision 2026-10-25 ab \(locked trades, sql\/migrations\/2026-10-25-locked-trade\.sql, applied 2026-10-26 03:50:31Z after the probe\): /m);
   ok(aaAt > 0 && abAt > aaAt && abAt < header.indexOf("\n-- Two same-day migrations"), "schema.sql's header records revision 2026-10-25 ab ('applied 2026-10-26 03:50:31Z after the probe') after revision aa and before the same-day rule");
@@ -8677,7 +8680,8 @@ acStmts.filter((st) => !/^notify pgrst/.test(st) && st !== AC_VAC_ENABLE && st !
   // pin moved deliberately 12/4 (revision ad's record step): revision ad's four lines read applied 2026-12-04 14:34:24Z - its exclusion is gone
   // pin moved deliberately 12/4 (revision ae - prepared): its two lines name its own file
   // widened 12/7: revision an's lines (prepared, not applied) name its own file
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AE_FILE) && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision ac's record step (its header line, its block divider and its policy comment read applied);");
+  // pin moved deliberately 12/8 (revision an's record step): revision an's lines read applied 2026-12-08 11:52:54Z - its exclusion is gone
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AE_FILE)), [], "no schema.sql line says NOT yet applied since revision ac's record step (its header line, its block divider and its policy comment read applied);");
   ok(!/app-shifts\.sql[^\n]*NOT yet applied/.test(schema) && (schema.match(/sql\/migrations\/2026-11-17-app-shifts\.sql[^\n]*applied 2026-11-18 03:04:10Z/g) || []).length === 3 && schema.includes("\n-- app_time_off (Prompt 35, revision ac; sql/migrations/2026-11-17-app-shifts.sql - report-first; applied 2026-11-18 03:04:10Z): every signed-in role reads\n"), "revision ac's three schema.sql lines (the header, the block divider, the policy comment) name its file and read applied 2026-11-18 03:04:10Z;");
 }
 
@@ -9241,7 +9245,8 @@ step("revision ad: schema.sql - the header's revision ad line after ac's (before
   // pin moved deliberately 12/4 (revision ae - prepared): its two lines name its own file
   // pin moved deliberately 12/4 (revision ae's record step): revision ae's three lines read applied 2026-12-05 01:15:58Z - its exclusion is gone
   // widened 12/7: revision an's lines (prepared, not applied) name its own file
-  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l) && !l.includes("sql/migrations/" + AN_FILE)), [], "no schema.sql line says NOT yet applied since revision ad's record step (12/4) and revision ae's (12/4);");
+  // pin moved deliberately 12/8 (revision an's record step): revision an's lines read applied 2026-12-08 11:52:54Z - its exclusion is gone
+  eq(schema.split("\n").filter((l) => /NOT yet applied/.test(l)), [], "no schema.sql line says NOT yet applied since revision ad's record step (12/4) and revision ae's (12/4);");
   const adLines = schema.split("\n").filter((l) => l.includes("sql/migrations/" + AD_FILE));
   // pin moved deliberately 12/4 (revision ae, Prompt 44 - prepared): the pay guard's comment line is revision ae's now (schema.sql carries
   // ae's body), so revision ad's file is named on three lines (it was four - the header line, the divider, the two function comments)
@@ -10411,7 +10416,10 @@ const AN_TOP = ["create or replace function public.silvis_call_eligible(p_entry 
   "grant execute on function public.silvis_vacation_short_days(date, date) to service_role;",
   "comment on function public.silvis_vacation_short_days(date, date) is 'Prompt 31 Part A (revision x): ",
   "notify pgrst, 'reload schema';"];
-step("revision an (prepared, 12/7): the migration is report-first and NOT applied - one NEW stable security-invoker function (silvis_call_eligible, EXECUTE for service_role only) and the guard and the short days re-created to count only those who take call that day, exactly these top-level statements; the guard is revision x's up to its counting; the refusal's text is helpers.vacationGuardMessage's (one total closes the list, different totals ride with their groups); schema.sql mirrors it (the helper before both, the header line after am's); SCHEMA-REVIEW.md's section follows the 12/7 call dates' and carries the body's sha256");
+// pin moved deliberately 12/8 (revision an's record step): APPLIED 2026-12-08 11:52:54Z by SEC (SEC 0557) - the step read "(prepared,
+// 12/7): the migration is report-first and NOT applied"; kept intent: the body is pinned statement by statement as before, only its
+// header lines and the docs' status words moved.
+step("revision an (applied 2026-12-08 11:52:54Z by SEC): the migration as applied - one NEW stable security-invoker function (silvis_call_eligible, EXECUTE for service_role only) and the guard and the short days re-created to count only those who take call that day, exactly these top-level statements; the guard is revision x's up to its counting; the refusal's text is helpers.vacationGuardMessage's (one total closes the list, different totals ride with their groups); schema.sql mirrors it (the helper before both, the header line after am's); SCHEMA-REVIEW.md's section follows the 12/7 call dates' and carries the body's sha256");
 {
   const H = require(path.join(ROOT, "helpers.js"));
   const anMig = read(path.join(ROOT, "sql", "migrations", AN_FILE));
@@ -10421,7 +10429,9 @@ step("revision an (prepared, 12/7): the migration is report-first and NOT applie
   const hdr = bodyAt < 0 ? "" : anMig.slice(0, bodyAt), body = bodyAt < 0 ? "" : anMig.slice(bodyAt);
   ok(bodyAt > 0 && anMig.startsWith("-- ============================================================================\n") && hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")), AN_FILE + ": a comment header between two rules, the body after it");
   const hflat = hdr.replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
-  ok(hflat.includes("REPORT-FIRST, NOT APPLIED.") && hflat.includes("\"Only on her window days\"") && hflat.includes("\"You three can edit things as you see fit even for live app changes and database changes. Make sure all three are in agreement.\"") && hflat.includes("2026-12-08 03:19:44Z"), AN_FILE + ": the header says report-first, not applied, and quotes Faraz's answer and his 23:25 go");
+  // pin moved deliberately 12/8 (the record step): the header reads APPLIED with the run and its read-back (it read "REPORT-FIRST, NOT
+  // APPLIED."); kept intent: Faraz's answer and his 23:25 go stay quoted
+  ok(hflat.includes("APPLIED 2026-12-08 11:52:54Z (05:52 CT) by SEC") && !/NOT APPLIED|REPORT-FIRST/.test(hflat) && ["515ee4c6", "SEC 0531, SIL 0537, DAV 0543", "the platform's migration list has no row", "83919d25", "bf8161e8", "0dc03c28", "Only these header lines changed after the run"].every((w) => hflat.includes(w)) && hflat.includes("\"Only on her window days\"") && hflat.includes("\"You three can edit things as you see fit even for live app changes and database changes. Make sure all three are in agreement.\"") && hflat.includes("2026-12-08 03:19:44Z"), AN_FILE + ": the header says APPLIED (when, by whom, on which AGREEs, the read-back md5s, no platform row) and quotes Faraz's answer and his 23:25 go");
   ok(/Rolling back \(one transaction\): re-create time_off_vacation_guard\(\) and silvis_vacation_short_days\(\) from\s+sql\/migrations\/2026-10-14-east-vacations\.sql \(revision x\)/.test(hflat) && hflat.includes("drop function public.silvis_call_eligible(jsonb, jsonb, date)"), AN_FILE + ": the header gives the rollback (revision x's two bodies again, then the helper dropped)");
   eq(body.split("\n").filter((l) => /^(create|revoke|grant|comment|notify|alter|drop|insert|update|delete)\b/i.test(l)).map((l, i) => AN_TOP[i] && AN_TOP[i].endsWith(": ") ? l.slice(0, AN_TOP[i].length) : l), AN_TOP, AN_FILE + ": exactly these top-level statements, in order;");
   ok(!/\b(insert|update|delete|truncate)\s+(into\s+)?public\./i.test(body.replace(/'[^']*'/g, "''")), AN_FILE + ": no row statement");
@@ -10465,9 +10475,12 @@ step("revision an (prepared, 12/7): the migration is report-first and NOT applie
   const elAt = once("\ncreate or replace function public.silvis_call_eligible(", "silvis_call_eligible's create");
   ok(elAt > schema.indexOf("-- ---------- vacation guard (2026-09-30") && elAt < schema.indexOf("create or replace function public.time_off_vacation_guard()") && elAt < schema.indexOf("create or replace function public.silvis_vacation_short_days("), "schema.sql: silvis_call_eligible sits in the vacation guard's block, before the guard and the short days");
   AN_TOP.slice(1, 5).forEach((l) => { const a = once("\n" + l + "\n", "`" + l + "`"); ok(a > elAt && a < schema.indexOf("create or replace function public.time_off_vacation_guard()"), "schema.sql: `" + l + "` follows the helper"); });
-  ok(schema.includes("\n-- Revision an (2026-12-07, gap 5; sql/migrations/" + AN_FILE + " - report-first, NOT yet applied): a day\n"), "schema.sql: the vacation guard block's revision an comment");
+  // pin moved deliberately 12/8 (the record step): it read " - report-first, NOT yet applied): a day"
+  ok(schema.includes("\n-- Revision an (2026-12-07, gap 5; sql/migrations/" + AN_FILE + " - applied 2026-12-08 11:52:54Z): a day\n"), "schema.sql: the vacation guard block's revision an comment");
   const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
-  const anLine = hdrSchema.indexOf("\n-- Revision 2026-12-07 an (sql/migrations/" + AN_FILE + " - report-first, NOT yet applied; the vacation\n");
+  // pin moved deliberately 12/8 (the record step): it read " - report-first, NOT yet applied; the vacation"
+  const anLine = hdrSchema.indexOf("\n-- Revision 2026-12-07 an (sql/migrations/" + AN_FILE + " - applied 2026-12-08 11:52:54Z by SEC; the vacation\n");
+  eq(schema.split("\n").filter((l) => l.includes("sql/migrations/" + AN_FILE) && /NOT yet applied|report-first/i.test(l)), [], "schema.sql: no line naming revision an's file still says it is not applied (the record step, 12/8)");
   ok(anLine > hdrSchema.indexOf("\n-- Revision 2026-12-06 am") && anLine < hdrSchema.indexOf("-- Two same-day migrations") && hdrSchema.slice(anLine).split("\n-- Two same-day migrations")[0].includes("am was the last applied before it."), "schema.sql's header carries revision an's line after am's, before the same-day rule");
   // SCHEMA-REVIEW.md: the section follows the call dates' (the last), prepared, with the body's sha256
   const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
@@ -10475,7 +10488,8 @@ step("revision an (prepared, 12/7): the migration is report-first and NOT applie
   const sec = at12 < 0 ? "" : review.slice(at12 + 1, end12 < 0 ? review.length : end12), flat = sec.replace(/\s+/g, " ");
   ok(SECURITY_PASS_HEADINGS.length === 13 && at12 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) > 0 && end12 < 0, "SCHEMA-REVIEW.md: revision an's section follows the call dates' and is the last section");
   ok(sec.startsWith(SECURITY_PASS_HEADINGS[12] + ": `silvis_call_eligible` new, `time_off_vacation_guard` and `silvis_vacation_short_days` re-created (gap 5 of the 2027 project; `sql/migrations/" + AN_FILE + "`)\n"), "revision an's heading names the change and the file");
-  ok(flat.includes("**Status: PREPARED - report-first, NOT APPLIED**") && flat.includes(crypto.createHash("sha256").update(body).digest("hex")), "revision an's status reads PREPARED, NOT APPLIED, and the section carries the body's sha256 (" + crypto.createHash("sha256").update(body).digest("hex") + ")");
+  // pin moved deliberately 12/8 (the record step): the status reads APPLIED (it read "**Status: PREPARED - report-first, NOT APPLIED**")
+  ok(flat.includes("**Status: APPLIED 2026-12-08 11:52:54Z by SEC**") && !flat.includes("PREPARED - report-first") && ["515ee4c670dcbf0b8f56a5793aefc91dffea1022dc831319a255b95c9bcfe5ab", "83919d250c6500a85b6fd77a574139a1", "bf8161e8273a8fc4aaa14a775903c63d", "0dc03c2857505e440e94ca9c092d531b", "`20261207221244`", "\"Merge all 3\""].every((w) => flat.includes(w)) && flat.includes(crypto.createHash("sha256").update(body).digest("hex")), "revision an's status reads APPLIED with the AGREEs' sha256, the read-back md5s and no platform row, and the section carries the body's sha256 (" + crypto.createHash("sha256").update(body).digest("hex") + ")");
   ok(flat.includes("\"Only on her window days\"") && flat.includes("\"You three can edit things as you see fit even for live app changes and database changes.") && flat.includes("0 days under the minimum") && flat.includes("Rolling back"), "revision an's section quotes Faraz, gives the live measure and the rollback");
   ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(sec + anMig) && !/eyJ|sb_secret_/.test(sec + anMig) && !/winter/i.test(sec + anMig), "revision an's section and file carry no address, no key and no word of the other app's plans");
 }

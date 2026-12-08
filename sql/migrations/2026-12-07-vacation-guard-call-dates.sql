@@ -7,9 +7,14 @@
 --   (b) on-site windows: a surgeon whose surgeonRules carry a non-empty availableWindows list takes call only inside a window (the
 --       generator's "outside-window", both roles). Faraz, 12/7 23:14 CT in SIL's chat, asked whether the guard counts Dr. Sarkar as
 --       around only on her window days: "Only on her window days".
--- REPORT-FIRST, NOT APPLIED. SEC proves it against the live database (rolled back) and applies it when SIL, DAV and SEC all AGREE
--- (Faraz 12/7 23:25 CT: "You three can edit things as you see fit even for live app changes and database changes. Make sure all
--- three are in agreement."). Nothing in the repo applies it.
+-- APPLIED 2026-12-08 11:52:54Z (05:52 CT) by SEC, on the three AGREEs at this file's sha256 as it then stood, 515ee4c6...cfe5ab
+-- (SEC 0531, SIL 0537, DAV 0543), after Silvis PR 36's deploy (SIL 0551) - Faraz 12/7 23:25 CT: "You three can edit things as
+-- you see fit even for live app changes and database changes. Make sure all three are in agreement." It ran as SQL through the
+-- Supabase connector, one implicit transaction: a precondition, this file byte for byte, a postcondition (the server repo's
+-- sql/2026-12-08-silvis-rev-an-vacation-guard.sql, with its -proof and -ROLLBACK); the platform's migration list has no row for
+-- it. Read back (SEC 0557, SIL 0558): the three bodies are this file's (prosrc md5 83919d25 silvis_call_eligible, bf8161e8
+-- time_off_vacation_guard, 0dc03c28 silvis_vacation_short_days), EXECUTE for service_role only, the guard security definer.
+-- Only these header lines changed after the run. Nothing in the repo applies it.
 --
 -- What changes:
 --   (1) NEW silvis_call_eligible(p_entry jsonb, p_rules jsonb, p_day date) -> boolean: whether a roster entry takes call on the day.
