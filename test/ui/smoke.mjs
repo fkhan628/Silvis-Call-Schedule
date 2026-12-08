@@ -12037,6 +12037,12 @@ try {
         const expStatus = (id, p) => offerStore.some(o => o.person_id === id && inPer(o, p)) ? "submitted" : (p.rules_only_ids || []).includes(id) ? "rules_only" : "not_started";
         const expOffered = (id, p) => new Set(offerStore.filter(o => o.person_id === id && inPer(o, p)).map(o => o.day)).size;
         const isOpen = (p) => (p.status || "upcoming") === "upcoming" && p.offers_close_at > todayCentral;
+        // gap 6 (Faraz 12/7; this PR): a period asks only the surgeons who take call in it - restated from the roster's call
+        // dates, never from the page (helpers.offerPoolIds reads the same: an activeTo before the period's first day or an
+        // activeFrom after its last leaves him out; anything but an ISO date is no bound). Live since 12/8: Fierce's "Call until"
+        // 2026-12-31 leaves him out of a 2027 period. The rows, Remind and the close's roll call are that pool, in roster order.
+        const isoDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+        const poolFor = (p) => IDS.filter(id => { const r = (gcBlobEarly.roster || []).find(x => x && x.id === id) || {}; return !(isoDay(r.activeTo) && r.activeTo < p.start_day) && !(isoDay(r.activeFrom) && r.activeFrom > p.end_day); });
         const boxSel = (id) => `[data-testid=prd-period][data-period-id="${id}"]`;
         const readBox = (id) => page.$eval(boxSel(id), el => ({ status: el.getAttribute("data-status"), label: el.querySelector("[data-testid=prd-label-text]").textContent.trim(), pill: el.querySelector("[data-testid=prd-status]").textContent.trim(), closeNow: !!el.querySelector("[data-testid=prd-close-now]"), summary: (el.querySelector("[data-testid=prd-summary]") || {}).textContent || "", remind: Array.from(el.querySelectorAll("[data-testid=prd-remind]")).map(b => b.closest("tr").getAttribute("data-person")), rows: Array.from(el.querySelectorAll("[data-testid=prd-row]")).map(r => ({ id: r.getAttribute("data-person"), status: r.getAttribute("data-status"), offered: Number(r.getAttribute("data-offered")), kind: r.getAttribute("data-kind"), vac: (r.getAttribute("data-vacations") || "").split(",").filter(Boolean), text: r.innerText.replace(/\s+/g, " ").trim(), enter: (r.querySelector("[data-testid=prd-enter-for]") || {}).textContent || "" })) }));
         // Prompt 26: the vacations the roll call should name, restated - the served time_off rows (the fixture's, or the live
@@ -12080,20 +12086,21 @@ try {
         await page.waitForSelector(boxSel(per.id), { timeout: 5000 });
         // (a) the seed period's table against the stores
         const box0 = await readBox(per.id);
-        const wrong0 = IDS.map(id => { const r = box0.rows.find(x => x.id === id); const es = expStatus(id, per), eo = expOffered(id, per); return !r ? `${id}: missing` : (r.status !== es || r.offered !== eo) ? `${id}: ${r.status}/${r.offered}, expected ${es}/${eo}` : null; }).filter(Boolean);
+        const pool0 = poolFor(per);
+        const wrong0 = pool0.map(id => { const r = box0.rows.find(x => x.id === id); const es = expStatus(id, per), eo = expOffered(id, per); return !r ? `${id}: missing` : (r.status !== es || r.offered !== eo) ? `${id}: ${r.status}/${r.offered}, expected ${es}/${eo}` : null; }).filter(Boolean);
         // pin moved deliberately 9/30 (Prompt 26): Remind on EVERY pool row of an open period (was not_started rows only); the
         // words are the roll call's (painted / added vacations / following their rules - was 'submitted N days' / 'rules only' /
         // 'not started'); the status keys (data-status) are offer_status()'s, unchanged
-        const expRemind = isOpen(per) ? IDS.slice() : [];
+        const expRemind = isOpen(per) ? pool0.slice() : [];
         const wordsWrong0 = box0.rows.map(r => rowWordsWrong(r, per)).filter(Boolean);
         const wordsOk = !wordsWrong0.length && box0.summary.trim() === summaryOf(box0.rows);
         // the scheduler's own row offers "Paint my offers" (his own offers: entered_by him, source app); every other row "Enter for <name>" (relayed)
         const enterOk = box0.rows.every(r => r.id === SELF ? r.enter.trim() === "Paint my offers" : /^Enter for \S+/.test(r.enter.trim()));
-        if (box0.rows.length !== 6 || wrong0.length) fail(`Periods: the ${per.label} table differs from the stores: ${wrong0.join("; ") || box0.rows.length + " rows"}`);
+        if (box0.rows.length !== pool0.length || wrong0.length) fail(`Periods: the ${per.label} table differs from the stores: ${wrong0.join("; ") || box0.rows.length + " rows"}`);
         else if (box0.label !== per.label || box0.status !== (per.status || "upcoming") || !wordsOk) fail(`Periods: box header / words off for ${per.label}: ${JSON.stringify({ label: box0.label, status: box0.status, pill: box0.pill, summary: box0.summary, expSummary: summaryOf(box0.rows), wrong: wordsWrong0, rows: box0.rows.map(r => r.text) }).slice(0, 700)}`);
         else if (!enterOk) fail(`Periods: the scheduler's own row (${SELF}) must read 'Paint my offers' and every other row 'Enter for <name>': ${JSON.stringify(box0.rows.map(r => r.id + ": " + r.enter.trim()))}`);
         else if (JSON.stringify(box0.remind) !== JSON.stringify(expRemind)) fail(`Periods: Remind must appear on every pool row while the period is open, none once frozen (expected ${JSON.stringify(expRemind)}, got ${JSON.stringify(box0.remind)})`);
-        else ok(`Periods: ${per.label} (${box0.pill}) = ${IDS.map(id => id + " " + expStatus(id, per) + (expStatus(id, per) === "submitted" ? " " + expOffered(id, per) + "d" : "")).join(", ")}; words '${box0.rows.map(r => r.text.split(" ").slice(1, 6).join(" ")).join(" | ").slice(0, 200)}'; summary '${box0.summary.trim()}'; Remind on ${expRemind.length ? expRemind.join(", ") : "nobody (frozen)"}; ${SELF}'s row 'Paint my offers', the others 'Enter for <name>'`);
+        else ok(`Periods: ${per.label} (${box0.pill}) = ${pool0.map(id => id + " " + expStatus(id, per) + (expStatus(id, per) === "submitted" ? " " + expOffered(id, per) + "d" : "")).join(", ")}; words '${box0.rows.map(r => r.text.split(" ").slice(1, 6).join(" ")).join(" | ").slice(0, 200)}'; summary '${box0.summary.trim()}'; Remind on ${expRemind.length ? expRemind.join(", ") : "nobody (frozen)"}; ${SELF}'s row 'Paint my offers', the others 'Enter for <name>'`);
         // (a2) 9/27 lead-time lines (helpers.offerPeriodLeadWarnings), restated from the stores - date-independent: the served
         // period is upcoming with its close 10/2 only 31 days before its 11/2 start (later than start - the rules' close weeks, 6), so its
         // box MUST carry prd-lead-warn[data-kind=short-lead] naming 4 weeks (31 days); "create the next period" shows iff
@@ -12224,7 +12231,8 @@ try {
         else {
           await page.waitForSelector(boxSel(created.id), { timeout: 5000 });
           const box1 = await readBox(created.id);
-          const expRemind1 = isOpen(created) ? IDS.slice() : [];
+          const pool1 = poolFor(created);
+          const expRemind1 = isOpen(created) ? pool1.slice() : [];
           // Prompt 26: the new box's words are the roll call's too - each row reads 'following their rules', names the vacations
           // overlapping the new range or the days painted there (restated like the seed period's above)
           // 11/2 (date bombs, critic): the rows' status / offered count are restated from the stores (expStatus / expOffered), not
@@ -12233,9 +12241,9 @@ try {
           const wordsWrong1 = box1.rows.map(r => rowWordsWrong(r, created)).filter(Boolean);
           const rollWrong1 = box1.rows.filter(r => r.status !== expStatus(r.id, created) || r.offered !== expOffered(r.id, created));
           const rollWords1 = (rows) => rows.map(r => `${r.id} ${r.status}${r.offered ? " " + r.offered + "d" : ""}`).join(", ");
-          if (box1.rows.length !== 6 || rollWrong1.length || box1.label !== expLabel || box1.status !== "upcoming" || JSON.stringify(box1.remind) !== JSON.stringify(expRemind1) || !box1.closeNow || (await page.$("[data-testid=prd-form]"))) fail(`Periods create: the new box should read '${expLabel}' upcoming, six rows as the offer / period stores restate them (${box1.rows.map(r => r.id + " " + expStatus(r.id, created) + " " + expOffered(r.id, created) + "d").join(", ")}), Remind on all six, Close now, form folded: ` + JSON.stringify({ label: box1.label, status: box1.status, remind: box1.remind, closeNow: box1.closeNow, rollWrong: rollWrong1.map(r => r.id + " " + r.status + " " + r.offered + "d"), rows: box1.rows.map(r => r.text) }));
+          if (box1.rows.length !== pool1.length || JSON.stringify(box1.rows.map(r => r.id)) !== JSON.stringify(pool1) || rollWrong1.length || box1.label !== expLabel || box1.status !== "upcoming" || JSON.stringify(box1.remind) !== JSON.stringify(expRemind1) || !box1.closeNow || (await page.$("[data-testid=prd-form]"))) fail(`Periods create: the new box should read '${expLabel}' upcoming, the pool's ${pool1.length} rows (${pool1.join(", ")}) as the offer / period stores restate them (${box1.rows.map(r => r.id + " " + expStatus(r.id, created) + " " + expOffered(r.id, created) + "d").join(", ")}), Remind on all six, Close now, form folded: ` + JSON.stringify({ label: box1.label, status: box1.status, remind: box1.remind, closeNow: box1.closeNow, rollWrong: rollWrong1.map(r => r.id + " " + r.status + " " + r.offered + "d"), rows: box1.rows.map(r => r.text) }));
           else if (wordsWrong1.length || box1.summary.trim() !== summaryOf(box1.rows)) fail(`Periods create (Prompt 26): the new box's roll call words are off: ${JSON.stringify({ wrong: wordsWrong1, summary: box1.summary, expSummary: summaryOf(box1.rows) }).slice(0, 500)}`);
-          else ok(`Periods create: ONE POST call_periods + ONE audit period.create ("${cAud[0].detail.summary}"); '${expLabel}' renders upcoming with six rows (${rollWords1(box1.rows)}) reading '${box1.summary.trim()}' and Remind on each`);
+          else ok(`Periods create: ONE POST call_periods + ONE audit period.create ("${cAud[0].detail.summary}"); '${expLabel}' renders upcoming with the pool's ${box1.rows.length} rows (${rollWords1(box1.rows)}) reading '${box1.summary.trim()}' and Remind on each`);
           if (!expRemind.length && box1.rows.every(r => r.status === "not_started")) console.log("     (Periods (Prompt 26): the served period is frozen and every row of the new box is not_started - 'Remind on every status' and the 'painted' roll call are not exercised this run)");
           // 9/27: the new period closes exactly start - the rules' lead - no short-lead line (strict); the next-period line follows the new last end
           try {
@@ -12268,7 +12276,7 @@ try {
           const eOther = writesSince(bE).filter(w => !/\/rest\/v1\/(call_periods|audit_log)/.test(w.path));
           const box2 = await readBox(created.id);
           if (patches.length !== 1 || patches[0].method !== "PATCH" || patches[0].path !== `/rest/v1/call_periods?id=eq.${created.id}&status=eq.upcoming` || (bodyOf(patches[0]) || {}).status !== "closed" || !/return=representation/.test(patches[0].prefer)) fail("Periods Close now: expected exactly ONE PATCH /rest/v1/call_periods?id=eq.<id>&status=eq.upcoming { status closed } (return=representation): " + JSON.stringify(patches.map(w => w.method + " " + w.path + " " + w.body)));
-          else if (eAud.length !== 1 || eAud[0].detail.period_id !== created.id || eAud[0].detail.by !== "scheduler" || !Array.isArray(eAud[0].detail.rollcall) || eAud[0].detail.rollcall.length !== 6) fail("Periods Close now: expected ONE audit period.close with period_id, by scheduler and the six-row roll call: " + JSON.stringify(eAud));
+          else if (eAud.length !== 1 || eAud[0].detail.period_id !== created.id || eAud[0].detail.by !== "scheduler" || !Array.isArray(eAud[0].detail.rollcall) || eAud[0].detail.rollcall.length !== pool1.length) fail("Periods Close now: expected ONE audit period.close with period_id, by scheduler and the pool's " + pool1.length + "-row roll call: " + JSON.stringify(eAud));
           // Prompt 26: the audit's roll call rows carry kind + vacations (days only) and its summary the roll call's words
           else if (!eAud[0].detail.rollcall.every(r => r && ["painted", "vacations", "rules"].includes(r.kind) && Array.isArray(r.vacations)) || !/following their rules|painted \d+ days?|added vacations/.test(String(eAud[0].detail.summary || "")) || /: nothing\b|not started|never answered/i.test(String(eAud[0].detail.summary || "")) || !noAddress(JSON.stringify(eAud[0]))) fail("Periods Close now (Prompt 26): the period.close audit must carry the freeze roll call (kind / vacations per row) and its words, never 'nothing' / 'not started', no address: " + JSON.stringify(eAud[0]).slice(0, 500));
           else if (eOther.length) fail("Periods Close now: nothing but the PATCH and the audit may be written: " + JSON.stringify(eOther.map(w => w.method + " " + w.path)));

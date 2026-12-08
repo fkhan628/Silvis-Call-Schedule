@@ -83,5 +83,28 @@
     ],
     "expectedRemindIds": ["s5"],
     "expectedSummary": { "submitted": ["s2", "s3", "s4"], "rules_only": ["s1", "s6"], "not_started": ["s5"] }
+  },
+  "poolByPeriod": {
+    "_note": "Gap 6 (Faraz 12/7, Dr. Fierce takes no call from 2027-01-01): offerPoolIds(roster, period) / the mirror's otmPoolIds - a period's own pool. An entry whose call dates leave the WHOLE period (activeTo before its start_day, activeFrom after its end_day; ISO strings only - '12/31/2026' is no bound) is not in it; one day inside keeps him (s4's last day is the Jan - Apr start, s5's first day its end). No period, or one without usable dates, is the whole pool. The dates are invented for the cases.",
+    "roster": [
+      { "id": "s1", "name": "Khan", "active": true },
+      { "id": "s2", "name": "Burchett", "active": true, "activeTo": "2026-12-31" },
+      { "id": "s3", "name": "Acton", "active": true, "activeFrom": "2027-04-05" },
+      { "id": "s4", "name": "Philip", "active": true, "activeTo": "2027-01-04" },
+      { "id": "s5", "name": "Fierce", "active": true, "activeFrom": "2027-04-04" },
+      { "id": "s6", "name": "Sarkar", "active": true, "activeTo": "12/31/2026" },
+      { "id": "x1", "name": "Locum", "active": true, "type": "external", "activeTo": "2030-01-01" },
+      { "id": "s7", "name": "Retired", "active": false }
+    ],
+    "whole": ["s1", "s2", "s3", "s4", "s5", "s6"],
+    "cases": [
+      { "name": "Jan - Apr 2027", "period": { "start_day": "2027-01-04", "end_day": "2027-04-04" }, "expected": ["s1", "s4", "s5", "s6"] },
+      { "name": "Oct 2026 - Jan 3 2027", "period": { "start_day": "2026-10-05", "end_day": "2027-01-03" }, "expected": ["s1", "s2", "s4", "s6"] },
+      { "name": "Apr 5 - Jul 4 2027", "period": { "start_day": "2027-04-05", "end_day": "2027-07-04" }, "expected": ["s1", "s3", "s5", "s6"] },
+      { "name": "timestamp-shaped dates", "period": { "start_day": "2027-01-04T00:00:00+00:00", "end_day": "2027-04-04T00:00:00+00:00" }, "expected": ["s1", "s4", "s5", "s6"] },
+      { "name": "no dates", "period": { "label": "no dates" }, "expected": ["s1", "s2", "s3", "s4", "s5", "s6"] },
+      { "name": "an end before its start", "period": { "start_day": "2027-04-04", "end_day": "2027-01-04" }, "expected": ["s1", "s2", "s3", "s4", "s5", "s6"] },
+      { "name": "start / end keys (not _day)", "period": { "start": "2027-01-04", "end": "2027-04-04" }, "expected": ["s1", "s4", "s5", "s6"] }
+    ]
   }
 }

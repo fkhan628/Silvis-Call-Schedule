@@ -4991,12 +4991,21 @@ function offerTimeline(period, rules) {
  * mirrored in plain JavaScript between the '// @offerTimeline-mirror-start' / '-end' markers of
  * edge-functions/daily-reminder/index.ts; test/offers-timeline.test.js runs both against
  * test/fixtures/offer-timeline.json. Change the three together. Nothing here reads the clock or the network. */
-// offerPoolIds(roster) -> the ids the timeline speaks to: active roster entries that are not outside surgeons
-// (type 'external' - written in by hand, never asked for offers), in roster order.
-function offerPoolIds(roster) {
+// offerPoolIds(roster, period?) -> the ids the timeline speaks to: active roster entries that are not outside surgeons
+// (type 'external' - written in by hand, never asked for offers), in roster order. Gap 6 (Faraz 12/7: Dr. Fierce takes no call
+// from 2027-01-01): with a period whose dates are usable (opBounds), an entry whose call dates leave the WHOLE period - his
+// activeTo before its start_day, or his activeFrom after its end_day (ISO strings, compared as text; anything else is no bound) -
+// is not in that period's pool: no heads-up, no reminder, not on its roll call. A period he takes call in for one day keeps him.
+// No period (or one without usable dates) -> the whole pool, as before. daily-reminder's otmPoolIds is the same (the mirror).
+function offerPoolIds(roster, period) {
   if (!Array.isArray(roster)) return [];
+  const b = period === undefined || period === null ? null : opBounds(period);
   const out = [];
-  roster.forEach(r => { if (r && typeof r === "object" && r.id && r.active !== false && r.type !== "external") out.push(String(r.id)); });
+  roster.forEach(r => {
+    if (!r || typeof r !== "object" || !r.id || r.active === false || r.type === "external") return;
+    if (b && ((suIsIso(r.activeTo) && r.activeTo < b.start) || (suIsIso(r.activeFrom) && r.activeFrom > b.end))) return;
+    out.push(String(r.id));
+  });
   return out;
 }
 // offerRollcall(period, offers, ids) -> [{ id, status, offered }] in ids order: status = offerStatus (submitted /
@@ -5344,14 +5353,15 @@ function opNoticeRules(groupRules) {
     publishWeeks: pos(R.publishWeeksBeforeStart, OP_PERIOD_DEFAULTS.publishWeeksBeforeStart),
   };
 }
-// offerDeadlineNotices({ periods, offers, personId, poolIds, today, groupRules }) -> one notice per period this person
+// offerDeadlineNotices({ periods, offers, personId, poolIds, roster, today, groupRules }) -> one notice per period this person
 // is told about now: status upcoming (absent = upcoming), offers_close_at after today (offerPeriodOpen's reading; an
 // absent close is start - closeWeeksBeforeStart through offerTimeline) and daysToClose <= noticeDaysBeforeClose.
 // Prompt 26 (Faraz 9/30, "vacations in, painting optional"): EVERY pool member gets it, whatever his offerStatus -
 // submitted, rules_only and not_started alike (vacations matter for everyone; painting is optional), and the row
 // carries that status for the words. poolIds (offerPoolIds of the roster) is the caller's pool: a list that does not
 // hold the person answers [] (an outside surgeon is never told); absent = the caller has checked. Several periods
-// can be open at once (Jan 2027 and Feb - Apr 2027 on 9/27) - every one gets its notice, earliest freeze first:
+// can be open at once (Jan 2027 and Feb - Apr 2027 on 9/27) - every one gets its notice, earliest freeze first. Gap 6 (12/7):
+// with a roster, a period the person's call dates leave whole is skipped (offerPoolIds(roster, period) - no heads-up for it):
 // [{ periodId, label, closeAt, daysToClose, startDay, publishBy, urgent, status }] with urgent = daysToClose <=
 // noticeUrgentDaysBeforeClose (default 14). [] for a missing person, a non-ISO today or no list.
 function offerDeadlineNotices(args) {
@@ -5365,6 +5375,7 @@ function offerDeadlineNotices(args) {
     if (!p || typeof p !== "object" || !opBounds(p)) return;
     const status = p.status === undefined || p.status === null || p.status === "" ? "upcoming" : String(p.status);
     if (status !== "upcoming") return;
+    if (Array.isArray(a.roster) && offerPoolIds(a.roster, p).indexOf(String(a.personId)) < 0) return;
     const t = offerTimeline(p, N.rules);
     if (!t || !(t.offers_close_at > today)) return;
     const daysToClose = suDaysBetween(today, t.offers_close_at);

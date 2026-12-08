@@ -6257,7 +6257,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes('data-testid={"prd-preset-" + n}') && src.includes("const presets = Array.isArray(rules.presets) && rules.presets.length ? rules.presets : OP_PERIOD_DEFAULTS.presets;"), "the presets come from groupRules.offerPeriods.presets (prd-preset-<n>), defaults otherwise");
       // pin moved deliberately 9/30 (Prompt 26): the table reads helpers.offerFreezeRollcall - offerRollcall's rows (status
       // unchanged, offer_status()'s reading) plus the vacations overlapping the period from the time_off rows (timeOff prop)
-      assert.ok(src.includes("const roll = offerFreezeRollcall(p, offers || [], timeOff || [], ids);") && src.includes("const ids = React.useMemo(() => offerPoolIds(roster || []), [roster]);"), "status must be derived through helpers.offerFreezeRollcall (offerRollcall + vacations) over offerPoolIds - never stored");
+      // pin moved deliberately 12/7 (gap 6): each period's roll call reads its own pool - offerPoolIds(roster, p), call dates that leave
+      // the whole period dropped (it read the one pool memo, `ids`, for every period); kept intent: derived through offerFreezeRollcall over offerPoolIds, never stored
+      assert.ok(src.includes("const roll = offerFreezeRollcall(p, offers || [], timeOff || [], offerPoolIds(roster || [], p));") && !src.includes("const ids = React.useMemo(() => offerPoolIds(roster || []), [roster]);"), "status must be derived through helpers.offerFreezeRollcall (offerRollcall + vacations) over offerPoolIds - never stored");
       assert.ok(src.includes("<PeriodsSection css={css} periods={periodRows} offers={offerRows} timeOff={timeOffRows} roster={surgeons}") && src.includes("function PeriodsSection({ css, periods, offers, timeOff, roster,"), "the parent hands the time_off rows over (timeOff={timeOffRows})");
       assert.ok(src.includes("const t = offerTimeline({ start_day: start, length_months: months }, rules);"), "the presets must fill the dates through helpers.offerTimeline");
       assert.ok(src.includes('if (d.offers_close_at > d.start_day) return "Offers must close on or before the start day') && src.includes('if (o) return "This range overlaps "'), "the form refuses a close after the start (the DB check) and an overlapping period before any request");
@@ -6286,7 +6288,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // "Your call dates for <label> freeze on <Friday, Oct 2> ... paint them in the app or choose 'go by my rules'" is gone
       assert.ok(src.includes("const { subject, body } = offerHeadsUpWords({ label: p.label, closeAt: close });") && src.includes("const message = `${body}\\n\\nSent now by ${nameOf(mySurgeon) || \"the scheduler\"} from the Periods page${cadence}.`;"), "the client composes the heads-up through helpers.offerHeadsUpWords - its body word for word, then the sender line");
       assert.strictEqual(/Your call dates for \$\{p\.label\} freeze on|paint them in the app or choose 'go by my rules'|Nothing is entered for you yet/.test(src), false, "the old 'choose your shifts' Remind words are gone");
-      assert.ok(src.includes("if (!isScheduler || !p || !p.id || !personId || !offerPoolIds(surgeons).includes(String(personId))) return { ok: false };"), "Remind mails pool surgeons only");
+      // pin moved deliberately 12/7 (gap 6): the period's own pool (it read offerPoolIds(surgeons)); kept intent: pool surgeons only
+      assert.ok(src.includes("if (!isScheduler || !p || !p.id || !personId || !offerPoolIds(surgeons, p).includes(String(personId))) return { ok: false };"), "Remind mails the period's pool surgeons only");
       // pin moved deliberately 10/3 (Prompt 30 review, addendum item 5 - the channels are independent): Remind is refused here
       // only when BOTH schedule_updates_email and schedule_updates_push are off (helpers.remindChannels); e-mail off alone
       // still sends (the server mails nobody and pushes the phones) - test/push.test.js runs it
@@ -6404,8 +6407,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("9/27 offer deadline notice (Prompt 26 heads-up): a linked pool surgeon (mySurgeon && !isPublicMode, poolIds offerPoolIds), any status, every open period on his own My schedule, URGENT rows only on the Calendar, NO count badge; 'Enter vacations' -> Time off, 'Paint days (optional)' opens the painter for mySurgeon aimed at that period; T tokens only; writes nothing", () => {
       // pin moved deliberately 9/30 (Prompt 26): the helper call passes the pool (offerPoolIds of the roster) - the helper no
       // longer filters on the status, so the pool is what keeps an outside surgeon out
-      assert.ok(src.includes("const offerPool = useMemo(() => offerPoolIds(surgeons), [surgeons]);") && src.includes("return mySurgeon && !isPublicMode ? offerDeadlineNotices({ periods: periodRows, offers: offerRows, personId: mySurgeon, poolIds: offerPool, today: todayStr, groupRules }) : [];"), "offerNotices = helpers.offerDeadlineNotices for the linked pool surgeon, [] otherwise (followers / viewers / the office / ?public=1 have no mySurgeon)");
-      assert.ok(src.includes("}, [mySurgeon, isPublicMode, periodRows, offerRows, offerPool, todayStr, groupRules]);"), "the memo depends on the pool too");
+      // pin moved deliberately 12/7 (gap 6): the roster rides along, so a period his call dates leave gets no notice (offerPoolIds(roster, p) in the helper)
+      assert.ok(src.includes("const offerPool = useMemo(() => offerPoolIds(surgeons), [surgeons]);") && src.includes("return mySurgeon && !isPublicMode ? offerDeadlineNotices({ periods: periodRows, offers: offerRows, personId: mySurgeon, poolIds: offerPool, roster: surgeons, today: todayStr, groupRules }) : [];"), "offerNotices = helpers.offerDeadlineNotices for the linked pool surgeon, [] otherwise (followers / viewers / the office / ?public=1 have no mySurgeon)");
+      // pin moved deliberately 12/7 (gap 6): the memo also depends on the roster (its call dates decide each period's pool)
+      assert.ok(src.includes("}, [mySurgeon, isPublicMode, periodRows, offerRows, offerPool, surgeons, todayStr, groupRules]);"), "the memo depends on the pool and the roster too");
       const i = src.indexOf("const offerNoticeBox = (list, where) => {"), j = src.indexOf("const isWeekendDay", i);
       assert.ok(i > 0 && j > i, "offerNoticeBox not found");
       const box = src.slice(i, j);
@@ -6440,7 +6445,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(secCode.length > 2000 && secCode.length < sec.length, "comments stripped");
       assert.strictEqual(/not started|never answered|"missing"|nNot\b/.test(secCode), false, "no 'not started' / 'never answered' / 'missing' in the Periods section");
       const close = src.slice(src.indexOf("const closePeriodNow = async"), src.indexOf("const remindOffers = async"));
-      assert.ok(close.includes("const roll = offerFreezeRollcall(p, offerRows, timeOffRows, offerPoolIds(surgeons));") && close.includes("const words = roll.map(r => `${nameOf(r.id)}: ${offerFreezeWords(r)}`).join(\"; \");"), "Close now's confirm and the period.close audit read the freeze roll call");
+      // pin moved deliberately 12/7 (gap 6): the period's own pool (it read offerPoolIds(surgeons)); kept intent: the freeze roll call
+      assert.ok(close.includes("const roll = offerFreezeRollcall(p, offerRows, timeOffRows, offerPoolIds(surgeons, p)); // gap 6: the period's own pool (call dates)") && close.includes("const words = roll.map(r => `${nameOf(r.id)}: ${offerFreezeWords(r)}`).join(\"; \");"), "Close now's confirm and the period.close audit read the freeze roll call");
       assert.ok(close.includes("Standing now - ${words}.") && close.includes("logAudit(\"period.close\", `Offers for ${p.label} closed now by the scheduler (${words})`, { period_id: p.id, label: p.label, offers_close_at: p.offers_close_at, by: \"scheduler\", rollcall: roll });"), "the confirm and the audit carry the words; the audit's roll call carries ids / status / days / vacation dates only");
       assert.strictEqual(/"nothing"|not started|never answered/.test(close), false, "Close now never says 'nothing' / 'not started' / 'never answered'");
       // to the person / to the scheduler

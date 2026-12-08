@@ -2045,8 +2045,11 @@ nobody told; the reminder's footer names the effective offsets, never a literal)
 `call_offers`, and a dry run composes without writing or sending; responses carry person ids and counts (and, from v12 - Prompt 38,
 deployed 2026-11-28 - the close's one line of e-mail words with roster names and vacation ranges), never an address. **The date maths lives once:** `helpers.offerCronPlan(period, today, rules)` (remind / close / none with the
 reason and `days_to_close`; close beats a 0-day reminder; any status but `upcoming` is `none`), `offerRollcall(period,
-offers, ids)` (status per `offerStatus` + distinct offered days inside the period) and `offerPoolIds(roster)` (active,
-non-external), built on `offerTimeline`; the edge function carries a plain-JavaScript mirror between the
+offers, ids)` (status per `offerStatus` + distinct offered days inside the period) and `offerPoolIds(roster, period)` (active,
+non-external; since gap 6 - Faraz 12/7 - with a period, an entry whose call dates (`activeFrom` / `activeTo`) leave the WHOLE period
+is not in its pool: no heads-up, no reminder, not on its roll call or close summary - the page's Periods card, Close now, Remind
+and the heads-up notices pass the period, and `daily-reminder` v14 - prepared, NOT deployed; README section 3 - reads each
+period's own pool), built on `offerTimeline`; the edge function carries a plain-JavaScript mirror between the
 `@offerTimeline-mirror-start` / `-end` markers, and `test/offers-timeline.test.js` runs helpers and the extracted
 mirror against the same `test/fixtures/offer-timeline.json` (plus 400 seeded random periods), then pins the
 categories, the gate and dispatch, the read set (periods, offers, blob, `user_profiles`, `notification_preferences` —

@@ -1464,6 +1464,40 @@ still names the cover); a baseline v9 wrote carries
 so after a later deploy of v9 the first digest lists the standing covers once more. And the other direction: a rollback of
 revision ad itself (its columns dropped) needs these three rolled back FIRST - v9 / v13 / v9 name the columns in their reads.
 
+### 2026-12-07 - the offers mode asks only those whose call dates meet the period (daily-reminder v14; gap 6 of the 2027 project)
+
+*Status: PREPARED - NOT deployed. Prepared 2026-12-08 (UTC) by Claude Code (SIL) on branch `sil-gap6-offer-pools`. It goes out on
+the three sessions' AGREE (Faraz, 12/7 23:25 CT: "You three can edit things as you see fit even for live app changes and database
+changes. Make sure all three are in agreement."), one deploy at a time, each announced first.*
+
+Why: Dr. Fierce takes no call from 2027-01-01 (his "Call until" 2026-12-31 is in Setup since 2026-12-08 03:19:44Z). v13's mode
+`offers` asks, reminds and rolls every active, non-outside roster surgeon for every period, so the next period's heads-up, its
+reminders and its close roll call would still name him.
+
+The change, in `daily-reminder` only (v13 -> v14): `otmPoolIds(roster, period)` in the plain-JS `@offerTimeline` mirror - the
+mirror of `helpers.js` `offerPoolIds(roster, period)`; `test/offers-timeline.test.js` runs both against the fixture's
+`poolByPeriod` cases and on 400 seeded random rosters and periods. An entry whose call dates leave the WHOLE period (`activeTo`
+before its `start_day`, or `activeFrom` after its `end_day`; ISO strings only) is not in that period's pool; one day inside keeps
+him. `runOffers` reads each period's own pool for the heads-up, the roll call and the close summary. A roster without call dates
+is asked, reminded and rolled exactly as in v13. The hourly reminder, the open-shifts mode, the e-mails' words, the
+compare-and-swap and the crons are untouched; no new secret, table, RPC or cron change.
+
+The order: the client (`helpers.js` `offerPoolIds` / `offerDeadlineNotices`, and the page's Periods card, Close now, Remind and the
+heads-up notices) and this deploy go in either order. Until a period that starts after 2026-12-31 is on file, v13 and v14 answer
+the same.
+
+The deploy (a session with the CLI linked, or the Supabase connector's deploy, on the three AGREEs):
+1. Back up the live v13: download it and hash it - `125cbd9be65c352a9a057338417e062f71dfb0d75c03310f048c4c31b51d6749`
+   (`DAY_COVER_DEPLOYED_SHA256` in `test/edge-functions.test.js`). Any other hash: stop.
+2. Deploy the merged source, `--no-verify-jwt --use-api` (the header's deploy line); its sha256 is the one
+   `GAP6_PREPARED_SHA256` pins in `test/edge-functions.test.js`.
+3. Download it back and hash it: the same bytes (CRLF-normalised).
+4. The offers dry run, as section 5's `daily-reminder` block gives it (`{"mode":"offers","dryRun":true}` with the cron secret):
+   200, nothing sent.
+5. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
+
+Rollback: deploy the v13 backup from step 1 (the same flags), download it back, hash it.
+
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
 Both jobs were created 2026-09-22, AFTER the secret was set and the functions
