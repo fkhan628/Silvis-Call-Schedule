@@ -851,6 +851,94 @@ ok(typeof ef.EAST_PROJECT.url === "string" && ef.EAST_PROJECT.url.startsWith("ht
   ok(/1 entry that is not a Monday was dropped\.$/.test(ef.eastListsStatusText({ state: "read", readAt: "a", writtenAt: "a", eastPrimary: 1, eastBackup: 0, dropped: 1 })) && /3 entries that are not Mondays were dropped\.$/.test(ef.eastListsStatusText({ state: "read", readAt: "a", writtenAt: "a", eastPrimary: 1, eastBackup: 0, dropped: 3 })), "P34 status words: dropped entries are counted");
   ok(typeof ef.EAST_DERIVED_LEGEND === "string" && ef.EAST_DERIVED_LEGEND.indexOf("published Davenport week decides first") >= 0 && ef.EAST_DERIVED_LEGEND.indexOf("stated weeks") > ef.EAST_DERIVED_LEGEND.indexOf("two week lists"), "P34: the legend names the three sources in the order they decide");
 }
+// ---- Gap 3 (12/7, the 2027 project: Dr. Fierce takes no call from 2027-01-01): a COMPLETE relabel of the East week lists
+// is trusted, a PARTIAL one keeps the cached lists. Davenport's relabel of 12/7 took every 2027 Monday off both lists AND
+// the flags off its two published 2027 weeks (1/4 isBackup, 2/1 isFierceBackup). The in-app refresh at 03:31:17Z on 12/8
+// (that night's check 7) cached the lists without them, because each list still held every week Davenport had published
+// with its flag - the one way eastListsGuard accepts a lost week. A relabel of the lists alone (the published flags left
+// on), an emptied list, a missing key, or a loss whose only witness is a cache row no refresh re-read in 84 h is NOT
+// trusted: the cached copy stays, and so do his derived weeks - never "no Fierce weeks". These are SEC's simulation (the
+// companion to SEC 1933, 12/7) on the shapes read live that night - its cases A-H, plus L, the live refresh itself -
+// pinned end to end: the guard's verdict, the lists the plan caches, and the weeks Silvis then derives from 2027-01-01.
+// Each anchored mutant of east-feed.js below must turn exactly the cases named beside it red.
+{
+  const fs = require("fs"), path = require("path");
+  const SRC = fs.readFileSync(path.join(__dirname, "..", "east-feed.js"), "utf8");
+  const count = (t, s) => t.split(s).length - 1;
+  const load = (src) => { const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports); return m.exports; };
+  // the Davenport blob's two lists as read live on 12/8 (unsorted, past weeks mixed in), the weeks published then with each
+  // flag (60 Mondays, 2025-12-29 .. 2027-02-15), and the copy the cache held (read by the 12/7 morning run)
+  const BM = ["2026-05-25", "2026-07-20", "2026-11-09", "2026-09-28", "2026-02-02", "2026-03-30", "2027-01-04", "2027-02-22", "2027-04-19", "2027-06-21", "2027-07-19", "2027-08-30", "2027-11-29"];
+  const FB = ["2026-05-04", "2026-06-22", "2026-08-17", "2026-10-12", "2026-12-07", "2026-01-19", "2026-03-02", "2026-04-27", "2027-02-01", "2027-03-29", "2027-05-24", "2027-09-13", "2027-11-01"];
+  const in2026 = (l) => l.filter(m => m < "2027-01-01");
+  const PUB_B = ["2026-02-02", "2026-03-30", "2026-05-25", "2026-07-20", "2026-09-28", "2026-11-09", "2027-01-04"];
+  const PUB_FB = ["2026-01-19", "2026-03-02", "2026-04-27", "2026-05-04", "2026-06-22", "2026-08-17", "2026-10-12", "2026-12-07", "2027-02-01"];
+  const CACHED = { eastPrimary: ["2026-11-09", "2027-01-04", "2027-02-22", "2027-04-19", "2027-06-21", "2027-07-19", "2027-08-30", "2027-11-29"], eastBackup: ["2026-12-07", "2027-02-01", "2027-03-29", "2027-05-24", "2027-09-13", "2027-11-01"], readAt: "2026-12-07T10:30:05.746Z", dropped: 0 };
+  const mondays = [];
+  for (let d = ef.efParse("2025-12-29"); ef.efFmt(d) <= "2027-02-15"; d = ef.efAddD(d, 7)) mondays.push(ef.efFmt(d));
+  eq([mondays.length, mondays[0], mondays[59]], [60, "2025-12-29", "2027-02-15"], "gap 3: the 60 weeks Davenport had published on 12/7");
+  // relabeled = the published 2027 weeks lose their flags as well (what Davenport's relabel did)
+  const davWeeks = (relabeled) => mondays.map(m => ({ weekMonday: m, data: { isBackup: PUB_B.indexOf(m) >= 0 && !(relabeled && m === "2027-01-04"), isFierceBackup: PUB_FB.indexOf(m) >= 0 && !(relabeled && m === "2027-02-01") } }));
+  const cacheRows = (at) => mondays.map(m => ({ week_monday: m, fetched_at: at, data: { isBackup: PUB_B.indexOf(m) >= 0, isFierceBackup: PUB_FB.indexOf(m) >= 0, eastLists: JSON.parse(JSON.stringify(CACHED)) } }));
+  // one refresh, as both refreshes run it: the main window's weeks fetched, the lists planned behind the guard, the fetched
+  // weeks written back with the planned copy (eastAttachLists) over the cache, and what then derives from 2027-01-01
+  const runCase = (E, o) => {
+    const win = E.eastRefreshWindows(o.today);
+    const fetched = davWeeks(o.relabeled).filter(w => w.weekMonday >= win.main.from && w.weekMonday <= win.main.to);
+    const before = cacheRows(o.cachedAt);
+    const plan = E.eastListsPlan({ weeks: fetched, fetchedAt: o.now, lists: E.eastListsFromBlob(o.blob) }, before, o.today, win.main.from);
+    const written = E.eastAttachLists(fetched, plan.lists);
+    const after = before.map(r => written.find(w => w.weekMonday === r.week_monday) || { weekMonday: r.week_monday, data: r.data });
+    const derived = E.deriveFierceWeeks(after, { deriveFrom: "2027-01-01" }).map(w => w.weekMonday + ":" + (w.silvisRole === "backup" ? "B" : "P") + ":" + w.source);
+    return { trusted: plan.trusted, guard: plan.guard, lists: plan.lists, derived };
+  };
+  const D12 = ["2027-01-04:B:feed", "2027-02-01:P:feed", "2027-02-22:B:list", "2027-03-29:P:list", "2027-04-19:B:list", "2027-05-24:P:list", "2027-06-21:B:list", "2027-07-19:B:list", "2027-08-30:B:list", "2027-09-13:P:list", "2027-11-01:P:list", "2027-11-29:B:list"];
+  const D10 = D12.slice(2);   // the cached list weeks; 1/4 and 2/1 are published - Davenport's own (relabeled) row decides them
+  const LOST_P = ["2027-02-22", "2027-04-19", "2027-06-21", "2027-07-19", "2027-08-30", "2027-11-29"], LOST_B = ["2027-03-29", "2027-05-24", "2027-09-13", "2027-11-01"];
+  const lists = (p, b, at) => ({ eastPrimary: p, eastBackup: b, readAt: at, dropped: 0 });
+  const relabeledBlob = { backupMondays: in2026(BM), fierceBackup: in2026(FB) };
+  const day16 = { today: "2026-12-16", now: "2026-12-16T10:30:05Z", cachedAt: "2026-12-15T10:30:06Z" };
+  const CASES = [
+    ["A", "nothing changed", { today: "2026-12-08", now: "2026-12-08T10:30:05Z", cachedAt: "2026-12-07T10:30:06Z", blob: { backupMondays: BM, fierceBackup: FB }, relabeled: false },
+      { trusted: true, guard: [], lists: lists(CACHED.eastPrimary, CACHED.eastBackup, "2026-12-08T10:30:05Z"), derived: D12 }],
+    ["L", "the live refresh of 12/7 21:31 CT (check 7): the complete relabel, trusted - the lists check 7 read", { today: "2026-12-07", now: "2026-12-08T03:31:17Z", cachedAt: "2026-12-07T10:30:06Z", blob: relabeledBlob, relabeled: true },
+      { trusted: true, guard: [], lists: lists(["2026-11-09"], ["2026-12-07"], "2026-12-08T03:31:17Z"), derived: [] }],
+    ["B", "the complete relabel a week later: trusted, nothing derives in 2027", Object.assign({ blob: relabeledBlob, relabeled: true }, day16),
+      { trusted: true, guard: [], lists: lists([], ["2026-12-07"], "2026-12-16T10:30:05Z"), derived: [] }],
+    ["C", "PARTIAL - the lists relabeled, the published flags not: kept, his weeks stand", Object.assign({ blob: relabeledBlob, relabeled: false }, day16),
+      { trusted: false, guard: [{ list: "backupMondays", why: "lost-week", weeks: LOST_P, unmatched: ["2027-01-04"], published: 7 }, { list: "fierceBackup", why: "lost-week", weeks: LOST_B, unmatched: ["2027-02-01"], published: 9 }], lists: CACHED, derived: D12 }],
+    ["D", "only the unpublished 2027 Mondays taken off: trusted, the published 1/4 and 2/1 stand", Object.assign({ blob: { backupMondays: BM.filter(m => m < "2027-01-05"), fierceBackup: FB.filter(m => m < "2027-02-02") }, relabeled: false }, day16),
+      { trusted: true, guard: [], lists: lists(["2027-01-04"], ["2026-12-07", "2027-02-01"], "2026-12-16T10:30:05Z"), derived: ["2027-01-04:B:feed", "2027-02-01:P:feed"] }],
+    ["E", "the 2026 entries trimmed too (both lists empty): kept", Object.assign({ blob: { backupMondays: [], fierceBackup: [] }, relabeled: true }, day16),
+      { trusted: false, guard: [{ list: "backupMondays", why: "empty-while-cached", weeks: LOST_P, unmatched: PUB_B.slice(0, 6), published: 6 }, { list: "fierceBackup", why: "empty-while-cached", weeks: LOST_B, unmatched: PUB_FB.slice(0, 8), published: 8 }], lists: CACHED, derived: D10 }],
+    ["F", "both keys gone from the blob: kept", Object.assign({ blob: {}, relabeled: true }, day16),
+      { trusted: false, guard: [{ list: "backupMondays", why: "missing" }, { list: "fierceBackup", why: "missing" }], lists: CACHED, derived: D10 }],
+    ["G", "the complete relabel on 12/16 over a cache no refresh re-read for 120 h: its only isBackup witness (11/9) is too old - kept", { today: "2026-12-16", now: "2026-12-16T10:30:05Z", cachedAt: "2026-12-11T10:30:06Z", blob: relabeledBlob, relabeled: true },
+      { trusted: false, guard: [{ list: "backupMondays", why: "lost-week", weeks: LOST_P, unmatched: [], published: 0 }], lists: CACHED, derived: D10 }],
+    ["H", "the same stale cache on 12/8: the fetched 11/9 witnesses - trusted", { today: "2026-12-08", now: "2026-12-08T10:30:05Z", cachedAt: "2026-12-03T10:30:06Z", blob: relabeledBlob, relabeled: true },
+      { trusted: true, guard: [], lists: lists(["2026-11-09"], ["2026-12-07"], "2026-12-08T10:30:05Z"), derived: [] }],
+  ];
+  CASES.forEach(([id, what, o, want]) => eq(runCase(ef, o), want, "gap 3 case " + id + ": " + what));
+  // what the scheduler reads for the partial relabel (Setup > East feed, the refresh's toast and audit row)
+  const cText = runCase(ef, CASES[3][2]).guard.map(ef.eastListsGuardText);
+  ok(/^Davenport's backupMondays lost 2027-02-22, 2027-04-19, 2027-06-21 \(\+3\); it also lacks the published 2027-01-04 - the cached lists are kept$/.test(cText[0]) && /^Davenport's fierceBackup lost 2027-03-29, 2027-05-24, 2027-09-13 \(\+1\); it also lacks the published 2027-02-01 - the cached lists are kept$/.test(cText[1]), "gap 3 case C words: each list names what it lost and the published week it lacks, and says the cached lists are kept: " + cText.join(" | "));
+  // the mutants: each anchor appears exactly once in east-feed.js, and the mutant turns exactly the named cases red
+  const HEALTHY = "if (flagged.length && !unmatched.length) return;";
+  const MUTANTS = [
+    ["R1", HEALTHY, "if (!unmatched.length) return;", "a loss is accepted with no published week to check the list against", ["G"]],
+    ["R2", HEALTHY, "if (flagged.length) return;", "a loss is accepted although the list lacks a week published with its flag", ["C", "E"]],
+    ["R3", HEALTHY, "if (false) return;", "a lost week is never accepted (a complete relabel would never be trusted; in G fierceBackup's healthy loss is refused too)", ["L", "B", "D", "G", "H"]],
+    ["R4", 'vouched[m] = isNaN(nowMs) || f === undefined || (typeof f === "string" && nowMs - Date.parse(f) <= EAST_LISTS_VOUCH_HOURS * 3600000);', "vouched[m] = true;", "a cache row vouches however long ago a refresh re-read it", ["G"]],
+    ["R5", "  if (!guard.ok) return { trusted: false, lists: cached, guard: guard.problems, dropped };", "  if (!guard.ok) return { trusted: false, lists: null, guard: guard.problems, dropped };", "a refused read caches no copy instead of keeping the cached one", ["C", "E", "F", "G"]],
+  ];
+  MUTANTS.forEach(([id, from, to, what, killers]) => {
+    ok(count(SRC, from) === 1, "gap 3 mutant anchor found exactly once in east-feed.js (" + id + ")");
+    const M = load(SRC.replace(from, to));
+    const red = CASES.filter(([, , o, want]) => { try { return JSON.stringify(runCase(M, o)) !== JSON.stringify(want); } catch (e) { return true; } }).map(c => c[0]);
+    eq(red, killers, "gap 3 " + id + " mutant killed by case(s) " + killers.join(", ") + " and no other: " + what);
+  });
+  eq(CASES.filter(([, , o, want]) => JSON.stringify(runCase(load(SRC), o)) !== JSON.stringify(want)).map(c => c[0]), [], "gap 3: the loader itself changes nothing - the unmutated source, loaded the same way, passes every case");
+}
 // ---- [XA] The cross-app contract - the Silvis side (12/6; rank 1 of the cross-app shortlist SIL, SEC and DAV agreed in the
 // coordination folder on Faraz's 11:14 ask: "find best options for changes without affecting the functionality of each app").
 //
