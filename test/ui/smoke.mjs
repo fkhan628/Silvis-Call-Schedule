@@ -11223,7 +11223,18 @@ try {
                   });
                   days[d] = out;
                 }
-                return { days, who };
+                // 12/8 (gap 2, PR 34): a derived week never reaches past a surgeon's call dates. Who is on East call in the
+                // window on days outside his activeFrom / activeTo - read from the rules context (its per-surgeon East days and
+                // call dates), never from derivedByDay - so the check can tell "cut by his call dates" from "nothing derived".
+                const cut = [];
+                Object.keys(ctx.per || {}).forEach((id) => {
+                  const P = ctx.per[id];
+                  if (!P || !P.eastDays || typeof P.eastDays.has !== "function") return;
+                  let outside = 0;
+                  for (let d = from; d <= to; d = add(d, 1)) if (P.eastDays.has(d) && ((P.activeFrom && d < P.activeFrom) || (P.activeTo && d > P.activeTo))) outside++;
+                  if (outside) cut.push({ id, name: (ctx.rosterById[id] || {}).name || id, activeFrom: P.activeFrom || null, activeTo: P.activeTo || null, days: outside });
+                });
+                return { days, who, cut };
               }, [isoPlus(LM1, -1), isoPlus(LM2, 7), todayCentral]);
               if (heldWant.error) throw new Error("could not read the rules context: " + heldWant.error);
               const hDays = Object.keys(heldWant.days).sort(), hLetters = (d) => (heldWant.days[d].P ? "P" : "") + (heldWant.days[d].B ? "B" : "");
@@ -11297,11 +11308,20 @@ try {
               });
               // (the tables a display could wrongly touch - the app's own background check-ins, client_versions and the like, are not this check's)
               const heldWrites = writes.slice(heldBefore).filter(w => w.method !== "GET" && /[/]rest[/]v1[/](schedule_days|call_offers|availability|time_off|call_schedule_data|east_feed|east_overrides|shift_trade_requests|rpc[/])/.test(w.path));
-              if (nB < 1 || nP < 1) fail(`Held initials (11/12): the listed weeks ${LM1} (backup) and ${LM2} (primary) derive ${nB} + ${nP} pending slot(s) in the page's rules context - the check would prove nothing`);
+              // pin moved deliberately 12/8 (gap 2, PR 34, live since 2026.12.08b): on the live data the listed weeks (about ten
+              // months ahead) fall after the derived surgeon's "Call until" (Fierce, 2026-12-31), so the rules derive nothing there
+              // and the page must draw NO held name - the same calendar, legend and painter comparisons then prove that (every
+              // wanted slot is empty). It read: zero pending slots always failed as "the check would prove nothing". Kept intent:
+              // never vacuous - zero pending slots still fail unless the rules context shows the weeks are cut by call dates.
+              const cutAll = nB < 1 && nP < 1 && (heldWant.cut || []).length > 0;
+              const cutWords = (heldWant.cut || []).map(c => `${c.name} (call ${c.activeFrom || "-"} to ${c.activeTo || "-"}, ${c.days} East day(s) outside)`).join(", ");
+              if (cutAll) console.log(`     (Held initials (11/12): the positive path - a hollow pill on a listed week - is not exercised on this data: the listed weeks fall outside ${cutWords})`);
+              if ((nB < 1 || nP < 1) && !cutAll) fail(`Held initials (11/12): the listed weeks ${LM1} (backup) and ${LM2} (primary) derive ${nB} + ${nP} pending slot(s) in the page's rules context - the check would prove nothing`);
               else if (calBad.length) fail(`Held initials (11/12, calendar): ${calBad.length} day(s) differ from the rules' pending derived slots - ${calBad.slice(0, 4).join("; ")}`);
               else if (legendBad.length) fail(`Held initials (11/12, calendar): the legend line 'held for the next schedule (not published yet)' should show exactly in the months that draw a held pill - wrong in ${legendBad.join(", ")}: ${JSON.stringify(legends)}`);
               else if (ofpBad.length) fail(`Held initials (11/12, painter): ${ofpBad.length} day(s) differ - ${ofpBad.slice(0, 4).join("; ")}`);
               else if (heldWrites.length) fail(`Held initials (11/12): looking wrote something - ${heldWrites.map(w => w.method + " " + w.path).join(", ")}`);
+              else if (cutAll) ok(`Held initials (11/12, gap 2): the listed weeks of ${LM1} and ${LM2} fall outside ${cutWords} - the rules derive no slot there and the page draws no held name: the calendar (${hDays.length} days ${hDays[0]}..${hDays[hDays.length - 1]}, no held pill, no legend line) and the offer painter agree; nothing written`);
               else ok(`Held initials (11/12): with the listed weeks derived and no schedule row there, the calendar draws a hollow dotted pill '${(Object.values(heldWant.who)[0] || {}).name}' on the B line of ${nB} day(s) of the week of ${LM1} and on the P line of ${nP} day(s) of the week of ${LM2} (${hDays.length} days ${hDays[0]}..${hDays[hDays.length - 1]} compared with the rules' pending derived slots; data-open keeps the slot; one title for everyone, no East word on the grid; the legend line shows exactly in the months whose grid draws a pill - ${hMonths.filter(ym => legends[ym]).join(", ")} - and not in a past month); the offer painter's P / B line reads '<name> (held)' on the same days; nothing written`);
               await clickTab(page, "setup");
               await openCard("setup_east");
