@@ -1887,9 +1887,12 @@ function genIsExternal(ctx, id) { var r = id && ctx.rosterById && ctx.rosterById
 // exported; test/open-shifts.test.js pins it against the SQL that writes each source.
 var GEN_PERSON_FIXED_SOURCES = ["claim", "trade"];
 function genHeldByPerson(e) { return !!(e && typeof e.source === "string" && GEN_PERSON_FIXED_SOURCES.indexOf(e.source) >= 0); }
-// The equal-share pool (J): active, poolMember !== false, no availability windows, not external.
+// The equal-share pool (J): active, poolMember !== false, no availability windows, not external - and (Faraz 12/7, SIL
+// gap 1) taking call on some day of the run: a surgeon whose roster call dates (activeFrom / activeTo) leave the whole
+// range is no pool member there (he holds no share, no target row and no weekend / holiday spread). Dates that cut the
+// range keep him: his own days outside them read 'inactive' and the water-fill clips his share to what he can hold.
 function genPoolIds(G) {
-  return G.ctx.activeIds.filter(function (id) { var P = G.ctx.per[id]; return P.rules.poolMember !== false && !P.hasWindows && !genIsExternal(G.ctx, id); });
+  return G.ctx.activeIds.filter(function (id) { var P = G.ctx.per[id]; return P.rules.poolMember !== false && !P.hasWindows && !genIsExternal(G.ctx, id) && !(P.activeTo && P.activeTo < G.start) && !(P.activeFrom && P.activeFrom > G.end); });
 }
 function genSpread(values) {
   if (!values.length) return 0;

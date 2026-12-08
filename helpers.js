@@ -4064,7 +4064,9 @@ function hplPrepare(Y, o) {
     if (!w || typeof w.surgeonId !== "string" || !suIsIso(w.weekMonday) || (w.silvisRole !== "primary" && w.silvisRole !== "backup")) { warnings.push("east.eastDerived[" + i + "]: ignored - needs { surgeonId, weekMonday, silvisRole }"); return; }
     if (!inPool[w.surgeonId]) return;
     var from = (rulesOf(w.surgeonId).eastFeed || {}).deriveFrom, map = derived[w.surgeonId] || (derived[w.surgeonId] = {});
-    for (var k = 0; k < 7; k++) { var d = suAddDays(w.weekMonday, k); if (suIsIso(from) && d < from) continue; map[d] = w.silvisRole; }
+    // Faraz 12/7 (SIL gap 2): never a day outside his roster call dates - rules.js buildContext reads the same
+    var rr = rosterById[w.surgeonId] || {};
+    for (var k = 0; k < 7; k++) { var d = suAddDays(w.weekMonday, k); if (suIsIso(from) && d < from) continue; if ((suIsIso(rr.activeFrom) && d < rr.activeFrom) || (suIsIso(rr.activeTo) && d > rr.activeTo)) continue; map[d] = w.silvisRole; }
   });
   var forced = units.map(function () { return { primary: null, backup: null }; });
   units.forEach(function (u, ui) {

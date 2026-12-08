@@ -475,6 +475,25 @@ step("G1: the derived East week - a unit on any day of one takes him in that wee
   ok(bad.warnings.some((w) => /^east\.eastDerived\[0\]: ignored/.test(w)), "a malformed row is named");
 }
 
+step("G1b (Faraz 12/7, SIL gap 2): the plan reads his call dates - a derived week never takes a unit past his last day (rules.js reads the same)");
+{
+  // "Starting Jan 1 2027, Dr Fierce is no longer taking call": his roster "Call until". Before 12/7 the plan's derived map ran
+  // over every day of the week, so a week across his last day still forced the unit after it on him - and, he being refused
+  // there as inactive, "nobody can hold that slot": the unit stayed open. Fixture: Thanksgiving 2027 is Thu 11/25 - Sun 11/28.
+  const sr = { f: { eastFeed: { enabled: true } } };
+  const east = { eastDerived: [{ surgeonId: "f", weekMonday: "2027-11-22", silvisRole: "primary" }] };
+  const withLast = (day) => R6.map((r) => (r.id === "f" ? Object.assign({}, r, { activeTo: day }) : r));
+  const p = plan(2027, { roster: withLast("2027-11-24"), surgeonRules: sr, east });
+  const tg = byName(p, "Thanksgiving");
+  ok(tg.primary && tg.primary !== "f" && tg.backup && tg.backup !== "f", "his last day is Wed 11/24: Thanksgiving is someone else's, both roles (before: its primary open) - " + JSON.stringify([tg.primary, tg.backup]));
+  eq(blockedOf(p, "Thanksgiving", "a", "primary"), [], "nobody is kept off it by his week past his last day (before: derived-lock-held:f)");
+  ok(blockedOf(p, "Thanksgiving", "f", "primary").indexOf("inactive") >= 0, "he is refused there as inactive");
+  ok(!p.warnings.some((w) => /derived East week makes Foxtrot/.test(w)), "no 'nobody can hold that slot' warning: " + JSON.stringify(p.warnings));
+  // (no wellFormed here: with Foxtrot inactive for the year's majors, five surgeons share its six major slots - one holds two)
+  eq(byName(plan(2027, { roster: withLast("2027-11-28"), surgeonRules: sr, east }), "Thanksgiving").primary, "f", "a last day on the unit's own last day keeps the unit his, as before");
+  eq(byName(plan(2027, { roster: R6.map((r) => (r.id === "f" ? Object.assign({}, r, { activeFrom: "2027-11-29" }) : r)), surgeonRules: sr, east }), "Thanksgiving").primary !== "f", true, "a first day after the unit: the week before it takes nothing either");
+}
+
 step("G2: a derived holder who is refused leaves the slot OPEN - said loudly, never filled by someone the week excludes");
 {
   // refused by something that is NOT his vacation (his own holiday opt-out): the derived week still holds the slot

@@ -3907,6 +3907,18 @@ the two ways offered he chose: show the name, write nothing.*
   painter on listed weeks the harness serves ten months ahead, restated from the page's own rules context; a non-scheduler's
   pill and day summary, and `?public=1` drawing none, on the first pending slot the served data holds).
 
+### 26.9 The call dates cut the weeks (Faraz 12/7: "Starting Jan 1 2027, Dr Fierce is no longer taking call"; SIL gaps 2 and 1)
+
+A roster entry's `activeFrom` / `activeTo` (Setup → Roster, rules doc §2) bound the derived weeks:
+- `buildContext` skips a week's day outside them before it sets `P.derived` / `ctx.derivedByDay`, and so does
+  `rdDerivedUnitsAndVacations` for a holiday unit's days. So nothing past his last day is locked, drawn as held or
+  added from a unit.
+- `helpers.planHolidays` reads the same dates for its derived map.
+- `genPoolIds` leaves out of the equal-share pool a surgeon whose dates leave the whole run.
+
+These are the same comparisons eligibility makes for `inactive`. Rules doc §8 item 37; `test/derived-weeks.test.js`
+(fixture weeks, five mutants) and `test/holiday-plan.test.js` G1b.
+
 ## 27. APP shifts and APP vacations (Faraz 11/17; Prompt 35)
 
 *Faraz's decisions of 2026-11-17 (Prompt 35): "APPs enter their own vacations and put themselves on shifts that have hours." Built
