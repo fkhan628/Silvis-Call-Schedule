@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-Tt3FIhy+89m2lpZXbRq8idxRS25bZCncmFzcK65oObc=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-Lq6w1Q4FvI0pkr5mjuwR2R1O3T9P12moRNVN3nW+18c=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-RvN75d5V9SQ91zAVyXWUpeq9DUXxczS1h0JCc40qNls=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-MdsD+07BYu0wtza8zJlVJl5eGP3R98SQHI7vbJRVeL8=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-/IM8oOIp65SDSqfKw8ig3RnkukPd+H/9rtfENntw9qs=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-ZSLlQbQMIPumMmuBVllgvFy2MmR+6Gk8CCSonZNqHi0=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.07a";
+    var APP_VERSION = "2026.12.07b";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -9693,6 +9693,21 @@ function appDaysLeaveWords(n, why) {
  
  
  
+ 
+ 
+function setupLeaveWords(labels, why) {
+  const seen = [];
+  (Array.isArray(labels) ? labels : []).forEach(l => { const t = typeof l === "string" ? l.trim() : ""; if (t && seen.indexOf(t) < 0) seen.push(t); });
+  const list = seen.length > 1 ? seen.slice(0, -1).join(", ") + " and " + seen[seen.length - 1] : (seen[0] || "");
+  const what = " and discard your unsaved changes" + (list ? " to " + list : "") + "?\n\n";
+  if (why === "close") return "Close this card" + what + "Cancel keeps the card open - save them first.";
+  if (why === "signin") return "Sign in again" + what + "Cancel keeps them on Setup (note them, then sign in again).";
+  if (why === "reload") return "Reload" + what + "Cancel keeps them - save them first, then reload.";
+  return "Leave Setup" + what + "Cancel stays on Setup - save them first.";
+}
+ 
+ 
+ 
 function appDaysReadFailureState(status, bodyText) {
   const st = Number(status), t = String(bodyText || "");
   let code = null;
@@ -10438,7 +10453,7 @@ function payLogAuditText(verb, name, row) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
+    APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, setupLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
     GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, CRASH_LINE_MAX, crashLine, crashFromApp, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
@@ -15575,15 +15590,20 @@ function CallSchedule() {
     const n = appDaysDirtyRef.current;
     return !n || viewRef.current !== "myschedule" || confirm(appDaysLeaveWords(n, why));
   };
+  const leaveSetupOk = why => {
+    const drafts = viewRef.current === "setup" ? setupUnsavedLabels() : [];
+    return !drafts.length || confirm(setupLeaveWords(drafts, why));
+  };
   const setView = k => {
-    if (k !== viewRef.current && !leaveMineOk("leave")) return false;
+    if (k !== viewRef.current && (!leaveMineOk("leave") || !leaveSetupOk("leave"))) return false;
     viewRef.current = k;
     setViewState(k);
     return true;
   };
   const reloadForUpdate = () => {
-    if (!leaveMineOk("reload")) return false;
+    if (!leaveMineOk("reload") || !leaveSetupOk("reload")) return false;
     APP_DAYS_UNLOAD.confirmed = true;
+    SETUP_UNSAVED.unloadOk = true;
     if (window.__silvisHardReset) window.__silvisHardReset();else window.location.reload();
     return true;
   };
@@ -16517,6 +16537,7 @@ function CallSchedule() {
   }, []);
   const openSignInAgain = () => {
     if (!leaveMineOk("signin")) return;
+    if (!leaveSetupOk("signin")) return;
     setAuthMode("login");
     setAuthError("Your session expired - sign in again.");
     setBiometricPending(false);
@@ -34403,16 +34424,26 @@ function Collapsible({
     }
     return defaultOpen;
   });
-  const toggle = () => setOpen(o => {
-    const n = !o;
-    try {
-      writeCollapseFlag(ck, n);
-    } catch (e) {
-      console.warn("Couldn't persist panel collapse state:", e);
+  const outerCks = React.useContext(CollapsibleCksContext);
+  const cks = React.useMemo(() => outerCks.concat([ck]), [outerCks, ck]);
+  const toggle = () => {
+    if (open) {
+      const drafts = setupUnsavedLabels(ck);
+      if (drafts.length && !confirm(setupLeaveWords(drafts, "close"))) return;
     }
-    return n;
-  });
-  return React.createElement("div", {
+    setOpen(o => {
+      const n = !o;
+      try {
+        writeCollapseFlag(ck, n);
+      } catch (e) {
+        console.warn("Couldn't persist panel collapse state:", e);
+      }
+      return n;
+    });
+  };
+  return React.createElement(CollapsibleCksContext.Provider, {
+    value: cks
+  }, React.createElement("div", {
     "data-testid": "card-" + ck,
     "data-open": open ? "1" : "0",
     style: style ? _objectSpread(_objectSpread({}, css.card), style) : css.card
@@ -34455,7 +34486,45 @@ function Collapsible({
     style: {
       marginTop: 12
     }
-  }, children)));
+  }, children))));
+}
+const SETUP_UNSAVED = {
+  drafts: new Map(),
+  unloadOk: false
+};
+const CollapsibleCksContext = React.createContext([]);
+const setupUnsavedLabels = ck => {
+  const out = [];
+  SETUP_UNSAVED.drafts.forEach(d => {
+    if ((ck == null || d.cks.indexOf(ck) >= 0) && out.indexOf(d.label) < 0) out.push(d.label);
+  });
+  return out;
+};
+function useSetupUnsaved(label, dirty) {
+  const cks = React.useContext(CollapsibleCksContext);
+  const on = !!dirty;
+  React.useLayoutEffect(() => {
+    if (!on) return undefined;
+    const entry = {
+      label: String(label || ""),
+      cks
+    };
+    SETUP_UNSAVED.drafts.set(entry, entry);
+    return () => {
+      SETUP_UNSAVED.drafts.delete(entry);
+    };
+  }, [on, label, cks]);
+  React.useEffect(() => {
+    if (!on) return undefined;
+    const ask = e => {
+      if (SETUP_UNSAVED.unloadOk) return undefined;
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [on]);
 }
 const CARD_GUARD_BOX = {
   fontSize: 12,
@@ -36216,6 +36285,7 @@ function AppShiftTypesCard({
   }));
   const [draft, setDraft] = React.useState(fromBlob);
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the APP shift types", dirty);
   const [err, setErr] = React.useState("");
   React.useEffect(() => {
     if (!dirty) setDraft(fromBlob());
@@ -40136,6 +40206,7 @@ function PayRatesCard({
   };
   const [draft, setDraft] = React.useState(() => toDraft(row));
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the pay settings", dirty);
   React.useEffect(() => {
     if (!dirty) setDraft(toDraft(row));
   }, [row]);
@@ -40818,6 +40889,7 @@ function RosterEditor({
 }) {
   const [rows, setRows] = React.useState(() => suClone(roster || []));
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the roster", dirty);
   React.useEffect(() => {
     if (!dirty) setRows(suClone(roster || []));
   }, [roster]);
@@ -41557,6 +41629,8 @@ function RulesEditor({
   const [groupRawOpen, setGroupRawOpen] = React.useState(false);
   const [groupRaw, setGroupRaw] = React.useState("");
   const [groupRawErr, setGroupRawErr] = React.useState("");
+  useSetupUnsaved((((roster || []).find(s => s.id === sel) || {}).name || sel || "a surgeon") + "'s rules", dirty);
+  useSetupUnsaved("the group rules", groupDirty);
   React.useEffect(() => {
     if (!dirty) {
       setDraft(suClone(surgeonRules[sel] || {}));
@@ -43544,6 +43618,7 @@ function HolidaysCard({
     units: {}
   }));
   const [dirty, setDirty] = React.useState(false);
+  useSetupUnsaved("the holiday units", dirty);
   const [newYear, setNewYear] = React.useState("");
   const [dayTexts, setDayTexts] = React.useState({});
   React.useEffect(() => {
@@ -44020,6 +44095,7 @@ function HolidayPlanPanel({
   const blockedNow = !!daysUnread || !rulesImported;
   const heldYears = Object.keys(heldNotices || {}).filter(y => heldNotices[y] && heldNotices[y].days > 0).sort();
   const changedFromBase = plan ? plan.assignments.some((a, i) => a.primary !== plan.base[i].primary || a.backup !== plan.base[i].backup) : false;
+  useSetupUnsaved("the holiday plan", changedFromBase);
   const planCounts = (id, t) => {
     let p = 0,
       b = 0;
