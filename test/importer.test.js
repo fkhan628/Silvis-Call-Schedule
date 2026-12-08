@@ -2266,4 +2266,82 @@ step("12/3 (Prompt 43, Faraz): the day cover's default hours reach the blob as a
   eq([d1203.tables.schedule_days.insert + d1203.tables.schedule_days.update, d1203.tables.availability.insert, d1203.tables.time_off.insert, d1203.totalDeletes], [0, 0, 0, 0], "12/3: no schedule_days / availability / time_off row moves");
 }
 
+/* ------------------------------------ gap 4 (Faraz 12/7): roster call dates ride along; a live one never drops */
+// Faraz 12/7: "Starting Jan 1 2027, Dr Fierce is no longer taking call" (SIL 1929 gap 4). rules.js reads a roster entry's
+// activeFrom / activeTo - 'YYYY-MM-DD' compared as strings, eligibility's hard 'inactive' outside them. Before 12/7
+// impSeedRoster rebuilt each entry from six keys, so a seed's dates never reached the blob, and an import over a live
+// roster whose dates were set in Setup erased them without a word - the surgeon back in the pool.
+step("gap 4: roster call dates pass through impSeedRoster (a real day or refused, read as helpers.rosterCallDates reads them); planDiff lists a live date the plan drops and both apply paths refuse it, flag or no flag");
+{
+  const H = require(path.join(__dirname, "..", "helpers.js"));
+  const J = JSON.stringify;
+  const SIX = ["id", "name", "code", "fullName", "active", "roles"];
+  const withDates = (blob, dates) => Object.assign(clone(blob), { roster: blob.roster.map((r) => dates[r.id] ? Object.assign(clone(r), dates[r.id]) : clone(r)) });
+  const liveOf = (blob) => ({ blob, availability: clone(plan.availabilityRows), time_off: clone(plan.timeOffRows), schedule_days: clone(plan.scheduleDayRows) });
+  // (1) the mapping: the dates ride after the six keys; the real seed (no dates) maps exactly as before
+  eq(plan.blob.roster.map((r) => Object.keys(r)), plan.blob.roster.map(() => SIX), "gap 4: the real seed carries no call dates - every pool row keeps its six keys, in order (no residue)");
+  const fx = clone(seed);
+  fx.roster.find((r) => r.id === FIERCE).activeTo = "2026-12-31";
+  fx.roster.find((r) => r.id === ACTON).activeFrom = "2027-01-04"; fx.roster.find((r) => r.id === ACTON).activeTo = "2027-03-28";
+  const planD = IMP.importPlan(fx, { now: NOW });
+  eq(Object.keys(planD.blob.roster.find((r) => r.id === FIERCE)), SIX.concat(["activeTo"]), "gap 4: s5's date rides after the six keys");
+  eq([planD.blob.roster.find((r) => r.id === FIERCE).activeTo, planD.blob.roster.find((r) => r.id === ACTON).activeFrom, planD.blob.roster.find((r) => r.id === ACTON).activeTo], ["2026-12-31", "2027-01-04", "2027-03-28"], "gap 4: both dates reach the blob as written");
+  eq(planD.blob.roster.filter((r) => r.id !== FIERCE && r.id !== ACTON), plan.blob.roster.filter((r) => r.id !== FIERCE && r.id !== ACTON), "gap 4: the other rows are untouched");
+  ok(planD.blob.settings.seedCoreHash !== plan.blob.settings.seedCoreHash, "gap 4: a seed date moves the core hash (the roster is a core key)");
+  const ctxD = R.buildContext({ roster: planD.blob.roster, surgeonRules: planD.blob.surgeonRules, groupRules: planD.blob.groupRules, holidays: planD.blob.holidays, schedule: {} });
+  const inactive = (id, day) => R.eligibility(ctxD, day, "primary", id).hard.indexOf("inactive") >= 0;
+  eq([inactive(FIERCE, "2026-12-31"), inactive(FIERCE, "2027-01-01"), inactive(ACTON, "2027-01-03"), inactive(ACTON, "2027-01-04"), inactive(ACTON, "2027-03-28"), inactive(ACTON, "2027-03-29")], [false, true, true, false, false, true], "gap 4: the blob's dates are what rules.js reads - s5 inactive from 1/1/2027, s3 only between his two days (both included)");
+  const blank = IMP.impSeedRoster({ roster: [{ id: "s9", name: "Pool", code: "PL", activeFrom: "", activeTo: null }] })[0];
+  eq(["activeFrom" in blank, "activeTo" in blank], [false, false], "gap 4: an empty / null date adds no key");
+  eq(Object.keys(IMP.impSeedRoster({ roster: [Object.assign(clone(LOCUM_ROW), { activeFrom: "2027-01-04" })] })[0]), SIX.concat(["activeFrom", "type", "note"]), "gap 4: an outside surgeon's date rides after the six keys, before type and note (the order Setup saves)");
+  // (2) refusals - never a silent drop
+  refusesWith("ROSTER_DATE_INVALID: roster s5.activeTo must be a date 'YYYY-MM-DD'", (f) => { f.roster.find((r) => r.id === FIERCE).activeTo = "2026-12-32"; }, "gap 4: an impossible day");
+  refusesWith("ROSTER_DATE_INVALID: roster s5.activeTo must be a date 'YYYY-MM-DD'", (f) => { f.roster.find((r) => r.id === FIERCE).activeTo = "12/31/2026"; }, "gap 4: a US-style day");
+  refusesWith("ROSTER_DATE_INVALID: roster s5.activeFrom must be a date 'YYYY-MM-DD'", (f) => { f.roster.find((r) => r.id === FIERCE).activeFrom = 20270101; }, "gap 4: a number");
+  refusesWith("ROSTER_DATE_INVALID: roster s5.activeFrom 2027-01-02 is after activeTo 2027-01-01", (f) => { Object.assign(f.roster.find((r) => r.id === FIERCE), { activeFrom: "2027-01-02", activeTo: "2027-01-01" }); }, "gap 4: a first day after the last");
+  // (3) the pin: impRosterDates reads a value exactly as helpers.rosterCallDates (Setup's save) does
+  const VALUES = [undefined, null, "", "2026-12-31", "2028-02-29", "2027-02-29", "2026-13-01", "2026-1-1", " 2026-12-31", "2026-12-31T00:00", 20261231, "soon", true];
+  const disagree = [];
+  VALUES.forEach((from) => VALUES.forEach((to) => {
+    const h = H.rosterCallDates({ activeFrom: from, activeTo: to });
+    let m; try { m = { ok: true, dates: IMP.impRosterDates({ id: "s9", activeFrom: from, activeTo: to }) }; } catch (e) { m = { ok: false, why: /^ROSTER_DATE_INVALID: /.test(e.message) }; }
+    if (h.ok !== m.ok || (h.ok ? J(h.dates) !== J(m.dates) : !m.why)) disagree.push(J([from, to]));
+  }));
+  eq(disagree, [], "gap 4: the importer and Setup read every (from, until) pair alike - " + VALUES.length * VALUES.length + " pairs");
+  // (4) planDiff: a live date set in Setup that the plan drops - listed, marked, and the CLI refuses it flag or no flag
+  const liveSetup = withDates(plan.blob, { s5: { activeTo: "2026-12-31" } });
+  const dDrop = IMP.planDiff(plan, liveOf(liveSetup));
+  eq([dDrop.tables.call_schedule_data.keys.roster, dDrop.tables.call_schedule_data.rosterDatesDropped], ["update", ["s5"]], "gap 4: an import over a live s5 date reads roster=update and names s5 as dropped");
+  eq(dDrop.tables.call_schedule_data.rosterDates, [{ id: "s5", live: { activeFrom: null, activeTo: "2026-12-31" }, next: { activeFrom: null, activeTo: null }, drops: true }], "gap 4: the entry: live until 2026-12-31, the plan none");
+  ok(dDrop.text.indexOf("  roster call dates (live -> plan): s5 until 2026-12-31 -> none - APPLY REFUSED: the call date(s) set in Setup for s5 would not survive as they are; write them into the seed's roster first (or change them in Setup)") >= 0, "gap 4: the dry run says so in words: " + dDrop.lines.filter((l) => /call dates/.test(l)).join(" | "));
+  const editedOwner = IMP.impBlobEditState({ blob: liveSetup, blobUpdatedBy: "s1", blobUpdatedAt: "2026-12-08T03:00:00+00:00" });
+  eq([editedOwner.hasRow, editedOwner.appEdited, editedOwner.basis], [true, true, "seedCoreHash"], "gap 4: a Setup date makes the live blob app-edited to RF2's content hash");
+  const CLI = require(path.join(__dirname, "..", "scripts", "import-seed.js"));
+  const argsD = { strictBlocked: false, overwriteBlob: false, workdir: "C:/linked" };
+  const decD = CLI.decideApply(dDrop, editedOwner, true, argsD), decDF = CLI.decideApply(dDrop, editedOwner, true, Object.assign({}, argsD, { overwriteBlob: true })), decDS = CLI.decideApply(dDrop, editedOwner, true, Object.assign({}, argsD, { strictBlocked: true }));
+  eq([decD.code, decD.proceed, decDF.code, decDF.proceed, decDS.code], [3, false, 3, false, 3], "gap 4: --apply refuses (exit 3) - before the RF2 guard, and --overwrite-blob does not lift it (fail-before: 4, then 0 with the flag - s5 back in the pool)");
+  eq(decDF.lines, ["REFUSING TO APPLY: the plan would drop or change the roster call date(s) set in Setup for s5 (the 'roster call dates' line above) - a surgeon whose call ended would be placed again.", "Write the live dates into docs/silvis-seed.json's roster as they are (or change them in Setup) and re-run - no flag lifts this."], "gap 4: the refusal's words");
+  // (5) the seed carrying the same date: nothing listed, nothing refused; a seed ADDING a date applies; a seed changing one refuses
+  const fxS5 = clone(seed); fxS5.roster.find((r) => r.id === FIERCE).activeTo = "2026-12-31";
+  const planS5 = IMP.importPlan(fxS5, { now: NOW });
+  const dSame = IMP.planDiff(planS5, liveOf(withDates(planS5.blob, {})));
+  eq([dSame.tables.call_schedule_data.keys.roster, dSame.tables.call_schedule_data.rosterDates, dSame.tables.call_schedule_data.rosterDatesDropped], ["unchanged", [], []], "gap 4: the seed carrying the live date reads roster=unchanged, nothing listed");
+  ok(!/call dates/.test(dSame.text), "gap 4: ...and the dry run prints no call-date line");
+  const dAdd = IMP.planDiff(planS5, liveOf(clone(plan.blob)));
+  eq([dAdd.tables.call_schedule_data.keys.roster, dAdd.tables.call_schedule_data.rosterDatesDropped, dAdd.tables.call_schedule_data.rosterDates.map((e) => [e.id, e.drops])], ["update", [], [["s5", false]]], "gap 4: a seed that ADDS a date where the live row has none is listed, not refused");
+  ok(dAdd.text.indexOf("  roster call dates (live -> plan): s5 until none -> 2026-12-31\n") >= 0, "gap 4: ...worded none -> the day, without the refusal");
+  eq(CLI.decideApply(dAdd, IMP.impBlobEditState({ blob: clone(plan.blob), blobUpdatedBy: "seed" }), true, argsD).code, 0, "gap 4: ...and --apply proceeds (the RF2 guard is quiet: the live blob is the import's own)");
+  const dMove = IMP.planDiff(planS5, liveOf(withDates(plan.blob, { s5: { activeTo: "2027-01-31" } })));
+  eq([dMove.tables.call_schedule_data.rosterDatesDropped, dMove.tables.call_schedule_data.rosterDates[0].next.activeTo], [["s5"], "2026-12-31"], "gap 4: a seed that CHANGES a live date is refused too (the dates are Setup's)");
+  // (6) a live outside surgeon's dates ride along with him (impMergeRoster carries the live row as it is); a junk live value reads as none
+  const liveExtD = withDates(plan.blob, {}); liveExtD.roster.push(Object.assign(clone(LOCUM_ROW), { activeTo: "2027-03-28" }));
+  const dExtD = IMP.planDiff(plan, liveOf(liveExtD));
+  eq([dExtD.tables.call_schedule_data.keptExternals, dExtD.tables.call_schedule_data.rosterDates], [["x1"], []], "gap 4: a live outside surgeon keeps his date - nothing listed");
+  eq(IMP.planDiff(plan, liveOf(withDates(plan.blob, { s5: { activeTo: "soon" } }))).tables.call_schedule_data.rosterDates, [], "gap 4: a live value that is no real day limits nothing in rules.js, so nothing is dropped");
+  eq(IMP.impRosterDatesDiff(null, undefined), [], "gap 4: no rosters -> no entries");
+  // (7) the app's Apply: the card and applySeedImport read the same field (executed in test/data-layer.test.js [RD]; pinned here)
+  const appSrc = require("fs").readFileSync(path.join(__dirname, "..", "index-source.html"), "utf8");
+  ok(appSrc.indexOf("return t && Array.isArray(t.rosterDatesDropped) ? t.rosterDatesDropped : [];") > 0 && appSrc.split("const datesDropped = seedDatesDropped(").length === 3, "gap 4: the app reads rosterDatesDropped in one helper, from the card and from applySeedImport");
+}
+
 console.log("ok " + n + " assertions");

@@ -5514,6 +5514,43 @@ function vacationLeadNote(start, today, rules) {
   return { through: suAddDays(today, weeks * 7 - 1), weeks, days };
 }
 
+/* ═══ Roster call dates (Faraz 12/7: "Starting Jan 1 2027, Dr Fierce is no longer taking call" - SIL 1929 gap 4) ═══
+ * A roster entry may carry activeFrom / activeTo: 'YYYY-MM-DD', the first and the last day the surgeon takes call, both
+ * inclusive; either may be absent (no limit on that side). rules.js reads them as they are (eligibility's hard 'inactive'
+ * outside them), and so do this file's holiday tools (the fairness tenure, the plan's 'inactive'). Setup > Roster edits them
+ * ("Call from" / "Call until"); the roster save and the
+ * seed importer (importer.js impRosterDates - the same reading, pinned to this one) keep them. Before 12/7 both rebuilt every
+ * entry from a fixed key list, so a date written any other way was erased by the next roster save. A date is data, never a
+ * name in code, and it moves nothing before it: the days up to activeTo read exactly as without it.
+ * rosterIsoDay(v) -> v when it is a real calendar day 'YYYY-MM-DD' (2027-02-30 is not), else null.
+ * rosterCallDates(entry) -> { ok: true, dates: { activeFrom?, activeTo? } } - an empty / null / absent value adds no key, so an
+ *   entry without dates saves byte for byte as before - or { ok: false, error } for a value that is no real day, or a first
+ *   day after the last.
+ * rosterAuditText(roster) -> the roster.edit audit row's before / after: "s1:Khan/FAK, ..., s5:Fierce/NF until 2026-12-31"
+ *   (" off" for an inactive entry, " from <day>" / " until <day>" for the dates - an entry without dates reads as before 12/7). */
+function rosterIsoDay(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const t = Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10));
+  return new Date(t).toISOString().slice(0, 10) === v ? v : null;
+}
+function rosterCallDates(entry) {
+  const r = entry && typeof entry === "object" ? entry : {};
+  const dates = {};
+  const words = { activeFrom: "Call from", activeTo: "Call until" };
+  for (const k of ["activeFrom", "activeTo"]) {
+    const v = r[k];
+    if (v === undefined || v === null || v === "") continue;
+    const day = rosterIsoDay(v);
+    if (!day) return { ok: false, error: '"' + words[k] + '" must be a date (YYYY-MM-DD) or empty' };
+    dates[k] = day;
+  }
+  if (dates.activeFrom && dates.activeTo && dates.activeFrom > dates.activeTo) return { ok: false, error: '"Call from" (' + dates.activeFrom + ') is after "Call until" (' + dates.activeTo + ")" };
+  return { ok: true, dates };
+}
+function rosterAuditText(roster) {
+  return (Array.isArray(roster) ? roster : []).filter((s) => s && typeof s === "object").map((s) => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "") + (rosterIsoDay(s.activeFrom) ? " from " + s.activeFrom : "") + (rosterIsoDay(s.activeTo) ? " until " + s.activeTo : "")).join(", ");
+}
+
 /* ═══ Vacation guard (Faraz 9/30, Prompt 27: "a warning when people are taking vacations and a warning that stops vacations
  * if more than 4 people are on vacation. Need at least 2 surgeons around") ═══
  * DATA: groupRules.vacations.minSurgeonsAround - a whole number 0-99; absent / junk -> VACATION_GUARD_DEFAULTS (the
@@ -8492,6 +8529,7 @@ if (typeof module !== "undefined" && module.exports) {
     OP_NOTICE_DEFAULTS, offerDeadlineNotices, offerPeriodLeadWarnings,
     offerFreezeRollcall, offerFreezeWords, offerFreezeDay, offerHeadsUpWords,
     offerPeriodJump, vacationLeadNote, tradesWaitingOn, tradeWaitingUnitLine, countPendingProposals, tradeProposalKey,
+    rosterIsoDay, rosterCallDates, rosterAuditText,
     VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
     vacationGuardOverride, vacationGuardOverrideText,
     derivedVacationMap, derivedVacationSignature, vacationMapWithExtra, eastVacationOwnWarnings, eastVacationWarnDays, eastVacationWarnText,

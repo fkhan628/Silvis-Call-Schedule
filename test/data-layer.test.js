@@ -5592,7 +5592,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes("const periodGap = plan.offerPeriods ? (plan.offerPeriods.seedPeriods || 0) : 0;"), "periodGap = the offer periods the plan carries (0 for a seed without offerPeriods)");
     assert.ok(src.includes("setSeedState(s => ({ ...s, loading: false, plan, diff, live, periodGap }));"), "periodGap reaches the seed state");
     assert.ok(src.includes('if ((st.periodGap || 0) > 0) { showToast(`Apply refused: the seed carries ${st.periodGap} offer period(s) - the app writes no call_periods / call_offers rows and deletes none of the availability rows a period retires; apply it with the CLI (scripts/import-seed.js --apply). Nothing was written.`, "error"); return; }'), "applySeedImport's own guard, before the blob check");
-    assert.ok(src.includes("const canApply = !!(d && !state.applying && (d.totalChanges > 0) && !periodBlocked);"), "canApply requires a plan without periods");
+    assert.ok(src.includes("const canApply = !!(d && !state.applying && (d.totalChanges > 0) && !periodBlocked && !datesDropped.length);"), "canApply requires a plan without periods (gap 4, 12/7: and without a dropped call date - executed in [RD] RD4)");
     assert.ok(src.includes('<div data-testid="seed-period-legs"'), "the plan's call_periods / call_offers legs are displayed in the dry-run panel");
     assert.ok(src.includes("These legs are applied by the CLI only (node scripts/import-seed.js --apply): the app writes no call_periods / call_offers rows and deletes no retired availability rows."), "the CLI-only line under the legs");
     assert.ok(src.includes('<div data-testid="seed-period-block" style={{ ...css.warnBox, marginBottom: 8 }}>'), "the block note");
@@ -19949,6 +19949,243 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("US6 every mutant of U17 (" + MUTANTS.length + ": each anchor found exactly once) turns a US check red", () => {
       assertUS.ok(allOk(R), "the unmutated run is green: " + J(R));
       assertUS.deepStrictEqual({ unanchored, survived, killed: killed.length }, { unanchored: [], survived: [], killed: MUTANTS.length });
+    });
+  })();
+
+  // [RD] Roster call dates (SIL gap 4 - Faraz 12/7: "Starting Jan 1 2027, Dr Fierce is no longer taking call"; SIL 1929, 1949 -
+  // BEHAVIOUR). rules.js already read a roster entry's activeFrom / activeTo (eligibility's hard 'inactive' outside them), but
+  // Setup's roster save rebuilt every entry from six keys, so a date written any other way was erased by the next roster save.
+  //   RD1 helpers.rosterIsoDay / rosterCallDates / rosterAuditText, lifted from helpers.js and run: a real day or empty; a first
+  //       day after the last refused with words; an entry without dates audits exactly as the pre-12/7 expression did
+  //   RD2 Setup's roster save, executed (RosterEditor lifted and run on a stand-in React): the two date fields edit the entry; Save
+  //       keeps the dates on the saved entry after its six keys (an outside surgeon's type and note after them); an emptied field
+  //       is no key; a stored day that is no real day, or a first day after the last, is refused with a toast naming the entry
+  //       and nothing is saved; a roster without dates saves deep-equal to the pre-12/7 save, key order included
+  //   RD3 the audit, executed (saveRoster lifted): before / after are rosterAuditText of the roster before and after - the dates
+  //       named, a roster without dates worded exactly as before 12/7
+  //   RD4 Setup > Import, executed on diffs the real importer makes (SeedImportCard and applySeedImport's guards lifted): a
+  //       seed that would drop a call date set in Setup leaves Apply disabled ("Apply refused (call dates)"), says why and
+  //       for whom, and applySeedImport refuses it before anything is read or written; a seed that drops none applies
+  //   RD5 the docs name it: the rules doc (section 2, section 8 item 36), CLAUDE.md, the build guide, importer.js's header
+  //   RD6 every mutant of RD1-RD4 turns an RD check red
+  console.log("\n[RD] Roster call dates: Setup edits them, the roster save keeps them, the audit names them");
+  await (async () => {
+    const assertRD = require("assert");
+    const J = JSON.stringify;
+    const IS0 = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const HS0 = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8").replace(/\r\n/g, "\n");
+    const cut = (S, a, b) => { const i = S.indexOf(a); if (i < 0) return null; const j = S.indexOf(b, i + a.length); return j < 0 ? null : S.slice(i, j + b.length); };
+    const babel = require("@babel/core");
+    const KEYS = ["helpers", "save", "audit", "seedApply"];
+    // RD4's diffs, made once by the real importer: the live s5 date set in Setup that the seed lacks (dropped), and a seed
+    // that adds the same date to a live roster without it (listed, not dropped)
+    const IMPm = require(path.join(ROOT, "importer.js"));
+    const SEED = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "silvis-seed.json"), "utf8"));
+    const NOWI = "2026-12-08T02:00:00.000Z";
+    const P0 = IMPm.importPlan(SEED, { now: NOWI });
+    const liveOfB = (blob) => ({ blob, availability: JSON.parse(J(P0.availabilityRows)), time_off: JSON.parse(J(P0.timeOffRows)), schedule_days: JSON.parse(J(P0.scheduleDayRows)) });
+    const D_DROP = IMPm.planDiff(P0, liveOfB({ ...JSON.parse(J(P0.blob)), roster: P0.blob.roster.map(x => x.id === "s5" ? { ...x, activeTo: "2026-12-31" } : x) }));
+    const SEED5 = JSON.parse(J(SEED)); SEED5.roster.find(x => x.id === "s5").activeTo = "2026-12-31";
+    const D_ADD = IMPm.planDiff(IMPm.importPlan(SEED5, { now: NOWI }), liveOfB(JSON.parse(J(P0.blob))));
+    // the pre-12/7 expressions, restated: what a roster WITHOUT dates must still save and audit as, byte for byte
+    const OLD_AUDIT = (list) => list.map(s => s.id + ":" + s.name + "/" + s.code + (s.active === false ? " off" : "")).join(", ");
+    const OLD_CLEAN = (r) => { const base = { id: r.id, name: String(r.name).trim(), code: String(r.code).trim().toUpperCase(), fullName: String(r.fullName || "").trim(), active: r.active !== false, roles: Array.isArray(r.roles) ? r.roles : String(r.roles || "surgeon").split(/[,\s]+/).filter(Boolean) }; if (r.type !== "external") return base; const note = String(r.note || "").trim(); return { ...base, type: "external", ...(note ? { note } : {}) }; };
+    const ROSTER = [
+      { id: "s1", name: "Khan", code: "FAK", fullName: "", active: true, roles: ["surgeon", "scheduler", "admin"] },
+      { id: "s5", name: "Fierce", code: "NF", fullName: "", active: true, roles: ["surgeon"] },
+      { id: "s6", name: "Sarkar", code: "SRK", fullName: "", active: true, roles: ["surgeon"] },
+      { id: "x1", name: "Locum", code: "LOC", fullName: "", active: true, roles: ["surgeon"], type: "external", note: "covers when asked" },
+    ];
+    const run = (S, Hs) => {
+      const r = {};
+      // RD1 - the three helpers, lifted from helpers.js (a mutant of them is what runs)
+      let HX = null;
+      try {
+        const hctx = vm.createContext({ Date });
+        vm.runInContext([cut(Hs, "function rosterIsoDay(v) {", "\n}\n"), cut(Hs, "function rosterCallDates(entry) {", "\n}\n"), cut(Hs, "function rosterAuditText(roster) {", "\n}\n")].join("\n"), hctx);
+        HX = vm.runInContext("({ rosterIsoDay, rosterCallDates, rosterAuditText })", hctx);
+        const { rosterIsoDay: D, rosterCallDates: C, rosterAuditText: A } = HX;
+        const noDates = ROSTER.map(x => ({ ...x }));
+        r.helpers = D("2026-12-31") === "2026-12-31" && D("2028-02-29") === "2028-02-29"
+          && [D("2027-02-30"), D("2026-13-01"), D("2026-1-1"), D(" 2026-12-31"), D("2026-12-31T00:00"), D(20261231), D(null), D(undefined)].every(v => v === null)
+          && J(C({})) === J({ ok: true, dates: {} }) && J(C(null)) === J({ ok: true, dates: {} })
+          && J(C({ activeFrom: "", activeTo: null })) === J({ ok: true, dates: {} })
+          && J(C({ activeTo: "2026-12-31" })) === J({ ok: true, dates: { activeTo: "2026-12-31" } })
+          && J(C({ activeFrom: "2027-04-05" })) === J({ ok: true, dates: { activeFrom: "2027-04-05" } })
+          && J(C({ activeFrom: "2026-12-31", activeTo: "2026-12-31" })) === J({ ok: true, dates: { activeFrom: "2026-12-31", activeTo: "2026-12-31" } })
+          && J(C({ activeFrom: "2027-01-01", activeTo: "2026-12-31" })) === J({ ok: false, error: '"Call from" (2027-01-01) is after "Call until" (2026-12-31)' })
+          && J(C({ activeTo: "2026-12-32" })) === J({ ok: false, error: '"Call until" must be a date (YYYY-MM-DD) or empty' })
+          && J(C({ activeFrom: "soon" })) === J({ ok: false, error: '"Call from" must be a date (YYYY-MM-DD) or empty' })
+          && A(noDates) === OLD_AUDIT(noDates) && A(null) === "" && A([null, noDates[0]]) === OLD_AUDIT([noDates[0]])
+          && A([{ ...noDates[1], activeTo: "2026-12-31" }]) === "s5:Fierce/NF until 2026-12-31"
+          && A([{ ...noDates[2], active: false, activeFrom: "2027-04-05", activeTo: "2027-12-31" }]) === "s6:Sarkar/SRK off from 2027-04-05 until 2027-12-31"
+          && A([{ ...noDates[1], activeTo: "junk" }]) === "s5:Fierce/NF";
+      } catch (e) { r.helpers = false; }
+      // RD2 - the roster editor, lifted with the Setup constants it uses and run on a stand-in React
+      try {
+        const a0 = S.indexOf("const SU_WEEKDAYS = ["), a1 = S.indexOf("function suPatternKind(");
+        const ed = cut(S, "function RosterEditor({ css, roster, schedule, availabilityRows, timeOffRows, onSave, showToast }) {", "\n}\n");
+        if (!(a0 > 0 && a1 > a0 && ed)) throw new Error("the lift's anchors moved");
+        const code = babel.transformSync(S.slice(a0, a1) + "\n" + ed, { babelrc: false, configFile: false, presets: [["@babel/preset-react", { runtime: "classic" }]] }).code;
+        const box = { console, Date, JSON, Math, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map, isNaN, isFinite, parseInt, parseFloat };
+        box.window = box;
+        vm.createContext(box);
+        for (const f of ["config.js", "app-styles.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), box, { filename: f });
+        vm.runInContext(Hs, box, { filename: "helpers.js" });
+        let slots = [], cursor = 0;
+        Object.assign(box, {
+          React: { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), Fragment: "Fragment",
+            useState: (init) => { const i = cursor++; if (i >= slots.length) slots.push(typeof init === "function" ? init() : init); return [slots[i], (v) => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }]; },
+            useEffect: () => {} },
+          useSetupUnsaved: function useSetupUnsaved() {},
+        });
+        const RosterEditor = vm.runInContext(code + "\n;RosterEditor", box, { filename: "RosterEditor.jsx" });
+        const css = vm.runInContext("css", box);
+        const kids = (n) => (n && n.children ? n.children : []).flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== true);
+        const all = (n, pred, out = []) => { if (n && typeof n === "object") { if (pred(n)) out.push(n); kids(n).forEach(c => all(c, pred, out)); } return out; };
+        const plain = (v) => JSON.parse(JSON.stringify(v));
+        const open = (roster) => {
+          const E = { saved: [], toasts: [] };
+          slots = [];
+          const props = { css, roster: plain(roster), schedule: {}, availabilityRows: [], timeOffRows: [], onSave: (rows) => E.saved.push(plain(rows)), showToast: (m, k) => E.toasts.push([String(m), k]) };
+          let tree;
+          const render = () => { cursor = 0; tree = RosterEditor(props); return tree; };
+          render();
+          const node = (id) => all(tree, x => x.props && x.props["data-testid"] === id)[0] || null;
+          E.node = node;
+          E.type = (id, v) => { const n = node(id); if (!n || typeof n.props.onChange !== "function") throw new Error("no input " + id); n.props.onChange({ target: { value: v } }); render(); };
+          E.save = () => { const b = node("roster-save"); if (!b) throw new Error("no Save"); b.props.onClick(); render(); };
+          E.val = (id) => { const n = node(id); return n ? n.props.value : undefined; };
+          return E;
+        };
+        const out = [];
+        // (a) the two fields edit the entry; Save keeps the date after the six keys
+        { const E = open(ROSTER); out.push(E.node("roster-from-s5") && E.node("roster-until-s5") && E.node("roster-until-x1") && E.node("roster-from-s5").props.type === "date" && E.val("roster-until-s5") === "");
+          E.type("roster-until-s5", "2026-12-31"); out.push(E.val("roster-until-s5") === "2026-12-31"); E.save();
+          const s5 = E.saved.length === 1 ? E.saved[0].find(x => x.id === "s5") : null;
+          out.push(!!s5 && J(Object.keys(s5)) === J(["id", "name", "code", "fullName", "active", "roles", "activeTo"]) && s5.activeTo === "2026-12-31" && E.toasts.length === 0);
+          out.push(E.saved.length === 1 && J(E.saved[0].filter(x => x.id !== "s5")) === J(ROSTER.filter(x => x.id !== "s5").map(OLD_CLEAN))); }
+        // (b) both dates on an outside surgeon: after the six keys, before type and note
+        { const E = open(ROSTER); E.type("roster-from-x1", "2027-01-04"); E.type("roster-until-x1", "2027-03-28"); E.save();
+          const x1 = E.saved.length === 1 ? E.saved[0].find(x => x.id === "x1") : null;
+          out.push(!!x1 && J(Object.keys(x1)) === J(["id", "name", "code", "fullName", "active", "roles", "activeFrom", "activeTo", "type", "note"]) && x1.activeFrom === "2027-01-04" && x1.activeTo === "2027-03-28"); }
+        // (c) an emptied field is no key: the stored date goes
+        { const E = open(ROSTER.map(x => x.id === "s5" ? { ...x, activeTo: "2026-12-31" } : x)); out.push(E.val("roster-until-s5") === "2026-12-31");
+          E.type("roster-until-s5", ""); E.save();
+          out.push(E.saved.length === 1 && J(E.saved[0]) === J(ROSTER.map(OLD_CLEAN))); }
+        // (d) a first day after the last: refused, its entry named, nothing saved
+        { const E = open(ROSTER); E.type("roster-from-s5", "2027-02-01"); E.type("roster-until-s5", "2027-01-31"); E.save();
+          out.push(E.saved.length === 0 && E.toasts.length === 1 && E.toasts[0][1] === "error" && E.toasts[0][0] === 'Roster entry s5: "Call from" (2027-02-01) is after "Call until" (2027-01-31).'); }
+        // (e) a stored day that is no real day (written some other way): refused at the next save, nothing saved
+        { const E = open(ROSTER.map(x => x.id === "s6" ? { ...x, activeTo: "2027-02-30" } : x)); E.type("roster-name-s1", "Khan "); E.save();
+          out.push(E.saved.length === 0 && E.toasts.length === 1 && E.toasts[0][0] === 'Roster entry s6: "Call until" must be a date (YYYY-MM-DD) or empty.'); }
+        // (f) a roster without dates saves deep-equal to the pre-12/7 save, key order included
+        { const E = open(ROSTER); E.type("roster-name-s1", " Khan "); E.save();
+          out.push(E.saved.length === 1 && J(E.saved[0]) === J(ROSTER.map(OLD_CLEAN)) && E.toasts.length === 0); }
+        r.save = out.length === 10 && out.every(Boolean);
+        if (process.env.RD_VERBOSE && !r.save) console.log("     (RD2 cases: " + J(out) + ")");
+      } catch (e) { r.save = false; if (process.env.RD_VERBOSE) console.log("     (RD2 threw: " + (e && e.stack || e) + ")"); }
+      // RD3 - saveRoster's audit row, lifted from CallSchedule and run with stand-ins for its closure
+      try {
+        const body = cut(S, "  const saveRoster = (rows) => {\n", "\n  };\n");
+        if (!body) throw new Error("saveRoster moved");
+        const fx = new Function("isScheduler", "surgeons", "setSurgeons", "logAudit", "showToast", "rosterAuditText", body + "\nreturn saveRoster;");
+        const runSave = (before, after) => { const log = []; fx(true, before, () => {}, (...a) => log.push(a), () => {}, HX.rosterAuditText)(after); return log; };
+        const noDates = ROSTER.map(OLD_CLEAN);
+        const withDate = noDates.map(x => x.id === "s5" ? { ...x, activeTo: "2026-12-31" } : x);
+        const l1 = runSave(noDates, noDates), l2 = runSave(noDates, withDate), l3 = runSave(withDate, noDates);
+        r.audit = !!HX && l1.length === 1 && l1[0][0] === "roster.edit" && J(l1[0][2]) === J({ before: OLD_AUDIT(noDates), after: OLD_AUDIT(noDates) })
+          && J(l2[0][2]) === J({ before: OLD_AUDIT(noDates), after: OLD_AUDIT(noDates).replace("s5:Fierce/NF", "s5:Fierce/NF until 2026-12-31") })
+          && J(l3[0][2]) === J({ before: OLD_AUDIT(noDates).replace("s5:Fierce/NF", "s5:Fierce/NF until 2026-12-31"), after: OLD_AUDIT(noDates) });
+      } catch (e) { r.audit = false; }
+      // RD4 - Setup > Import: the card and applySeedImport's guards, lifted and run on the two diffs
+      try {
+        const sd = cut(S, "function seedDatesDropped(diff) {", "\n}\n"), card = cut(S, "function SeedImportCard({ css, state, onPick, onApply, nameOf }) {", "\n}\n");
+        const END = "    if (!blobLoadedRef.current) {";
+        const pre = cut(S, "  const applySeedImport = async () => {\n", END);
+        if (!(sd && card && pre)) throw new Error("the lift's anchors moved");
+        const code = babel.transformSync(sd + "\n" + card, { babelrc: false, configFile: false, presets: [["@babel/preset-react", { runtime: "classic" }]] }).code;
+        const box = { console, Date, JSON, Math, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map, isNaN, isFinite, parseInt, parseFloat };
+        box.window = box;
+        vm.createContext(box);
+        for (const f of ["config.js", "app-styles.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), box, { filename: f });
+        vm.runInContext(Hs, box, { filename: "helpers.js" });
+        box.React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), Fragment: "Fragment", useRef: (v) => ({ current: v === undefined ? null : v }), useState: (v) => [v, () => {}], useEffect: () => {} };
+        const [seedDatesDropped, SeedImportCard] = vm.runInContext(code + "\n;[seedDatesDropped, SeedImportCard]", box, { filename: "SeedImportCard.jsx" });
+        const css = vm.runInContext("css", box);
+        const kids = (n) => (n && n.children ? n.children : []).flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== true);
+        const all = (n, pred, out = []) => { if (n && typeof n === "object") { if (pred(n)) out.push(n); kids(n).forEach(c => all(c, pred, out)); } return out; };
+        const textOf = (n) => (typeof n === "string" || typeof n === "number") ? String(n) : kids(n).map(textOf).join("");
+        const nameOf = (id) => ({ s1: "Khan", s5: "Fierce" })[id] || id;
+        const render = (diff) => SeedImportCard({ css, state: { fileName: "silvis-seed.json", plan: P0, diff, live: { blobUpdatedBy: "seed" }, error: "", applying: false, result: null, loading: false, periodGap: 0 }, onPick: () => {}, onApply: () => {}, nameOf });
+        const byId = (t, id) => all(t, x => x.props && x.props["data-testid"] === id)[0] || null;
+        const tDrop = render(D_DROP), tAdd = render(D_ADD);
+        const out = [];
+        out.push(D_DROP.tables.call_schedule_data.rosterDatesDropped.length === 1 && D_ADD.tables.call_schedule_data.rosterDatesDropped.length === 0 && D_ADD.totalChanges > 0);
+        out.push(byId(tDrop, "seed-apply").props.disabled === true && textOf(byId(tDrop, "seed-apply")) === "Apply refused (call dates)");
+        out.push(!!byId(tDrop, "seed-dates-block") && textOf(byId(tDrop, "seed-dates-block")).indexOf("would drop or change the call dates set in Setup for Fierce (the") > 0);
+        out.push(byId(tAdd, "seed-apply").props.disabled === false && textOf(byId(tAdd, "seed-apply")) === "Apply (snapshot first)" && !byId(tAdd, "seed-dates-block"));
+        // applySeedImport's guards (everything before the blob-loaded check), lifted: a refusal toasts and stops; else it goes on
+        const fx = new Function("isScheduler", "seedState", "showToast", "nameOf", "seedDatesDropped", "seedPassed", pre.slice(0, -END.length) + "    seedPassed();\n  };\nreturn applySeedImport;");
+        const runApply = (diff) => { const E = { toasts: [], passed: 0 }; fx(true, { plan: P0, diff, periodGap: 0, applying: false, live: null }, (m, k) => E.toasts.push([String(m), k]), nameOf, seedDatesDropped, () => { E.passed++; })(); return E; };
+        const aDrop = runApply(D_DROP), aAdd = runApply(D_ADD);
+        out.push(aDrop.passed === 0 && aDrop.toasts.length === 1 && aDrop.toasts[0][1] === "error" && aDrop.toasts[0][0] === "Apply refused: the seed would drop or change the call dates set in Setup for Fierce - write them into the seed's roster first (or change them in Setup). Nothing was written.");
+        out.push(aAdd.passed === 1 && aAdd.toasts.length === 0);
+        r.seedApply = out.length === 6 && out.every(Boolean);
+        if (process.env.RD_VERBOSE && !r.seedApply) console.log("     (RD4 cases: " + J(out) + ")");
+      } catch (e) { r.seedApply = false; if (process.env.RD_VERBOSE) console.log("     (RD4 threw: " + (e && e.stack || e) + ")"); }
+      return r;
+    };
+    const allOk = (r) => KEYS.every((k) => r[k] === true);
+    const R = run(IS0, HS0);
+    check("RD1 helpers.rosterIsoDay / rosterCallDates / rosterAuditText, executed: a real day or empty; a first day after the last refused with words; a roster without dates audits exactly as the pre-12/7 expression; ' from' / ' until' name the dates", () => assertRD.strictEqual(R.helpers, true));
+    check("RD2 Setup > Roster, executed (RosterEditor lifted): the two date fields edit the entry; Save keeps the dates after the six keys (an outside surgeon's type and note after them); an emptied field is no key; a bad day or a first day after the last is refused with a toast naming the entry and nothing saved; a roster without dates saves as before, key order included", () => assertRD.strictEqual(R.save, true));
+    check("RD3 the roster.edit audit row, executed (saveRoster lifted): before / after are rosterAuditText of the roster before and after - a set or cleared date named, a roster without dates worded exactly as before", () => assertRD.strictEqual(R.audit, true));
+    check("RD4 Setup > Import, executed on the real importer's diffs (SeedImportCard and applySeedImport's guards lifted): a seed that would drop a call date set in Setup leaves Apply disabled, names whose date and why, and applySeedImport refuses it before anything is read or written; a seed that drops none applies", () => assertRD.strictEqual(R.seedApply, true));
+    const MUTANTS = [
+      ["HS", "an impossible day accepted", "  return new Date(t).toISOString().slice(0, 10) === v ? v : null;\n}\nfunction rosterCallDates(", "  return v;\n}\nfunction rosterCallDates("],
+      ["HS", "an empty field read as a bad day", "    if (v === undefined || v === null || v === \"\") continue;", "    if (v === undefined || v === null) continue;"],
+      ["HS", "a bad day dropped silently", "    if (!day) return { ok: false, error: '\"' + words[k] + '\" must be a date (YYYY-MM-DD) or empty' };", "    if (!day) continue;"],
+      ["HS", "a first day after the last accepted", "  if (dates.activeFrom && dates.activeTo && dates.activeFrom > dates.activeTo) return", "  if (false) return"],
+      ["HS", "the audit without the last day", " + (rosterIsoDay(s.activeTo) ? \" until \" + s.activeTo : \"\")", ""],
+      ["HS", "the audit names a junk date", "(rosterIsoDay(s.activeTo) ? \" until \" + s.activeTo : \"\")", "(s.activeTo ? \" until \" + s.activeTo : \"\")"],
+      ["IS", "the save drops the dates (the pre-12/7 rebuild)", ".filter(Boolean), ...rosterCallDates(r).dates };", ".filter(Boolean) };"],
+      ["IS", "the save checks nothing", "      if (!cd.ok) { showToast(`Roster entry ${r.id}: ${cd.error}.`, \"error\"); return; }\n", ""],
+      ["IS", "the until field writes nothing", "onChange={e => edit(i, \"activeTo\", e.target.value || null)}", "onChange={() => {}}"],
+      ["IS", "the from field edits the until key", "onChange={e => edit(i, \"activeFrom\", e.target.value || null)}", "onChange={e => edit(i, \"activeTo\", e.target.value || null)}"],
+      ["IS", "the audit's after is the pre-12/7 text", "{ before, after: rosterAuditText(rows) }", "{ before, after: rows.map(s => s.id + \":\" + s.name + \"/\" + s.code + (s.active === false ? \" off\" : \"\")).join(\", \") }"],
+      ["IS", "the audit's before is the new roster", "    const before = rosterAuditText(surgeons);", "    const before = rosterAuditText(rows);"],
+      ["IS", "the import card ignores the dropped dates", "&& !periodBlocked && !datesDropped.length);", "&& !periodBlocked);"],
+      ["IS", "the dropped dates read as none", "return t && Array.isArray(t.rosterDatesDropped) ? t.rosterDatesDropped : [];", "return [];"],
+      ["IS", "the import card never says why", "{datesDropped.length > 0 && (", "{false && ("],
+      ["IS", "applySeedImport without the call-date guard", "    if (datesDropped.length) { showToast(`Apply refused: the seed would drop or change the call dates set in Setup for ${datesDropped.map(id => nameOf(id)).join(\", \")} - write them into the seed's roster first (or change them in Setup). Nothing was written.`, \"error\"); return; }\n", ""],
+    ];
+    const unanchored = [], survived = [], killed = [];
+    for (const [file, name, from, to] of MUTANTS) {
+      const base = file === "IS" ? IS0 : HS0;
+      if (base.split(from).length - 1 !== 1) { unanchored.push(name); continue; }
+      const m = base.replace(from, () => to);
+      const rm = run(file === "IS" ? m : IS0, file === "HS" ? m : HS0);
+      (allOk(rm) ? survived : killed).push(name);
+      if (process.env.RD_VERBOSE) console.log("     (mutant '" + name + "': red " + KEYS.filter(k => rm[k] !== true).join(", ") + ")");
+    }
+    check("RD5 the docs: the rules doc's section 2 call-dates paragraph and section 8 item 36 (the last item, naming the gaps it leaves), CLAUDE.md's identity model, the build guide's identity model and Setup line, importer.js's header", () => {
+      const rd = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+      const flat = (t) => t.replace(/\s+/g, " ");
+      const rules = rd("docs/SILVIS-CALL-RULES.md"), cm = flat(rd("CLAUDE.md")), bg = flat(rd("docs/SILVIS-BUILD-GUIDE.md")), imp = flat(rd("importer.js"));
+      const sec2 = flat(rules.slice(rules.indexOf("\n## 2. Roster"), rules.indexOf("\n## 3.")));
+      ["**Call dates (Faraz 12/7: \"Starting Jan 1 2027, Dr Fierce is no longer taking call\"; SIL gap 4):**", "`activeFrom` / `activeTo` - the first and the last day the surgeon takes call", "both days included", "Setup → Roster edits them (\"Call from\" / \"Call until\"; empty = no limit)", "**an import never drops a live one**", "flag or no flag", "the East feed's derived weeks (gap 2), the generator's pool list (gap 1), the vacation guard (gap 5) and the offer pools (gap 6)"].forEach((t) => assertRD.ok(sec2.includes(t), "rules doc section 2 says: " + t));
+      const i36 = rules.indexOf("\n36. **Roster call dates kept by every writer (Faraz 12/7");
+      assertRD.ok(i36 > rules.indexOf("\n35. **") && rules.indexOf("\n35. **") > 0 && !/\n\d+\. \*\*/.test(rules.slice(i36 + 5)) && !/\n## /.test(rules.slice(i36)), "section 8 item 36 follows item 35 and is the last item");
+      const item36 = flat(rules.slice(i36));
+      ["awaiting another session's read; no data changes with it.**", "Setting Dr. Fierce's date is a separate data step that waits for Faraz's go", "the same date goes into the seed's roster too", "`scripts/import-seed.js --apply` (exit 3, before the RF2 guard; `--overwrite-blob` does not lift it)", "still read `active` alone."].forEach((t) => assertRD.ok(item36.includes(t), "item 36 says: " + t));
+      assertRD.ok(cm.includes("An entry may also carry **call dates** `activeFrom` / `activeTo`") && cm.includes("an import never drops a live one"), "CLAUDE.md's identity model names the call dates");
+      assertRD.ok(bg.includes("(+ optional call dates `activeFrom` / `activeTo`, `'YYYY-MM-DD'` - 12/7 gap 4, rules doc §2)") && bg.includes("each entry's call dates (\"Call from\" / \"Call until\""), "the build guide names them (section 3 and the Setup line)");
+      assertRD.ok(imp.includes("(+ a real activeFrom / activeTo call date, 12/7 gap 4)") && imp.includes("6 keys + their call dates"), "importer.js's header names them");
+    });
+    check("RD6 every mutant of gap 4 (" + MUTANTS.length + ": each anchor found exactly once) turns an RD check red", () => {
+      assertRD.ok(allOk(R), "the unmutated run is green: " + J(R));
+      assertRD.deepStrictEqual({ unanchored, survived, killed: killed.length }, { unanchored: [], survived: [], killed: MUTANTS.length });
     });
   })();
 

@@ -19,6 +19,9 @@ the APPs enter their own vacations (the scheduler and the office coordinator any
 
 Roster entries are `{ id, name, code, fullName, active, roles }`; ids `s1`–`s6`; `name` is the surgeon's
 **last name** (Khan, Burchett, Acton, Philip, Fierce, Sarkar); `code` is a 3-letter chip (FAK, MAB, BDA, AFP, NF, SRK).
+An entry may also carry **call dates** `activeFrom` / `activeTo` (`'YYYY-MM-DD'`, the first and last day he takes call;
+Setup → Roster "Call from" / "Call until", 12/7 gap 4): outside them `rules.js` eligibility reads him as `inactive`. Every
+writer keeps them (Setup's roster save, the seed importer; an import never drops a live one) - rules doc §2, §8 item 36.
 **The schedule stores ids.** There is no Atwell. Roster entries carry **no email field**.
 The Davenport app uses a different id namespace (FAK is `s6` there) — the East feed matches on `code`, never on id.
 

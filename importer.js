@@ -13,7 +13,8 @@
 // site block carries an email/phone key at any depth, or an email/phone-looking
 // value there (Error message starts with CONTACT_DATA_REFUSED) and never copies
 // such keys; the roster is mapped to { id, name, code, fullName, active, roles }
-// only and the site block is not written at all. After the plan is built the
+// (+ a real activeFrom / activeTo call date, 12/7 gap 4) only and the site
+// block is not written at all. After the plan is built the
 // OUTPUT is scanned too: an email- or phone-looking value anywhere in the blob
 // (surgeonRules notes...), in any note the tables would receive, or in the
 // info lines the CLI prints, refuses the whole plan. Notes written to the
@@ -61,7 +62,9 @@
 // deletes for that table are not emitted (an empty seed can not wipe it).
 //
 // Mapping (seed key -> table / kind / role):
-//   roster[]                              -> blob.roster (pool rows: 6 keys only; a type "external" row
+//   roster[]                              -> blob.roster (pool rows: 6 keys + their call dates (activeFrom / activeTo,
+//                                            12/7 gap 4: a real day or absent, never a silent drop; a live date set in
+//                                            Setup that the plan would drop refuses both apply paths); a type "external" row
 //                                            (Prompt 12 M) also carries type + its operational note, gated
 //                                            by the denylist / contact gates). The seed owns the POOL rows
 //                                            only: live type "external" rows the seed lacks (added in Setup,
@@ -342,6 +345,28 @@ function impRosterName(seed, id) {
 // stays out, as before; any other type value is dropped (absent = pool surgeon).
 // The real seed adds no outside surgeon (they are added in Setup); this path
 // keeps them when a saved blob is exported and imported again.
+// Faraz 12/7 (SIL 1929 gap 4): a roster entry's call dates - activeFrom / activeTo, 'YYYY-MM-DD', the first and the last
+// day the surgeon takes call - ride along after the six keys, so a re-import never erases one Setup > Roster set (before
+// 12/7 this mapping dropped them). impRosterDates is helpers.js rosterCallDates' reading (test/importer.test.js pins the two
+// together): an empty / null / absent value adds no key (a roster without dates maps byte for byte as before); a value that
+// is no real calendar day, or a first day after the last, refuses the import (ROSTER_DATE_INVALID) - never a silent drop.
+function impRosterIsoDay(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  var t = Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10));
+  return new Date(t).toISOString().slice(0, 10) === v ? v : null;
+}
+function impRosterDates(r) {
+  var out = {}, words = { activeFrom: "activeFrom", activeTo: "activeTo" };
+  ["activeFrom", "activeTo"].forEach(function (k) {
+    var v = r ? r[k] : undefined;
+    if (v === undefined || v === null || v === "") return;
+    var day = impRosterIsoDay(v);
+    if (!day) throw new Error("ROSTER_DATE_INVALID: roster " + (r && r.id) + "." + words[k] + " must be a date 'YYYY-MM-DD' or absent (got " + JSON.stringify(String(v).slice(0, 24)) + ")");
+    out[k] = day;
+  });
+  if (out.activeFrom && out.activeTo && out.activeFrom > out.activeTo) throw new Error("ROSTER_DATE_INVALID: roster " + (r && r.id) + ".activeFrom " + out.activeFrom + " is after activeTo " + out.activeTo);
+  return out;
+}
 function impSeedRoster(seed) {
   return ((seed && seed.roster) || []).map(function (r) {
     var out = {
@@ -352,6 +377,9 @@ function impSeedRoster(seed) {
       active: r.active !== false,
       roles: Array.isArray(r.roles) ? r.roles.slice() : ["surgeon"]
     };
+    var dates = impRosterDates(r);
+    if (dates.activeFrom) out.activeFrom = dates.activeFrom;
+    if (dates.activeTo) out.activeTo = dates.activeTo;
     if (r.type === "external") {
       out.type = "external";
       var note = typeof r.note === "string" ? r.note.trim() : "";
@@ -1151,6 +1179,42 @@ function impMergeRoster(seedRoster, liveRoster) {
   return seedRows;
 }
 
+// Faraz 12/7 (SIL gap 4): impRosterDatesDiff(liveRoster, nextRoster) -> the roster call dates (activeFrom / activeTo)
+// that differ between the live roster and the roster an import writes (impMergeRoster), by id - live order first, then
+// the plan's new ids: [{ id, live: { activeFrom, activeTo }, next: { activeFrom, activeTo }, drops }], a value that is no
+// real day reading as none (rules.js compares the strings, so only a real 'YYYY-MM-DD' limits anything). drops = the
+// live row carries a date that would not survive as it is (dropped or changed). The dates are Setup's: planDiff lists
+// every difference, and both apply paths - the app's Apply and scripts/import-seed.js --apply, flag or no flag - refuse
+// a plan that drops one, because a surgeon whose call ended would be placed again. The seed carries the date first, or
+// it is changed in Setup. A seed that ADDS a date where the live row has none applies as any roster update does.
+function impRosterDatesDiff(liveRoster, nextRoster) {
+  var live = {}, next = {}, ids = [];
+  var own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+  var take = function (list, into) {
+    (Array.isArray(list) ? list : []).forEach(function (r) {
+      if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || own(into, r.id)) return;
+      into[r.id] = { activeFrom: impRosterIsoDay(r.activeFrom), activeTo: impRosterIsoDay(r.activeTo) };
+      if (ids.indexOf(r.id) < 0) ids.push(r.id);
+    });
+  };
+  take(liveRoster, live); take(nextRoster, next);
+  var none = { activeFrom: null, activeTo: null };
+  var out = [];
+  ids.forEach(function (id) {
+    var l = own(live, id) ? live[id] : none, n = own(next, id) ? next[id] : none;
+    if (l.activeFrom === n.activeFrom && l.activeTo === n.activeTo) return;
+    out.push({ id: id, live: { activeFrom: l.activeFrom, activeTo: l.activeTo }, next: { activeFrom: n.activeFrom, activeTo: n.activeTo }, drops: !!(l.activeFrom || l.activeTo) });
+  });
+  return out;
+}
+// one entry of impRosterDatesDiff as the dry run words it: "s5 until 2026-12-31 -> none"
+function impRosterDatesLine(e) {
+  var parts = [];
+  if (e.live.activeFrom !== e.next.activeFrom) parts.push("from " + (e.live.activeFrom || "none") + " -> " + (e.next.activeFrom || "none"));
+  if (e.live.activeTo !== e.next.activeTo) parts.push("until " + (e.live.activeTo || "none") + " -> " + (e.next.activeTo || "none"));
+  return e.id + " " + parts.join(", ");
+}
+
 function impSqlBlob(blob) {
   var core = Object.assign({}, blob);
   delete core.settings;
@@ -1524,7 +1588,7 @@ function planDiff(plan, live) {
   // call_schedule_data
   var liveBlob = live.blob && typeof live.blob === "object" ? live.blob : null;
   var blobKeys = Object.keys(plan.blob);
-  var blobT = { insert: 0, update: 0, unchanged: 0, keys: {}, keptExternals: [] };
+  var blobT = { insert: 0, update: 0, unchanged: 0, keys: {}, keptExternals: [], rosterDates: [], rosterDatesDropped: [] };
   var liveEmpty = !liveBlob || Object.keys(liveBlob).length === 0;
   blobKeys.forEach(function (k) {
     var mine = plan.blob[k], theirs = liveBlob ? liveBlob[k] : undefined;
@@ -1532,6 +1596,9 @@ function planDiff(plan, live) {
       // the seed owns the pool rows only: live outside surgeons ride along (impMergeRoster, as the SQL / app write them)
       mine = impMergeRoster(mine, theirs);
       blobT.keptExternals = mine.slice((plan.blob.roster || []).length).map(function (r) { return r.id; });
+      // gap 4 (12/7): the call dates set in Setup - every difference listed; one the plan drops refuses both apply paths
+      blobT.rosterDates = impRosterDatesDiff(theirs, mine);
+      blobT.rosterDatesDropped = blobT.rosterDates.filter(function (e) { return e.drops; }).map(function (e) { return e.id; });
     }
     if (k === "settings") {
       mine = Object.assign({}, mine); delete mine.importedAt;
@@ -1751,6 +1818,8 @@ function planDiff(plan, live) {
 
   lines.push("call_schedule_data 'main': " + blobKeys.map(function (k) { return k + "=" + blobT.keys[k]; }).join(", "));
   if (blobT.keptExternals.length) lines.push("  outside surgeon(s) kept from the live roster: " + blobT.keptExternals.join(", ") + " (added in Setup; the seed never names them)");
+  if (blobT.rosterDates.length) lines.push("  roster call dates (live -> plan): " + blobT.rosterDates.map(impRosterDatesLine).join("; ") +
+    (blobT.rosterDatesDropped.length ? " - APPLY REFUSED: the call date(s) set in Setup for " + blobT.rosterDatesDropped.join(", ") + " would not survive as they are; write them into the seed's roster first (or change them in Setup)" : ""));
   lines.push("schedule_days: insert " + sdT.insert + ", update " + sdT.update + ", delete " + sdT.delete + ", unchanged " + sdT.unchanged + (sdT.blocked ? ", BLOCKED " + sdT.blocked : "") + (sdT.kept ? ", kept " + sdT.kept : ""));
   Object.keys(sdT.byMonth).sort().forEach(function (m) {
     var b = sdT.byMonth[m];
@@ -1784,7 +1853,9 @@ var impExports = {
   impBlobEditState: impBlobEditState,           // RF2 review fix: has the app changed a seed-owned key since the last import? (the CLI guard)
   // seed -> shape helpers (test/seed-adapter.js delegates here)
   impSeedRoster: impSeedRoster,
+  impRosterDates: impRosterDates,
   impMergeRoster: impMergeRoster,
+  impRosterDatesDiff: impRosterDatesDiff,
   impSeedAvailabilityRows: impSeedAvailabilityRows,
   impSeedSurgeonRules: impSeedSurgeonRules,
   impSeedTimeOffRows: impSeedTimeOffRows,

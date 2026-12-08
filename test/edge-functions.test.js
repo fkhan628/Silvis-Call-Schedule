@@ -6826,7 +6826,10 @@ check("P43 ship 2 (5): CLAUDE.md, the build guide (28.5, 28.7) and the rules doc
   // after the swap's item 34 - thirteen, (k)-(m) the swap's (they read item 34, (a)-(j), ten, "built 12/4; live ..." before)
   const i35 = rules.indexOf(" 35. **The day cover in the calendars, the reminder and the digest (Faraz 12/3, Prompt 43 part D - the second ship)");
   assert.ok(i35 > rules.indexOf(" 34. **The day cover swap and the cover's pay (Faraz 12/4, Prompt 44)") && rules.indexOf(" 34. **The day cover swap and the cover's pay (Faraz 12/4, Prompt 44)") > rules.indexOf(" 33. **The day cover (Faraz 12/3, Prompt 43)"), "the rules doc's item 35 follows item 34 (the swap), which follows item 33");
-  const item35 = rules.slice(i35);
+  // pin moved deliberately 12/7 (SIL gap 4): item 36 (roster call dates) follows item 35, so item 35 ends where item 36 begins (it ran to
+  // the end of the document before)
+  const i36 = rules.indexOf(" 36. **Roster call dates kept by every writer (Faraz 12/7", i35); // rules is read flat here (" 35. **" above)
+  const item35 = i36 > 0 ? rules.slice(i35, i36) : rules.slice(i35);
   assert.strictEqual(Array.from(item35.matchAll(/ \(([a-z])\) \*\*/g)).map((m) => m[1]).join(""), "abcdefghijklm", "item 35's readings are lettered (a)-(m), in order");
   assert.strictEqual(Array.from(item35.matchAll(/\*\*confirm\*\*/g)).length, 13, "thirteen readings to confirm");
   ["(k) **A swap day in the calendars** (item 34 - the cover is also the backup):", "\"Backup: Philip (Fierce backs up 7a-5p)\" (the week rows' words)", "(l) **A swap day's reminders:** two people, not three - the primary, then the cover ONCE, as the cover:", "(subject \"... you are the Silvis DAY COVER and BACKUP\", one phone notice, his followers one each)", "(m) **A swap in the digest:** the Day cover line names it - \"Philip 7a-5p (Fierce keeps 5p-7a; Fierce backs up 7a-5p, Philip the rest)\", the app's own words", "and a swap day as the primary's whole day and the backup's whole day (item 34 h)"].forEach((s) => assert.ok(item35.includes(s), "item 35 says: " + s));
