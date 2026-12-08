@@ -63,7 +63,8 @@
 // 1 error (incl. a rolled-back transaction) or not fully applied (or, under
 // --strict-blocked, app-edited days that appeared during the run: 'APPLIED, but ...') /
 // 2 refusal (contact data, or a denylist word left in
-// the blob - see importer.js header "Rule-note scrub") /
+// the blob - see importer.js header "Rule-note scrub"; 12/7: a roster call date that is
+// no real day, or a first day after the last - ROSTER_DATE_INVALID) /
 // 3 refused to apply over app-edited days - --strict-blocked only (without the flag
 // they are kept, see above); also, flag or no flag, a planned offer inside a live
 // vacation (P5) or a roster call date set in Setup that the plan would drop or
@@ -362,7 +363,7 @@ async function main() {
   try {
     plan = IMP.importPlan(seed, { now: new Date().toISOString(), offerPeriods: true });   // P5: the CLI always plans the offer periods
   } catch (e) {
-    if (/^(CONTACT_DATA_REFUSED|NOTE_DENYLIST|OFFER_PERIOD_INVALID|OFFER_SOURCE_INVALID)/.test(e.message)) { console.error("REFUSED: " + e.message); return 2; }
+    if (/^(CONTACT_DATA_REFUSED|NOTE_DENYLIST|OFFER_PERIOD_INVALID|OFFER_SOURCE_INVALID|ROSTER_DATE_INVALID)/.test(e.message)) { console.error("REFUSED: " + e.message); return 2; }
     throw e;
   }
 

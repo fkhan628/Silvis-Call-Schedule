@@ -1960,8 +1960,10 @@ seeds it ran until 10/20 - cut for the 10 s budget - read 27 to 4 and 182 to 16)
     plan that would drop or change a date set in Setup (`rosterDatesDropped`) is refused by Setup → Import's Apply (the
     button reads "Apply refused (call dates)", the card says for whom) and by `scripts/import-seed.js --apply` (exit 3,
     before the RF2 guard; `--overwrite-blob` does not lift it). A seed that adds a date where the live row has none
-    applies as any roster update does. Setting Dr. Fierce's date is a separate data step that waits for Faraz's go;
-    when it is taken the same date goes into the seed's roster too, so no import can drop it. Proof:
+    applies as any roster update does. Setting Dr. Fierce's date is a separate data step that waits for Faraz's go.
+    The seed does not carry it: the seed is also the suites' shared fixture, and his 2027 weeks are their example of a
+    derived week. So until someone writes the date into the seed's roster (with that fixture work), every seed import is
+    refused, and its dry run says why. Proof:
     `test/data-layer.test.js` [RD] (the helpers, the roster editor, the audit and the import card executed, 16
     mutants), `test/importer.test.js` (gap 4 step) and the smoke's roster-dates pass. Not in this item (SIL 1929): the
     derived East weeks (gap 2), the generator's pool list (gap 1), the vacation guard (gap 5) and the offer pools (gap 6)

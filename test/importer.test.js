@@ -2339,6 +2339,8 @@ step("gap 4: roster call dates pass through impSeedRoster (a real day or refused
   eq([dExtD.tables.call_schedule_data.keptExternals, dExtD.tables.call_schedule_data.rosterDates], [["x1"], []], "gap 4: a live outside surgeon keeps his date - nothing listed");
   eq(IMP.planDiff(plan, liveOf(withDates(plan.blob, { s5: { activeTo: "soon" } }))).tables.call_schedule_data.rosterDates, [], "gap 4: a live value that is no real day limits nothing in rules.js, so nothing is dropped");
   eq(IMP.impRosterDatesDiff(null, undefined), [], "gap 4: no rosters -> no entries");
+  // the CLI reads ROSTER_DATE_INVALID as a refusal (exit 2, "REFUSED: ..."), like the other seed refusals - never a crash
+  ok(/if \(\/\^\(CONTACT_DATA_REFUSED\|NOTE_DENYLIST\|OFFER_PERIOD_INVALID\|OFFER_SOURCE_INVALID\|ROSTER_DATE_INVALID\)\/\.test\(e\.message\)\) \{ console\.error\("REFUSED: " \+ e\.message\); return 2; \}/.test(require("fs").readFileSync(path.join(__dirname, "..", "scripts", "import-seed.js"), "utf8")), "gap 4: scripts/import-seed.js refuses a bad call date as exit 2 (REFUSED), not a crash");
   // (7) the app's Apply: the card and applySeedImport read the same field (executed in test/data-layer.test.js [RD]; pinned here)
   const appSrc = require("fs").readFileSync(path.join(__dirname, "..", "index-source.html"), "utf8");
   ok(appSrc.indexOf("return t && Array.isArray(t.rosterDatesDropped) ? t.rosterDatesDropped : [];") > 0 && appSrc.split("const datesDropped = seedDatesDropped(").length === 3, "gap 4: the app reads rosterDatesDropped in one helper, from the card and from applySeedImport");
