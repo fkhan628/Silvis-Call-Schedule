@@ -11875,7 +11875,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const rows3 = [row("a", "s3", "2027-03-15", "2027-03-21"), row("b", "s4", "2027-03-15", "2027-03-21"), row("c", "s5", "2027-03-15", "2027-03-21")];
       const ok4 = g({ personId: "s2", start: "2027-03-17", end: "2027-03-19", timeOffRows: rows3 });
       assert.deepStrictEqual([ok4.ok, ok4.active, ok4.minAround, ok4.fewest, ok4.fewestDays, ok4.message], [true, 6, 2, 2, ["2027-03-17", "2027-03-18", "2027-03-19"], ""]);
-      assert.deepStrictEqual(ok4.days[0], { day: "2027-03-17", off: ["s2", "s3", "s4", "s5"], around: 2, checked: true, over: false }, "off lists the ids in roster order, the person included");
+      // pin moved deliberately 12/7 (gap 5): each day carries its total (who takes call that day - all six here); kept intent: off in roster order, the person included
+      assert.deepStrictEqual(ok4.days[0], { day: "2027-03-17", off: ["s2", "s3", "s4", "s5"], around: 2, total: 6, checked: true, over: false }, "off lists the ids in roster order, the person included");
       const rows4 = rows3.concat([row("d", "s6", "2027-03-18", "2027-03-19")]);
       const no5 = g({ personId: "s2", start: "2027-03-17", end: "2027-03-20", timeOffRows: rows4 });
       assert.strictEqual(no5.ok, false);
@@ -12014,6 +12015,83 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const audit = { person_id: "s2", start: "2027-03-17", end: "2027-03-20", vacation_guard_override: H.vacationGuardOverride(no5) };
       assert.ok(!/\$\s*\d|@/.test(JSON.stringify(audit)), "the override detail carries days and counts only (no amount, no contact)");
     });
+    // Gap 5 (Faraz 12/7: Dr. Fierce takes no call from 2027-01-01; 23:14, a surgeon with on-site windows counts "Only on her
+    // window days"): a day counts only the active surgeons who take call that day. The scenarios run against helpers as built and
+    // then against twelve anchored mutants of helpers.js: each mutant must turn a scenario red with an assertion (a crash proves
+    // nothing). The database's silvis_call_eligible reads the same (revision an; test/schema.test.js pins its text).
+    const vg5Scenarios = (HX) => {
+      const R = [{ id: "s1", code: "FAK" }, { id: "s2" }, { id: "s3" }, { id: "s4" }, { id: "s5", activeTo: "2026-12-31" }, { id: "s6" }];
+      const SR = { s6: { availabilityMode: "whitelist-windows", availableWindows: [{ start: "2027-03-15", end: "2027-03-18" }] } };
+      const gg = (o) => HX.vacationGuard(Object.assign({ roster: R, surgeonRules: SR, groupRules: {}, timeOffRows: [], eastAway: {} }, o));
+      // vgOnCall: the call dates (each end is his) and the windows (inside one; an empty list is none; junk windows hold no day)
+      assert.deepStrictEqual([HX.vgOnCall(R[4], null, "2026-12-31"), HX.vgOnCall(R[4], null, "2027-01-01")], [true, false], "activeTo is his last day");
+      assert.deepStrictEqual([HX.vgOnCall({ id: "x", activeFrom: "2027-02-01" }, null, "2027-01-31"), HX.vgOnCall({ id: "x", activeFrom: "2027-02-01" }, null, "2027-02-01")], [false, true], "activeFrom is his first day");
+      assert.deepStrictEqual(["2027-03-14", "2027-03-15", "2027-03-18", "2027-03-19"].map((d) => HX.vgOnCall(R[5], SR.s6, d)), [false, true, true, false], "inside a window only, both ends included");
+      assert.strictEqual(HX.vgOnCall(R[5], { availableWindows: [] }, "2027-03-19"), true, "an empty list is no windows (rules.js hasWindows)");
+      assert.strictEqual(HX.vgOnCall(R[5], { availableWindows: [{ start: "2027-03-20", end: "2027-03-19" }, { start: "junk", end: "2027-03-30" }, null] }, "2027-03-19"), false, "junk windows hold no day");
+      assert.deepStrictEqual([HX.vgOnCall({ id: "x", activeTo: "12/31/2026" }, null, "2027-06-01"), HX.vgOnCall({ id: "x", activeTo: 20261231 }, null, "2027-06-01")], [true, true], "a call date that is not ISO is no bound");
+      // the count: Thu 3/18 s6 is in her window (total 5), Fri 3/19 she is not and s5 is gone all year (total 4)
+      const rows = [row("a", "s3", "2027-03-15", "2027-03-21"), row("b", "s4", "2027-03-15", "2027-03-21")];
+      const r = gg({ personId: "s2", start: "2027-03-18", end: "2027-03-19", timeOffRows: rows });
+      assert.deepStrictEqual(r.days.map((x) => [x.day, x.total, x.around, x.off.join(","), x.checked, x.over]), [["2027-03-18", 5, 2, "s2,s3,s4", true, false], ["2027-03-19", 4, 1, "s2,s3,s4", true, true]], "the day's total is who takes call; around = total less those off");
+      assert.deepStrictEqual([r.ok, r.active, r.message], [false, 6, "VACATION_TOO_FEW_AROUND: on 3/19 only 1 of 4 surgeons would be around (minimum 2) - pick other dates or ask the scheduler"], "one total: the message reads as it always did; active stays the roster's size");
+      assert.strictEqual(HX.vacationGuardLine(r, nameOf, { mine: true }), "Also off: Acton 3/15-3/21, Philip 3/15-3/21 - after yours, 1 of 4 is around 3/19 - under the minimum of 2");
+      assert.deepStrictEqual(HX.vacationGuardOverride(r), { days: "3/19", around: 1, active: 4, minimum: 2 }, "the override's count is the day's own");
+      // two totals among the over days: each group carries its own; a group is one count AND one total
+      const two = gg({ personId: "s2", start: "2027-03-18", end: "2027-03-19", timeOffRows: rows.concat([row("c", "s1", "2027-03-18")]) });
+      assert.strictEqual(two.message, "VACATION_TOO_FEW_AROUND: on 3/18 only 1 of 5; on 3/19 only 1 of 4 surgeons would be around (minimum 2) - pick other dates or ask the scheduler");
+      assert.strictEqual(two.confirmText, "VACATION_TOO_FEW_AROUND: on 3/18 only 1 of 5; on 3/19 only 1 of 4 surgeons would be around (minimum 2). As the scheduler you may still enter it - enter it anyway?");
+      assert.strictEqual(HX.vacationGuardLine(two, nameOf, { mine: true }), "Also off: Khan 3/18, Acton 3/15-3/21, Philip 3/15-3/21 - after yours, 1 of 5 is around 3/18, 1 of 4 around 3/19 - under the minimum of 2");
+      assert.deepStrictEqual(HX.vacationGuardOverride(two), { days: "3/18, 3/19", around: 1, active: 5, minimum: 2 }, "the fewest days' largest total");
+      assert.strictEqual(HX.vacationGuardMessage([{ day: "2027-03-19", around: 0, total: 4 }, { day: "2027-03-18", around: 1, total: 5 }, { day: "2027-03-20", around: 0, total: 4 }], 6, 2), "VACATION_TOO_FEW_AROUND: on 3/18 only 1 of 5; on 3/19, 3/20 only 0 of 4 surgeons would be around (minimum 2) - pick other dates or ask the scheduler", "groups in the order of their first day");
+      assert.strictEqual(HX.vacationGuardMessage([{ day: "2027-03-19", around: 1 }], 6, 2), "VACATION_TOO_FEW_AROUND: on 3/19 only 1 of 6 surgeons would be around (minimum 2) - pick other dates or ask the scheduler", "no total: the count passed in");
+      // the person's own day outside his call dates or windows is not checked: Sarkar's Friday, Fierce's 2027
+      const s6 = gg({ personId: "s6", start: "2027-03-18", end: "2027-03-19", timeOffRows: rows.concat([row("d", "s2", "2027-03-15", "2027-03-21")]) });
+      assert.deepStrictEqual(s6.days.map((x) => [x.checked, x.total, x.around, x.over]), [[true, 5, 1, true], [false, 4, 1, false]], "her window day is checked, her Friday is not (she is not around then anyway)");
+      assert.strictEqual(s6.message, "VACATION_TOO_FEW_AROUND: on 3/18 only 1 of 5 surgeons would be around (minimum 2) - pick other dates or ask the scheduler");
+      const s5 = gg({ personId: "s5", start: "2027-03-19", end: "2027-03-19", timeOffRows: rows.concat([row("e", "s1", "2027-03-19"), row("f", "s2", "2027-03-19")]) });
+      assert.deepStrictEqual([s5.ok, s5.personActive, s5.days[0].checked, s5.days[0].total, s5.days[0].off.join(",")], [true, true, false, 4, "s1,s2,s3,s4"], "no call after his last day: nothing of his is checked or counted");
+      // alsoOff: only a range that holds a day he takes call (Fierce's 2027 row and Sarkar's Friday row are not his count)
+      const also = gg({ personId: "s2", start: "2027-03-18", end: "2027-03-20", timeOffRows: [row("g", "s5", "2027-03-01", "2027-03-31"), row("h", "s6", "2027-03-19", "2027-03-20"), row("i", "s3", "2027-03-20")] });
+      assert.deepStrictEqual(also.alsoOff, [{ id: "s3", ranges: [{ start: "2027-03-20", end: "2027-03-20", east: false }] }], "s5 and s6 take no call on their days here");
+      const alsoIn = gg({ personId: "s2", start: "2027-03-18", end: "2027-03-20", timeOffRows: [row("h", "s6", "2027-03-17", "2027-03-20")] });
+      assert.deepStrictEqual(alsoIn.alsoOff, [{ id: "s6", ranges: [{ start: "2027-03-17", end: "2027-03-20", east: false }] }], "a range that holds one of her window days is listed whole");
+      // surgeonRules absent: no windows (the call dates still read from the roster)
+      const noSR = HX.vacationGuard({ roster: R, groupRules: {}, personId: "s2", start: "2027-03-19", end: "2027-03-19", timeOffRows: rows });
+      assert.deepStrictEqual([noSR.days[0].total, noSR.days[0].around, noSR.ok], [5, 2, true], "without surgeonRules s6 counts every day");
+      // East: the scheduler's own-range warning reads the day's own total
+      const ew = HX.eastVacationOwnWarnings({ eastAway: { s1: [{ start: "2027-03-18", end: "2027-03-19", state: "away" }] }, timeOffRows: rows.concat([row("j", "s2", "2027-03-15", "2027-03-21")]), roster: R, surgeonRules: SR, groupRules: {}, today: "2027-03-01" });
+      assert.deepStrictEqual(ew.map((w) => w.shortDays), [[{ day: "2027-03-18", around: 1, total: 5 }, { day: "2027-03-19", around: 0, total: 4 }]], "each short day carries its total");
+      const wd = HX.eastVacationWarnDays(ew);
+      assert.deepStrictEqual([wd["2027-03-18"][0].active, wd["2027-03-19"][0].active], [5, 4], "the day editor's East line says the day's own total");
+    };
+    check("VG gap 5 (Faraz 12/7): a day counts only the active surgeons who take call that day - inside their call dates (roster activeFrom / activeTo) and, with a non-empty availableWindows list (surgeonRules), inside a window; the day's total is that count and closes the message when the over days share it, else each group carries its own; the person's own day outside them is not checked; alsoOff lists a range only when it holds a day he takes call; surgeonRules absent = no windows; the East warnings read the day's total; twelve mutants each turn a scenario red", () => {
+      vg5Scenarios(H);
+      const HSRC = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8");
+      const loadH = (src) => { const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports); return m.exports; };
+      assert.strictEqual(typeof loadH(HSRC).vacationGuard, "function", "the loader reads helpers.js as it is");
+      const mutants = [
+        ["activeTo ignored", "  if (suIsIso(e.activeTo) && day > e.activeTo) return false;\n", ""],
+        ["activeFrom ignored", "  if (suIsIso(e.activeFrom) && day < e.activeFrom) return false;\n", ""],
+        ["no windows", "  if (!Array.isArray(w) || !w.length) return true;\n", "  return true;\n"],
+        ["a window's first day left out", "x.start <= x.end && day >= x.start && day <= x.end);", "x.start <= x.end && day > x.start && day <= x.end);"],
+        ["the roster as the day's total", "    const around = inCall.length - off.length;\n", "    const around = active.length - off.length;\n"],
+        ["the person's own non-call days checked", "    const personIn = out.personActive && inCall.indexOf(pid) >= 0;\n", "    const personIn = out.personActive;\n"],
+        ["one total always", "  const mixed = list.some((x) => x.total !== list[0].total);\n", "  const mixed = false;\n"],
+        ["alsoOff ignores call days", ".filter((r) => r.start <= end && r.end >= start && callsIn(i, r.start, r.end))", ".filter((r) => r.start <= end && r.end >= start)"],
+        ["the line's total is the roster", "const t = typeof x.total === \"number\" ? x.total : g.active;", "const t = g.active;"],
+        ["the override's total is the roster", "around, active: total, minimum: g.minAround };", "around, active: g.active, minimum: g.minAround };"],
+        ["the East line's total is the roster", "active: typeof x.total === \"number\" ? x.total : w.active, minimum: w.minimum", "active: w.active, minimum: w.minimum"],
+        ["the East warnings drop surgeonRules", "roster: opts.roster, surgeonRules: opts.surgeonRules, groupRules: opts.groupRules", "roster: opts.roster, groupRules: opts.groupRules"],
+      ];
+      for (const [name, from, to] of mutants) {
+        assert.strictEqual(HSRC.split(from).length - 1, 1, "mutant '" + name + "': its anchor must be in helpers.js exactly once");
+        let err = null;
+        try { vg5Scenarios(loadH(HSRC.split(from).join(to))); } catch (e) { err = e; }
+        assert.ok(err, "mutant '" + name + "' passes every scenario - the check does not bind");
+        assert.ok(err instanceof assert.AssertionError, "mutant '" + name + "' crashed instead of failing an assertion: " + (err && err.stack ? err.stack.split("\n").slice(0, 2).join(" | ") : err));
+      }
+    });
     check("VG pins: describeDbError shows VACATION_* verbatim (both regexes); vacEastAway = eastVacPeople's ranges not reviewed home; vacGuardFor = helpers.vacationGuard over timeOffRows (+ the painter's draft) / vacEastAway / surgeons / groupRules / excludeId", () => {
       // pin moved deliberately 10/1 (Prompt 28): both regexes end with NO_PRIMARY_[A-Z_]+ (save_no_primary's NP001-NP009) AFTER
       // VACATION_[A-Z_]+; kept intent: our own tokens (VACATION_* included) are shown verbatim - the substring pin above
@@ -12027,15 +12105,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // pin moved deliberately 10/1 (review item 1): vacGuardFor also passes eastReviewsLoaded (the East review rows loaded -
       // eastVacReviewState 'ok'), and the preview memo depends on that state too; kept intent: one call into the pure helper over
       // the loaded rows, the East map, the roster, the rules and the edited row.
-      assert.ok(src.includes("const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === \"ok\" });"), "vacGuardFor (eastReviewsLoaded = the review rows are loaded)");
+      // pin moved deliberately 12/7 (gap 5): surgeonRules rides along (the windows); kept intent: eastReviewsLoaded = the review rows are loaded
+      assert.ok(src.includes("const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === \"ok\" });"), "vacGuardFor (eastReviewsLoaded = the review rows are loaded)");
       assert.ok(src.indexOf("const vacEastAway = useMemo(") > src.indexOf("const eastVacPeople = useMemo("), "vacEastAway is declared after eastVacPeople (a const read before its line is a TDZ crash)");
-      assert.ok(src.includes("const vacGuardPreview = useMemo(() => (vacSurgeon && suIsIso(vacStart) && suIsIso(vacEnd) && vacEnd >= vacStart) ? vacGuardFor(vacSurgeon, vacStart, vacEnd, null) : null,\n    [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);"), "the preview memo and its deps");
+      assert.ok(src.includes("const vacGuardPreview = useMemo(() => (vacSurgeon && suIsIso(vacStart) && suIsIso(vacEnd) && vacEnd >= vacStart) ? vacGuardFor(vacSurgeon, vacStart, vacEnd, null) : null,\n    [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);"), "the preview memo and its deps (gap 5, 12/7: surgeonRules - the windows)");
       assert.ok(src.indexOf("const vacGuardPreview = useMemo(") < src.indexOf("const renderVacationForm = (personChoices) => ("), "the preview is declared before the form renders it");
       // review 10/1 item 2: the Edit row's preview - the edited row excluded
-      assert.ok(src.includes("const vacEditGuardPreview = useMemo(() => (editVac && editVac.sid && suIsIso(editVac.start) && suIsIso(editVac.end) && editVac.end >= editVac.start) ? vacGuardFor(editVac.sid, editVac.start, editVac.end, editVac.rowId) : null,\n    [editVac, timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);"), "the Edit row's preview memo (excludeId = the edited row) and its deps");
+      assert.ok(src.includes("const vacEditGuardPreview = useMemo(() => (editVac && editVac.sid && suIsIso(editVac.start) && suIsIso(editVac.end) && editVac.end >= editVac.start) ? vacGuardFor(editVac.sid, editVac.start, editVac.end, editVac.rowId) : null,\n    [editVac, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);"), "the Edit row's preview memo (excludeId = the edited row) and its deps (gap 5, 12/7: surgeonRules)");
       assert.ok(src.indexOf("const [editVac, setEditVac] = useState(") < src.indexOf("const vacEditGuardPreview = useMemo("), "editVac is declared before the memo reads it");
       // review 10/1 item 4: the database's refusal turns live once the rows under it change
-      assert.ok(src.includes("  useEffect(() => {\n    setVacGuardRefusal(r => (r && r.db ? { ...r, db: false } : r));\n    setVacEditGuardRefusal(r => (r && r.db ? { ...r, db: false } : r));\n  }, [timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);"), "a db refusal is judged live once timeOffRows / the East map / the roster / the rules / the review state change");
+      assert.ok(src.includes("  useEffect(() => {\n    setVacGuardRefusal(r => (r && r.db ? { ...r, db: false } : r));\n    setVacEditGuardRefusal(r => (r && r.db ? { ...r, db: false } : r));\n  }, [timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);"), "a db refusal is judged live once timeOffRows / the East map / the roster / surgeonRules (gap 5) / the rules / the review state change");
     });
     check("VG behaviour (review 10/1 item 4): vacRefusalShown (lifted verbatim) - the client's refusal shows only while the CURRENT guard over the same person / dates still refuses, in its current words; the database's refusal stands as said until it turns live; another person / dates show nothing", () => {
       const at = src.indexOf("  const vacRefusalShown = (r, personId, start, end, live) => ");
@@ -12138,7 +12217,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(rl.indexOf('renderVacGuard("vac-edit",') > rl.indexOf("<button onClick={saveEditVac}") && rl.indexOf('renderVacGuard("vac-edit",') < rl.lastIndexOf("vacRangeLabel(r.vs, r.ve, todayStr)"), "...inside the Edit branch, after Save / Cancel");
       assert.strictEqual(count("renderVacGuard("), 2, "one renderer (const renderVacGuard = ...), two call sites");
       assert.strictEqual(count('data-testid="vac-guard-note"'), 1, "one card sentence");
-      assert.ok(src.includes('{!isViewer && <p style={sectionNote} data-testid="vac-guard-note">At least {vacationRules(groupRules).minSurgeonsAround} surgeons must stay around on every day: an entry that would leave fewer is refused'), "the Time off card's sentence reads the minimum from the data");
+      // pin moved deliberately 12/7 (gap 5): the sentence says who counts (it read "... on every day: an entry ..."); kept intent: the minimum is the data's
+      assert.ok(src.includes('{!isViewer && <p style={sectionNote} data-testid="vac-guard-note">At least {vacationRules(groupRules).minSurgeonsAround} surgeons must stay around on every day (counting only those who take call that day): an entry that would leave fewer is refused'), "the Time off card's sentence reads the minimum from the data");
       assert.ok(src.includes("Since 9/30 a range is also refused when fewer than {vacationRules(groupRules).minSurgeonsAround} surgeons would stay around on one of its days"), "Setup > Vacations says it too");
       assert.strictEqual(count("{!isViewer && renderVacationForm("), 1, "still one vacation form in the Time off view");
       assert.ok(!/[^\x00-\x7f]/.test(src), "index-source.html stays ASCII");
@@ -16596,10 +16676,11 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("P31A3 eastVacationOwnWarnings: per upcoming away / unreviewed range of an East person - the days under the vacation minimum with him off (vacationGuard over the range with HIS OWN East ranges taken out, everyone else's counted) and the published days he holds inside it (+ the trailing-edge day before); only ranges with either; home and past ranges never", () => {
       const w = W();
       assert.deepStrictEqual(w.map(x => [x.id, x.start, x.end, x.state]), [["s1", "2027-04-06", "2027-04-09", "unreviewed"], ["s5", "2027-04-08", "2027-04-08", "away"]], "s1's 4/6-4/9 and s5's 4/8; s1's 5/4-5/7 (nobody else off, nothing held), the past and the home range are not listed");
-      assert.deepStrictEqual(w[0].shortDays, [{ day: "2027-04-07", around: 1 }, { day: "2027-04-08", around: 1 }], "4/7: s2-s5 off by time_off; 4/8: s2-s4 by time_off + s5 by HIS East range -> 1 of 6 around, under the minimum of 2");
+      // pin moved deliberately 12/7 (gap 5): each short day carries its total (who takes call that day - six here); kept intent: the days and the count
+      assert.deepStrictEqual(w[0].shortDays, [{ day: "2027-04-07", around: 1, total: 6 }, { day: "2027-04-08", around: 1, total: 6 }], "4/7: s2-s5 off by time_off; 4/8: s2-s4 by time_off + s5 by HIS East range -> 1 of 6 around, under the minimum of 2");
       assert.deepStrictEqual(w[0].held, [{ day: "2027-04-05", role: "primary", trailingEdge: true }, { day: "2027-04-06", role: "primary", trailingEdge: false }], "his own conflicts only, by day: the primary the day before (trailing edge) and the primary inside");
       assert.deepStrictEqual([w[0].active, w[0].minimum], [6, 2]);
-      assert.deepStrictEqual(w[1].shortDays, [{ day: "2027-04-08", around: 1 }], "s5's own range: s1's East range counts for HIM (only his own is taken out)");
+      assert.deepStrictEqual(w[1].shortDays, [{ day: "2027-04-08", around: 1, total: 6 }], "s5's own range: s1's East range counts for HIM (only his own is taken out)");
       assert.deepStrictEqual(w[1].held, []);
       const pend = W({ eastReviewsLoaded: false });
       assert.deepStrictEqual(pend.map(x => [x.id, x.shortDays.map(d => d.day)]), [["s1", ["2027-04-07"]]], "reviews not loaded: another person's East range is not counted (never a warning on a guess) - 4/8 is then 2 around");
@@ -16984,7 +17065,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
     check("P31A3 pins: the scheduler's warning for the East person's own range (item 2) - eastVacationOwnWarnings over vacEastAway / timeOffRows / eastVacConflictRows, the scheduler's only; Setup > East feed, the Time off East card, the coverage strip's count (opens the panel) and the day editor's East lines", () => {
       const wm = src.slice(src.indexOf("const eastVacWarnings = useMemo("), src.indexOf("const eastVacWarnByDay = "));
-      assert.ok(wm.includes("eastDetailsVisible ? eastVacationOwnWarnings({ eastAway: vacEastAway, timeOffRows, roster: surgeons, groupRules, eastReviewsLoaded: eastVacReviewState === \"ok\", conflicts: eastVacConflictRows, today: todayStr }) : []"), "the helper, gated");
+      // pin moved deliberately 12/7 (gap 5): surgeonRules rides along (the windows); kept intent: the helper, gated
+      assert.ok(wm.includes("eastDetailsVisible ? eastVacationOwnWarnings({ eastAway: vacEastAway, timeOffRows, roster: surgeons, surgeonRules, groupRules, eastReviewsLoaded: eastVacReviewState === \"ok\", conflicts: eastVacConflictRows, today: todayStr }) : []"), "the helper, gated");
       assert.ok(src.includes("const eastVacWarnByDay = useMemo(() => eastVacationWarnDays(eastVacWarnings), [eastVacWarnings]);"));
       assert.ok(src.includes("eastVacWarnings={eastVacWarnings}") && /function EastFeedCard\(\{[^}]*\beastVacWarnings\b/.test(src), "Setup > East feed");
       const efc = src.slice(src.indexOf("function EastFeedCard("), src.indexOf("\nfunction ", src.indexOf("function EastFeedCard(") + 10));
@@ -17595,7 +17677,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("P31A5 rules doc: section 1's Time off row (everyone signed in, the derived reading, the own range warned never refused, revision x applied 2026-10-19); section 3 Khan (the Part A bullet; the reset by one SQL function and the A7 guard); section 6 (no count, share or target moves); section 8 item 17 (the trigger leg answered, decision 17) and item 26 (decision (a) and the 16 others, numbered; what stays open)", () => {
       const row = (rulesDoc.match(/^\| Time off \|[^\n]*/m) || [""])[0];
       has(row, [MARK + " **10/14 (Faraz 10/9, Prompt 31 Part A)", "every signed-in role", "\"set by the scheduler\"", "`silvis_derived_vacations()`", "**revision x**", "**applied 2026-10-19**", "`apply-east-vacations.sh`", "is never refused", "Davenport owns it", "`docs/SCHEMA-REVIEW.md` \"2026-10-14 - East vacations\""], "section 1's Time off row");
-      assert.ok(/\| Khan 9\/21, \*\*9\/22\*\*, \*\*9\/30\*\*, Faraz \*\*10\/9, 10\/14\*\* \|$/.test(row), "the Time off row's source cell adds Faraz 10/9, 10/14");
+      // pin moved deliberately 12/7 (gap 5): the source cell adds 12/7 (the guard counts only those who take call that day); kept intent: Faraz 10/9, 10/14 stay in it
+      assert.ok(/\| Khan 9\/21, \*\*9\/22\*\*, \*\*9\/30\*\*, Faraz \*\*10\/9, 10\/14\*\*, \*\*12\/7\*\* \|$/.test(row), "the Time off row's source cell adds Faraz 10/9, 10/14 (and 12/7)");
       assert.ok(!/\*\*NOT applied yet\*\*/.test(row), "section 1's Time off row no longer says revision x is NOT applied yet (the record step, 10/19)");
       const khan = rulesDoc.slice(rulesDoc.indexOf("\n### Khan (s1)"), rulesDoc.indexOf("\n### Burchett (s2)"));
       const pa = (khan.match(/^  - \u27f6 \*\*10\/14 \(Faraz 10\/9, Prompt 31 Part A[^\n]*(\n    [^\n]+)*/m) || [""])[0];

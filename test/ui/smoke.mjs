@@ -7763,7 +7763,14 @@ try {
     const VG_PROFILE = { id: VG_UID, person_id: "s2", role: "surgeon", display_name: "Burchett", email: null, created_at: "2026-09-30T00:00:00Z" };
     const VG_JWT = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ sub: VG_UID, role: "authenticated", email: "surgeon@example.com", exp: Math.floor(Date.now() / 1000) + 3600 })}.c2ln`;
     const vgRoster = Array.isArray(gcBlobEarly.roster) ? gcBlobEarly.roster : [];
-    const vgActive = vgRoster.filter(r => r && r.id && r.active !== false && r.type !== "external");
+    // 11/2 (date bombs, critic): a Tue-Thu 400 days past every served row, time_off row and East-vacation range (it was 2031-06-10..12) -
+    // nothing served sits there, and it stays in the future
+    const VG_D1 = (() => { let d = isoPlus([todayCentral, liveRowsEarly.reduce((m, r) => (r && r.day > m ? r.day : m), ""), ...((vacFixtureEarly.timeOff || []).map(r => String(r.end_date || r.start_date || "").slice(0, 10))), EASTVAC_RANGES[2].end].sort().pop(), 400); while (new Date(d + "T12:00:00Z").getUTCDay() !== 2) d = isoPlus(d, 1); return d; })();
+    const VG_D2 = isoPlus(VG_D1, 1), VG_D3 = isoPlus(VG_D1, 2);
+    // gap 5 (12/7): the guard counts only those who take call that day - their call dates and, with on-site windows, their windows
+    // (helpers.vgOnCall over the served roster and surgeonRules); the picture uses the active surgeons on call on all three days
+    const vgActive = vgRoster.filter(r => r && r.id && r.active !== false && r.type !== "external")
+      .filter(r => [VG_D1, VG_D2, VG_D3].every(d => HELPERS.vgOnCall(r, (gcBlobEarly.surgeonRules && gcBlobEarly.surgeonRules[r.id]) || null, d)));
     const vgBlock = gcBlobEarly.groupRules && typeof gcBlobEarly.groupRules === "object" ? gcBlobEarly.groupRules.vacations : undefined;
     const vgRule = vgBlock && typeof vgBlock === "object" && !Array.isArray(vgBlock) ? vgBlock.minSurgeonsAround : undefined;
     const vgMin = typeof vgRule === "number" && Number.isInteger(vgRule) && vgRule >= 0 && vgRule <= 99 ? vgRule : 2;
@@ -7771,11 +7778,7 @@ try {
     const vgOthers = vgActive.filter(r => r.id !== "s2");
     const vgK = vgN - vgMin;
     const vgMd = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
-    // 11/2 (date bombs, critic): a Tue-Thu 400 days past every served row, time_off row and East-vacation range (it was 2031-06-10..12) -
-    // nothing served sits there, and it stays in the future
-    const VG_D1 = (() => { let d = isoPlus([todayCentral, liveRowsEarly.reduce((m, r) => (r && r.day > m ? r.day : m), ""), ...((vacFixtureEarly.timeOff || []).map(r => String(r.end_date || r.start_date || "").slice(0, 10))), EASTVAC_RANGES[2].end].sort().pop(), 400); while (new Date(d + "T12:00:00Z").getUTCDay() !== 2) d = isoPlus(d, 1); return d; })();
-    const VG_D2 = isoPlus(VG_D1, 1), VG_D3 = isoPlus(VG_D1, 2);
-    if (!gcBlobEarly.read || !vgActive.some(r => r.id === "s2")) console.log(`     (vacation guard: ${gcBlobEarly.read ? "s2 is not an active surgeon in the served roster" : "the served blob was not read up front"} - the surgeon page check is skipped)`);
+    if (!gcBlobEarly.read || !vgActive.some(r => r.id === "s2")) console.log(`     (vacation guard: ${gcBlobEarly.read ? "s2 is not an active surgeon on call those days in the served roster" : "the served blob was not read up front"} - the surgeon page check is skipped)`);
     else if (vgK < 2 || vgK > vgOthers.length) console.log(`     (vacation guard: ${vgN} active surgeon(s) and minimum ${vgMin} leave no room for the K-1 / K picture (K = ${vgK}) - the surgeon page check is skipped)`);
     else {
       const early = vgOthers.slice(0, vgK - 1), last = vgOthers[vgK - 1];
@@ -7830,7 +7833,8 @@ try {
         const picked = await card.locator("select").first().inputValue();
         const note = await vp.$eval("[data-testid=vac-guard-note]", el => el.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
         // 10/30: the last sentence went (the also-off line shows as soon as dates are typed)
-        const expNote = "At least " + vgMin + " surgeons must stay around on every day: an entry that would leave fewer is refused.";
+        // gap 5 (12/7): the note says who counts
+        const expNote = "At least " + vgMin + " surgeons must stay around on every day (counting only those who take call that day): an entry that would leave fewer is refused.";
         if (picked !== "s2") fail(`Vacation guard (s2): the vacation form should have s2 picked, got '${picked}'`);
         if (note !== expNote) fail(`Vacation guard (s2): the Time off card's note should read '${expNote}', got '${note}'`);
         else ok(`Vacation guard (s2): the Time off card says '${note}'`);

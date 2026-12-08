@@ -7590,3 +7590,67 @@ SIL (2135) and DAV (2137) each read the SQL and AGREEd.
 - **Before a Generate:** the server repo's ROLLBACK (guarded on what the release wrote). It refuses now, since Generate filled 37
   of the rows.
 - **After one:** Settings' restore from that snapshot.
+
+## 2026-12-07 - the vacation guard counts call dates and windows (revision an): `silvis_call_eligible` new, `time_off_vacation_guard` and `silvis_vacation_short_days` re-created (gap 5 of the 2027 project; `sql/migrations/2026-12-07-vacation-guard-call-dates.sql`)
+
+**Status: PREPARED - report-first, NOT APPLIED** (revision an; am was the last letter applied, 2026-12-07 03:56:39Z). SEC proves it
+against the live database (rolled back) and applies it when SIL, DAV and SEC all AGREE - Faraz, 23:25 CT on 12/7 in SIL's chat: "You
+three can edit things as you see fit even for live app changes and database changes. Make sure all three are in agreement. If any
+disagreements, save it for me for the AM". The statements are the file's body below its closing rule, sha256
+`12ed48f225eb656d09d1ea33a099563fdf1b9b93ad46c159aaa9efd93785d67b` (md5 `4951f2bdd79142abab005af9039693a7`, 12,941 bytes;
+`test/schema.test.js` pins this section to the body). The record step quotes them verbatim with the platform's migration.
+
+**Why.** The guard counted the roster's `active` flag. Two things it did not read:
+- **Call dates:** Dr. Fierce's "Call until" 2026-12-31 is in Setup since 2026-12-08 03:19:44Z, so the generator places him on no day
+  of 2027 - but the guard counted him around on every one of them.
+- **On-site windows:** a surgeon whose `surgeonRules` carry a non-empty `availableWindows` list takes call only inside a window
+  (the generator's `outside-window`, both roles). Faraz, 23:14 CT on 12/7 in SIL's chat, asked whether the guard counts Dr. Sarkar as
+  around only on her window days: "Only on her window days".
+
+| object | before | after |
+|---|---|---|
+| `silvis_call_eligible(p_entry jsonb, p_rules jsonb, p_day date)` | - | NEW: whether a roster entry takes call on the day - inside its call dates (`activeFrom` / `activeTo`, ISO strings compared as text in byte order; anything else is no bound) and, with a non-empty `availableWindows` array, inside a window (start and end ISO, start <= end; a junk window holds no day). Stable sql, security invoker, `search_path = public, pg_temp`; EXECUTE for `service_role` only (revoked from public, anon, authenticated) |
+| `time_off_vacation_guard()` | counts the active roster on every day | re-created: a day counts only the active surgeons who take call that day (the day's total); the person's own day outside his dates or windows is not checked; VG001 names each day's own total (one total closes the list, as before; different totals ride with their groups). Revision x's text up to its counting is kept byte for byte (pinned); revision ag's revoke restated |
+| `silvis_vacation_short_days(p_from, p_to)` | the active roster's size, off on any day | re-created: off only on a day he takes call, and `active` is the day's own total; its grants restated as they were, its comment says so |
+| `time_off_vacation_guard_trg`, every table, column, policy, row and other function | - | unchanged |
+| PostgREST schema cache | - | the migration ends with `notify pgrst, 'reload schema';` |
+
+**The refusal's words.** One total among the over days reads as it always did: "on 3/19 only 1 of 4 surgeons would be around (minimum
+2)". Different totals ride with their groups (a group is one count AND one total): "on 3/18 only 1 of 5; on 3/19 only 1 of 4 surgeons
+would be around (minimum 2)". `helpers.js` `vacationGuardMessage` builds the same text; `test/schema.test.js` restates the trigger's
+composition against it.
+
+**The client** (same PR): `helpers.js` `vgOnCall` and `vacationGuard` read the same - the page passes `surgeonRules`. The Time off
+line, a scheduler's override and the day editor's East lines say the day's own total. The Time off card says "(counting only those who
+take call that day)". `test/data-layer.test.js` "VG gap 5" runs the scenarios and twelve anchored mutants of `helpers.js`.
+
+**Blast radius.**
+- **Who it binds:** every `time_off` write by a signed-in surgeon or the office coordinator. The scheduler and a no-user session pass,
+  as before.
+- **From 2027-01-01** Dr. Fierce is not counted, and Dr. Sarkar only on her window days - none are entered yet for 2027. So a 2027
+  day counts Khan, Burchett, Acton and Philip (4), plus Sarkar on a window day. With the minimum of 2, a vacation that leaves fewer
+  than 2 of those around is refused; the guard counted six before.
+- **December 2026:** 5 surgeons a day, 6 on Sarkar's window days 12/14-12/17.
+- **Rows on file are not re-checked.** Measured by SIL from the live anon rows at 05:39Z on 12/8 (14 `time_off` rows, the East ranges
+  aside): 0 days under the minimum from 12/8 on, by either reading. `silvis_vacation_short_days` lists such days live.
+- **Either order is safe** (client or database first). The new reading counts no more surgeons around on a day it checks than the
+  old one. A refusal from the database is shown in its own words.
+
+**Local proof (SIL, 12/8 ~05:35Z, a throwaway PostgreSQL 16 with stand-ins for `auth.uid()`, `silvis_is_sched()` and
+`silvis_derived_vacations()`, never the live database):**
+- The migration applies cleanly. EXECUTE on `silvis_call_eligible`: anon f, authenticated f, service_role t.
+- **3,400 random scenarios without call dates or windows:** the client's verdict and words = the new trigger's = the old trigger's
+  (revision x's) on every one. Nothing changes for a roster with neither.
+- **6,000 random scenarios with call dates, windows, junk values, inserts and edits:** the client = the new trigger on every one -
+  1,103 refusals, 218 with different totals.
+- **`silvis_vacation_short_days`:** equal to a reference built on `helpers.vgOnCall` on 1,200 random scenarios (4,979 days under the
+  minimum).
+
+**Apply** (the header's steps): SEC's proof against the live database, rolled back; the body; the read-back (the three functions'
+definitions against the file, the grants, `select * from public.silvis_vacation_short_days(current_date, null)`); then this section's
+record step.
+
+**Rolling back** (one transaction): re-create `time_off_vacation_guard()` and `silvis_vacation_short_days()` from
+`sql/migrations/2026-10-14-east-vacations.sql` (revision x) with their grants and comment;
+`revoke execute on function public.time_off_vacation_guard() from public, anon, authenticated;`;
+`drop function public.silvis_call_eligible(jsonb, jsonb, date);`; `notify pgrst, 'reload schema';`.

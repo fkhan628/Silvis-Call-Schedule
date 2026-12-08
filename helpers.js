@@ -5572,6 +5572,13 @@ function rosterAuditText(roster) {
  * pending: true, and the scheduler's line says "(East - reviews not loaded)"), the person's own East range still exempts his
  * days (the lenient side); the database's trigger stays authoritative. (6) A range of over ten years (VG_MAX_DAYS) is
  * refused as a typing slip (tooLong) for everyone - the trigger checks every day of any range, so the client may not skip one.
+ * Gap 5 (Faraz 12/7: Dr. Fierce takes no call from 2027-01-01, and 23:14 "Only on her window days" for a surgeon with on-site
+ * windows): a day counts only the active surgeons who TAKE CALL that day (vgOnCall) - inside their call dates (roster activeFrom /
+ * activeTo, rules.js "inactive") and, for one whose surgeonRules carry a non-empty availableWindows list (rules.js hasWindows),
+ * inside one of his windows (rules.js "outside-window"). The day's total is that count; around = total - those of them off. The
+ * person's own days outside his call dates or windows are not checked (he is not around then anyway), and another surgeon is
+ * listed in alsoOff only for a range that holds a day he takes call. The database's trigger reads the same through
+ * silvis_call_eligible (sql/migrations/2026-12-07-vacation-guard-call-dates.sql, revision an).
  * Pure: nothing here reads the clock, the DOM or the network. */
 const VACATION_GUARD_DEFAULTS = { minSurgeonsAround: 2 };
 const VG_CODE = "VACATION_TOO_FEW_AROUND";
@@ -5598,15 +5605,33 @@ function vgDaysLabel(days) {
 function vgRangeLabel(s, e) { return s === e ? fmtMD(s) : fmtMD(s) + "-" + fmtMD(e); }
 // vacationGuardMessage(overDays, activeCount, minAround) -> the database's refusal, word for word:
 //   "VACATION_TOO_FEW_AROUND: on 3/18, 3/19 only 1 of 6 surgeons would be around (minimum 2) - pick other dates or ask the scheduler"
-// overDays [{ day, around }]: grouped by the count, the groups in the order of their first day, each group's days as
-// vgDaysLabel runs ("on 3/18, 3/20 only 1; on 3/19 only 0 of 6 ..."). "" for no day.
+// overDays [{ day, around, total? }]: grouped by the count, the groups in the order of their first day, each group's days as
+// vgDaysLabel runs ("on 3/18, 3/20 only 1; on 3/19 only 0 of 6 ..."). "" for no day. total (gap 5, 12/7) = how many take call
+// that day (absent -> activeCount). When every over day has the same total it closes the list, as it always did; when they
+// differ, a group is the days with one count AND one total, and each carries its own ("on 3/18 only 1 of 5; on 3/19-3/21 only
+// 1 of 4 surgeons would be around (minimum 2) ...").
 function vacationGuardMessage(overDays, activeCount, minAround) {
   const list = (Array.isArray(overDays) ? overDays : []).filter((x) => x && suIsIso(x.day) && typeof x.around === "number")
-    .slice().sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+    .map((x) => ({ day: x.day, around: x.around, total: typeof x.total === "number" ? x.total : activeCount }))
+    .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
   if (!list.length) return "";
+  const mixed = list.some((x) => x.total !== list[0].total);
   const groups = [];
-  list.forEach((x) => { let g = groups.find((gg) => gg.around === x.around); if (!g) { g = { around: x.around, days: [] }; groups.push(g); } g.days.push(x.day); });
-  return VG_CODE + ": on " + groups.map((g) => vgDaysLabel(g.days) + " only " + g.around).join("; on ") + " of " + activeCount + " surgeons would be around (minimum " + minAround + ")" + VG_TAIL;
+  list.forEach((x) => { let g = groups.find((gg) => gg.around === x.around && gg.total === x.total); if (!g) { g = { around: x.around, total: x.total, days: [] }; groups.push(g); } g.days.push(x.day); });
+  return VG_CODE + ": on " + groups.map((g) => vgDaysLabel(g.days) + " only " + g.around + (mixed ? " of " + g.total : "")).join("; on ") + (mixed ? "" : " of " + list[0].total) + " surgeons would be around (minimum " + minAround + ")" + VG_TAIL;
+}
+// vgOnCall(entry, rules, day) -> whether a roster entry takes call on the day (gap 5, Faraz 12/7): inside his call dates (activeFrom /
+//   activeTo, ISO strings compared as rules.js's "inactive" compares them; anything else is no bound) and, when his surgeonRules
+//   carry a non-empty availableWindows list (rules.js hasWindows), inside one of its windows ({ start, end }, both ISO, start <= end;
+//   a junk window holds no day - rules.js's "outside-window"). The active / outside test is the caller's. The database's
+//   silvis_call_eligible(entry, rules, day) reads the same.
+function vgOnCall(entry, rules, day) {
+  const e = entry && typeof entry === "object" ? entry : {};
+  if (suIsIso(e.activeFrom) && day < e.activeFrom) return false;
+  if (suIsIso(e.activeTo) && day > e.activeTo) return false;
+  const w = rules && typeof rules === "object" && !Array.isArray(rules) ? rules.availableWindows : undefined;
+  if (!Array.isArray(w) || !w.length) return true;
+  return w.some((x) => x && typeof x === "object" && suIsIso(x.start) && suIsIso(x.end) && x.start <= x.end && day >= x.start && day <= x.end);
 }
 // vacationGuardWords(msg) -> the words a person reads (10/30): a message starting "VACATION_TOO_FEW_AROUND: " (the database's
 // refusal and vacationGuardMessage's) loses the token and gets a capital first letter ("VACATION_TOO_FEW_AROUND: on 6/11 only 1 of 6
@@ -5634,9 +5659,11 @@ function vgMerge(ranges, same) {
 // database has no such refusal, its trigger checks every day): "That range is 3661 days long (over ten years) - check the
 // dates; a vacation that long is not saved."
 function vgTooLongMessage(days) { return "That range is " + days + " days long (over ten years) - check the dates; a vacation that long is not saved."; }
-// vacationGuard({ personId, start, end, timeOffRows, eastAway, roster, groupRules, excludeId, eastReviewsLoaded }) ->
+// vacationGuard({ personId, start, end, timeOffRows, eastAway, roster, surgeonRules, groupRules, excludeId, eastReviewsLoaded }) ->
 //   { ok, minAround, active, personId, personActive, start, end, eastPending, tooLong,
-//     days: [{ day, off: [ids, roster order - the person included when active], around, checked, over }],
+//     days: [{ day, off: [ids, roster order - the person included when he takes call that day], around, total, checked, over }],
+//     (gap 5, 12/7: total = the active surgeons who take call that day - vgOnCall over roster and surgeonRules; around = total less
+//      those of them off; active stays the active roster's size),
 //     overDays: [the days with over], fewest, fewestDays: [the days with the fewest around],
 //     alsoOff: [{ id, ranges: [{ start, end, east, state?, pending? }] }] - every OTHER active surgeon off on any of the days,
 //              with his whole ranges that touch them (time_off rows merged, East ranges apart and merged per state, roster
@@ -5652,7 +5679,11 @@ function vgTooLongMessage(days) { return "That range is " + days + " days long (
 function vacationGuard(o) {
   const opts = o && typeof o === "object" ? o : {};
   const min = vacationRules(opts.groupRules).minSurgeonsAround;
-  const active = (Array.isArray(opts.roster) ? opts.roster : []).filter((r) => r && typeof r === "object" && r.id && r.active !== false && r.type !== "external").map((r) => String(r.id));
+  const entries = (Array.isArray(opts.roster) ? opts.roster : []).filter((r) => r && typeof r === "object" && r.id && r.active !== false && r.type !== "external");
+  const active = entries.map((r) => String(r.id));
+  // gap 5: who takes call on a day - his call dates and, with windows, his windows (vgOnCall); surgeonRules absent -> nobody has windows
+  const SR = opts.surgeonRules && typeof opts.surgeonRules === "object" && !Array.isArray(opts.surgeonRules) ? opts.surgeonRules : {};
+  const onCall = (i, d) => vgOnCall(entries[i], Object.prototype.hasOwnProperty.call(SR, active[i]) ? SR[active[i]] : null, d);
   const pid = opts.personId !== undefined && opts.personId !== null && opts.personId !== "" ? String(opts.personId) : null;
   const act = new Set(active);
   const pending = opts.eastReviewsLoaded === false;
@@ -5696,22 +5727,27 @@ function vacationGuard(o) {
   const offOn = (id, d) => (src[id] || []).some((r) => !r.pending && d >= r.start && d <= r.end);
   const selfOn = (id, d) => (src[id] || []).some((r) => d >= r.start && d <= r.end);
   for (let d = start; d <= end; d = suAddDays(d, 1)) {
-    const others = active.filter((id) => id !== pid && offOn(id, d));
-    const selfOff = out.personActive && selfOn(pid, d);
-    const checked = out.personActive && !selfOff && !(exS && d >= exS && d <= exE);
-    const off = out.personActive ? active.filter((id) => id === pid || others.indexOf(id) >= 0) : others;
-    const around = active.length - off.length;
-    out.days.push({ day: d, off, around, checked, over: checked && around < min });
+    // gap 5: the day counts only those who take call on it; the person's own day outside his dates / windows is not checked
+    const inCall = active.filter((id, i) => onCall(i, d));
+    const personIn = out.personActive && inCall.indexOf(pid) >= 0;
+    const others = inCall.filter((id) => id !== pid && offOn(id, d));
+    const selfOff = personIn && selfOn(pid, d);
+    const checked = personIn && !selfOff && !(exS && d >= exS && d <= exE);
+    const off = personIn ? inCall.filter((id) => id === pid || others.indexOf(id) >= 0) : others;
+    const around = inCall.length - off.length;
+    out.days.push({ day: d, off, around, total: inCall.length, checked, over: checked && around < min });
   }
   out.overDays = out.days.filter((x) => x.over);
   out.ok = out.overDays.length === 0;
   out.fewest = out.days.reduce((m, x) => (m === null || x.around < m ? x.around : m), null);
   out.fewestDays = out.days.filter((x) => x.around === out.fewest).map((x) => x.day);
-  active.forEach((id) => {
+  // gap 5: a range is listed only when it holds a day of the typed range on which he takes call (else he is not counted that day)
+  const callsIn = (i, s, e) => { for (let d = s < start ? start : s, last = e > end ? end : e; d <= last; d = suAddDays(d, 1)) if (onCall(i, d)) return true; return false; };
+  active.forEach((id, i) => {
     if (id === pid || !src[id]) return;
     // merged first (a vacation entered as two adjacent rows reads as one), then the ranges that touch the days
     const ranges = vgMerge(src[id].filter((r) => !r.east)).concat(vgMerge(src[id].filter((r) => r.east), (a, b) => a.state === b.state))
-      .filter((r) => r.start <= end && r.end >= start)
+      .filter((r) => r.start <= end && r.end >= start && callsIn(i, r.start, r.end))
       .sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
     if (ranges.length) out.alsoOff.push({ id, ranges });
   });
@@ -5729,7 +5765,8 @@ function vacationGuard(o) {
 // are his, Item E3) lists each range as it is and glosses an East one "(East)" / "(East, unreviewed)" / "(East - reviews not
 // loaded)" (pending: shown, not counted). Everyone else sees one merged list of days per person - the time_off and counted
 // East ranges merged, no East word, a pending East range left out (review 10/1 items 1 and 3). A tooLong guard reads its
-// message. "" with no days.
+// message. "" with no days. Gap 5 (12/7): "of M" is the fewest days' own total (who takes call that day); fewest days with
+// different totals are named by total, in day order ("after yours, 1 of 5 is around 3/18, 1 of 4 around 3/19-3/21").
 function vacationGuardLine(g, nameOf, opts) {
   if (g && g.tooLong) return g.message || "";
   if (!g || !g.start || !Array.isArray(g.days) || !g.days.length || !g.active) return "";
@@ -5743,15 +5780,21 @@ function vacationGuardLine(g, nameOf, opts) {
   });
   const lead = others.length ? "Also off: " + others.join(", ") : "Nobody else is off then";
   const whose = o.mine ? "after yours" : "after " + (o.personName || name(g.personId)) + "'s";
-  return lead + " - " + whose + ", " + g.fewest + " of " + g.active + " " + (g.fewest === 1 ? "is" : "are") + " around " + vgDaysLabel(g.fewestDays) + (g.ok ? "" : " - under the minimum of " + g.minAround);
+  const totals = [];   // the fewest days by their total, in day order
+  g.days.filter((x) => x.around === g.fewest).forEach((x) => { const t = typeof x.total === "number" ? x.total : g.active; let b = totals.find((y) => y.total === t); if (!b) { b = { total: t, days: [] }; totals.push(b); } b.days.push(x.day); });
+  const counts = totals.map((b, i) => g.fewest + " of " + b.total + (i ? "" : " " + (g.fewest === 1 ? "is" : "are")) + " around " + vgDaysLabel(b.days)).join(", ");
+  return lead + " - " + whose + ", " + counts + (g.ok ? "" : " - under the minimum of " + g.minAround);
 }
 // vacationGuardOverride(g) -> what a scheduler's override leaves behind (review 10/1 item 5: the audit row's
 // detail.vacation_guard_override and the toast) - the short days and the count:
 //   { days: "3/18, 3/19", around: 1, active: 6, minimum: 2 }   (around = the fewest around on those days)
-// null when nothing was overridden (an ok guard, a tooLong one - never overridable - or no over-limit day).
+// null when nothing was overridden (an ok guard, a tooLong one - never overridable - or no over-limit day). Gap 5 (12/7): active is
+// the total of the over days with the fewest around (who takes call those days; the largest when they differ).
 function vacationGuardOverride(g) {
   if (!g || g.ok || g.tooLong || !Array.isArray(g.overDays) || !g.overDays.length) return null;
-  return { days: vgDaysLabel(g.overDays.map((x) => x.day)), around: g.overDays.reduce((m, x) => Math.min(m, x.around), g.active), active: g.active, minimum: g.minAround };
+  const around = g.overDays.reduce((m, x) => Math.min(m, x.around), g.active);
+  const total = g.overDays.filter((x) => x.around === around).reduce((m, x) => Math.max(m, typeof x.total === "number" ? x.total : g.active), 0);
+  return { days: vgDaysLabel(g.overDays.map((x) => x.day)), around, active: total, minimum: g.minAround };
 }
 // vacationGuardOverrideText(ov) -> "under the minimum on 3/18, 3/19 (1 of 6 around, minimum 2)"; "" for null.
 function vacationGuardOverrideText(ov) {
@@ -5802,8 +5845,8 @@ function vacationMapWithExtra(vacations, extra) {
   });
   return out;
 }
-// eastVacationOwnWarnings({ eastAway, timeOffRows, roster, groupRules, eastReviewsLoaded, conflicts, today }) ->
-//   [{ id, start, end, state, shortDays: [{ day, around }], held: [{ day, role, trailingEdge }], active, minimum }]
+// eastVacationOwnWarnings({ eastAway, timeOffRows, roster, surgeonRules, groupRules, eastReviewsLoaded, conflicts, today }) ->
+//   [{ id, start, end, state, shortDays: [{ day, around, total }], held: [{ day, role, trailingEdge }], active, minimum }]
 //   Item 2 (report 10/13 section 3): an East person's own away / unreviewed range cannot be refused - Davenport owns it - so
 //   the scheduler is WARNED instead. Per range of eastAway (the App's vacEastAway { id: [{ start, end, state }] }) that ends
 //   today or later: shortDays = vacationGuard run for HIM over the range's days from today on with his OWN East ranges taken
@@ -5825,8 +5868,8 @@ function eastVacationOwnWarnings(o) {
       if (!r || typeof r !== "object" || r.state === "home") return;
       const s = vgIso(r.start), e = vgIso(r.end);
       if (!s || !e || e < s || (today && e < today)) return;
-      const g = vacationGuard({ personId: id, start: today && s < today ? today : s, end: e, timeOffRows: opts.timeOffRows, eastAway: others, roster: opts.roster, groupRules: opts.groupRules, eastReviewsLoaded: opts.eastReviewsLoaded });
-      const shortDays = g.tooLong ? [] : g.overDays.map((x) => ({ day: x.day, around: x.around }));
+      const g = vacationGuard({ personId: id, start: today && s < today ? today : s, end: e, timeOffRows: opts.timeOffRows, eastAway: others, roster: opts.roster, surgeonRules: opts.surgeonRules, groupRules: opts.groupRules, eastReviewsLoaded: opts.eastReviewsLoaded });
+      const shortDays = g.tooLong ? [] : g.overDays.map((x) => ({ day: x.day, around: x.around, total: x.total }));
       const before = suAddDays(s, -1);
       const held = conflicts.filter((c) => c && typeof c === "object" && String(c.surgeonId) === id && suIsIso(c.day) && (!today || c.day >= today) && (c.trailingEdge ? c.day === before : c.day >= s && c.day <= e))
         .map((c) => ({ day: c.day, role: c.role, trailingEdge: !!c.trailingEdge }))
@@ -5837,14 +5880,14 @@ function eastVacationOwnWarnings(o) {
   return out;
 }
 // eastVacationWarnDays(warnings) -> { day: [items] } for the day editor's East lines, in the warnings' order: a short day
-//   { kind: "short", id, start, end, state, around, active, minimum }, a held day { kind: "held", id, start, end, state, role,
-//   trailingEdge }. Junk -> {}.
+//   { kind: "short", id, start, end, state, around, active, minimum } (active: the day's own total since gap 5, 12/7), a held
+//   day { kind: "held", id, start, end, state, role, trailingEdge }. Junk -> {}.
 function eastVacationWarnDays(warnings) {
   const m = {};
   (Array.isArray(warnings) ? warnings : []).forEach((w) => {
     if (!w || typeof w !== "object") return;
     const base = { id: w.id, start: w.start, end: w.end, state: w.state };
-    (Array.isArray(w.shortDays) ? w.shortDays : []).forEach((x) => { if (x && suIsIso(x.day)) (m[x.day] = m[x.day] || []).push(Object.assign({ kind: "short" }, base, { around: x.around, active: w.active, minimum: w.minimum })); });
+    (Array.isArray(w.shortDays) ? w.shortDays : []).forEach((x) => { if (x && suIsIso(x.day)) (m[x.day] = m[x.day] || []).push(Object.assign({ kind: "short" }, base, { around: x.around, active: typeof x.total === "number" ? x.total : w.active, minimum: w.minimum })); });
     (Array.isArray(w.held) ? w.held : []).forEach((h) => { if (h && suIsIso(h.day)) (m[h.day] = m[h.day] || []).push(Object.assign({ kind: "held" }, base, { role: h.role, trailingEdge: !!h.trailingEdge })); });
   });
   return m;
@@ -8530,7 +8573,7 @@ if (typeof module !== "undefined" && module.exports) {
     offerFreezeRollcall, offerFreezeWords, offerFreezeDay, offerHeadsUpWords,
     offerPeriodJump, vacationLeadNote, tradesWaitingOn, tradeWaitingUnitLine, countPendingProposals, tradeProposalKey,
     rosterIsoDay, rosterCallDates, rosterAuditText,
-    VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
+    VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vgOnCall, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
     vacationGuardOverride, vacationGuardOverrideText,
     derivedVacationMap, derivedVacationSignature, vacationMapWithExtra, eastVacationOwnWarnings, eastVacationWarnDays, eastVacationWarnText,
     eastVacationWarnLine, eastVacRoleWord, eastRefreshStatus, OFFER_EAST_BLOCK_CODES, OFFER_EAST_HIDDEN_WORDS, EAST_FEED_STALE_DAYS,
