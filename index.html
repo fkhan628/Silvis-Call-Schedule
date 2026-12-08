@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-f9eDhgU3UGdIpep0f2US5RlCSiGJ1gXsVlE82FhkIws=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-B7NaJdQdaas6YLzGTbyywSABqlIaq0euHDinCX7x3sI=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-P9+uo1+P2eFcbMGDSKmDFMuqPc9doEDXKAJ8bHWs3DQ=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-k2H9y/43xqc/m8nO/iQq6KmtWiCYVn/X6zXdeN4NMhs=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-hQBVgid5fsjaDIuB57WD6tdigo/trNACYTij03YFIjI=' 'sha256-ZU9mbmRW0HlWfFml0Fn514vWpOTnH0Qh1u0hY/PJX2c=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-naQZ6euj+fas4+SwJ2jpyoy8CCz9CbnREp7afz418Ug=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.07c";
+    var APP_VERSION = "2026.12.08a";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -7653,13 +7653,31 @@ function vgRangeLabel(s, e) { return s === e ? fmtMD(s) : fmtMD(s) + "-" + fmtMD
  
  
  
+ 
+ 
+ 
 function vacationGuardMessage(overDays, activeCount, minAround) {
   const list = (Array.isArray(overDays) ? overDays : []).filter((x) => x && suIsIso(x.day) && typeof x.around === "number")
-    .slice().sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+    .map((x) => ({ day: x.day, around: x.around, total: typeof x.total === "number" ? x.total : activeCount }))
+    .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
   if (!list.length) return "";
+  const mixed = list.some((x) => x.total !== list[0].total);
   const groups = [];
-  list.forEach((x) => { let g = groups.find((gg) => gg.around === x.around); if (!g) { g = { around: x.around, days: [] }; groups.push(g); } g.days.push(x.day); });
-  return VG_CODE + ": on " + groups.map((g) => vgDaysLabel(g.days) + " only " + g.around).join("; on ") + " of " + activeCount + " surgeons would be around (minimum " + minAround + ")" + VG_TAIL;
+  list.forEach((x) => { let g = groups.find((gg) => gg.around === x.around && gg.total === x.total); if (!g) { g = { around: x.around, total: x.total, days: [] }; groups.push(g); } g.days.push(x.day); });
+  return VG_CODE + ": on " + groups.map((g) => vgDaysLabel(g.days) + " only " + g.around + (mixed ? " of " + g.total : "")).join("; on ") + (mixed ? "" : " of " + list[0].total) + " surgeons would be around (minimum " + minAround + ")" + VG_TAIL;
+}
+ 
+ 
+ 
+ 
+ 
+function vgOnCall(entry, rules, day) {
+  const e = entry && typeof entry === "object" ? entry : {};
+  if (suIsIso(e.activeFrom) && day < e.activeFrom) return false;
+  if (suIsIso(e.activeTo) && day > e.activeTo) return false;
+  const w = rules && typeof rules === "object" && !Array.isArray(rules) ? rules.availableWindows : undefined;
+  if (!Array.isArray(w) || !w.length) return true;
+  return w.some((x) => x && typeof x === "object" && suIsIso(x.start) && suIsIso(x.end) && x.start <= x.end && day >= x.start && day <= x.end);
 }
  
  
@@ -7702,10 +7720,16 @@ function vgTooLongMessage(days) { return "That range is " + days + " days long (
  
  
  
+ 
+ 
 function vacationGuard(o) {
   const opts = o && typeof o === "object" ? o : {};
   const min = vacationRules(opts.groupRules).minSurgeonsAround;
-  const active = (Array.isArray(opts.roster) ? opts.roster : []).filter((r) => r && typeof r === "object" && r.id && r.active !== false && r.type !== "external").map((r) => String(r.id));
+  const entries = (Array.isArray(opts.roster) ? opts.roster : []).filter((r) => r && typeof r === "object" && r.id && r.active !== false && r.type !== "external");
+  const active = entries.map((r) => String(r.id));
+   
+  const SR = opts.surgeonRules && typeof opts.surgeonRules === "object" && !Array.isArray(opts.surgeonRules) ? opts.surgeonRules : {};
+  const onCall = (i, d) => vgOnCall(entries[i], Object.prototype.hasOwnProperty.call(SR, active[i]) ? SR[active[i]] : null, d);
   const pid = opts.personId !== undefined && opts.personId !== null && opts.personId !== "" ? String(opts.personId) : null;
   const act = new Set(active);
   const pending = opts.eastReviewsLoaded === false;
@@ -7749,22 +7773,27 @@ function vacationGuard(o) {
   const offOn = (id, d) => (src[id] || []).some((r) => !r.pending && d >= r.start && d <= r.end);
   const selfOn = (id, d) => (src[id] || []).some((r) => d >= r.start && d <= r.end);
   for (let d = start; d <= end; d = suAddDays(d, 1)) {
-    const others = active.filter((id) => id !== pid && offOn(id, d));
-    const selfOff = out.personActive && selfOn(pid, d);
-    const checked = out.personActive && !selfOff && !(exS && d >= exS && d <= exE);
-    const off = out.personActive ? active.filter((id) => id === pid || others.indexOf(id) >= 0) : others;
-    const around = active.length - off.length;
-    out.days.push({ day: d, off, around, checked, over: checked && around < min });
+     
+    const inCall = active.filter((id, i) => onCall(i, d));
+    const personIn = out.personActive && inCall.indexOf(pid) >= 0;
+    const others = inCall.filter((id) => id !== pid && offOn(id, d));
+    const selfOff = personIn && selfOn(pid, d);
+    const checked = personIn && !selfOff && !(exS && d >= exS && d <= exE);
+    const off = personIn ? inCall.filter((id) => id === pid || others.indexOf(id) >= 0) : others;
+    const around = inCall.length - off.length;
+    out.days.push({ day: d, off, around, total: inCall.length, checked, over: checked && around < min });
   }
   out.overDays = out.days.filter((x) => x.over);
   out.ok = out.overDays.length === 0;
   out.fewest = out.days.reduce((m, x) => (m === null || x.around < m ? x.around : m), null);
   out.fewestDays = out.days.filter((x) => x.around === out.fewest).map((x) => x.day);
-  active.forEach((id) => {
+   
+  const callsIn = (i, s, e) => { for (let d = s < start ? start : s, last = e > end ? end : e; d <= last; d = suAddDays(d, 1)) if (onCall(i, d)) return true; return false; };
+  active.forEach((id, i) => {
     if (id === pid || !src[id]) return;
      
     const ranges = vgMerge(src[id].filter((r) => !r.east)).concat(vgMerge(src[id].filter((r) => r.east), (a, b) => a.state === b.state))
-      .filter((r) => r.start <= end && r.end >= start)
+      .filter((r) => r.start <= end && r.end >= start && callsIn(i, r.start, r.end))
       .sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
     if (ranges.length) out.alsoOff.push({ id, ranges });
   });
@@ -7774,6 +7803,7 @@ function vacationGuard(o) {
   }
   return out;
 }
+ 
  
  
  
@@ -7796,15 +7826,21 @@ function vacationGuardLine(g, nameOf, opts) {
   });
   const lead = others.length ? "Also off: " + others.join(", ") : "Nobody else is off then";
   const whose = o.mine ? "after yours" : "after " + (o.personName || name(g.personId)) + "'s";
-  return lead + " - " + whose + ", " + g.fewest + " of " + g.active + " " + (g.fewest === 1 ? "is" : "are") + " around " + vgDaysLabel(g.fewestDays) + (g.ok ? "" : " - under the minimum of " + g.minAround);
+  const totals = [];    
+  g.days.filter((x) => x.around === g.fewest).forEach((x) => { const t = typeof x.total === "number" ? x.total : g.active; let b = totals.find((y) => y.total === t); if (!b) { b = { total: t, days: [] }; totals.push(b); } b.days.push(x.day); });
+  const counts = totals.map((b, i) => g.fewest + " of " + b.total + (i ? "" : " " + (g.fewest === 1 ? "is" : "are")) + " around " + vgDaysLabel(b.days)).join(", ");
+  return lead + " - " + whose + ", " + counts + (g.ok ? "" : " - under the minimum of " + g.minAround);
 }
+ 
  
  
  
  
 function vacationGuardOverride(g) {
   if (!g || g.ok || g.tooLong || !Array.isArray(g.overDays) || !g.overDays.length) return null;
-  return { days: vgDaysLabel(g.overDays.map((x) => x.day)), around: g.overDays.reduce((m, x) => Math.min(m, x.around), g.active), active: g.active, minimum: g.minAround };
+  const around = g.overDays.reduce((m, x) => Math.min(m, x.around), g.active);
+  const total = g.overDays.filter((x) => x.around === around).reduce((m, x) => Math.max(m, typeof x.total === "number" ? x.total : g.active), 0);
+  return { days: vgDaysLabel(g.overDays.map((x) => x.day)), around, active: total, minimum: g.minAround };
 }
  
 function vacationGuardOverrideText(ov) {
@@ -7878,8 +7914,8 @@ function eastVacationOwnWarnings(o) {
       if (!r || typeof r !== "object" || r.state === "home") return;
       const s = vgIso(r.start), e = vgIso(r.end);
       if (!s || !e || e < s || (today && e < today)) return;
-      const g = vacationGuard({ personId: id, start: today && s < today ? today : s, end: e, timeOffRows: opts.timeOffRows, eastAway: others, roster: opts.roster, groupRules: opts.groupRules, eastReviewsLoaded: opts.eastReviewsLoaded });
-      const shortDays = g.tooLong ? [] : g.overDays.map((x) => ({ day: x.day, around: x.around }));
+      const g = vacationGuard({ personId: id, start: today && s < today ? today : s, end: e, timeOffRows: opts.timeOffRows, eastAway: others, roster: opts.roster, surgeonRules: opts.surgeonRules, groupRules: opts.groupRules, eastReviewsLoaded: opts.eastReviewsLoaded });
+      const shortDays = g.tooLong ? [] : g.overDays.map((x) => ({ day: x.day, around: x.around, total: x.total }));
       const before = suAddDays(s, -1);
       const held = conflicts.filter((c) => c && typeof c === "object" && String(c.surgeonId) === id && suIsIso(c.day) && (!today || c.day >= today) && (c.trailingEdge ? c.day === before : c.day >= s && c.day <= e))
         .map((c) => ({ day: c.day, role: c.role, trailingEdge: !!c.trailingEdge }))
@@ -7897,7 +7933,7 @@ function eastVacationWarnDays(warnings) {
   (Array.isArray(warnings) ? warnings : []).forEach((w) => {
     if (!w || typeof w !== "object") return;
     const base = { id: w.id, start: w.start, end: w.end, state: w.state };
-    (Array.isArray(w.shortDays) ? w.shortDays : []).forEach((x) => { if (x && suIsIso(x.day)) (m[x.day] = m[x.day] || []).push(Object.assign({ kind: "short" }, base, { around: x.around, active: w.active, minimum: w.minimum })); });
+    (Array.isArray(w.shortDays) ? w.shortDays : []).forEach((x) => { if (x && suIsIso(x.day)) (m[x.day] = m[x.day] || []).push(Object.assign({ kind: "short" }, base, { around: x.around, active: typeof x.total === "number" ? x.total : w.active, minimum: w.minimum })); });
     (Array.isArray(w.held) ? w.held : []).forEach((h) => { if (h && suIsIso(h.day)) (m[h.day] = m[h.day] || []).push(Object.assign({ kind: "held" }, base, { role: h.role, trailingEdge: !!h.trailingEdge })); });
   });
   return m;
@@ -10535,7 +10571,7 @@ if (typeof module !== "undefined" && module.exports) {
     offerFreezeRollcall, offerFreezeWords, offerFreezeDay, offerHeadsUpWords,
     offerPeriodJump, vacationLeadNote, tradesWaitingOn, tradeWaitingUnitLine, countPendingProposals, tradeProposalKey,
     rosterIsoDay, rosterCallDates, rosterAuditText,
-    VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
+    VACATION_GUARD_DEFAULTS, VG_CODE, VG_TAIL, VG_MAX_DAYS, vacationRules, vgDaysLabel, vgOnCall, vacationGuardMessage, vacationGuardWords, vacationGuard, vacationGuardLine,
     vacationGuardOverride, vacationGuardOverrideText,
     derivedVacationMap, derivedVacationSignature, vacationMapWithExtra, eastVacationOwnWarnings, eastVacationWarnDays, eastVacationWarnText,
     eastVacationWarnLine, eastVacRoleWord, eastRefreshStatus, OFFER_EAST_BLOCK_CODES, OFFER_EAST_HIDDEN_WORDS, EAST_FEED_STALE_DAYS,
@@ -23980,6 +24016,7 @@ function CallSchedule() {
     timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows,
     eastAway: vacEastAway,
     roster: surgeons,
+    surgeonRules,
     groupRules,
     excludeId,
     eastReviewsLoaded: eastVacReviewState === "ok"
@@ -24016,8 +24053,8 @@ function CallSchedule() {
       message: guard.message
     };
   };
-  const vacGuardPreview = useMemo(() => vacSurgeon && suIsIso(vacStart) && suIsIso(vacEnd) && vacEnd >= vacStart ? vacGuardFor(vacSurgeon, vacStart, vacEnd, null) : null, [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);
-  const vacEditGuardPreview = useMemo(() => editVac && editVac.sid && suIsIso(editVac.start) && suIsIso(editVac.end) && editVac.end >= editVac.start ? vacGuardFor(editVac.sid, editVac.start, editVac.end, editVac.rowId) : null, [editVac, timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);
+  const vacGuardPreview = useMemo(() => vacSurgeon && suIsIso(vacStart) && suIsIso(vacEnd) && vacEnd >= vacStart ? vacGuardFor(vacSurgeon, vacStart, vacEnd, null) : null, [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);
+  const vacEditGuardPreview = useMemo(() => editVac && editVac.sid && suIsIso(editVac.start) && suIsIso(editVac.end) && editVac.end >= editVac.start ? vacGuardFor(editVac.sid, editVac.start, editVac.end, editVac.rowId) : null, [editVac, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);
   const vacRefusalShown = (r, personId, start, end, live) => !r || r.personId !== personId || r.start !== start || r.end !== end ? "" : r.db ? r.message : live && !live.ok ? live.message : "";
   useEffect(() => {
     setVacGuardRefusal(r => r && r.db ? _objectSpread(_objectSpread({}, r), {}, {
@@ -24026,7 +24063,7 @@ function CallSchedule() {
     setVacEditGuardRefusal(r => r && r.db ? _objectSpread(_objectSpread({}, r), {}, {
       db: false
     }) : r);
-  }, [timeOffRows, vacEastAway, surgeons, groupRules, eastVacReviewState]);
+  }, [timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);
   const eastVacByDay = useMemo(() => {
     const map = {};
     if (!eastDetailsVisible || !gridDays.length) return map;
@@ -24103,11 +24140,12 @@ function CallSchedule() {
     eastAway: vacEastAway,
     timeOffRows,
     roster: surgeons,
+    surgeonRules,
     groupRules,
     eastReviewsLoaded: eastVacReviewState === "ok",
     conflicts: eastVacConflictRows,
     today: todayStr
-  }) : [], [eastDetailsVisible, vacEastAway, timeOffRows, surgeons, groupRules, eastVacReviewState, eastVacConflictRows, todayStr]);
+  }) : [], [eastDetailsVisible, vacEastAway, timeOffRows, surgeons, surgeonRules, groupRules, eastVacReviewState, eastVacConflictRows, todayStr]);
   const eastVacWarnByDay = useMemo(() => eastVacationWarnDays(eastVacWarnings), [eastVacWarnings]);
   const openEastVacPanel = () => {
     if (isPublicMode) return;
@@ -30428,7 +30466,7 @@ function CallSchedule() {
   }, "Your account is not linked to a roster entry yet - the scheduler will link it.") : React.createElement(React.Fragment, null, !isViewer && React.createElement("p", {
     style: sectionNote,
     "data-testid": "vac-guard-note"
-  }, "At least ", vacationRules(groupRules).minSurgeonsAround, " surgeons must stay around on every day: an entry that would leave fewer is refused", isScheduler ? " (as the scheduler you are asked to confirm and may enter it anyway)" : "", "."), !isViewer && renderVacationForm(canEnterForAnyone ? poolSurgeons : poolSurgeons.filter(s => s.id === mySurgeon)), React.createElement("label", {
+  }, "At least ", vacationRules(groupRules).minSurgeonsAround, " surgeons must stay around on every day (counting only those who take call that day): an entry that would leave fewer is refused", isScheduler ? " (as the scheduler you are asked to confirm and may enter it anyway)" : "", "."), !isViewer && renderVacationForm(canEnterForAnyone ? poolSurgeons : poolSurgeons.filter(s => s.id === mySurgeon)), React.createElement("label", {
     style: {
       display: "flex",
       alignItems: "center",
