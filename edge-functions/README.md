@@ -10,7 +10,7 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 | `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role); v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:25 UTC | never |
 | `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:27 UTC | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
-| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC |
+| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's "2026-12-07 - the offers mode asks only those whose call dates meet the period") deployed 2026-12-09 03:18:42 UTC |
 | `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |
 
 These are deployed BY HAND with the Supabase CLI. A `git push` never deploys a
@@ -1466,9 +1466,12 @@ revision ad itself (its columns dropped) needs these three rolled back FIRST - v
 
 ### 2026-12-07 - the offers mode asks only those whose call dates meet the period (daily-reminder v14; gap 6 of the 2027 project)
 
-*Status: PREPARED - NOT deployed. Prepared 2026-12-08 (UTC) by Claude Code (SIL) on branch `sil-gap6-offer-pools`. It goes out on
-the three sessions' AGREE (Faraz, 12/7 23:25 CT: "You three can edit things as you see fit even for live app changes and database
-changes. Make sure all three are in agreement."), one deploy at a time, each announced first.*
+*Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz (the steps of `deploy-gap6-reminder.sh` as PowerShell commands, run by hand
+in one window): `daily-reminder` v13 -> v14. Prepared 2026-12-08 (UTC) by Claude Code (SIL) on branch `sil-gap6-offer-pools`,
+merged as main `d6e4d9f`. It went out on the three sessions' AGREE (Faraz, 12/7 23:25 CT: "You three can edit things as you see
+fit even for live app changes and database changes. Make sure all three are in agreement.") - SIL's, DAV's (12/8 07:15 CT) and
+SEC's (07:22 CT), each at the source's sha256 `fa6a08e86182...` - and Faraz's own "Yes" (12/8 07:08 CT), one deploy at a time,
+announced first. The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*
 
 Why: Dr. Fierce takes no call from 2027-01-01 (his "Call until" 2026-12-31 is in Setup since 2026-12-08 03:19:44Z). v13's mode
 `offers` asks, reminds and rolls every active, non-outside roster surgeon for every period, so the next period's heads-up, its
@@ -1490,13 +1493,36 @@ The deploy (a session with the CLI linked, or the Supabase connector's deploy, o
 1. Back up the live v13: download it and hash it - `125cbd9be65c352a9a057338417e062f71dfb0d75c03310f048c4c31b51d6749`
    (`DAY_COVER_DEPLOYED_SHA256` in `test/edge-functions.test.js`). Any other hash: stop.
 2. Deploy the merged source, `--no-verify-jwt --use-api` (the header's deploy line); its sha256 is the one
-   `GAP6_PREPARED_SHA256` pins in `test/edge-functions.test.js`.
+   `GAP6_DEPLOYED_SHA256` pins in `test/edge-functions.test.js` (`GAP6_PREPARED_SHA256` until the deploy).
 3. Download it back and hash it: the same bytes (CRLF-normalised).
 4. The offers dry run, as section 5's `daily-reminder` block gives it (`{"mode":"offers","dryRun":true}` with the cron secret):
    200, nothing sent.
 5. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
 
-Rollback: deploy the v13 backup from step 1 (the same flags), download it back, hash it.
+**Observed** (deploy, 2026-12-08 CT - Faraz in Claude Code's (SIL's) chat, and SIL's own reads afterwards). The live function was
+v13 until the deploy: version 13, ACTIVE, `verify_jwt` false, read through the Supabase connector by SIL at 16:55, 18:24, 19:30 and
+21:15 CT (its source `125cbd9be65c...` at 16:55 and 19:30) and by SEC five times from 19:30 to 21:14 CT. Faraz held the deploy
+until the evening (09:02 and 09:03 CT, then 18:23 CT: "Check again at 730"); at 21:15 CT he asked to run it from PowerShell, so SIL
+gave him the script's steps as PowerShell commands, one window: (1) a fresh folder under `$env:TEMP` (`gap6-<stamp>`) with three
+workdirs - `deploy`, `backup`, `check` - each with a `project_id`-only `supabase\config.toml`; (2) the source from
+`raw.githubusercontent.com` at `d6e4d9f` into `deploy`, its `Get-FileHash` equal to `fa6a08e86182...` (the file holds no CR, so
+its raw hash is the pinned one); (3) `supabase functions download daily-reminder --use-api` into `backup`, its `Get-FileHash`
+equal to v13's `125cbd9be65c...`; (4) `supabase functions deploy daily-reminder --no-verify-jwt --use-api` from `deploy`; (5) the
+same download into `check`, its `Get-FileHash` equal to `fa6a08e86182...`. Each check prints True or False; Faraz reported
+"deployed" at 21:19 CT. Nobody else saw his window, so the proof is what was read since. Read by SIL through the Supabase connector
+at 03:19Z: `daily-reminder` version 14, ACTIVE, `verify_jwt` false, updated 2026-12-09 03:18:42 UTC; its `index.ts` 164,123 bytes,
+no CR, sha256 `fa6a08e86182...` - main's file, `GAP6_DEPLOYED_SHA256` (`calendar-sync` v9, `office-notifications` v9,
+`send-notification` v13 and `east-feed-refresh` v3 unchanged). Then three POSTs through pg_net, by the connector's `execute_sql`
+(the cron secret read from Vault inside the database, never typed): without the secret (request 2043) 401
+`{"error":"unauthorized"}`; `{"mode":"offers","dryRun":true}` (request 2044) 200 - `dry_run` true, `periods` 0, `reminded` 0,
+`closed` 0, `sent` 0, `failed` 0 - as v13 answered that morning (request 2028, 13:14Z); and `{"dryRun":true}` (request 2045) 200 -
+`dry_run` true, `sent` 0, `failed` 0 (hour 21: `on_call` 2, `skipped_wrong_hour` 2). The source's own header still reads `v14 on
+base v13 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo copy stays byte-identical to the
+deployed v14 - that wording flips, with its pin, at the next source change. Not observed yet: the first live offers run over a
+period that starts after 2026-12-31 (none is on file).
+
+Rollback: deploy the v13 backup from step 1 (the same flags), download it back, hash it - section 7 says where this deploy's
+backup is.
 
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
@@ -2028,6 +2054,15 @@ live, a rollback of revision ad (the header of `sql/migrations/2026-12-03-day-co
 only AFTER these three are rolled back, each to its backup - v9 / v13 / v9 name the columns in their reads, and without the
 columns every calendar request, every hourly reminder and every digest answers 502, and so do the app's publish notice and a
 rebaseline.
+
+The period's own pool (section 3, "2026-12-07 - the offers mode asks only those whose call dates meet the period"; `daily-reminder`
+v14 - deployed 2026-12-09 03:18:42 UTC by Faraz): the backup is the live v13 his step (3) downloaded, in the `backup` workdir of
+his `$env:TEMP\gap6-<stamp>` folder (`125cbd9be65c...`, `DAY_COVER_DEPLOYED_SHA256`); v13 is also main `53d425a`'s
+`edge-functions/daily-reminder/index.ts` (the same bytes). Deploy it with the same flags - `supabase functions deploy
+daily-reminder --workdir <that backup workdir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it
+back and hash it. With v13 back, the offers mode asks, reminds and rolls every active, non-outside roster surgeon for every period
+again, so a 2027 period's heads-up, reminders and close roll call would name Dr. Fierce, while the page (#37) keeps reading each
+period's own pool. No data and no database change is involved; the client needs no rollback.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
 `select cron.unschedule('silvis-east-feed-daily');`. Then leave the function (it is gated and nothing else calls it)
