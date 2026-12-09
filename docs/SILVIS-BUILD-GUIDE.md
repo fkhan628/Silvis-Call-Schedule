@@ -2048,7 +2048,7 @@ reason and `days_to_close`; close beats a 0-day reminder; any status but `upcomi
 offers, ids)` (status per `offerStatus` + distinct offered days inside the period) and `offerPoolIds(roster, period)` (active,
 non-external; since gap 6 - Faraz 12/7 - with a period, an entry whose call dates (`activeFrom` / `activeTo`) leave the WHOLE period
 is not in its pool: no heads-up, no reminder, not on its roll call or close summary - the page's Periods card, Close now, Remind
-and the heads-up notices pass the period, and `daily-reminder` v14 - prepared, NOT deployed; README section 3 - reads each
+and the heads-up notices pass the period, and `daily-reminder` v14 - deployed 2026-12-09 03:18:42 UTC; README section 3 - reads each
 period's own pool), built on `offerTimeline`; the edge function carries a plain-JavaScript mirror between the
 `@offerTimeline-mirror-start` / `-end` markers, and `test/offers-timeline.test.js` runs helpers and the extracted
 mirror against the same `test/fixtures/offer-timeline.json` (plus 400 seeded random periods), then pins the

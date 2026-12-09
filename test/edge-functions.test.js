@@ -103,8 +103,12 @@ const DAY_COVER_DEPLOYED_SHA256 = {
 // "2026-12-07 - the offers mode asks only those whose call dates meet the period"): daily-reminder changed again, so it is no
 // longer the deployed v13 (DAY_COVER_DEPLOYED_SHA256 above stays the record of v13's bytes - the deploy's backup must equal it).
 // Its header's THE DAY COVER paragraph flipped to deployed, as the flip rule says, and THE PERIOD'S OWN POOL is the new pending
-// paragraph - v14 on base v13, prepared, NOT deployed. This is the PREPARED file, raw bytes; a source change moves this pin.
-const GAP6_PREPARED_SHA256 = { "daily-reminder": "fa6a08e86182227d5fccb6ee67ae4a30549eaa6cf70ab14859deb34631d71ae0" };
+// paragraph - v14 on base v13, prepared, NOT deployed. It was the PREPARED file, raw bytes. Pin kept deliberately 12/8 (the
+// deploy's record step; it was GAP6_PREPARED_SHA256 until then): this IS the deployed v14 - daily-reminder v13 -> v14, deployed
+// 2026-12-09 03:18:42 UTC by Faraz (deploy-gap6-reminder.sh's steps as PowerShell commands: the source from GitHub at d6e4d9f
+// this hash, the re-download equal to it; read again by Claude Code (SIL) through the Supabase connector afterwards - the same).
+// The header keeps the as-deployed "prepared, NOT deployed" wording; that wording flips, with this pin, at the next source change.
+const GAP6_DEPLOYED_SHA256 = { "daily-reminder": "fa6a08e86182227d5fccb6ee67ae4a30549eaa6cf70ab14859deb34631d71ae0" };
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -5171,13 +5175,14 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   assert.ok(/^\/\/ THE CLOSE SUMMARY AS TEXT \(Prompt 38, Faraz 2026-11-27; v12 - deployed 2026-11-28 15:41:28 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && !/v12 on base v11 - prepared/.test(head), "the close summary's paragraph records v12 as deployed 2026-11-28 15:41:28 UTC (the flip at this source change)");
   // pins moved deliberately 12/7 (gap 6, the next source change): THE DAY COVER paragraph records v13 as deployed (2026-12-05
   // 15:21:30 UTC), as the flip rule said; THE PERIOD'S OWN POOL is the pending v14 on base v13; the source is the PREPARED v14
-  // (GAP6_PREPARED_SHA256) - DAY_COVER_DEPLOYED_SHA256 keeps v13's bytes as the record
+  // (GAP6_PREPARED_SHA256) - DAY_COVER_DEPLOYED_SHA256 keeps v13's bytes as the record; pin kept deliberately 12/8 (the deploy's
+  // record step): the source IS the deployed v14 now (GAP6_DEPLOYED_SHA256), and the header keeps its as-deployed wording
   assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v13 - deployed 2026-12-05 15:21:30 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head) && !/v13 on base v12 - prepared/.test(head), "the day cover's paragraph records v13 as deployed 2026-12-05 15:21:30 UTC (the flip at this source change)");
   assert.ok(/^\/\/ THE PERIOD'S OWN POOL \(gap 6 of the 2027 project - Faraz 2026-12-07; v14 on base v13 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"\): /m.test(head), "the new paragraph: v14 on base v13 - prepared, NOT deployed");
   assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "the source is no longer the deployed v12 (it carries the day cover)");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "the source is no longer the deployed v13 (it carries the period's own pool)");
-  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), GAP6_PREPARED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts is the prepared v14 (gap 6, the period's own pool) - a source change moves this pin");
+  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), GAP6_DEPLOYED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts must stay byte-identical to the DEPLOYED v14 (gap 6, the period's own pool - deployed 2026-12-09 03:18:42 UTC) until the next source change, which moves this pin");
   assert.ok(!/OneSignal push \(send-push/.test(head) && /shift_reminders_push/.test(head) && /VAPID_PUBLIC_KEY,\n\/\/ VAPID_PRIVATE_KEY, VAPID_SUBJECT/.test(head), "the header no longer says push was dropped; it names the switch and the three secrets");
   assert.ok(/^\/\/ Deploy: supabase functions deploy daily-reminder --workdir <linked dir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api$/m.test(head), "the deploy line");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(drSrc), "the source is ASCII");
@@ -5465,7 +5470,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // versions are deployed (2026-12-05: calendar-sync v9 15:21:25, office-notifications v9 15:21:27, daily-reminder v13 15:21:30 UTC)
   // - DAY_COVER_DEPLOYED_SHA256
   const FLIPPED = { "calendar-sync": "TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz;", "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": GAP6_PREPARED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -6815,6 +6820,42 @@ check("P43 ship 2 (5): edge-functions/README.md - the three slug rows name the v
   assert.ok(s7f.includes("The day cover in the calendars, the reminder and the digest (section 3, \"" + DCV_TITLE + "\"; `calendar-sync` v9, `daily-reminder` v13, `office-notifications` v9 - deployed together 2026-12-05 15:21 UTC by Faraz; this deploy's backups are the workdir's `backup-day-cover-functions-20261205T152037Z` folder, its log `deploy-day-cover-functions-20261205T152037Z.log`): `deploy-day-cover-functions-r2.sh` downloads the three live functions before it deploys anything") && s7.includes("backup-day-cover-functions-<UTC stamp>\\<slug>\\index.ts") && s7f.includes("The backups are the deployed `calendar-sync` v8, `daily-reminder` v12 and `office-notifications` v8"), "section 7: the rollback of the three");
   assert.ok(s7f.includes("a rollback of revision ad (the header of `sql/migrations/2026-12-03-day-cover.sql` - its three columns dropped) is done only AFTER these three are rolled back") && s7f.includes("without the columns every calendar request, every hourly reminder and every digest answers 502, and so do the app's publish notice and a rebaseline"), "section 7: these three go back BEFORE revision ad ever would");
   assert.ok(s7f.includes("a digest baseline v9 wrote carries `d` keys, which v8 does not read, and one v8 writes while it is back has none - after a later deploy of v9 the first digest lists the standing covers once more"), "section 7: the covers listed once more after a rollback and a later deploy");
+});
+// pin added 12/8 (the deploy's record step for gap 6): the record reads DEPLOYED with its observed paragraph, the functions table
+// names v14 and section 7 has its rollback. What the paragraph quotes is SIL's own reads (the connector, pg_net), not Faraz's window.
+check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record, the last of section 3, reads DEPLOYED 2026-12-09 03:18:42 UTC by Faraz (the script's steps as PowerShell commands) with one observed paragraph before its rollback line (v13 until the deploy; the five PowerShell steps and their hashes; the connector's read - v14, ACTIVE, verify_jwt false, the source GAP6_DEPLOYED_SHA256; the three pg_net answers; the flip rule); the daily-reminder row names v14 as deployed; section 7 has its rollback (the v13 backup - DAY_COVER_DEPLOYED_SHA256 - and main 53d425a's bytes)", () => {
+  const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
+  const t = "### 2026-12-07 - the offers mode asks only those whose call dates meet the period (daily-reminder v14; gap 6 of the 2027 project)";
+  const i = s3.indexOf("\n" + t);
+  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
+  const flat = s3.slice(i).replace(/\s+/g, " ");
+  const h = (x) => "`" + x.slice(0, 12) + "...`";
+  assert.ok(flat.includes("*Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz (the steps of `deploy-gap6-reminder.sh` as PowerShell commands, run by hand in one window): `daily-reminder` v13 -> v14.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz");
+  assert.ok(flat.includes("SIL's, DAV's (12/8 07:15 CT) and SEC's (07:22 CT), each at the source's sha256 " + h(GAP6_DEPLOYED_SHA256["daily-reminder"]) + " - and Faraz's own \"Yes\" (12/8 07:08 CT)") && flat.includes("The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*"), "the status names the three AGREEs at the hash and Faraz's go");
+  assert.ok(flat.includes("its sha256 is the one `GAP6_DEPLOYED_SHA256` pins in `test/edge-functions.test.js` (`GAP6_PREPARED_SHA256` until the deploy)."), "the plan's step 2 names the pin by its name now");
+  const iOb = flat.indexOf("**Observed** (deploy, 2026-12-08 CT - Faraz in Claude Code's (SIL's) chat, and SIL's own reads afterwards).");
+  const iRb = flat.indexOf("Rollback: deploy the v13 backup from step 1 (the same flags), download it back, hash it - section 7 says where this deploy's backup is.");
+  assert.ok(iOb > 0 && iRb > iOb && flat.split("**Observed** (").length === 2, "one observed paragraph, before the rollback line");
+  const ob = flat.slice(iOb, iRb);
+  [
+    "The live function was v13 until the deploy: version 13, ACTIVE, `verify_jwt` false",
+    "(its source " + h(DAY_COVER_DEPLOYED_SHA256["daily-reminder"]) + " at 16:55 and 19:30)",
+    "(2) the source from `raw.githubusercontent.com` at `d6e4d9f` into `deploy`, its `Get-FileHash` equal to " + h(GAP6_DEPLOYED_SHA256["daily-reminder"]),
+    "(3) `supabase functions download daily-reminder --use-api` into `backup`, its `Get-FileHash` equal to v13's " + h(DAY_COVER_DEPLOYED_SHA256["daily-reminder"]),
+    "(4) `supabase functions deploy daily-reminder --no-verify-jwt --use-api` from `deploy`",
+    "Nobody else saw his window, so the proof is what was read since.",
+    "`daily-reminder` version 14, ACTIVE, `verify_jwt` false, updated 2026-12-09 03:18:42 UTC; its `index.ts` 164,123 bytes, no CR, sha256 " + h(GAP6_DEPLOYED_SHA256["daily-reminder"]) + " - main's file, `GAP6_DEPLOYED_SHA256`",
+    "without the secret (request 2043) 401 `{\"error\":\"unauthorized\"}`",
+    "`{\"mode\":\"offers\",\"dryRun\":true}` (request 2044) 200 - `dry_run` true, `periods` 0, `reminded` 0, `closed` 0, `sent` 0, `failed` 0 - as v13 answered that morning (request 2028, 13:14Z)",
+    "`{\"dryRun\":true}` (request 2045) 200 - `dry_run` true, `sent` 0, `failed` 0",
+    "The source's own header still reads `v14 on base v13 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
+    "that wording flips, with its pin, at the next source change.",
+    "Not observed yet: the first live offers run over a period that starts after 2026-12-31 (none is on file).",
+  ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
+  const row = readme.split("\n").find((l) => l.startsWith("| `daily-reminder` |")) || "";
+  assert.ok(row.includes("deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's \"2026-12-07 - the offers mode asks only those whose call dates meet the period\") deployed 2026-12-09 03:18:42 UTC |"), "the daily-reminder row names v14 as deployed, after v13");
+  const s7 = readme.slice(readme.indexOf("## 7.")).replace(/\s+/g, " ");
+  assert.ok(s7.includes("The period's own pool (section 3, \"2026-12-07 - the offers mode asks only those whose call dates meet the period\"; `daily-reminder` v14 - deployed 2026-12-09 03:18:42 UTC by Faraz): the backup is the live v13 his step (3) downloaded") && s7.includes("(" + h(DAY_COVER_DEPLOYED_SHA256["daily-reminder"]) + ", `DAY_COVER_DEPLOYED_SHA256`); v13 is also main `53d425a`'s `edge-functions/daily-reminder/index.ts` (the same bytes).") && s7.includes("--project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it."), "section 7: v14's rollback - the v13 backup, main 53d425a's bytes, the same flags");
 });
 // CLAUDE.md, the build guide and the rules doc say the second ship is OUT - its calendar file on main since 12/5 (2026.12.04c), its
 // three functions deployed 2026-12-05 - windowed around each mention, as the record steps' sweeps are: no mention there may say

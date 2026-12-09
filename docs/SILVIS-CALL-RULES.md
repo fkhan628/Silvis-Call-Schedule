@@ -95,8 +95,9 @@ into the seed's roster first, or change it in Setup). **A derived East week stop
 a day outside them is no derived day, so no lock, no held name and no holiday unit added from it, in `rules.js` and in the
 holiday plan alike. **A Generate run that lies wholly outside them leaves him out of the equal-share pool** (gap 1): no
 share and no target row. A run they only cut keeps him, and the water-fill clips his share to the days he can hold.
-Still reading `active` alone until their own fixes land (SIL 1929): the vacation guard (gap 5) and the offer pools
-(gap 6). Items 36 and 37 (§8).
+The vacation guard (gap 5) and the offer pools (gap 6) read them too since 12/8: the guard in the page since #36 and in the
+database since revision an (applied 2026-12-08 11:52:54Z), the pools in the page since #37 and in `daily-reminder` since v14
+(deployed 2026-12-09 03:18:42 UTC). Items 36 and 37 (§8).
 
 **Atwell is not in the roster** (Faraz, 9/21). His legacy primary week 9/28–10/4 is imported as `externalCover: "Atwell"`
 so those days render as covered rather than OPEN and count toward nobody's tallies. If that changes, Faraz will say so.
