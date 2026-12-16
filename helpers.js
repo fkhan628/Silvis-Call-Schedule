@@ -1137,7 +1137,31 @@ function makeDaySync() {
   };
   s.landedSince = (day, seq) => typeof seq === "number" && (s.landedAt[day] || 0) > seq;
   s.bump = () => { s.epoch += 1; };
-  s.reset = () => { s.sent = {}; s.epoch += 1; };
+  // Pending manual side effects are per session and day. A newer draft replaces
+  // the earlier ticket. Keep only the confirmed transition, even across a retry.
+  const edits = new Map();
+  s.stageEdit = (day, after, notify) => edits.set(day, { key: dayAssignmentKey(day, after), notify });
+  s.editFor = (day, a) => {
+    const edit = edits.get(day);
+    return edit && edit.key === dayAssignmentKey(day, a) ? edit : null;
+  };
+  s.dropEdit = (day, edit) => { if (edit && edits.get(day) === edit) edits.delete(day); };
+  s.finishEdit = (day, edit, before) => {
+    if (!edit || edits.get(day) !== edit) return;
+    edits.delete(day);
+    try { edit.notify(before || emptyDayAssignment()); }
+    catch (e) { console.warn("Could not record the confirmed day edit", e); }
+  };
+  s.readEdit = (day, version, row, before) => {
+    const edit = s.editFor(day, row);
+    if (!edit) return;
+    if (s.own(day, version, row)) s.finishEdit(day, edit, before);
+    else s.dropEdit(day, edit);
+  };
+  s.retainEdits = map => {
+    for (const day of edits.keys()) if (!s.editFor(day, map[day])) edits.delete(day);
+  };
+  s.reset = () => { edits.clear(); s.sent = {}; s.epoch += 1; };
   return s;
 }
 

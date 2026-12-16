@@ -3561,7 +3561,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(fn.includes('const dayEditLogged = logAudit("schedule.day_edit", ') && fn.includes("const overrideLogged = logAudit(\"schedule.override\", ") && fn.includes("Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {"), "saveDayEdit waits on both audit rows of an override");
     assert.ok(fn.includes('if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");'), "both rows refused -> the scheduler is told, with the reasons");
     // behaviour: the decision saveDayEdit takes on the two answers (lifted verbatim)
-    const decAt = fn.indexOf("if (!de && !ov) showToast("), decEnd = fn.indexOf("\n      });", decAt);
+    // pin moved deliberately 12/15 (Astra A13): lift inside the confirmation callback (it read a six-space terminator); kept intent: run all four audit outcomes.
+    const decAt = fn.indexOf("if (!de && !ov) showToast("), decEnd = fn.indexOf("\n        });", decAt);
     assert.ok(decAt > 0 && decEnd > decAt, "the audit decision is where the pin expects it");
     const runDecide = (de, ov) => { const out = []; new Function("de", "ov", "fmtMD", "day", "overrideText", "showToast", "console", fn.slice(decAt, decEnd))(de, ov, (d) => d, "10/15", "Burchett primary despite backup-only-row", (m, t) => out.push("toast " + t + " " + m), { warn: (m) => out.push("warn " + m) }); return out; };
     assert.deepStrictEqual(runDecide(true, true), [], "both rows written -> nothing");
@@ -19100,13 +19101,20 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       if (!(sde0 > 0 && sde1 > sde0)) throw new Error("saveDayEdit is not where the test expects it");
       const st = { toasts: [], set: [], audits: [], notes: [], mails: [], undo: 0 };
       const schedule = { [D]: onScreen };
-      const params = ["isScheduler", "isPublicMode", "showToast", "refuseUnreadDay", "schedule", "emptyDayAssignment", "scheduleRef", "sameAssignment", "suStaleDayText", "nameOf", "dayCoverReady", "dayCoverProblem", "dayCoverClock", "lastSyncRef", "dayCoverWriteSteps", "fmtMD", "sMap", "pushUndo", "setSchedule", "diffScheduleDays", "formatDayChange", "logAudit", "assignmentToDayRow", "dayCoverOf", "dayCoverKey", "manualEditMsg", "userProfile", "mySurgeon", "addNotification", "sendEmailNotif", "console"];
+      // pin moved deliberately 12/15 (Astra A13): confirm before checking notices (it read them synchronously); kept intent: exact audit, recipients and cover line.
+      const ds = H.makeDaySync();
+      const params = ["isScheduler", "isPublicMode", "showToast", "refuseUnreadDay", "schedule", "emptyDayAssignment", "scheduleRef", "sameAssignment", "suStaleDayText", "nameOf", "dayCoverReady", "dayCoverProblem", "dayCoverClock", "lastSyncRef", "dayCoverWriteSteps", "fmtMD", "sMap", "pushUndo", "setSchedule", "diffScheduleDays", "formatDayChange", "logAudit", "assignmentToDayRow", "dayCoverOf", "dayCoverKey", "manualEditMsg", "userProfile", "mySurgeon", "addNotification", "sendEmailNotif", "console", "daySyncRef"];
       const save = new Function(...params, src.slice(sde0, sde1) + "\nreturn saveDayEdit;")(
         true, false, (m, k) => st.toasts.push([m, k]), () => false, schedule, H.emptyDayAssignment, ref(schedule), H.sameDayAssignment, H.suStaleDayText, (id) => NAMES43[id] || id, ready !== false, H.dayCoverProblem, H.dayCoverClock,
         ref(onFile === undefined ? {} : { [D]: onFile }), H.dayCoverWriteSteps, H.fmtMD, {}, () => { st.undo++; }, (f) => st.set.push(typeof f === "function" ? f(schedule) : f), H.diffScheduleDays, H.formatDayChange,
         (action, summary, detail) => { st.audits.push([action, summary, detail]); return Promise.resolve(true); }, H.assignmentToDayRow, H.dayCoverOf, H.dayCoverKey, H.manualEditMsg, { display_name: "Khan" }, "s1",
-        (kind, title, msg, data) => st.notes.push([kind, msg, data]), (kind, body, to) => st.mails.push([kind, body, to]), { warn: () => {} });
-      return { save, st };
+        (kind, title, msg, data) => st.notes.push([kind, msg, data]), (kind, body, to) => st.mails.push([kind, body, to]), { warn: () => {} }, ref(ds));
+      return { save: (...args) => {
+        const ok = save(...args);
+        assert.strictEqual(st.audits.length + st.notes.length + st.mails.length, 0, "no notices before commit");
+        if (ok && st.set.length) ds.finishEdit(D, ds.editFor(D, st.set[0][D]), onFile);
+        return ok;
+      }, st };
     };
     const wrote43 = (st) => [st.set.length, st.undo, st.audits.length, st.notes.length, st.mails.length];
     check("P43 review (lifted and run): saveDayEdit refuses a cover beside a NEW primary on a day whose row - as shown - carries a cover (it would go out as two writes): false, a toast, and nothing recorded, queued, audited or sent; the same change as two saves is two single writes, each telling its people", () => {
@@ -19829,6 +19837,35 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return { st, srv, refs, fns, ds, poll, edit, sync: () => fns.syncScheduleDays(refs.scheduleRef.current) };
     };
     const retries = (st) => st.timers.filter(t => t.ms !== 2000).length;
+    await acheckDS("DS A13: only a confirmed manual edit releases the audit and both recording transports", async () => {
+      for (const mode of ["save", "conflict", "lost", "refused", "superseded", "reset"]) {
+        const t = mkDS({ [D]: { a: A("s1"), v: 1 } }), events = [];
+        const edit = id => {
+          const schedule = t.refs.scheduleRef.current;
+          const save = vm.runInNewContext(dsBetween("  const saveDayEdit = (day, next, meta) => {", "  // Land on the Propose card") + "\nsaveDayEdit", {
+            ...H, ...t.refs, schedule, isScheduler: true, isPublicMode: false, refuseUnreadDay: () => false,
+            sameAssignment: sameDS, sMap: {}, nameOf: s => s, pushUndo() {}, setSchedule: f => t.refs.scheduleRef.current = f(schedule),
+            userProfile: { display_name: "Scheduler" }, mySurgeon: "s1", showToast() {},
+            logAudit: (action, text, detail) => { events.push([action, detail.before.primary_id, detail.after.primary_id]); return Promise.resolve(true); },
+            addNotification: k => events.push(["record", k]), sendEmailNotif: (k, b, to) => events.push(["mail", ...to])
+          });
+          assert.strictEqual(save(D, A(id), {}), true);
+        };
+        edit("s2");
+        assert.deepStrictEqual(events, [], "nothing while debouncing");
+        if (mode === "superseded") edit("s3");
+        if (mode === "conflict") t.srv.foreign(D, A("s4"));
+        if (mode === "lost") t.srv.lose.push("PATCH");
+        if (mode === "refused") t.srv.rls = true;
+        if (mode === "reset") t.ds.reset();
+        await t.sync();
+        if (mode === "lost") { assert.deepStrictEqual(events, []); t.poll(); }
+        if (["conflict", "refused", "reset"].includes(mode)) { assert.deepStrictEqual(events, [], mode); continue; }
+        const to = mode === "superseded" ? "s3" : "s2";
+        t.poll(); await t.sync();
+        assert.deepStrictEqual(events, [["schedule.day_edit", "s1", to], ["record", "manual_edit"], ["mail", "s1", to]], mode);
+      }
+    });
     await acheckDS("DS A10: a later Thursday edit survives Friday's conflict, or is named if both collided", async () => {
       for (const again of ["s5", "s1", "both"]) {
         const t = mkDS({ [D]: { a: A("s1"), v: 1 }, [E]: { a: A("s2"), v: 1 } });
@@ -20130,6 +20167,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(failed.map(([n, e]) => n.slice(0, 60) + ": " + String(e && e.message).slice(0, 120)), []);
     });
     const DS_MUTANTS = [
+      ["A13 release missing after a confirmed day", "src", "ds.finishEdit(day, manual, prev[day]);", ""],
+      ["A13 lost answer never confirmed by the poll", "src", "ds.readEdit(day, got, fresh.sched[day], base[day]);", ""],
+      ["A13 pending notices survive an account switch", "helpers", "edits.clear(); s.sent = {};", "s.sent = {};"],
       ["A10 forget this run's confirmed writes", "src", "const serverChanged = !sameAssignment(day, fresh.sched[day], persisted[day]);", "const serverChanged = !sameAssignment(day, fresh.sched[day], prev[day]);"],
       ["A10 silently lose a return to the original holder", "src", "const localChanged = !sameAssignment(day, local[day], persisted[day]);", "const localChanged = !sameAssignment(day, local[day], prev[day]);"],
       ["A1 retry over a foreign first insert", "src", "if (ds.ownRow(day, cur)) {", "if (cur) {"],
@@ -20140,9 +20180,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       ["settle drops a send that may still land (the entry sent against the version read)", "helpers", "const list = s.sent[day].filter(e => e.ver + 1 > version);", "const list = s.sent[day].filter(e => e.ver > version);"],
       ["a repeated send is not counted (the flush, then the autosave: one refusal clears both)", "helpers", "if (e) { e.n += 1; return; }", "if (e) { return; }"],
       ["no landedSince (the ledger never says a write landed after a read left)", "helpers", "s.landedSince = (day, seq) => typeof seq === \"number\" && (s.landedAt[day] || 0) > seq;", "s.landedSince = (day, seq) => false;"],
-      ["reset clears the landed marks and stamps (DAV 0505)", "helpers", "s.reset = () => { s.sent = {}; s.epoch += 1; };", "s.reset = () => { s.sent = {}; s.epoch += 1; s.landedAt = {}; s.stamps = {}; };"],
-      ["reset keeps the previous account's ledger (DAV 0330 point 3)", "helpers", "s.reset = () => { s.sent = {}; s.epoch += 1; };", "s.reset = () => { s.epoch += 1; };"],
-      ["reset does not move the epoch (a queued run writes its old map)", "helpers", "s.reset = () => { s.sent = {}; s.epoch += 1; };", "s.reset = () => { s.sent = {}; };"],
+      // pin moved deliberately 12/15 (Astra A13): clear pending edits on session reset (it read sent and epoch alone); kept intent: preserve every previous reset mutant.
+      ["reset clears the landed marks and stamps (DAV 0505)", "helpers", "s.reset = () => { edits.clear(); s.sent = {}; s.epoch += 1; };", "s.reset = () => { edits.clear(); s.sent = {}; s.epoch += 1; s.landedAt = {}; s.stamps = {}; };"],
+      ["reset keeps the previous account's ledger (DAV 0330 point 3)", "helpers", "s.reset = () => { edits.clear(); s.sent = {}; s.epoch += 1; };", "s.reset = () => { edits.clear(); s.epoch += 1; };"],
+      ["reset does not move the epoch (a queued run writes its old map)", "helpers", "s.reset = () => { edits.clear(); s.sent = {}; s.epoch += 1; };", "s.reset = () => { edits.clear(); s.sent = {}; };"],
       ["no stamp exception in newerStamp (any dated row reads as re-created)", "helpers", "return isFinite(t) && (!isFinite(h) || t > h); };", "return isFinite(t); };"],
       ["no landed call to the listener (onLanded never told)", "helpers", "if (typeof s.onLanded === \"function\") { try { s.onLanded(day, from, to); } catch (e) { /* a listener never stops the write loop */ } }", ""],
       // helpers.js - the realtime merge and the preview
