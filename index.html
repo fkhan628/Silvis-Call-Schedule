@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-Kdqhye0Zv+karElmCowKpAKynJYLDBNld2Ek6fY5dgs=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-hO5ci/kIdAbps1T0Jt90QfrkQrJIFNE0dHob8EfNV6U=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-K8X36XCwck/mU9L2/PmBh8L06wDkLlbN5lEIUfL0CFQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-hO5ci/kIdAbps1T0Jt90QfrkQrJIFNE0dHob8EfNV6U=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15a";
+    var APP_VERSION = "2026.12.15b";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -1734,23 +1734,30 @@ const snapshots = {
    
   normalizePayload(payload) {
     if (!payload || typeof payload !== "object") throw new Error("payload is not an object");
-    const cfg = payload.config;
-    if (cfg !== undefined && (cfg === null || typeof cfg !== "object" || Array.isArray(cfg))) throw new Error("config must be an object");
+     
+    const cfg = payload.config, days = payload.schedule_days;
+    if (!Object.prototype.hasOwnProperty.call(payload, "config") || !cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("config must be an object");
+    if (!Object.prototype.hasOwnProperty.call(payload, "schedule_days") || !Array.isArray(days)) throw new Error("schedule_days must be an array of rows");
     const arr = (k) => {
       const v = payload[k];
       if (v === undefined || v === null) return [];
       if (!Array.isArray(v)) throw new Error(`${k} must be an array of rows`);
       return v;
     };
-    const days = arr("schedule_days"), to = arr("time_off"), av = arr("availability");
+    const to = arr("time_off"), av = arr("availability");
      
     const offers = arr("call_offers"), periods = arr("call_periods");
-    days.forEach((r, i) => { if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.day || ""))) throw new Error(`schedule_days[${i}] has no valid day`); });
+    const firstRow = new Map();
+    days.forEach((r, i) => {
+      if (!r || typeof r.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) throw new Error(`schedule_days[${i}] has no valid day`);
+      if (firstRow.has(r.day)) throw new Error(`Duplicate schedule day ${r.day} in rows ${firstRow.get(r.day)} and ${i + 1}`);
+      firstRow.set(r.day, i + 1);
+    });
     to.forEach((r, i) => { if (!r || !r.person_id || !r.start_date || !r.end_date) throw new Error(`time_off[${i}] is missing person_id/start_date/end_date`); });
     av.forEach((r, i) => { if (!r || !r.person_id || !r.kind || !r.start_date || !r.end_date) throw new Error(`availability[${i}] is missing person_id/kind/start_date/end_date`); });
     offers.forEach((r, i) => { if (!r || !r.person_id || !r.day || !r.role_pref) throw new Error(`call_offers[${i}] is missing person_id/day/role_pref`); if (!/^\d{4}-\d{2}-\d{2}/.test(String(r.day))) throw new Error(`call_offers[${i}] has no valid day`); });
     periods.forEach((r, i) => { if (!r || !r.start_day || !r.end_day) throw new Error(`call_periods[${i}] is missing start_day/end_day`); });
-    return { config: cfg || {}, schedule_days: days, time_off: to, availability: av, call_offers: offers, call_periods: periods };
+    return { config: cfg, schedule_days: days, time_off: to, availability: av, call_offers: offers, call_periods: periods };
   },
    
    
