@@ -8328,16 +8328,16 @@ function CallSchedule() {
     );
   };
   const renderVacationForm = (personChoices) => (
-    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end",marginBottom:12}}>
+    <div role="group" aria-label={vacSurgeon ? "Vacation for " + nameOf(vacSurgeon) : "Add vacation"} style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end",marginBottom:12}}>
       <div>
-        <label style={label}>Person</label>
-        <select value={vacSurgeon} onChange={e=>setVacSurgeon(e.target.value)} style={{...inp,width:130}} disabled={personChoices.length === 1}>
+        <label htmlFor="vac-person" style={label}>Person</label>
+        <select id="vac-person" value={vacSurgeon} onChange={e=>setVacSurgeon(e.target.value)} style={{...inp,width:130}} disabled={personChoices.length === 1}>
           <option value="">Select</option>
           {personChoices.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </div>
-      <div><label style={label}>Start</label><input type="date" value={vacStart} onChange={e=>setVacStart(e.target.value)} style={{...inp,width:145}}/></div>
-      <div><label style={label}>End</label><input type="date" value={vacEnd} onChange={e=>setVacEnd(e.target.value)} style={{...inp,width:145}}/></div>
+      <div><label htmlFor="vac-start" style={label}>Start</label><input id="vac-start" type="date" value={vacStart} onChange={e=>setVacStart(e.target.value)} style={{...inp,width:145}}/></div>
+      <div><label htmlFor="vac-end" style={label}>End</label><input id="vac-end" type="date" value={vacEnd} onChange={e=>setVacEnd(e.target.value)} style={{...inp,width:145}}/></div>
       <div style={{flex:"1 1 230px",minWidth:0}}><label htmlFor="vac-note" style={label}>Note (optional, operational)</label><input data-testid="vac-note" id="vac-note" aria-describedby="vac-note-help" value={vacNote} onChange={e=>setVacNote(e.target.value)} placeholder="e.g. conference - notes are visible to the whole group" title="Operational notes only (visible to the whole group and the shareable page) - no personal reasons" style={{...inp,width:"100%"}}/>
         <div id="vac-note-help" style={{fontSize:12,lineHeight:1.45,color:T.muted,marginTop:4}}>Shared schedule note. Visible to the group and the shareable page. Leave personal reasons and contact details out. This may appear in Alerts and scheduler email.</div>
       </div>
@@ -8648,8 +8648,8 @@ function CallSchedule() {
                 ))}
               </div>
             )}
-            <label style={label}>Period label (subject line)</label>
-            <input value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
+            <label htmlFor="publish-subject" style={label}>Period label (subject line)</label>
+            <input id="publish-subject" value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
             <p style={{fontSize:12,color:T.muted,margin:"0 0 8px",lineHeight:1.5}}>The changes listed above are already saved for every viewer. Skipping does not undo them. Use Undo or restore a snapshot to reverse them.</p>
             <p style={{fontSize:12,color:T.text,margin:"0 0 8px",lineHeight:1.5}}>Send emails {officeContacts.filter(c => c.active).length} active office contact(s). After successful delivery, the group gets an in-app update and email according to preferences.</p>
             <p data-testid="publish-open-notice" style={{fontSize:12,color:T.text,margin:"0 0 10px",lineHeight:1.5}}>
@@ -10127,22 +10127,22 @@ function CallSchedule() {
                 {!fromId ? <p style={muted}>Your account is not linked to a roster entry yet - the scheduler will link it.</p> : (
                   <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
                     {!rulesCtx && <div data-testid="trade-rules-unavailable" style={{...css.warnBox,flex:"1 1 100%"}}>Rules unavailable - the setup has not loaded, so nobody's eligibility can be checked. Members cannot propose or accept until it does; the scheduler is asked to confirm each step.</div>}
-                    <div><label style={label}>From</label>
+                    <div>{isScheduler ? <label htmlFor="trade-from" style={label}>From</label> : <span style={label}>From</span>}
                       {isScheduler ? (
-                        <select data-testid="trade-from" value={fromId} onChange={e=>{ setTradeFrom(e.target.value); setTradeDay(""); }} style={{...inp,width:120}}>
+                        <select id="trade-from" data-testid="trade-from" value={fromId} onChange={e=>{ setTradeFrom(e.target.value); setTradeDay(""); }} style={{...inp,width:120}}>
                           {poolSurgeons.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
                       ) : <div style={{paddingTop:4}}><Badge id={fromId}/></div>}
                     </div>
-                    <div className="trade-pick-wrap"><label style={label}>My day + role</label>
-                      <select data-testid="trade-mine-pick" className="trade-pick" value={dayOk && holder === fromId ? tradeDay + "|" + tradeRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeDay(v[0]); setTradeRole(v[1]); } }} style={{...inp,width:260,maxWidth:"100%"}}>
+                    <div className="trade-pick-wrap"><label htmlFor="trade-mine-pick" style={label}>My day + role</label>
+                      <select id="trade-mine-pick" data-testid="trade-mine-pick" className="trade-pick" value={dayOk && holder === fromId ? tradeDay + "|" + tradeRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeDay(v[0]); setTradeRole(v[1]); } }} style={{...inp,width:260,maxWidth:"100%"}}>
                         <option value="">{mine.length ? "Pick one of my upcoming days" : "No upcoming days on file"}</option>
                         {mine.map(x=><option key={x.day+x.role} value={x.day+"|"+x.role}>{slotLabel(x.day, x.role)}{unitOfDay(x.day) ? " - " + unitOfDay(x.day).name + " unit" : ""}</option>)}
                       </select>
                     </div>
-                    <div><label style={label}>or date</label><input data-testid="trade-day" type="date" value={tradeDay} onChange={e=>setTradeDay(e.target.value)} style={{...inp,width:145}}/></div>
-                    <div><label style={label}>Role</label>
-                      <select data-testid="trade-role" value={tradeRole} onChange={e=>setTradeRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
+                    <div><label htmlFor="trade-day" style={label}>My call date</label><input id="trade-day" data-testid="trade-day" type="date" value={tradeDay} onChange={e=>setTradeDay(e.target.value)} style={{...inp,width:145}}/></div>
+                    <div><label htmlFor="trade-role" style={label}>Role</label>
+                      <select id="trade-role" data-testid="trade-role" value={tradeRole} onChange={e=>setTradeRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
                     {dayOk && holder !== fromId && <div data-testid="trade-holder-warning" style={{...css.warnBox,flex:"1 1 100%"}}>{nameOf(fromId)} is not {tradeRole} on {fmtMD(tradeDay)} - that slot is {holderLabel(holder, nameOf)}.</div>}
                     {unit && <div data-testid="trade-unit" data-unit-kind={unit.kind} data-unit-days={unit.days.join(",")} style={{...css.warnBox,flex:"1 1 100%",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                       <span><strong>{fmtMD(tradeDay)} is part of the {unitText(unit)}.</strong> One primary and one backup stick through a unit, so it trades as a whole: one row per day, accepted or declined together.</span>
@@ -10169,8 +10169,8 @@ function CallSchedule() {
                         </div>
                       );
                     })()}
-                    <div className="trade-pick-wrap"><label style={label}>{give ? "Give to" : "Trade with"}</label>
-                      <select data-testid="trade-to" className="trade-pick" value={tradeTo} onChange={e=>{ setTradeTo(e.target.value); setTradeReturnDay(""); }} style={{...inp,width:230,maxWidth:"100%"}}>
+                    <div className="trade-pick-wrap"><label htmlFor="trade-to" style={label}>{give ? "Give to" : "Trade with"}</label>
+                      <select id="trade-to" data-testid="trade-to" className="trade-pick" value={tradeTo} onChange={e=>{ setTradeTo(e.target.value); setTradeReturnDay(""); }} style={{...inp,width:230,maxWidth:"100%"}}>
                         <option value="">Select</option>
                         {cands.map(({ s, e }) => {
                           const bad = e && !e.ok;
@@ -10183,15 +10183,15 @@ function CallSchedule() {
                     {toElig && !toElig.ok && <div data-testid="trade-to-reason" style={{...css.errBox,flex:"1 1 100%"}}>{nameOf(tradeTo)} can't take {givenLabel}: {tradeReasonText(toElig)}. {toElig.unknown ? "" : "Pick someone else or ask the scheduler."}</div>}
                     {toElig && toElig.ok && toNotes.length > 0 && <div data-testid="trade-to-note" style={{...css.warnBox,flex:"1 1 100%"}}>Allowed with a note: {toNotes.map(softTag).join(", ")}.</div>}
                     {!give && <>
-                    <div className="trade-pick-wrap"><label style={label}>Their day + role (return)</label>
-                      <select data-testid="trade-theirs-pick" className="trade-pick" value={suIsIso(tradeReturnDay) && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeReturnDay + "|" + tradeReturnRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeReturnDay(v[0]); setTradeReturnRole(v[1]); } else setTradeReturnDay(""); }} style={{...inp,width:260,maxWidth:"100%"}} disabled={!tradeTo}>
+                    <div className="trade-pick-wrap"><label htmlFor="trade-theirs-pick" style={label}>Their day + role (return)</label>
+                      <select id="trade-theirs-pick" data-testid="trade-theirs-pick" className="trade-pick" value={suIsIso(tradeReturnDay) && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeReturnDay + "|" + tradeReturnRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeReturnDay(v[0]); setTradeReturnRole(v[1]); } else setTradeReturnDay(""); }} style={{...inp,width:260,maxWidth:"100%"}} disabled={!tradeTo}>
                         <option value="">{isScheduler ? "None (one-way)" : (tradeTo ? "Pick one of their days" : "Pick a surgeon first")}</option>
                         {theirs.map(x=><option key={x.day+x.role} value={x.day+"|"+x.role}>{slotLabel(x.day, x.role)}{unitOfDay(x.day) ? " - " + unitOfDay(x.day).name + " unit" : ""}</option>)}
                       </select>
                     </div>
-                    <div><label style={label}>or date</label><input data-testid="trade-return-day" type="date" value={tradeReturnDay} onChange={e=>setTradeReturnDay(e.target.value)} style={{...inp,width:145}}/></div>
-                    <div><label style={label}>Return role</label>
-                      <select data-testid="trade-return-role" value={tradeReturnRole} onChange={e=>setTradeReturnRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
+                    <div><label htmlFor="trade-return-day" style={label}>Return call date</label><input id="trade-return-day" data-testid="trade-return-day" type="date" value={tradeReturnDay} onChange={e=>setTradeReturnDay(e.target.value)} style={{...inp,width:145}}/></div>
+                    <div><label htmlFor="trade-return-role" style={label}>Return role</label>
+                      <select id="trade-return-role" data-testid="trade-return-role" value={tradeReturnRole} onChange={e=>setTradeReturnRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
                     {retUnit && <div data-testid="trade-return-unit" data-paired={retPaired ? "1" : "0"} style={{...css.warnBox,flex:"1 1 100%"}}>{nameOf(tradeTo)}'s {fmtMD(tradeReturnDay)} is part of the {unitText(retUnit)}{retPaired ? " - it comes back as a whole unit, day for day." : (isScheduler ? " - taking that day alone would split it (you will be asked to confirm)." : " - it can only come back as a whole unit matching the " + offerDays.length + "-day unit you give; pick another day.")}</div>}
                     {retElig && !retElig.ok && <div data-testid="trade-return-reason" style={{...css.errBox,flex:"1 1 100%"}}>{nameOf(fromId)} can't take {retPaired ? "the " + unitText(retUnit) : slotLabel(tradeReturnDay, tradeReturnRole)} in return: {tradeReasonText(retElig)}.</div>}
                     </>}

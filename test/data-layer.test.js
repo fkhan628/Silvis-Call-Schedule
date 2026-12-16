@@ -1027,6 +1027,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(note.includes('id="vac-note-help"') && note.includes("Shared schedule note.") && note.includes("Alerts and scheduler email."));
       assert.ok(note.includes("group and the shareable page") && note.includes("Leave personal reasons and contact details out."));
     });
+    await acheck("U3: trade, give, vacation and publish controls keep explicit unique names", async () => {
+      for (const id of ["trade-from","trade-mine-pick","trade-day","trade-role","trade-to","trade-theirs-pick","trade-return-day","trade-return-role","vac-person","vac-start","vac-end","vac-note","publish-subject"]) {
+        assert.strictEqual(SRC15.split(' id="' + id + '"').length, 2, id + " declared once");
+        assert.strictEqual(SRC15.split('htmlFor="' + id + '"').length, 2, id + " label");
+      }
+      assert.ok(SRC15.includes('>My call date</label>') && SRC15.includes('>Return call date</label>'));
+      assert.ok(SRC15.includes('aria-label={vacSurgeon ? "Vacation for " + nameOf(vacSurgeon)'));
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -2123,7 +2131,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         assert.ok(i > open && i < close, t + " renders only in trade mode");
       });
       assert.ok(card.indexOf('data-testid="trade-submit"') > close && card.indexOf('data-testid="trade-to"') < open, "Give to and the button stay");
-      assert.ok(card.includes('<label style={label}>{give ? "Give to" : "Trade with"}</label>'), "the receiver select reads Give to");
+      // pin moved deliberately 12/15 (Astra U3): link the recipient label (it read a bare label); kept intent: Give to and Trade with remain distinct.
+      assert.ok(card.includes('<label htmlFor="trade-to" style={label}>{give ? "Give to" : "Trade with"}</label>'), "the receiver select reads Give to");
       assert.ok(card.includes('{tradeBusy === "propose" ? "Submitting" : give ? (whole ? "Offer the " + unitText(unit) : "Offer this day") + (tradeTo ? " to " + nameOf(tradeTo) : "") : whole ? `Propose unit trade (${offerDays.length} days)` : "Propose trade"}'), "the button text");
       assert.ok(card.includes("const sugg = tradeSuggestionsFor(tradeDay, tradeRole, fromId, tradeKind);"), "the chips follow the switch");
       assert.ok(src.includes('twoWay: !isScheduler && kind !== "give"'), "a give skips the return-day ranking (d) - the one-way path");
