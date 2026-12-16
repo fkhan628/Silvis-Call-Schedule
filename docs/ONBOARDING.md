@@ -221,6 +221,8 @@ the primary keeps the night. The day then counts half for each of them in Totals
 12/4):** the cover is paid the day's whole stipend and nothing else - he logs no call-in that day; the primary gets no stipend
 for it, and the call-in pay and his hours whole when he is called in.
 
+For the office and scheduler, **Download named pay report** in Totals under Pay produces a CSV with pay by surgeon. Save it only in the payroll location and close the preview on shared devices.
+
 **How you set it (the day editor - the scheduler only).** Open the day, and on the **Day cover** line between Primary and
 Backup pick the surgeon; change the two times if the day part is not 7a-5p; Save. The list is the group without that day's
 primary (since Prompt 44 the backup is in it - the swap, below), and each name is checked the way a primary pick is - one who fails a rule that day (a vacation, an OR day,

@@ -14228,7 +14228,8 @@ function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs
     <div data-testid="pay-totals" data-state={vs}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
         <span style={{ fontSize: 12, color: T.muted }}>Primary call pay, {TOTALS_MON[month0]} {year} and year to date (through {TOTALS_MON[month0]}). Earned = days up to today; projected = later days (the stipend only). {office ? "Read-only - for preparing the stipends." : "Visible to the scheduler and, read-only, the office."}</span>
-        <button data-testid="pay-csv" onClick={exportPay} disabled={state.loadedYear !== Number(year) || !payStipendKnown(state)} style={{ ...css.btn(false), padding: "5px 12px", fontSize: 11, marginLeft: "auto" }}>Export pay CSV</button>
+        <button data-testid="pay-csv" onClick={exportPay} disabled={state.loadedYear !== Number(year) || !payStipendKnown(state)} aria-describedby="pay-csv-help" style={{ minHeight: 44, whiteSpace: "normal", ...css.btn(false), padding: "5px 12px", fontSize: 11, marginLeft: "auto" }}>Download named pay report</button>
+        <span id="pay-csv-help" style={{ flex: "1 1 100%", fontSize: 12, color: T.muted, lineHeight: 1.45 }}>CSV file. Contains pay by surgeon. Save only in the payroll location and close the preview on shared devices.</span>
       </div>
       {vs === "stale" && <div style={{ fontSize: 12, color: T.open, marginBottom: 8 }}>Couldn't refresh the {year} call-ins - showing the last ones loaded.{refreshBtn}</div>}
       {payRatesNote(ratesView, T, false)}

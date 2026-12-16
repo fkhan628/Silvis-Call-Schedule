@@ -5080,7 +5080,8 @@ try {
                 const ptText = await rp.$eval("[data-testid=pay-totals]", el => el.innerText).catch(() => "");
                 const extra = await rp.evaluate(() => ["pay-card", "pay-log-form", "pay-log-save", "pay-rates", "pay-rates-save", "pay-stipend-switches"].filter(t => document.querySelector("[data-testid=" + t + "]")));
                 const tabs = await rp.$$eval("button[data-tab]", els => els.map(e => e.getAttribute("data-tab")));
-                if (!csvBtn || !csvOn) fail(`${T}: Totals > Pay has no enabled 'Export pay CSV' button (csv ${!!csvBtn}, enabled ${csvOn})`);
+                // pin moved deliberately 12/15 (Astra E2): check the named download (it read Export pay CSV in the failure); kept intent: the office export must be enabled.
+                if (!csvBtn || !csvOn || (await csvBtn.innerText()).trim() !== "Download named pay report") fail(`${T}: Totals > Pay has no enabled 'Download named pay report' button (csv ${!!csvBtn}, enabled ${csvOn})`);
                 else if (!/Read-only - for preparing the stipends/.test(ptText)) fail(`${T}: Totals > Pay does not say it is read-only: ` + ptText.slice(0, 160));
                 else if (extra.length) fail(`${T}: a pay write surface is rendered for the office: ${extra.join(", ")}`);
                 else if (tabs.includes("setup") || tabs.includes("myschedule")) fail(`${T}: the office has a Setup / My schedule tab (${tabs.join(", ")}) - no My pay, no Pay rates`);
