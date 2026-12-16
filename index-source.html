@@ -8447,6 +8447,18 @@ function CallSchedule() {
   const moreTabs = navTabs.filter(([k]) => !barTabs.some(([b]) => b === k));
   const viewInMore = moreTabs.some(([k]) => k === view);
   const bannerLift = tabBarShown ? TABBAR_H : 0; // the three fixed bottom banners stand on the bar
+  const requestRefresh = async () => {
+    const work = [];
+    if (pendingSaveRef.current || daySyncBusyRef.current || daySyncFailKindRef.current || daySyncFail) work.push("schedule changes");
+    if (blobSaveBusyRef.current || blobDirtyRef.current || blobFailKindRef.current || blobSyncFail) work.push("Setup changes");
+    if (editorDirtyRef.current) work.push("day editor draft");
+    if (offerSheet || paintSheet) work.push("painter drafts");
+    if (work.length && !(await askConfirm({
+      title: "Changes may be lost", message: "Check your " + work.join(", ") + ". Stay to finish saving or retry a failed save. Reloading can discard changes this device has not saved.",
+      cancelLabel: "Stay and retry", okLabel: "Reload anyway",
+    })).ok) return false;
+    return reloadForUpdate(); // also asks about Mine and Setup drafts before any reset
+  };
   const scrollTopNow = () => { try { window.scrollTo(0, 0); } catch (e) { console.warn("tab bar: could not scroll to the top", e); } };
   const focusMoreBtn = () => { if (moreBtnRef.current) { try { moreBtnRef.current.focus(); } catch (e) { console.warn("tab bar: could not focus More", e); } } };
   const closeMore = (refocus) => { setMoreOpen(false); if (refocus) focusMoreBtn(); };
@@ -8671,7 +8683,7 @@ function CallSchedule() {
       {forceUpdate && !paintSheet && !offerSheet && (
         <div role="alert" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(updateAvailable ? 1 : 0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font}}>
           <span>This app version ({APP_VERSION}) is below the required minimum ({forceUpdate.min_version}). {forceUpdate.message}</span>
-          <button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
+          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
         </div>
       )}
       {/* Update-available banner (version.json). The three fixed bottom banners stack 44 px apart through css.bottomBanner
@@ -8682,7 +8694,7 @@ function CallSchedule() {
       {updateAvailable && !paintSheet && !offerSheet && (
         <div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font,boxShadow:"0 -2px 12px rgba(0,0,0,0.25)"}}>
           <span>New version available ({updateAvailable})</span>
-          <button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
+          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
           <button aria-label="Dismiss" onClick={()=>{ updateDismissedRef.current = updateAvailable; setUpdateAvailable(null); }} style={{background:"none",border:"none",color:"#969897",cursor:"pointer",fontSize:14,padding:"2px 6px"}}>x</button>
         </div>
       )}
@@ -10484,9 +10496,9 @@ function CallSchedule() {
 
           <div style={css.card}>
             <div style={css.cardT}>Refresh app</div>
-            <p style={sectionNote}>If the app looks stuck or out of date, refresh it; no data is lost.</p>
+            <p style={sectionNote}>If the app looks stuck or out of date, save your changes before refreshing. Unsaved work can be lost.</p>
             {/* C3 group D (12/6): the in-app dialog, the same text; session: false - a reload writes nothing for any account */}
-            <button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.", okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Refresh now</button>
+            <button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. Unsaved work can be lost.", okLabel: "Refresh now", session: false })).ok) return; await requestRefresh(); }} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Refresh now</button>
           </div>
 
           {isScheduler && groupHeading("settings-group", "scheduler", "Scheduler tools", false)}

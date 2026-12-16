@@ -1003,6 +1003,23 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(SRC15.includes("notifIsNew(n, notifOpenMark)") && SRC15.includes('data-testid="notif-new"'));
       assert.ok(SRC15.includes('const AlertBody = targetTab ? "button" : "div";'));
     });
+    await acheck("U12: Settings and both update buttons warn before leaving pending or failed work", async () => {
+      assert.ok(!/no data is lost/i.test(SRC15));
+      const start = SRC15.indexOf("const requestRefresh = async");
+      assert.ok(start > 0 && SRC15.split("onClick={requestRefresh}").length === 3 && SRC15.includes("await requestRefresh();"));
+      const source = SRC15.slice(start, SRC15.indexOf("\n  };", start) + 5);
+      const blank = { pendingSaveRef: null, daySyncBusyRef: 0, blobSaveBusyRef: 0, blobDirtyRef: false, daySyncFailKindRef: null, blobFailKindRef: null, editorDirtyRef: false };
+      for (const k of ["clean", ...Object.keys(blank), "daySyncFail", "blobSyncFail"]) {
+        let reloads = 0, prompts = [];
+        const ctx = { offerSheet: null, paintSheet: false, daySyncFail: "", blobSyncFail: "", reloadForUpdate: () => ++reloads,
+          askConfirm: async opts => { prompts.push(opts); return { ok: false }; } };
+        for (const [name, value] of Object.entries(blank)) ctx[name] = { current: name === k || value };
+        if (k.endsWith("Fail")) ctx[k] = "retry";
+        await vm.runInNewContext(source + "\nrequestRefresh()", ctx);
+        assert.strictEqual(reloads, k === "clean" ? 1 : 0, k);
+        if (k !== "clean") assert.strictEqual(prompts[0].cancelLabel, "Stay and retry");
+      }
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -15886,7 +15903,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(!/(^|[^A-Za-z_.])prompt\(/.test(code) && !/window\.prompt\(/.test(code), "no prompt( call outside comments");
       // count moved deliberately 12/6 (C3 group D): + Clear schedule, the seed Apply, Restore, Import, the restore / import
       // summary (info), the digest test and Settings' Refresh
-      assert.strictEqual((code.match(/askConfirm\(\{|askConfirm\(replacing/g) || []).length, 13, "thirteen asks: Generate's Accept (typed or plain), the plan's first ask (typed) and its plain confirm, the plan's second REPLACE, Reset all data, the copy fallback; and group D's seven");
+      // pin moved deliberately 12/15 (Astra U12): add one pending-work question (it read thirteen); kept intent: count every confirmation site exactly.
+      assert.strictEqual((code.match(/askConfirm\(\{|askConfirm\(replacing/g) || []).length, 14, "fourteen asks: Generate's Accept (typed or plain), the plan's first ask (typed) and its plain confirm, the plan's second REPLACE, Reset all data, the copy fallback; group D's seven and the pending-work check");
       assert.strictEqual(code.split('word: "REPLACE"').length - 1, 3, "three REPLACE guards");
       assert.strictEqual(code.split('word: "RESET"').length - 1, 1, "one RESET guard");
       // Reset all data: RESET typed, before the snapshot - its refusal unchanged
@@ -15995,12 +16013,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // after an OK switches the card's beforeunload question off before the cache / worker clear (a desktop asks once)
       // pin moved deliberately 12/7 (U17): the reload asks Setup's question too, and an OK switches Setup's beforeunload off as well
       assert.ok(guard.includes('  const reloadForUpdate = () => { if (!leaveMineOk("reload") || !leaveSetupOk("reload")) return false; APP_DAYS_UNLOAD.confirmed = true; SETUP_UNSAVED.unloadOk = true; if (window.__silvisHardReset) window.__silvisHardReset(); else window.location.reload(); return true; };'));
-      const bannerBtn = (label) => '<button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>' + label + "</button>";
-      assert.ok(PSRC.includes(bannerBtn("Reload now")) && PSRC.includes(bannerBtn("Tap to reload")), "Reload now and Tap to reload both call reloadForUpdate");
-      assert.strictEqual(cntP(PSRC, "onClick={reloadForUpdate}"), 2);
-      assert.strictEqual(cntP(PSRC, "window.__silvisHardReset(); else window.location.reload();"), 2, "reloadForUpdate and Settings' Refresh (its own question; Settings is off Mine) - no other hard-reset call");
+      // pin moved deliberately 12/15 (Astra U12): add the pending check before reloadForUpdate (it read the direct handler); kept intent: both banners share the draft checks.
+      const bannerBtn = (label) => '<button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>' + label + "</button>";
+      assert.ok(PSRC.includes(bannerBtn("Reload now")) && PSRC.includes(bannerBtn("Tap to reload")), "Reload now and Tap to reload both call requestRefresh");
+      assert.strictEqual(cntP(PSRC, "onClick={requestRefresh}"), 2);
+      // pin moved deliberately 12/15 (Astra U12): use one shared reset (it read two hard resets); kept intent: no other hard-reset call.
+      assert.strictEqual(cntP(PSRC, "window.__silvisHardReset(); else window.location.reload();"), 1, "one shared reset for Settings and update banners");
       // pin moved deliberately 12/6 (C3 group D): Settings' Refresh asks in the in-app dialog (session: false - a reload writes nothing)
-      assert.ok(PSRC.includes('<button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.", okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }}'), "the other one is Settings' Refresh");
+      // pin moved deliberately 12/15 (Astra U12): warn before reset (it read No data is lost); kept intent: Settings still asks in-app before reloading.
+      assert.ok(PSRC.includes('<button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. Unsaved work can be lost.", okLabel: "Refresh now", session: false })).ok) return; await requestRefresh(); }}'), "the other one is Settings' Refresh");
       { // run it: Cancel = no reset and the question stays armed; OK = the flag, then one reset; off Mine / no taps = no question
         const I = instance(2, false), g = I.render("myschedule");
         assert.deepStrictEqual([g.reloadForUpdate(), I.asked, I.win.resets, I.unload.confirmed], [false, [H.appDaysLeaveWords(2, "reload")], 0, false], "Cancel: nothing cleared, beforeunload stays armed");
@@ -19216,7 +19237,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(db.includes('"Digest failed: " + JSON.stringify(body).slice(0, 200), "error")') && db.includes('showToast("Digest error: " + (e?.message || e), "error");'), "failures stay error toasts with their reason");
       // #7: the one ask that opts out of the session guard
       assert.strictEqual(code.split("session: false").length - 1, 1, "only Settings' Refresh opts out of the session guard");
-      assert.ok(sites.refresh.includes('okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }}'), "Refresh: asks, then the hard reset");
+      // pin moved deliberately 12/15 (Astra U12): route through requestRefresh (it read a direct hard reset); kept intent: require an affirmative Settings answer first.
+      assert.ok(sites.refresh.includes('okLabel: "Refresh now", session: false })).ok) return; await requestRefresh(); }}'), "Refresh: asks, then the hard reset");
       // the Clear range card's fields and button carry the smoke's testids
       assert.ok(IS.includes('<input data-testid="clear-start" type="date" value={clearStart}') && IS.includes('<input data-testid="clear-end" type="date" value={clearEnd}') && IS.includes('<button data-testid="clear-range" onClick={clearSchedule}'), "the Clear range card's testids");
     });
