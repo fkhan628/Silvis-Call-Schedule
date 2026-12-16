@@ -1114,6 +1114,7 @@ function makeDaySync() {
     const key = dayAssignmentKey(day, a);
     return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);
   };
+  s.ownRow = (day, row) => row && row.day === day && s.own(day, row.version, dayRowToAssignment(row));
   s.settle = (day, version) => {
     if (typeof version !== "number" || !s.sent[day]) return;
     const list = s.sent[day].filter(e => e.ver + 1 > version);

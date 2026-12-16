@@ -1303,7 +1303,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         s.postDayRow || (async () => ({ version: 1 })), async (row, ver) => { state.patched.push(row.day); state.patchedAgainst.push(ver); return s.patchDayRow ? s.patchDayRow(row, ver) : { version: ver + 1 }; }, s.fetchDayRow || (async () => { state.fetched = (state.fetched || 0) + 1; return null; }),
         () => {}, () => {}, (m) => state.toasts.push(m), () => {}, async () => ({ sched: {}, vers: {} }), () => {}, null, null, () => "write failed", () => 0, { warn: () => {} }, { sessionExpired: false, getSession: () => ({ access_token: "t" }) },
         H.undoNoteWrite, scheduleHistoryRef, (h) => { scheduleHistoryRef.current = h; state.historySets++; },
-        ref(0), ref(null), () => {}, ref(null), ref(H.makeDaySync()), H.fmtMD);
+        ref(0), ref(null), () => {}, ref(null), ref(s.ledger || H.makeDaySync()), H.fmtMD);
       return { ...fns, state, intentionalScheduleWipeRef, lastSyncRef, scheduleHistoryRef, dayVersionsRef };
     };
     const wipe = { "2026-11-02": {}, "2026-11-03": {}, "2026-11-04": {}, "2026-11-05": {} };
@@ -1324,18 +1324,17 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(t.scheduleHistoryRef.current, [{ days: [{ day: "2026-11-02", before: null, version: 3 }] }]);
       assert.strictEqual(t.state.historySets, 2, "setHistory ran once per own write that matched an entry (the 11/03-11/05 writes matched none)");
     });
-    // B1 review (minor): the duplicate-POST branch. dayVersionsRef has no version for 11/06 and the undo entry says
-    // "no row when the edit was made" (version null); the POST comes back 409 because another device created the row
-    // inside the debounce, the re-read says v3 and the retry PATCHes against 3. The own-write note must be keyed on
-    // the version the PATCH really went out against (3), not on `ver` (undefined -> null): the entry at null stays
-    // put, the day reads as "changed since", and Undo never writes an empty row over the foreign one.
-    const d = mk({ history: [{ days: [{ day: "2026-11-06", before: null, version: null }] }], postDayRow: async () => ({ duplicate: true }), fetchDayRow: async () => ({ version: 3 }) });
+    // pin moved deliberately 12/15 (Astra A1): retry a proven own v3 (it read a foreign v3); kept intent: Undo at null cannot follow the retry.
+    const ledger = H.makeDaySync();
+    ledger.note("2026-11-06", 2, { primary: "s5" });
+    const d = mk({ ledger, history: [{ days: [{ day: "2026-11-06", before: null, version: null }] }], postDayRow: async () => ({ duplicate: true }),
+      fetchDayRow: async () => ({ ...H.assignmentToDayRow("2026-11-06", { primary: "s5" }), version: 3 }) });
     const rD = await d.syncScheduleDays({ ...d.lastSyncRef.current, "2026-11-06": { primary: "s6" } });
     check("B1 review: in the duplicate-POST branch (409 -> re-read v3 -> CAS PATCH against 3) the own-write note is keyed on the version the PATCH went out against, so an undo entry recorded at 'no row' is NOT advanced and the day reads as changed since", () => {
       assert.strictEqual(rD.ok, true, "run: " + JSON.stringify(rD));
       assert.deepStrictEqual(d.state.patched, ["2026-11-06"], "the retry is one CAS PATCH");
       assert.deepStrictEqual(d.state.patchedAgainst, [3], "against the re-read version");
-      assert.deepStrictEqual(d.scheduleHistoryRef.current, [{ days: [{ day: "2026-11-06", before: null, version: null }] }], "the entry at null stays at null - the row at v3 is foreign, this session never saw it");
+      assert.deepStrictEqual(d.scheduleHistoryRef.current, [{ days: [{ day: "2026-11-06", before: null, version: null }] }], "the entry at null stays at null - the retry went against v3");
       assert.strictEqual(d.state.historySets, 0, "nothing noted");
     });
     // Prompt 41 (the 11/30 re-review): an Accept's days go out against the versions its run READ. The server's CAS stub
@@ -19633,6 +19632,22 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return { st, srv, refs, fns, ds, poll, edit, sync: () => fns.syncScheduleDays(refs.scheduleRef.current) };
     };
     const retries = (st) => st.timers.filter(t => t.ms !== 2000).length;
+    await acheckDS("DS A1: first-insert collision keeps the other device's locked primary and names the missed backup", async () => {
+      const t = mkDS({ [D]: { a: A("s3"), v: 1 } });
+      t.edit(E, A(null, "s2"));
+      t.srv.foreign(E, { ...A("s1"), primaryLocked: true });
+      const r = await t.sync();
+      assert.ok(!r.ok && r.conflict, JSON.stringify(r));
+      assert.deepStrictEqual(t.srv.log, [["POST", E], ["GET", E]]);
+      assert.strictEqual(t.srv.rows[E].v, 1);
+      assert.ok(t.refs.scheduleRef.current[E].primaryLocked && t.refs.scheduleRef.current[E].primary === "s1");
+      assert.ok(t.st.toasts.some(m => m.includes("12/11") && m.includes("not saved")));
+      const u = mkDS({});
+      u.srv.foreign(E, A("s2"));
+      u.edit(E, A("s2"));
+      const same = await u.sync();
+      assert.ok(same.conflict && !same.ok && u.srv.rows[E].v === 1, "a refused POST is no evidence of a prior write");
+    });
     await acheckDS("DS A12: queue early edits for hide and debounce but never write the initial read", async () => {
       const t = mkDS({ [D]: { a: A("s1"), v: 2 } });
       let timer;
@@ -19829,9 +19844,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const r2 = await t.sync();
       assert.ok(r2.ok && t.srv.rows[E].a.primary === "s3" && t.srv.rows[E].v === 2, JSON.stringify([r2, t.srv.rows[E]]));
       assert.strictEqual(t.srv.log.filter(x => x[0] === "POST").length, 1, "never POSTed again");
-      // a duplicate: the day's row already existed (someone else's, v1 - never read here); the re-read PATCH lands (v2), its answer is lost
+      // pin moved deliberately 12/15 (Astra A1): retry over our own v1 (it read a foreign row); kept intent: lost v2 PATCH must still be ours.
       const u = mkDS({ [D]: { a: A("s1"), v: 3 } });
       u.srv.rows[E] = { a: A("s6"), v: 1, at: T2 };
+      u.ds.note(E, 0, A("s6")); // the earlier POST landed without its acknowledgement
       u.srv.lose.push("PATCH");
       u.edit(E, A("s2"));
       const q1 = await u.sync();                 // POST -> duplicate -> GET v1 -> PATCH against 1 (lands v2, the answer lost)
@@ -19894,6 +19910,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(failed.map(([n, e]) => n.slice(0, 60) + ": " + String(e && e.message).slice(0, 120)), []);
     });
     const DS_MUTANTS = [
+      ["A1 retry over a foreign first insert", "src", "if (ds.ownRow(day, cur)) {", "if (cur) {"],
+      ["A1 count a lost POST as this rejected duplicate", "src", "if (r.duplicate) ds.drop(day, 0, steps[0].state);", ""],
       ["A12 drops the first edit inside hydration", "src", "if (hydrationMs > 0) {", "if (hydrationMs > 0) return; {"],
       // helpers.js - the ledger (makeDaySync)
       ["own off by one (a row at the version its write was SENT against reads as ours)", "helpers", "return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);", "return (s.sent[day] || []).some(e => e.ver === version && e.key === key);"],

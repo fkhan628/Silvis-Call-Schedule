@@ -2858,7 +2858,7 @@ function CallSchedule() {
 
   // The ONLY steady-state writer of schedule_days. Serialized: two runs never
   // interleave. Diff vs lastSyncRef; wipe guard; per changed day: unknown
-  // version -> POST v1 (409 -> adopt the row's version, retry once as PATCH);
+  // version -> POST v1 (409 -> retry only over an own row proved by the ledger);
   // known version N -> PATCH ?day&version=N with version N+1; zero rows back
   // -> conflict -> reload the table, keep local edits that don't collide.
   // Rows are NEVER deleted here; a day dropped from memory is written empty.
@@ -2968,21 +2968,21 @@ function CallSchedule() {
         if (ver === undefined) {
           ds.note(day, 0, steps[0].state);
           r = await postDayRow(row, by, ts);
+          // A duplicate did not land. Only an earlier still-outstanding send can prove ownership.
+          if (r.duplicate) ds.drop(day, 0, steps[0].state);
           if (r.duplicate && pinned) {
             r = { conflict: true }; // a pinned day had no row when its run read it: a row there now is someone else's - never retried over
           } else if (r.duplicate) {
-            // The row exists (another device created it, or our version map is
-            // stale): adopt its version and retry ONCE as a CAS update. The retry
-            // goes out against the re-read version (B1: an undo entry recorded at
-            // "no row" must NOT follow it - that day reads as "changed since").
+            // A1: the unversioned editor did not see another device's row. Retry
+            // only on our own lost reply. Undo stays pinned to the version actually used.
             const cur = await fetchDayRow(day);
-            if (cur && typeof cur.version === "number") {
+            if (ds.ownRow(day, cur)) {
               ds.note(day, cur.version, steps[0].state);
               dayVersionsRef.current[day] = cur.version;
               sentAgainst = cur.version;
               r = await patchDayRow(row, cur.version, by, ts);
             } else {
-              r = { error: "duplicate day and re-read failed", status: 409 };
+              r = { conflict: true }; // foreign or unreadable: reload, never adopt its version for a retry
             }
           }
         } else {
