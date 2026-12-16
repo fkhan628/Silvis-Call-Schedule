@@ -7082,7 +7082,15 @@ try {
     if (!(await btn.isVisible().catch(() => false))) { await page.click("text=Office notifications"); }
     await btn.click();
     await page.waitForSelector("h3:has-text('Publish schedule changes')", { timeout: 5000 });
-    const dlg = page.locator("div:has(> h3:has-text('Publish schedule changes'))");
+    // pin moved deliberately 12/16 (Astra C9): inspect the complete named dialog including the footer outside the review pane.
+    const dlg = page.getByRole("dialog", { name: "Publish schedule changes", exact: true });
+    const frameOK = await dlg.evaluate(d => {
+      const scroll = [...d.querySelectorAll("*")].filter(el => getComputedStyle(el).overflowY === "auto");
+      const pane = d.querySelector(".publish-review");
+      return scroll.length === 1 && scroll[0] === pane && pane.contains(document.activeElement) &&
+        d.scrollWidth <= d.clientWidth + 1 && [...d.querySelectorAll("button")].every(b => b.offsetHeight >= 44);
+    });
+    if (!frameOK) fail("C9: Publish should have one scrollable review, focus inside and reachable actions");
     const text = await dlg.innerText();
     await page.screenshot({ path: path.join(OUT, "publish-dialog.png"), fullPage: true });
     const arrowLines = text.split("\n").filter(l => /\u2192/.test(l));
