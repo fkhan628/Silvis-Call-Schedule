@@ -112,6 +112,8 @@
        display: contents - their children sit in the row exactly as before - and the phone's title toggle and caret are not
        drawn; the phone block below makes prev / the title / next / Today one row of 44 px targets whose title opens the pickers. */
     .cal-title, .cal-picks { display: contents; }
+    .cal-codes, .cal-filter-actions { display: contents; }
+    .cal-chip, .cal-chip-all, .cal-onlyopen { min-width: 44px; min-height: 44px; }
     .cal-title-btn, .cal-caret { display: none; }
     /* 10/21 (Faraz: "put the people on vacation in the bottom of each day ... similar to how the Davenport calendar looks"):
        the vacation bar - one grey bar at the bottom of the day, the names inside (codes on a phone), joined to the next
@@ -231,8 +233,7 @@
       .ocn-until, .ocn-share-long { display: none; }
       .ocn-share { margin-top: -4px; margin-bottom: -4px; }
       /* ... the month controls one row of 44 px targets - prev, the title (cal-month-toggle over it opens the month select and
-         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today - and the six code chips
-         + only OPEN one row (equal chips, 28 px at least: about 276 px, one row at 360 px) */
+         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today. */
       .cal-navrow, .cal-chips { flex: 1 1 100%; }
       .cal-navbtn { min-height: 44px; min-width: 44px !important; }
       .cal-navarrow { font-size: 18px !important; line-height: 1; }
@@ -244,8 +245,14 @@
       .cal-picks.cal-picks-open { display: flex; flex: 1 1 100%; gap: 6px; align-items: center; }
       .cal-picks-open > select { flex: 1 1 auto; min-height: 44px; }
       .cal-picks-open > input { min-height: 44px; font-size: 16px !important; }
-      .cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px; padding-left: 2px !important; padding-right: 2px !important; }
-      .cal-chip-all { min-height: 44px; }
+      .cal-chips { container: filters / inline-size; min-width: 0; }
+      .cal-codes { display: grid; gap: 5px; grid-template-columns: repeat(3, minmax(44px, 1fr)); flex: 1 1 289px; min-width: 0; }
+      @container filters (min-width: 289px) {
+        .cal-codes { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
+      }
+      .cal-filter-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+      .cal-chip { min-width: 44px; min-height: 44px; overflow-wrap: anywhere; padding-left: 2px !important; padding-right: 2px !important; }
+      .cal-chip-all { min-width: 44px; min-height: 44px; }
       .cal-onlyopen { min-height: 44px; margin-left: 0 !important; white-space: nowrap; }
       .cal-app { font-size: 9px; }
       /* spec H review (10/3): the APP line fits the 66 px cell (no top margin, a 9.5 px line) - the name line never grows its
@@ -9447,13 +9454,17 @@ function CallSchedule() {
                 </div>
               </div>
               <div className="cal-chips" style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>
+                <div className="cal-codes">
                 {activeSurgeons.map(s => { const on = calSurgeonFilters.includes(s.id); return (
                   <button key={s.id} data-filter={s.code} className="cal-chip" aria-pressed={on} title={"Show " + s.name + (on ? " (on)" : "")} onClick={()=>toggleCalFilter(s.id)} style={chipStyle(on, colorOf(s.id))}>{s.code}</button>
                 ); })}
+                </div>
+                <div className="cal-filter-actions">
                 {calSurgeonFilters.length > 0 && <button className="cal-chip-all" onClick={()=>setCalSurgeonFilters([])} style={{...css.btn(false),padding:"3px 8px",fontSize:11}}>All</button>}
                 <label className="cal-onlyopen" style={{display:"flex",alignItems:"center",gap:4,fontSize:11,color:dkSubtext,cursor:"pointer",marginLeft:4}}>
                   <input type="checkbox" data-testid="cal-only-open" checked={calOnlyOpen} onChange={e=>setCalOnlyOpen(e.target.checked)}/> only OPEN
                 </label>
+                </div>
               </div>
             </div>
             {!loaded && <p style={muted}>Loading schedule</p>}

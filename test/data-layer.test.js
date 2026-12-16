@@ -4488,7 +4488,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes("  const buildTonightMsg = () => onCallNowMsg(onCall, nameOf, loaded, daysReadOk);") && !/groupCall/.test(H.onCallNowMsg.toString()), "Share today's text is unchanged (onCallNowMsg, no group call)");
     for (const f of ["buildErCallPanelsHTML", "buildErCallPanelsText", "buildErCallPanelsDocument", "buildICSEvents", "generateICS"]) { assert.strictEqual(typeof H[f], "function", f + " is a helpers export (the pin must not skip a renamed builder)"); assert.ok(!/groupCall/.test(H[f].toString()), f + " does not read group call"); }
   });
-  check("item 1 (11/1, Faraz): On call now opens the calendar card (then the urgent offer notice, the coverage strip, the month title, the grid); on a phone the banner is compact, the month controls are one row of 44 px targets whose title opens the month select and the year field, the six code chips + only OPEN one row - rules inside the two existing phone blocks, a wide screen laid out as before (display: contents)", () => {
+  check("item 1 (11/1, Faraz): On call now opens the calendar card (then the urgent offer notice, the coverage strip, the month title, the grid); on a phone the banner is compact, the month controls are one row of 44 px targets whose title opens the month select and the year field, six code chips with wrapping controls - rules inside the two existing phone blocks, a wide screen laid out as before (display: contents)", () => {
     const at = (s) => src.indexOf(s);
     const order = [at('<div className="cal-card" style={css.card}>'), at('<div data-testid="today-banner" className="ocn-banner"'), at('{offerNoticeBox(offerNotices.filter(n => n.urgent), "calendar")}'), at('<div data-testid="coverage-strip"'), at('<span data-testid="cal-month"'), at('<div className="cal-grid" data-testid="cal-grid"')];
     assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), "the card's order (card, banner, urgent notice, strip, month title, grid): " + JSON.stringify(order));
@@ -4504,7 +4504,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const ph1 = style.lastIndexOf("@media (max-width: 600px) {"), wideFrom = style.indexOf(".ob-role-short { display: none; }"), wideTo = style.indexOf("@media (max-height: 500px)");
     const wide = style.indexOf(".cal-title, .cal-picks { display: contents; }"), hid = style.indexOf(".cal-title-btn, .cal-caret { display: none; }");
     assert.ok(ph1 > 0 && wide > wideFrom && wide < wideTo && hid > wideFrom && hid < wideTo && wideTo < ph1, "a wide screen: the wrappers lay out as before, no toggle, no caret - outside every @media (after .ob-role-short, before the landscape block)");
-    for (const r of [".ocn-until, .ocn-share-long { display: none; }", ".ocn-share { margin-top: -4px; margin-bottom: -4px; }", ".cal-navbtn { min-height: 44px; min-width: 44px !important; }", ".cal-title { display: flex; position: relative; flex: 1 1 0;", ".cal-picks { display: none; }", ".cal-picks.cal-picks-open { display: flex;", ".cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px;", ".cal-onlyopen { min-height: 44px;"]) assert.ok(style.indexOf(r, ph1) > ph1, "the grid's phone block: " + r);
+    // pin moved deliberately 12/16 (Astra C5): 28 px flex chips become full targets. Keep order and the labelled checkbox.
+    for (const r of [".ocn-until, .ocn-share-long { display: none; }", ".ocn-share { margin-top: -4px; margin-bottom: -4px; }", ".cal-navbtn { min-height: 44px; min-width: 44px !important; }", ".cal-title { display: flex; position: relative; flex: 1 1 0;", ".cal-picks { display: none; }", ".cal-picks.cal-picks-open { display: flex;", ".cal-chip { min-width: 44px; min-height: 44px;", ".cal-onlyopen { min-height: 44px;"]) assert.ok(style.indexOf(r, ph1) > ph1, "the grid's phone block: " + r);
+  });
+  check("C5: three or six 44 px codes, All and a full label target", () => {
+    assert.ok(src.includes('.cal-codes { display: grid; gap: 5px; grid-template-columns: repeat(3, minmax(44px, 1fr));'));
+    assert.ok(src.includes('@container filters (min-width: 289px)') && src.includes('.cal-codes { grid-template-columns: repeat(6, minmax(44px, 1fr)); }'));
+    assert.ok(src.includes('.cal-chip-all { min-width: 44px; min-height: 44px;'));
+    const strip = src.slice(src.indexOf('<div className="cal-codes">'), src.indexOf('only OPEN\n', src.indexOf('<div className="cal-codes">')));
+    for (const part of ['activeSurgeons.map', 'aria-pressed={on}', 'toggleCalFilter(s.id)', 'setCalSurgeonFilters([])', '<label className="cal-onlyopen"', 'data-testid="cal-only-open"']) assert.ok(strip.includes(part), part);
   });
   check("C6: recover only the missing width, then sacrifice gaps before wrapping whole weeks", () => {
     assert.ok(src.includes('<div className="cal-fit" style={css.calInsets}>'));

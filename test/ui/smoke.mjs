@@ -4231,7 +4231,7 @@ try {
         else if (/East-derived/.test(legendS) || /East forecast/.test(legendS)) fail(`Item E (surgeon, 390 ${theme}): the legend still carries the East lines: ${legendS.slice(0, 220)}`);
         else ok(`Item E (surgeon, 390 ${theme}): November 2026 grid has no E / F / f badge and no 'East-derived:' hover bit (${cellsS.length} cells, ${filledS} filled; ${novEastSummary}) and the legend has no 'East-derived' / 'East forecast' line`);
         // item 1 (11/1): the surgeon's first screen at 390 px - On call now opens the calendar card with Share on its first line;
-        // prev / the month title / next / Today are one row of 44 px targets; the six code chips + only OPEN one row (at 360 px
+        // prev / title / next / Today keep one row. Codes wrap below 289 px of room (320 px viewport
         // too); the title opens the month select and the year field (typed key by key, as vis-002 at 1180) and a second tap closes them
         if (theme === "light") {
           try {
@@ -4251,10 +4251,11 @@ try {
             if (!f1.first) fail("item 1 (surgeon, 390): On call now is not the first element of the calendar card");
             else if (!f1.label || !f1.share || Math.abs(f1.share.mid - f1.label.mid) > 4) fail(`item 1 (surgeon, 390): Share is not on the banner's first line (label ${JSON.stringify(f1.label)}, Share ${JSON.stringify(f1.share)})`);
             else if (!oneRow(f1.nav) || f1.nav.some(b => b.h < 44 || b.w < 44)) fail("item 1 (surgeon, 390): prev / the title / next / Today are not one row of 44 px targets: " + JSON.stringify(f1.nav));
-            else if (f1.row.length !== 7 || !oneRow(f1.row) || f1.row.some(b => b.h < 44)) fail("item 1 (surgeon, 390): the six code chips and only OPEN are not one row of 44 px: " + JSON.stringify(f1.row));
+            // pin moved deliberately 12/16 (Astra C5): allow the full label on its own row. Measure both axes.
+            else if (f1.row.length !== 7 || !oneRow(f1.row.slice(0,6)) || f1.row.some(b => !b || b.h < 44 || b.w < 44) || f1.row[6].top < f1.row[0].top + 44) fail("C5 (390): six full targets then only OPEN: " + JSON.stringify(f1.row));
             else if (f1.picks) fail("item 1 (surgeon, 390): the month select / year field show before the title is tapped");
             else if (f1.pageW > 392) fail(`item 1 (surgeon, 390): the page scrolls sideways (${f1.pageW})`);
-            else ok(`item 1 (surgeon, 390): On call now opens the card with Share on its first line; the month controls one 44 px row; the six chips + only OPEN one row; the grid starts at ${f1.gridTop} px`);
+            else ok(`item 1 (surgeon, 390): On call now opens the card with Share on its first line; the month controls one 44 px row; the six chips above only OPEN; the grid starts at ${f1.gridTop} px`);
             await sp.click("[data-testid=cal-month-toggle]");
             await sp.click("[data-testid=cal-year-input]");
             await sp.keyboard.press("Control+A");
@@ -4272,8 +4273,8 @@ try {
             await sp.setViewportSize({ width: 360, height: 780 });
             await sp.waitForTimeout(250);
             const f4 = await firstScreen();
-            if (f4.row.length !== 7 || !oneRow(f4.row) || !oneRow(f4.nav) || f4.pageW > 362) fail("item 1 (surgeon, 360): the chips + only OPEN or the month controls left one row: " + JSON.stringify({ row: f4.row, nav: f4.nav, pageW: f4.pageW }));
-            else ok("item 1 (surgeon, 360): the six chips + only OPEN and the month controls each stay one row");
+            if (f4.row.length !== 7 || !oneRow(f4.row.slice(0,6)) || f4.row.some(b => !b || b.w < 44 || b.h < 44) || f4.row[6].top < f4.row[0].top + 44 || !oneRow(f4.nav) || f4.pageW > 362) fail("C5 (360): full filters or month controls: " + JSON.stringify(f4));
+            else ok("C5 (360): six full codes above only OPEN and one row of month controls");
             // the 320 px title (fix check + review 11/1): under the 340 px rule (a 12 px title, 4 px gaps) "Month Year" keeps its year
             // with room to spare - November and September, the longest name. The room is the title box less the caret; the text
             // is measured fractionally (canvas, the element's own font) - scrollWidth only snaps to whole px. The smoke stubs
@@ -4312,6 +4313,7 @@ try {
                 return rows;
               });
               if (!fit.every(r => r.ok && (r.inset > 6 ? r.n < 7 && r.labelled : r.n === 7))) fail("C6: calendar targets at 320: " + JSON.stringify(fit));
+              if (f5.row.length !== 7 || f5.row.some(b => !b || b.w < 44 || b.h < 44) || !oneRow(f5.row.slice(0,3)) || !oneRow(f5.row.slice(3,6)) || f5.row[3].top < f5.row[0].top + 44 || f5.row[6].top < f5.row[3].top + 44) fail("C5 (320): expected two rows of three full targets above only OPEN: " + JSON.stringify(f5.row));
               await goMonth("Previous month", "October 2026"); await goMonth("Previous month", "September 2026");
               const s320 = await title320();
               const whole = (t) => !!t && /^[A-Z][a-z]+ \d{4}$/.test(t.text) && t.sw <= t.cw && t.spare >= 2;
