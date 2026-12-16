@@ -1271,13 +1271,16 @@ function CallSchedule() {
   // "failed" (the last read threw), "ok" - so an empty panel says "No notifications yet" only after a read that landed.
   const [notifsRead, setNotifsRead] = useState("unread");
   const [showNotifs, setShowNotifs] = useState(false);
-  const [notifLastSeen, setNotifLastSeen] = useState(() => {
-    try { return localStorage.getItem("silvis-notif-seen") || "2000-01-01T00:00:00Z"; } catch(e) { console.warn("Couldn't read the notifications-seen marker (every alert reads as unread):", e); return "2000-01-01T00:00:00Z"; }
-  });
-  // Per-device "cleared" watermark (the feed is shared; Clear is local only).
-  const [notifClearedBefore, setNotifClearedBefore] = useState(() => {
-    try { return localStorage.getItem("silvis-notif-cleared") || "2000-01-01T00:00:00Z"; } catch(e) { console.warn("Couldn't read the notifications-cleared marker:", e); return "2000-01-01T00:00:00Z"; }
-  });
+  const readNotifMark = key => {
+    try {
+      const mark = JSON.parse(localStorage.getItem(key + "-rows") || "null");
+      if (mark && Array.isArray(mark.keys) && typeof mark.before === "string") return mark;
+      return localStorage.getItem(key) || "2000-01-01T00:00:00Z";
+    } catch(e) { console.warn("Couldn't read the alert marker:", e); return "2000-01-01T00:00:00Z"; }
+  };
+  const [notifLastSeen, setNotifLastSeen] = useState(() => readNotifMark("silvis-notif-seen"));
+  const [notifOpenMark, setNotifOpenMark] = useState(notifLastSeen);
+  const [notifClearedBefore, setNotifClearedBefore] = useState(() => readNotifMark("silvis-notif-cleared"));
 
   // --- Email notification preferences (notification_preferences, own row) ---
   const [browserNotifPermission, setBrowserNotifPermission] = useState(() => {
@@ -1354,7 +1357,7 @@ function CallSchedule() {
   // watermark applies to all. 11/1 (phone polish review): nothing until the profile is known - before it lands the role filter
   // cannot run (a viewer would briefly see the unfiltered feed and its count, on the phone tab bar's More as in the wide nav).
   const myNotifications = useMemo(() => userProfile ? notifVisibleTo(notifications, { isScheduler, isViewer, mySurgeon, follows: myFollows, clearedBefore: notifClearedBefore }) : [], [userProfile, notifications, isScheduler, isViewer, mySurgeon, myFollows, notifClearedBefore]);
-  const myUnreadCount = useMemo(() => myNotifications.filter(n => n.created_at > notifLastSeen).length, [myNotifications, notifLastSeen]);
+  const myUnreadCount = useMemo(() => myNotifications.filter(n => notifIsNew(n, notifLastSeen)).length, [myNotifications, notifLastSeen]);
   const myTradeRequests = useMemo(() => {
     if (isScheduler || !mySurgeon) return tradeRequests;
     return tradeRequests.filter(r => r.from_surgeon_id === mySurgeon || r.to_surgeon_id === mySurgeon);
@@ -6165,9 +6168,11 @@ function CallSchedule() {
 
   // --- Mark Notifications as Seen ---
   const markNotifsSeen = () => {
-    const now = new Date().toISOString();
-    setNotifLastSeen(now);
-    try { localStorage.setItem("silvis-notif-seen", now); } catch(e) { console.warn("Couldn't persist notifications-seen marker:", e); }
+    setNotifOpenMark(notifLastSeen);
+    if (notifsRead !== "ok" || !myNotifications.length) return;
+    const seen = notifObserved(myNotifications, notifLastSeen);
+    setNotifLastSeen(seen);
+    try { localStorage.setItem("silvis-notif-seen-rows", JSON.stringify(seen)); } catch(e) { console.warn("Couldn't persist notifications-seen marker:", e); }
   };
   // "Waiting on you": the pending trades / gives addressed to this surgeon (helpers.tradesWaitingOn) - the block at the top
   // of Time off & Trades and a surgeon's tab badge. ONE row per proposal (Faraz 9/27): a weekend-block / holiday-unit
@@ -6185,15 +6190,13 @@ function CallSchedule() {
   const auditGiveIds = useMemo(() => auditGiveTradeIds(auditEntries, tradeRequests, tradeIsGiveProposal), [auditEntries, tradeRequests]);
   // --- Clear Notifications (local view, this device only) ---
   const clearAllNotifications = useCallback(() => {
+    if (notifsRead !== "ok" || !myNotifications.length) return;
     if (!confirm("Clear notifications from this view? Only this device is affected - the shared feed and other devices are untouched.")) return;
-    const now = new Date().toISOString();
-    setNotifClearedBefore(now);
-    setNotifLastSeen(now);
-    try {
-      localStorage.setItem("silvis-notif-cleared", now);
-      localStorage.setItem("silvis-notif-seen", now);
-    } catch(e) { console.warn("Couldn't persist notifications-cleared marker:", e); }
-  }, []);
+    const cleared = notifObserved(myNotifications, notifClearedBefore);
+    setNotifClearedBefore(cleared);
+    markNotifsSeen();
+    try { localStorage.setItem("silvis-notif-cleared-rows", JSON.stringify(cleared)); } catch(e) { console.warn("Couldn't persist notifications-cleared marker:", e); }
+  }, [notifsRead, myNotifications, notifClearedBefore, notifLastSeen]);
 
   // Browser Notification API (in-app pop-up while the app is open; the phone notification - Web Push through sw.js, Prompt 30 -
   // is the Phone notifications box's, sent server-side).
@@ -8938,7 +8941,7 @@ function CallSchedule() {
               <span style={{fontSize:14,fontWeight:700,color:"#282A29"}}>Alerts</span>
               <div style={{display:"flex",gap:6,alignItems:"center"}}>
                 {myNotifications.length > 0 && (
-                  <button onClick={clearAllNotifications} style={{background:"none",border:"1px solid #e8c0c0",color:"#904040",borderRadius:5,padding:"2px 8px",fontSize:10,cursor:"pointer",fontFamily:font}}>Clear all</button>
+                  <button disabled={notifsRead !== "ok"} onClick={clearAllNotifications} style={{background:"none",border:"1px solid #e8c0c0",color:"#904040",borderRadius:5,padding:"2px 8px",fontSize:10,cursor:"pointer",fontFamily:font}}>Clear all</button>
                 )}
                 <button ref={notifCloseRef} aria-label="Close notifications" onClick={closeAlerts} style={{background:"none",border:"none",fontSize:16,cursor:"pointer",color:"#919393",minWidth:36,minHeight:36,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>x</button>
               </div>
@@ -8956,18 +8959,25 @@ function CallSchedule() {
               const giveN = giveT ? tradeGroupOf(giveT).length : 0;
               const tradeT = giveT ? null : notifTradeProposal(n);   // a pending two-way trade this account is asked to answer
               const tradeN = tradeT ? tradeGroupOf(tradeT).length : 0;
+              const isNew = notifIsNew(n, notifOpenMark);
+              const AlertBody = targetTab ? "button" : "div";
               return (
-              <div data-testid="notif-row" data-type={n.type} onClick={()=>{if(targetTab && setView(targetTab)){setShowNotifs(false);markNotifsSeen();if(tabBarShown)scrollTopNow();}}}
-                style={{padding:"8px 10px",marginBottom:6,borderRadius:6,cursor:targetTab?"pointer":"default",background:n.created_at > notifLastSeen ? T.accentTint : "#f9f9f9",border:`1px solid ${n.created_at > notifLastSeen ? T.accent : "#ebeceb"}`}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <div data-testid="notif-row" data-type={n.type}
+                style={{padding:"8px 10px",marginBottom:6,borderRadius:6,background:isNew ? T.accentTint : "#f9f9f9",border:`1px solid ${isNew ? T.accent : "#ebeceb"}`}}>
+                <AlertBody type={targetTab ? "button" : undefined} onClick={targetTab ? ()=>{if(targetTab && setView(targetTab)){setShowNotifs(false);markNotifsSeen();if(tabBarShown)scrollTopNow();}} : undefined}
+                  style={{display:"block",width:"100%",border:0,background:"transparent",textAlign:"left",padding:0,fontFamily:font,cursor:targetTab?"pointer":"default",minHeight:targetTab?44:undefined}}>
+                <span style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:4,flexWrap:"wrap"}}>
+                  {isNew && <span data-testid="notif-new" style={{fontSize:11,fontWeight:800,color:T.accentText}}>New</span>}
                   <span style={{fontSize:12,fontWeight:600,color:"#282A29"}}>{displayText(n.title)}</span>
                   <span style={{fontSize:10,color:"#a6a7a7"}}>{new Date(n.created_at).toLocaleDateString()}</span>
-                </div>
+                </span>
                 {/* Item E3 (Faraz 9/25): an open_shifts row posted before 9/25 may name 'East feed busy' / 'East-derived week' in
                     a slot's reason - read through helpers.openSlotsMessageCurrent it says 'not available' (the row is not rewritten) */}
                 {giveT
-                  ? <p data-testid="notif-give-line" style={{fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)}</p>
-                  : <p style={{fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)}</p>}
+                  ? <span data-testid="notif-give-line" style={{display:"block",fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)}</span>
+                  : <span style={{display:"block",fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)}</span>}
+                {targetTab && <span style={{fontSize:10,color:T.accentText,marginTop:3,display:"inline-block"}}>Tap to view</span>}
+                </AlertBody>
                 {giveT && (
                   <div style={{display:"flex",gap:6,marginTop:6,flexWrap:"wrap"}}>
                     <button data-testid="notif-give-accept" disabled={!!tradeBusy} onClick={(e)=>{ e.stopPropagation(); acceptTrade(giveT); }} style={{...css.btn(true),padding:"6px 14px",fontSize:12,minHeight:36}}>{tradeBusy === giveT.id ? "Working" : giveN > 1 ? `Accept (${giveN} days)` : "Accept"}</button>
@@ -8980,7 +8990,6 @@ function CallSchedule() {
                     <button data-testid="notif-trade-decline" disabled={!!tradeBusy} onClick={(e)=>{ e.stopPropagation(); declineTrade(tradeT); }} style={{...css.btn(false),padding:"6px 14px",fontSize:12,minHeight:36}}>{tradeN > 1 ? `Decline (${tradeN} days)` : "Decline"}</button>
                   </div>
                 )}
-                {targetTab && <span style={{fontSize:10,color:T.accentText,marginTop:3,display:"inline-block"}}>Tap to view</span>}
               </div>
               );
               }}/>

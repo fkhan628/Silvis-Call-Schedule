@@ -974,6 +974,35 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(SRC15.includes("if (pasteParsed.bad.length || !pasteParsed.dates.length) return;"));
       assert.ok(SRC15.includes('if (r.bad.length) { setHint("Paste: fix these first'));
     });
+    await acheck("A22/U5: Clear and Open use only observed server rows, even with ties and clock skew", async () => {
+      const row = (id, m) => ({ id, type: "schedule_changed", created_at: "2026-12-15T18:0" + m + ":00.000Z" });
+      const shown = [row("a", 0)], during = row("b", 0), next = row("c", 1);
+      const run = (minute, state, rows, accept = true) => {
+        const data = {}, writes = [];
+        const initial = "2000-01-01T00:00:00Z";
+        const ctx = { ...H, useCallback: f => f, myNotifications: rows, notifsRead: state, notifLastSeen: initial, notifClearedBefore: initial,
+          Date: class extends Date { constructor() { super("2026-12-15T" + minute + ":00Z"); } },
+          setNotifOpenMark: v => data.open = v, setNotifLastSeen: v => data.seen = v, setNotifClearedBefore: v => data.clear = v,
+          confirm: () => accept, localStorage: { setItem: (k, v) => writes.push([k, v]) } };
+        const part = (a, b) => SRC15.slice(SRC15.indexOf(a), SRC15.indexOf(b, SRC15.indexOf(a)));
+        const f = vm.runInNewContext(part("const markNotifsSeen =", '// "Waiting on you"') + part("const clearAllNotifications =", "// Browser Notification API") + "\n({ markNotifsSeen, clearAllNotifications })", ctx);
+        f.markNotifsSeen(); f.clearAllNotifications();
+        return { ...data, writes };
+      };
+      for (const clock of ["18:10", "17:50"]) {
+        const result = run(clock, "ok", shown);
+        const feed = H.notifVisibleTo([...shown, during, next], { isScheduler: true, clearedBefore: result.clear });
+        assert.deepStrictEqual(feed.map(r => r.id), ["b", "c"]);
+        assert.ok(H.notifIsNew(shown[0], result.open) && !H.notifIsNew(shown[0], result.seen));
+        assert.ok(H.notifIsNew(during, result.seen) && H.notifIsNew(next, result.seen));
+        assert.ok(result.writes.some(([, s]) => !H.notifIsNew(shown[0], JSON.parse(s))));
+      }
+      assert.strictEqual(run("18:10", "ok", [], true).writes.length, 0);
+      assert.strictEqual(run("18:10", "failed", shown).writes.length, 0);
+      assert.strictEqual(run("18:10", "ok", shown, false).clear, undefined);
+      assert.ok(SRC15.includes("notifIsNew(n, notifOpenMark)") && SRC15.includes('data-testid="notif-new"'));
+      assert.ok(SRC15.includes('const AlertBody = targetTab ? "button" : "div";'));
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -2643,7 +2672,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(tr.includes('title={giveGroup ? "The scheduler reverts a give by putting " + named.from_surgeon_name + " back on " + fmtMD(r.day) + " in the day editor - one-way, nothing else moves" : "The scheduler reverts a trade by editing the day"}'), "the revert link for a give");
     const np = src.slice(src.indexOf('data-testid="notif-panel"'), src.indexOf("{/* Unlinked-account banner"));
     assert.ok(np.includes("const giveT = notifGiveTrade(n);"), "each alert looks up its pending give");
-    assert.ok(np.includes('<p data-testid="notif-give-line"') && np.includes("{tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)}"), "the Alerts line");
+    // pin moved deliberately 12/15 (Astra A22): use phrasing content in the native destination (it read p); kept intent: show the exact give line.
+    assert.ok(np.includes('<span data-testid="notif-give-line"') && np.includes("{tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)}"), "the Alerts line");
     assert.ok(np.includes('data-testid="notif-give-accept"') && np.includes("onClick={(e)=>{ e.stopPropagation(); acceptTrade(giveT); }}"), "Accept from Alerts");
     assert.ok(np.includes('data-testid="notif-give-decline"') && np.includes("onClick={(e)=>{ e.stopPropagation(); declineTrade(giveT); }}"), "Decline from Alerts");
     const ng = src.slice(src.indexOf("const notifGiveTrade = (n) => {"), src.indexOf("\n  };", src.indexOf("const notifGiveTrade = (n) => {")));
@@ -4864,7 +4894,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     for (const hex of ["#3d6a8c", "#a9c4da", "#f0f8ff", "#c0d8f0"]) assert.strictEqual(count(hex), 0, hex + " remains");
     assert.ok(src.includes('color: wk ? (dk ? T.muted : T.title) : dkSubtext'), "weekend header text is a token (Item A: keyed on the day, not the column)");
     assert.ok(src.includes('borderTop: "2px solid " + (isToday ? T.accent : T.navyMuted)'), "weekend bracket is T.navyMuted (T.accent on today - the today ring keeps its top edge)");
-    assert.ok(src.includes('background:n.created_at > notifLastSeen ? T.accentTint : "#f9f9f9",border:`1px solid ${n.created_at > notifLastSeen ? T.accent : "#ebeceb"}`'), "unread notification uses the accent tint + accent border");
+    // pin moved deliberately 12/15 (Astra A22): hold New through opening (it read notifLastSeen); kept intent: highlight unread rows with both accent tokens.
+    assert.ok(src.includes('background:isNew ? T.accentTint : "#f9f9f9",border:`1px solid ${isNew ? T.accent : "#ebeceb"}`'), "unread notification uses the accent tint + accent border");
   });
 
   // ---- Review fixes 2 (RF2, 9/23 overnight): app safety ----
@@ -15944,7 +15975,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // the callers stop on false: the Alerts row keeps its panel and the unread marks, goToDay opens no editor day, the trade /
       // give jumps fill no trade card and the open-shifts jump keeps the editor
       // pin moved deliberately 11/1 (item 6): on a phone the target page shows from its top
-      assert.ok(PSRC.includes("onClick={()=>{if(targetTab && setView(targetTab)){setShowNotifs(false);markNotifsSeen();if(tabBarShown)scrollTopNow();}}}"), "the Alerts row closes / marks seen only when the view moved");
+      // pin moved deliberately 12/15 (Astra A22): give only known destinations an action (it read an unconditional row handler); kept intent: close and mark only on successful navigation.
+      assert.ok(PSRC.includes("onClick={targetTab ? ()=>{if(targetTab && setView(targetTab)){setShowNotifs(false);markNotifsSeen();if(tabBarShown)scrollTopNow();}} : undefined}"), "the Alerts row closes / marks seen only when the view moved");
       const g2d = sliceP("  const goToDay = (day) => {", "\n  };\n");
       assert.ok(g2d.includes('    if (!setView("calendar")) return;') && g2d.indexOf('if (!setView("calendar")) return;') < g2d.indexOf("setCalMonth(") && g2d.indexOf('if (!setView("calendar")) return;') < g2d.indexOf("setEditorDay(day);"), "goToDay asks before it moves the month or sets the editor day");
       for (const [head, tab] of [["  const proposeTradeForDay = (day, role, pick) => {", "timeoff"], ["  const proposeGiveForDay = (day, role, from) => {", "timeoff"], ["  const openShiftsBoard = () => {", "openshifts"]]) {

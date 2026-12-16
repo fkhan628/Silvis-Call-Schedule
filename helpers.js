@@ -6916,6 +6916,18 @@ function authLinkError(hash, search) {
 // clearedBefore is the per-device Clear watermark (the feed is shared; Clear is local). Never throws.
 const NOTIF_VIEWER_TYPES = ["schedule_published", "open_shifts"];
 const NOTIF_GROUP_TYPES = ["schedule_published", "schedule_changed", "manual_edit", "open_shifts"];
+// A22: the device can run fast. Remember exact server stamps and IDs so another
+// row with an equal (or older) stamp still arrives. Four feed windows, no message text.
+function notifRowKey(n) { return String(n.created_at || "") + "/" + String(n.id); }
+function notifIsNew(n, mark) {
+  const before = typeof mark === "string" ? mark : (mark && mark.before) || "";
+  return (n.created_at || "") > before && !(mark && Array.isArray(mark.keys) && mark.keys.includes(notifRowKey(n)));
+}
+function notifObserved(rows, previous) {
+  const before = typeof previous === "string" ? previous : previous.before;
+  const keys = rows.map(notifRowKey).concat(previous.keys || []);
+  return { before, keys: Array.from(new Set(keys)).slice(0, 200) };
+}
 function notifVisibleTo(rows, who) {
   const list = (Array.isArray(rows) ? rows : []).filter(n => n && typeof n === "object");
   const w = who || {};
@@ -6933,7 +6945,7 @@ function notifVisibleTo(rows, who) {
   if (w.isViewer) base = follows.length ? readsAs(follows) : list.filter(n => NOTIF_VIEWER_TYPES.includes(n.type));
   else if (w.isScheduler || !w.mySurgeon) base = list;
   else base = readsAs([w.mySurgeon]);
-  return base.filter(n => (n.created_at || "") > cleared);
+  return base.filter(n => notifIsNew(n, cleared));
 }
 
 /* === Browser pop-ups by seen ids (review 9/27 Do first 6) === */
@@ -8538,7 +8550,7 @@ if (typeof module !== "undefined" && module.exports) {
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
-    notifVisibleTo, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
+    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
     profilePollMerge, PROFILE_POLL_KEYS,
     FOLLOWER_ROLES, followsOf, followsColumnState, followsToggle, followsAuditText, followsPatch, followedIdsOf,
     notifPrefSaveRequest, notifPrefReadFailureState,
