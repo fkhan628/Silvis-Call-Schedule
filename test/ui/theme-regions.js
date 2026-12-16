@@ -11,27 +11,29 @@
 //
 // A region is a slice of index-source.html between two unique anchors (start inclusive, end
 // exclusive). `surface` is the colour the region's text sits on in each theme: the card / dialog
-// white in light mode, the dark card #13294B (the dark <style> sheet repaints rgb(255,255,255)
-// backgrounds), the claim sheet's own dialog navy #16213E, the notification card's inner box.
+// white in light mode, the dark card #242927 (the dark <style> sheet repaints rgb(255,255,255)
+// backgrounds), the claim sheet's own dark dialog #202422, the notification card's inner box.
+// Storm since 12/15 (the colour review): the 9/22 navy values here were #13294B, #16213E, #1A2A3E and
+// #F8F9FB, and DARK_SHEET / DARK_TAG_COLOR below follow app-styles.js and the dark sheet the same way.
 "use strict";
 
 const REGIONS = [
-  { key: "notif-settings", label: "Settings > Notification settings", start: "<span>Notification settings</span>", end: "<div style={css.cardT}>Account</div>", surface: { light: "#F8F9FB", dark: "#1A2A3E" } },
-  { key: "publish-diff", label: "Publish dialog (diff lines + notice)", start: 'data-testid="publish-dialog"', end: 'data-testid="publish-send"', surface: { light: "#FFFFFF", dark: "#13294B" } },
-  { key: "snapshot-list", label: "Settings > Restore from snapshot", start: "<span>Restore from snapshot</span>", end: "Refresh list</button>", surface: { light: "#FFFFFF", dark: "#13294B" } },
-  { key: "sucheck", label: "SuCheck (every Setup checkbox label)", start: "function SuCheck(", end: "\n}\n", surface: { light: "#FFFFFF", dark: "#13294B" } },
-  { key: "openshifts-board", label: "Open shifts board", start: 'data-testid="openshifts-card"', end: "{claimSheet && (", surface: { light: "#FFFFFF", dark: "#13294B" } },
-  { key: "claim-sheet", label: "Claim sheet + open-shifts e-mail dialog", start: "{claimSheet && (", end: 'data-testid="ob-email-send"', surface: { light: "#FFFFFF", dark: "#16213E" } },
+  { key: "notif-settings", label: "Settings > Notification settings", start: "<span>Notification settings</span>", end: "<div style={css.cardT}>Account</div>", surface: { light: "#F9F9F9", dark: "#272A29" } },
+  { key: "publish-diff", label: "Publish dialog (diff lines + notice)", start: 'data-testid="publish-dialog"', end: 'data-testid="publish-send"', surface: { light: "#FFFFFF", dark: "#242927" } },
+  { key: "snapshot-list", label: "Settings > Restore from snapshot", start: "<span>Restore from snapshot</span>", end: "Refresh list</button>", surface: { light: "#FFFFFF", dark: "#242927" } },
+  { key: "sucheck", label: "SuCheck (every Setup checkbox label)", start: "function SuCheck(", end: "\n}\n", surface: { light: "#FFFFFF", dark: "#242927" } },
+  { key: "openshifts-board", label: "Open shifts board", start: 'data-testid="openshifts-card"', end: "{claimSheet && (", surface: { light: "#FFFFFF", dark: "#242927" } },
+  { key: "claim-sheet", label: "Claim sheet + open-shifts e-mail dialog", start: "{claimSheet && (", end: 'data-testid="ob-email-send"', surface: { light: "#FFFFFF", dark: "#202422" } },
   // Prompt 24 (10/1): Setup > Rules - the recurring-pattern lists and the rules editor (summary, fields, Advanced), rewritten on
   // theme tokens; the region keeps a literal text colour from coming back (the pattern rows read 2:1 in dark mode before).
-  { key: "rules-editor", label: "Setup > Rules (pattern lists + rules editor)", start: "function PatternListEditor(", end: "// --- Availability statements", surface: { light: "#FFFFFF", dark: "#13294B" } },
+  { key: "rules-editor", label: "Setup > Rules (pattern lists + rules editor)", start: "function PatternListEditor(", end: "// --- Availability statements", surface: { light: "#FFFFFF", dark: "#242927" } },
   // fix/painter-dark-mode (10/3): the two painter sheets - "Paint my offers" and "Paint vacations" - rewritten on theme tokens
   // (their #a05010 / #c04040 / #1a8040 literals read about 2.5:1 on the dark panel; T.paintText / T.open / T.success / css.errBox
   // now). Their rows' own tints are app-styles.js PAINT_ROWS, which contrast.mjs measures the text tokens against.
-  { key: "offer-painter", label: "Paint my offers (the offer painter sheet)", start: "function OfferPainterSheet(", end: "// Reusable collapsible section.", surface: { light: "#FFFFFF", dark: "#13294B" } },
-  { key: "vacation-painter", label: "Paint vacations (the vacation painter sheet)", start: "function MonthPainterSheet(", end: "// Per-device panel state.", surface: { light: "#FFFFFF", dark: "#13294B" } },
+  { key: "offer-painter", label: "Paint my offers (the offer painter sheet)", start: "function OfferPainterSheet(", end: "// Reusable collapsible section.", surface: { light: "#FFFFFF", dark: "#242927" } },
+  { key: "vacation-painter", label: "Paint vacations (the vacation painter sheet)", start: "function MonthPainterSheet(", end: "// Per-device panel state.", surface: { light: "#FFFFFF", dark: "#242927" } },
   // 11/1 item 6: the phone's bottom tab bar (navy in both themes) and its More sheet (T.surface) - theme tokens only.
-  { key: "tab-bar", label: "Phone tab bar + More sheet (11/1 item 6)", start: "{/* --- Phone tab bar + More sheet (11/1 item 6) ---", end: "{/* --- end of the phone tab bar --- */}", surface: { light: "#13294B", dark: "#13294B" } },
+  { key: "tab-bar", label: "Phone tab bar + More sheet (11/1 item 6)", start: "{/* --- Phone tab bar + More sheet (11/1 item 6) ---", end: "{/* --- end of the phone tab bar --- */}", surface: { light: "#242927", dark: "#242927" } },
 ];
 
 // The literal greys / red the six regions carried before B2 (the "old set"); the data-layer pin names each.
@@ -41,16 +43,16 @@ const OLD_LITERALS = ["#3a4a58", "#7a8a98", "#c04040", "#5a6a78", "#8a94a0", "#1
 // colours as rgb(); the sheet matches that form per element name and repaints). Kept in step with the
 // sheet by hand; the smoke measures computed colours as the check of record.
 const DARK_SHEET = [
-  { hex: "#1f2a3a", to: "#E6ECF5", tags: ["div", "span", "p", "h2", "h3", "label"] },
-  { hex: "#5b6b82", to: "#9FB0C8", tags: ["div", "span", "p", "label"] },
-  { hex: "#13294b", to: "#C9D6E8", tags: ["div", "span", "strong", "h3"] },
+  { hex: "#282a29", to: "#EAECEB", tags: ["div", "span", "p", "h2", "h3", "label"] },
+  { hex: "#676b6a", to: "#ACAFAE", tags: ["div", "span", "p", "label"] },
+  { hex: "#242927", to: "#D3D5D4", tags: ["div", "span", "strong", "h3"] },
   { hex: "#c2410c", to: "#FF8A4C", tags: ["span", "button", "div"] },
   { hex: "#b91c1c", to: "#F06060", tags: ["span", "div"] },
   { hex: "#1a8040", to: "#40C060", tags: ["span"] },
   { hex: "#c04040", to: "#F06060", tags: ["span"] },
 ];
 // Element-wide dark rules (`td { color: ... !important }` beats an inline colour).
-const DARK_TAG_COLOR = { td: "#C9D6E8", table: "#C9D6E8", th: "#9FB0C8", button: "#C9D6E8" };
+const DARK_TAG_COLOR = { td: "#D3D5D4", table: "#D3D5D4", th: "#ACAFAE", button: "#D3D5D4" };
 
 const norm6 = (hex) => {
   const h = String(hex || "").replace("#", "");

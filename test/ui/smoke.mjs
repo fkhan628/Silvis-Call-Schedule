@@ -310,7 +310,7 @@
 //     SSC tile / Sign in button / links are measured orange on computed
 //     colours; a signed-in month view per theme (theme-month-light.png,
 //     theme-month-dark.png) is measured: navy header, orange today ring,
-//     Khan pill #1F3A6B, dark page #0B1A33; every token pair of the theme is
+//     Khan pill #1F3A6B, dark page #181C1A; every token pair of the theme is
 //     printed as a contrast table (test/ui/contrast.mjs, WCAG's classes
 //     since 12/6: 4.5:1 text - pill names and bold labels included - 3:1
 //     large text and graphics, and its listed KNOWN rows each at its floor)
@@ -6063,7 +6063,7 @@ try {
   const darkProbe = await contrastProbe();
   const darkRows = Object.entries(darkProbe.rows);
   const dimRows = darkRows.filter(([, p]) => !p || p.ratio === null || p.ratio < 3);
-  if (!/rgb\(11, 26, 51\)/.test(darkProbe.bodyBg)) fail("dark mode did not switch the body background to #0B1A33: " + darkProbe.bodyBg); else ok("dark mode: body background " + darkProbe.bodyBg);
+  if (!/rgb\(24, 28, 26\)/.test(darkProbe.bodyBg)) fail("dark mode did not switch the body background to #181C1A: " + darkProbe.bodyBg); else ok("dark mode: body background " + darkProbe.bodyBg);
   if (!darkRows.length) fail("dark mode: no [data-kind=surgeon] week-row entries to measure");
   else if (dimRows.length) fail("dark mode: week-row names below 3:1 contrast: " + dimRows.map(([n, p]) => `${n} ${p && p.color} ${p && p.ratio}:1`).join(", "));
   else ok("dark mode: week-row names readable - " + darkRows.map(([n, p]) => `${n} ${p.ratio}:1`).join(", "));
@@ -6606,10 +6606,10 @@ try {
     // Fix round: the swipe-hint covers must be repainted in the dark card colour - a white (#ffffff) cover paints a pale band over the date column.
     const m2 = await mobileProbe();
     if (m2.pageW > 392) fail(`Open shifts 390px (dark): the page scrolls horizontally (scrollWidth ${m2.pageW})`);
-    else if (!/rgb\(11, 26, 51\)/.test(m2.bodyBg)) fail("Open shifts 390px (dark): the body background is not the dark navy (#0B1A33, theme O.2): " + m2.bodyBg);
+    else if (!/rgb\(24, 28, 26\)/.test(m2.bodyBg)) fail("Open shifts 390px (dark): the body background is not the dark navy (#181C1A, theme O.2): " + m2.bodyBg);
     else if (!/table-wrap/.test(m2.cls) || !/swipe sideways/.test(m2.hint)) fail("Open shifts 390px (dark): the table wrapper lacks the table-wrap swipe hint: " + JSON.stringify(m2));
     else if (m2.minBtn && m2.minBtn < 36) fail(`Open shifts 390px (dark): a button is shorter than 36px (${m2.minBtn})`);
-    else if (/rgb\(255, 255, 255\)/.test(m2.wrapBg) || !/rgb\(22, 33, 62\)/.test(m2.wrapBg)) fail("Open shifts 390px (dark): the table-wrap swipe-hint cover is still white under dark mode (computed background-image): " + m2.wrapBg.slice(0, 200));
+    else if (/rgb\(255, 255, 255\)/.test(m2.wrapBg) || !/rgb\(32, 36, 34\)/.test(m2.wrapBg)) fail("Open shifts 390px (dark): the table-wrap swipe-hint cover is still white under dark mode (computed background-image): " + m2.wrapBg.slice(0, 200));
     else ok(`Open shifts 390px (dark): no horizontal page scroll (${m2.pageW}), body ${m2.bodyBg}, the table ${m2.wrapScroll > m2.wrapClient ? "scrolls inside" : "fits"} its wrapper (${m2.wrapScroll} in ${m2.wrapClient}) with the swipe hint painted in the dark card colour, buttons >= 36px`);
     await clearToast();
     await page.screenshot({ path: path.join(OUT, "openshifts-390-dark.png"), fullPage: true });
@@ -7580,7 +7580,7 @@ try {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(300);
       const c3 = await probeCombined();
-      if (!c3.visible || c3.url !== c1.url || !/rgb\(11, 26, 51\)/.test(c3.bodyBg) || c3.pageW > 392) fail("Settings 390px (dark): the combined feed card is not rendered as in light mode / the body is not dark navy: " + JSON.stringify({ visible: c3.visible, url: c3.url, bodyBg: c3.bodyBg, pageW: c3.pageW }));
+      if (!c3.visible || c3.url !== c1.url || !/rgb\(24, 28, 26\)/.test(c3.bodyBg) || c3.pageW > 392) fail("Settings 390px (dark): the combined feed card is not rendered as in light mode / the body is not dark navy: " + JSON.stringify({ visible: c3.visible, url: c3.url, bodyBg: c3.bodyBg, pageW: c3.pageW }));
       else ok(`Settings 390px (scheduler, dark): the combined feed link + Copy render on the dark body ${c3.bodyBg}, no overflow (page ${c3.pageW})`);
       await page.screenshot({ path: path.join(OUT, "settings-combined-390-dark.png"), fullPage: false });
       await page.setViewportSize({ width: 1180, height: 900 });
@@ -8249,7 +8249,7 @@ try {
       await page.click("[data-testid=ofp-brush-primary]");
       await page.waitForTimeout(200);
       const darkProbe = await page.evaluate(() => { const s = document.querySelector("[data-testid=ofp-sheet]"); const b = document.querySelector("[data-testid=ofp-brush-primary]"); const row = document.querySelector("[data-testid=ofp-day][data-state=saved]") || document.querySelector("[data-testid=ofp-day]"); return { bg: getComputedStyle(s).backgroundColor, brushBg: getComputedStyle(b).backgroundImage, brushColor: getComputedStyle(b).color, rowBg: row ? getComputedStyle(row).backgroundColor : null }; });
-      if (darkProbe.bg !== "rgb(11, 26, 51)" || !/linear-gradient/.test(darkProbe.brushBg) || darkProbe.brushColor !== "rgb(255, 255, 255)" || darkProbe.rowBg === "rgb(255, 255, 255)") fail("Offer painter (dark): sheet background / armed brush / row colours off: " + JSON.stringify(darkProbe));
+      if (darkProbe.bg !== "rgb(24, 28, 26)" || !/linear-gradient/.test(darkProbe.brushBg) || darkProbe.brushColor !== "rgb(255, 255, 255)" || darkProbe.rowBg === "rgb(255, 255, 255)") fail("Offer painter (dark): sheet background / armed brush / row colours off: " + JSON.stringify(darkProbe));
       else ok(`Offer painter (dark): sheet ${darkProbe.bg}, armed brush gradient with white text, row ${darkProbe.rowBg}`);
       await page.screenshot({ path: path.join(OUT, "offers-desktop-dark.png"), fullPage: false });
       ok("screenshot test/ui/out/offers-desktop-dark.png");
@@ -8258,10 +8258,10 @@ try {
       const dark390 = await page.evaluate(() => { const s = document.querySelector("[data-testid=ofp-sheet]"); return { sw: s.scrollWidth, cw: s.clientWidth }; });
       if (dark390.sw > dark390.cw + 1) fail(`Offer painter (dark 390px): horizontal scroll (${dark390.sw} > ${dark390.cw})`); else ok(`Offer painter (dark 390px): no horizontal scroll (${dark390.sw} in ${dark390.cw})`);
       // ---- fix/painter-dark-mode (10/3), the painter in DARK mode (computed styles, the check of record): a free weekday row is
-      //      the dark surface, never the #2E5090 the dark sheet's active-navy rule painted (B); a weekend row T.weekend dark; every
+      //      the dark surface, never the #4B5552 the dark sheet's active-navy rule painted (B); a weekend row T.weekend dark; every
       //      brush outline >= 3:1 on the panel, idle and armed (C); a drafted row's "unsaved" >= 4.5:1 on its row and the Primary
       //      pill keeps its navy text on its tint (D); the legend's new ending (A); and the rule still does its job - an active
-      //      navy css.mini(true) (Paste dates open) is #2E5090, the css.btn(true) Save the lifted gradient with border #2E5090 ----
+      //      navy css.mini(true) (Paste dates open) is #4B5552, the css.btn(true) Save the lifted gradient with border #4B5552 ----
       const pdTheme = loadTheme(), pdRgb = (hex) => "rgb(" + hexToRgb(hex).join(", ") + ")";
       {
         const PDK = "Painter dark (fix/painter-dark-mode)";
@@ -8287,8 +8287,8 @@ try {
         if (pdAhead && m1.wkDay) console.log(`     (${PDK}: the painter's month had no free weekday row left - measured ${pdAhead} month(s) ahead)`);
         const SURF = pdRgb(pdTheme.THEME.dark.surface), WKND = pdRgb(pdTheme.THEME.dark.weekend);
         if (!m1.wkDay) console.log(`     (${PDK}: no free weekday row in the painter's month or ${pdAhead} ahead - the B / D checks are not exercised)`);
-        else if (m1.wkBg === "rgb(46, 80, 144)" || m1.wkBg !== SURF || m1.wkSurface !== "1") fail(`${PDK} B: the free weekday row ${m1.wkDay} should be the dark surface ${SURF} (data-surface), got ${m1.wkBg} (data-surface ${m1.wkSurface})`);
-        else ok(`${PDK} B: free weekday row ${m1.wkDay} = ${m1.wkBg} (the dark surface, not rgb(46, 80, 144))`);
+        else if (m1.wkBg === "rgb(75, 85, 82)" || m1.wkBg !== SURF || m1.wkSurface !== "1") fail(`${PDK} B: the free weekday row ${m1.wkDay} should be the dark surface ${SURF} (data-surface), got ${m1.wkBg} (data-surface ${m1.wkSurface})`);
+        else ok(`${PDK} B: free weekday row ${m1.wkDay} = ${m1.wkBg} (the dark surface, not rgb(75, 85, 82))`);
         if (!m1.weDay) console.log(`     (${PDK}: no plain weekend row in the painter's month - the weekend check is skipped)`);
         else if (m1.weBg !== WKND) fail(`${PDK} B: the weekend row ${m1.weDay} should be T.weekend dark ${WKND}, got ${m1.weBg}`);
         else ok(`${PDK} B: weekend row ${m1.weDay} = ${m1.weBg} (T.weekend dark)`);
@@ -8328,15 +8328,15 @@ try {
           const DRAFT = pdRgb(pdTheme.PAINT_ROWS.dark.draft);
           if (d1.state !== "draft" || d1.rowBg !== DRAFT || !d1.unsaved || d1.unsaved.text !== "unsaved" || d1.unsaved.color !== pdRgb(pdTheme.THEME.dark.paintText) || !(d1.unsaved.ratio >= 4.5)) fail(`${PDK} D: the drafted row's 'unsaved' should be T.paintText dark >= 4.5:1 on the drafted tint ${DRAFT}: ${JSON.stringify(d1)}`);
           else ok(`${PDK} D: drafted row ${m1.wkDay} (${d1.rowBg}) - 'unsaved' ${d1.unsaved.color} ${d1.unsaved.ratio}:1`);
-          if (!d1.pill || d1.pill.text !== "Primary" || d1.pill.color !== "rgb(19, 41, 75)" || !(d1.pill.ratio >= 4.5)) fail(`${PDK} D: the Primary pill should keep its navy text on its own tint in dark (data-pill): ${JSON.stringify(d1.pill)}`);
+          if (!d1.pill || d1.pill.text !== "Primary" || d1.pill.color !== "rgb(36, 41, 39)" || !(d1.pill.ratio >= 4.5)) fail(`${PDK} D: the Primary pill should keep its navy text on its own tint in dark (data-pill): ${JSON.stringify(d1.pill)}`);
           else ok(`${PDK} D: the Primary pill keeps navy ${d1.pill.color} on ${d1.pill.bg} (${d1.pill.ratio}:1)`);
-          // the rule still does its job: Save (css.btn(true), enabled by the draft) = the lifted gradient, border #2E5090; Paste dates
-          // open (css.mini(true), flat navy) = #2E5090 with white text
+          // the rule still does its job: Save (css.btn(true), enabled by the draft) = the lifted gradient, border #4B5552; Paste dates
+          // open (css.mini(true), flat navy) = #4B5552 with white text
           await page.click("[data-testid=ofp-paste-toggle]"); await page.waitForTimeout(80);
           const nav = await page.evaluate(() => { const s = getComputedStyle(document.querySelector("[data-testid=ofp-save]")), p = getComputedStyle(document.querySelector("[data-testid=ofp-paste-toggle]")); return { saveImg: s.backgroundImage, saveBorder: s.borderTopColor, pasteBg: p.backgroundColor, pasteColor: p.color }; });
           await page.click("[data-testid=ofp-paste-toggle]"); await page.waitForTimeout(60);
-          if (!/rgb\(46, 80, 144\)/.test(nav.saveImg) || nav.saveBorder !== "rgb(46, 80, 144)") fail(`${PDK}: the active navy css.btn(true) Save should still get the lifted gradient with border #2E5090 in dark: ${JSON.stringify(nav)}`);
-          else if (nav.pasteBg !== "rgb(46, 80, 144)" || nav.pasteColor !== "rgb(255, 255, 255)") fail(`${PDK}: an active navy css.mini(true) (Paste dates open) should still be #2E5090 with white text in dark: ${JSON.stringify(nav)}`);
+          if (!/rgb\(75, 85, 82\)/.test(nav.saveImg) || nav.saveBorder !== "rgb(75, 85, 82)") fail(`${PDK}: the active navy css.btn(true) Save should still get the lifted gradient with border #4B5552 in dark: ${JSON.stringify(nav)}`);
+          else if (nav.pasteBg !== "rgb(75, 85, 82)" || nav.pasteColor !== "rgb(255, 255, 255)") fail(`${PDK}: an active navy css.mini(true) (Paste dates open) should still be #4B5552 with white text in dark: ${JSON.stringify(nav)}`);
           else ok(`${PDK}: the dark sheet's navy rules still lift their targets - Save (css.btn(true)) border ${nav.saveBorder} on the lifted gradient, Paste dates open (css.mini(true)) ${nav.pasteBg} / ${nav.pasteColor}`);
           await page.screenshot({ path: path.join(OUT, "painter-dark-390-drafted.png"), fullPage: false });
           ok("screenshot test/ui/out/painter-dark-390-drafted.png");
@@ -8350,14 +8350,14 @@ try {
       await page.click("[data-testid=ofp-close]");
       await page.waitForSelector("[data-testid=ofp-sheet]", { state: "detached", timeout: 3000 });
       // ---- fix/painter-dark-mode (10/3): the vacation painter (Setup > Vacations > Paint month) in DARK mode - a free weekday row
-      //      is the dark surface (data-surface), not #2E5090 ----
+      //      is the dark surface (data-surface), not #4B5552 ----
       try {
         await clickTab(page, "setup");
         await page.click("[data-testid=card-setup_vacations] button:has-text('Paint month')");
         await page.waitForSelector("[data-testid=vacp-day]", { timeout: 5000 });
         const vp = await page.evaluate(() => { const dow = (d) => new Date(d + "T12:00:00Z").getUTCDay(); const rows = Array.from(document.querySelectorAll("[data-testid=vacp-day]")); const r = rows.find(e => dow(e.getAttribute("data-day")) % 6 !== 0 && !e.textContent.includes("unsaved") && !e.textContent.includes("range starts here")); return r ? { day: r.getAttribute("data-day"), bg: getComputedStyle(r).backgroundColor, surface: r.getAttribute("data-surface") } : null; });
         if (!vp || vp.bg !== pdRgb(pdTheme.THEME.dark.surface) || vp.surface !== "1") fail(`Painter dark (fix/painter-dark-mode) B: the vacation painter's free weekday row should be the dark surface ${pdRgb(pdTheme.THEME.dark.surface)}, got ${JSON.stringify(vp)}`);
-        else ok(`Painter dark (fix/painter-dark-mode) B: the vacation painter's weekday row ${vp.day} = ${vp.bg} (the dark surface, not rgb(46, 80, 144))`);
+        else ok(`Painter dark (fix/painter-dark-mode) B: the vacation painter's weekday row ${vp.day} = ${vp.bg} (the dark surface, not rgb(75, 85, 82))`);
         await page.evaluate(() => { const r = document.querySelector("[data-testid=vacp-day]"); const sheet = r && r.closest('div[style*="position: fixed"]'); const x = sheet && sheet.querySelector('button[aria-label="Close"]'); if (x) x.click(); });
         await page.waitForSelector("[data-testid=vacp-day]", { state: "detached", timeout: 3000 });
       } catch (e) { fail("Painter dark (fix/painter-dark-mode): the vacation painter step - " + errLine(e)); }
@@ -8786,7 +8786,7 @@ try {
     const darkLine = await readOffersLine("primary");
     const rulesCand = darkLine && darkLine.cands.find(c => c.kind === "rules");
     if (!darkLine) fail("U3c dark: no offers line in the day editor");
-    else if (rulesCand && rulesCand.color !== "rgb(159, 176, 200)") fail(`U3c dark: a 'rules' span must take the editor's dark sub colour rgb(159, 176, 200), got ${rulesCand.color}`);
+    else if (rulesCand && rulesCand.color !== "rgb(172, 175, 174)") fail(`U3c dark: a 'rules' span must take the editor's dark sub colour rgb(172, 175, 174), got ${rulesCand.color}`);
     else ok(`U3c dark: the offers line renders in the dark editor${rulesCand ? " (rules span " + rulesCand.color + ")" : ""}`);
     await page.screenshot({ path: path.join(OUT, "day-editor-offers-dark.png"), fullPage: false });
     ok("screenshot test/ui/out/day-editor-offers-dark.png");
@@ -9452,14 +9452,14 @@ try {
             const within90 = (new Date(yy, mm - 1, dd) - new Date(new Date().toDateString())) / 864e5 < 90;
             const themeWas = await rp.evaluate(() => { try { return { flag: localStorage.getItem("silvis-dark-mode"), mark: localStorage.getItem("silvis-theme") }; } catch (e) { return { flag: null, mark: null }; } });   // the origin's storage is shared with the scheduler's page (item 5, 11/1: the Auto mark too)
             // S5 review: the shared flag is put back in a finally (a throw inside the loop must not leave the scheduler's page
-            // in dark mode), and each pass proves its theme took - the stored flag AND the dark body paint (#0B1A33).
+            // in dark mode), and each pass proves its theme took - the stored flag AND the dark body paint (#181C1A).
             try {
             for (const theme of ["light", "dark"]) {
               await rp.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); } catch (e) {} }, theme === "dark"); // item 5 (11/1): an explicit Light / Dark = the flag with no Auto mark
               await loadWithRetry(rp, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "receiver page (give, " + theme + ")");
               await rp.waitForSelector("text=Synced", { timeout: 30000 });
               const themeT = await rp.evaluate(() => { let f = "?"; try { f = localStorage.getItem("silvis-dark-mode") === "true" ? "dark" : "light"; } catch (e) {} return { flag: f, bg: getComputedStyle(document.body).backgroundColor }; });
-              const paintT = themeT.bg === "rgb(11, 26, 51)" ? "dark" : "light";
+              const paintT = themeT.bg === "rgb(24, 28, 26)" ? "dark" : "light";
               await rpShowMonth();
               const cellT = await cellHolder();
               await rp.click('button[data-tab="myschedule"]');
@@ -10099,11 +10099,11 @@ try {
         else if (!ids.includes("s2") || !ids.includes("s5") || !inOrder || ids.some(id => /^x/.test(id)) || co.chips.map(c => c.id).join() !== ids.join()) fail(`${F2}: chips must be the active pool surgeons in roster order (the same on both rows): follower ${ids.join(",")} office ${co.chips.map(c => c.id).join(",")} roster ${opts.join(",")}`);
         else if (fo.chips.filter(c => c.pressed === "true").map(c => c.id).join() !== "s2" || co.chips.some(c => c.pressed === "true") || fo.chips.some(c => c.disabled)) fail(`${F2}: the follower must show s2 pressed (only), the office none, nothing disabled: ` + JSON.stringify([fo.chips, co.chips]));
         else ok(`${F2}: viewer + coordinator rows carry ${ids.length} chips in roster order (${ids.join(" ")}), the follower's s2 pressed; admin and surgeon rows show no control`);
-        // review fix: the admin / surgeon placeholder paints the muted token (light #5B6B82, remapped to #9FB0C8 by the dark
+        // review fix: the admin / surgeon placeholder paints the muted token (light #676B6A, remapped to #ACAFAE by the dark
         // sheet) - never the old #b0b8c0 (about 2.0:1 on the light card)
         const naColors = [];
         for (const uid of [FAKE_UID, F2_SURGEON_UID]) naColors.push(await page.$eval(`[data-testid="user-nofollow-${uid}"]`, el => getComputedStyle(el).color).catch(() => null));
-        if (!naColors.every(c => c === "rgb(91, 107, 130)" || c === "rgb(159, 176, 200)")) fail(`${F2}: the admin / surgeon '-' placeholder must paint the muted token (rgb(91, 107, 130) light / rgb(159, 176, 200) dark): ` + JSON.stringify(naColors));
+        if (!naColors.every(c => c === "rgb(103, 107, 106)" || c === "rgb(172, 175, 174)")) fail(`${F2}: the admin / surgeon '-' placeholder must paint the muted token (rgb(103, 107, 106) light / rgb(172, 175, 174) dark): ` + JSON.stringify(naColors));
         else ok(`${F2}: the admin / surgeon placeholder paints the muted token (${naColors.join(", ")})`);
         const steps = [["s5", ["s2", "s5"], "follows s2, s5"], ["s2", ["s5"], "follows s5"], ["s5", [], "follows none"]];
         for (const [id, want, words] of steps) {
@@ -11506,6 +11506,12 @@ try {
       await page.click(`${row1} [data-testid=eastvac-set-away]`);
       await waitFor(async () => (await page.getAttribute(row1, "data-state")) === "away", 8000);
       await page.waitForTimeout(300);
+      // Astra's review of the Storm change (12/15): the pressed Away segment keeps its state tone in both themes - #13294B light,
+      // #2E5090 dark, fill and border (app-styles.js EASTVAC_SEG_TONES, pinned by value in data-layer); the dark half is below
+      const awaySeg = () => page.$eval(`${row1} [data-testid=eastvac-set-away]`, b => { const cs = getComputedStyle(b); return { pressed: b.getAttribute("aria-pressed"), img: cs.backgroundImage, border: cs.borderTopColor, color: cs.color }; }).catch(e => ({ error: String(e && e.message || e).slice(0, 120) }));
+      const awayLight = await awaySeg();
+      if (awayLight.pressed !== "true" || !/^linear-gradient\(135deg, rgb\(19, 41, 75\), rgb\(19, 41, 75\)\)/.test(awayLight.img || "") || awayLight.border !== "rgb(19, 41, 75)") fail("East vacations light: the pressed Away segment should keep its state tone #13294B (fill and border): " + JSON.stringify(awayLight));
+      else ok(`East vacations light: the pressed Away segment keeps its state tone #13294B (fill ${awayLight.img}, border ${awayLight.border}, text ${awayLight.color})`);
       const evc = await page.$eval("[data-testid=eastvac-conflicts]", el => el.innerText.replace(/\s+/g, " ").trim()).catch(() => null);
       if (evc === null) fail("East vacations panel: no [data-testid=eastvac-conflicts] list (the time_off trigger mirrored for derived ranges)");
       else if (!(evc === "none" || /\d{4}-\d{2}-\d{2} (primary|backup) /.test(evc))) fail("East vacations panel: the conflicts list is neither 'none' nor day/role rows: " + evc.slice(0, 160));
@@ -11530,9 +11536,12 @@ try {
         return { color: cs ? cs.color : null, bg: cs ? (cs.backgroundImage !== "none" ? cs.backgroundImage : cs.backgroundColor) : null, body: getComputedStyle(document.body).backgroundColor, marks };
       });
       const dimMarks = darkSeg.marks.filter(m => m.ratio === null || m.ratio < 3);
-      if (!/rgb\(11, 26, 51\)/.test(darkSeg.body) || darkSeg.color !== "rgb(255, 255, 255)" || !darkSeg.bg || /rgba\(0, 0, 0, 0\)/.test(darkSeg.bg)) fail("East vacations panel dark: body " + darkSeg.body + ", active segment text " + darkSeg.color + " on " + darkSeg.bg + " (expected the navy page and white text on the segment's tone)");
+      if (!/rgb\(24, 28, 26\)/.test(darkSeg.body) || darkSeg.color !== "rgb(255, 255, 255)" || !darkSeg.bg || /rgba\(0, 0, 0, 0\)/.test(darkSeg.bg)) fail("East vacations panel dark: body " + darkSeg.body + ", active segment text " + darkSeg.color + " on " + darkSeg.bg + " (expected the navy page and white text on the segment's tone)");
       else if (darkSeg.marks.length !== 3 || dimMarks.length) fail("East vacations panel dark: a row marker's outline is below 3:1 on its row: " + JSON.stringify(darkSeg.marks));
       else ok("East vacations panel dark: navy body, active segment white on its tone (" + String(darkSeg.bg).slice(0, 60) + "), row markers " + darkSeg.marks.map(m => m.state + " " + m.ratio + ":1").join(", "));
+      const awayDark = await awaySeg();
+      if (awayDark.pressed !== "true" || !/^linear-gradient\(135deg, rgb\(46, 80, 144\), rgb\(46, 80, 144\)\)/.test(awayDark.img || "") || awayDark.border !== "rgb(46, 80, 144)" || awayDark.color !== "rgb(255, 255, 255)") fail("East vacations dark: the pressed Away segment should keep its state tone #2E5090 (fill and border) with white text: " + JSON.stringify(awayDark));
+      else ok(`East vacations dark: the pressed Away segment keeps its state tone #2E5090 (fill ${awayDark.img}, border ${awayDark.border}) with white text`);
       await shotPanel("eastvac-panel-dark.png");
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(300);
@@ -11568,7 +11577,7 @@ try {
         await setTheme(true); await showMonth(EV0_Y, EV0_M);
         const darkC = await barColours();
         await setTheme(false); await showMonth(EV0_Y, EV0_M);
-        if (lightC.bg !== "rgb(211, 218, 227)" || lightC.fg !== "rgb(47, 60, 79)" || darkC.bg !== "rgb(42, 58, 92)" || darkC.fg !== "rgb(210, 220, 234)") fail("calendar vacation bar: the colours are not the theme's vacBar / vacText (light #D3DAE3 / #2F3C4F, dark #2A3A5C / #D2DCEA): " + JSON.stringify({ lightC, darkC }));
+        if (lightC.bg !== "rgb(216, 218, 217)" || lightC.fg !== "rgb(57, 60, 59)" || darkC.bg !== "rgb(55, 60, 59)" || darkC.fg !== "rgb(217, 220, 219)") fail("calendar vacation bar: the colours are not the theme's vacBar / vacText (light #D8DAD9 / #393C3B, dark #373C3B / #D9DCDB): " + JSON.stringify({ lightC, darkC }));
         else ok("calendar vacation bar: light " + lightC.fg + " on " + lightC.bg + ", dark " + darkC.fg + " on " + darkC.bg + " - the theme's vacText on vacBar (7.93:1 / 8.16:1)");
         // at 390 px the bar shows codes, never names: 'FAK?' while unreviewed, 'FAK' while away
         await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300);
@@ -13762,7 +13771,7 @@ try {
       if (!orange.test(p.btnBg) || p.btnColor !== "rgb(255, 255, 255)") fail(`sign-in ${theme}: the Sign in button is not orange with white text: ${p.btnBg} / ${p.btnColor}`); else ok(`sign-in ${theme}: 'Sign in' button = orange gradient, white text`);
       const wantLink = theme === "dark" ? "rgb(255, 138, 76)" : "rgb(194, 65, 12)";
       if (p.linkColor !== wantLink) fail(`sign-in ${theme}: the 'Forgot your password?' link is not the orange text token (${wantLink}): ${p.linkColor}`); else ok(`sign-in ${theme}: 'Forgot your password?' link = orange text ${p.linkColor}`);
-      const wantBody = theme === "dark" ? "rgb(11, 26, 51)" : "rgb(246, 248, 251)";
+      const wantBody = theme === "dark" ? "rgb(24, 28, 26)" : "rgb(247, 248, 248)";
       if (p.bodyBg !== wantBody) fail(`sign-in ${theme}: page background is ${p.bodyBg}, expected ${wantBody}`); else ok(`sign-in ${theme}: page background ${p.bodyBg}`);
       if (p.title.trim() !== "Silvis Call Schedule") fail(`sign-in ${theme}: card title is '${p.title}'`);
       await signin.screenshot({ path: path.join(OUT, `signin-${theme}.png`), fullPage: true });
@@ -13897,7 +13906,7 @@ try {
         if (!c.conflict.includes(FAKE_EMAIL) || !c.conflict.includes(B7_LINK_EMAIL)) fail(`B7 ${theme} other account: the conflict card must name both accounts: '${c.conflict}'`); else ok(`B7 ${theme} other account: the card names the signed-in account (${FAKE_EMAIL}) and the link's (${B7_LINK_EMAIL})`);
         if (c.token !== B7_SAME || c.refresh !== "b7-same-refresh") fail(`B7 ${theme} other account: the stored pair changed before the sign-out (token ${tokName(c.token)}, refresh ${c.refresh})`); else ok(`B7 ${theme} other account: the stored pair is untouched (nothing stored until the sign-out)`);
         if (logouts.length) fail(`B7 ${theme} other account: a logout went out before the button was pressed`);
-        const wantBody = theme === "dark" ? "rgb(11, 26, 51)" : "rgb(246, 248, 251)";
+        const wantBody = theme === "dark" ? "rgb(24, 28, 26)" : "rgb(247, 248, 248)";
         if (c.body !== wantBody) fail(`B7 ${theme}: page background is ${c.body}, expected ${wantBody}`);
         if (c.scrollW > 392) fail(`B7 ${theme} 390px: the page scrolls horizontally (scrollWidth ${c.scrollW})`);
         const btn = await b7.$("[data-testid=link-signout]");
@@ -13950,7 +13959,7 @@ try {
   // Screenshots theme-auto-dark.png, theme-auto-light.png, public-auto-dark-390.png.
   {
     const I5 = "Item 5 (theme)";
-    const BG = { dark: "rgb(11, 26, 51)", light: "rgb(246, 248, 251)" };
+    const BG = { dark: "rgb(24, 28, 26)", light: "rgb(247, 248, 248)" };
     const mkI5 = async (scheme, flag, tag) => {
       const ctx = await browser.newContext({ viewport: { width: 1180, height: 900 }, colorScheme: scheme });
       // the flag is seeded ONCE per context (an init script runs on every navigation - a re-seed would hide what the app stored)
@@ -14276,7 +14285,7 @@ try {
       await page.waitForSelector("[data-testid^=ics-]", { timeout: 5000 });
       await page.waitForTimeout(300);
       const m = await monthProbe();
-      if (m.hdrBg !== "rgb(19, 41, 75)") fail(`month ${theme}: header bar is ${m.hdrBg}, expected navy #13294B`); else ok(`month ${theme}: header bar navy ${m.hdrBg}, title ${m.h1}`);
+      if (m.hdrBg !== "rgb(36, 41, 39)") fail(`month ${theme}: header bar is ${m.hdrBg}, expected navy #242927`); else ok(`month ${theme}: header bar navy ${m.hdrBg}, title ${m.h1}`);
       if (m.tabUnderline !== (theme === "dark" ? "rgb(255, 138, 76)" : "rgb(255, 95, 5)")) fail(`month ${theme}: the active tab underline is ${m.tabUnderline}, not the orange accent`); else ok(`month ${theme}: active tab underline ${m.tabUnderline}`);
       // the active tab's label stays white on the navy bar in both themes and differs from the inactive tabs
       if (m.tabColor !== "rgb(255, 255, 255)" || m.tabColor === m.inactiveTabColor) fail(`month ${theme}: the active tab label is ${m.tabColor} (inactive ${m.inactiveTabColor}) - expected white, distinct from the inactive tabs`); else ok(`month ${theme}: active tab label white, inactive ${m.inactiveTabColor}`);
@@ -14331,7 +14340,7 @@ try {
         await showMonth(+todayCentral.slice(0, 4), +todayCentral.slice(5, 7) - 1);
       }
       if (openC && openC !== (theme === "dark" ? "rgb(240, 96, 96)" : "rgb(185, 28, 28)")) fail(`month ${theme}: OPEN pill${openAt} is ${openC}, expected ${theme === "dark" ? "#F06060" : "#B91C1C"}`); else if (openC) ok(`month ${theme}: OPEN pill${openAt} ${openC}`); else console.log(`     (month ${theme}: no OPEN pill in the shown month${pmP ? " or in " + pmP.label : ""}${openAt ? " or in" + openAt : ""} - the OPEN colour is not measured)`);
-      const wantBody = theme === "dark" ? "rgb(11, 26, 51)" : "rgb(246, 248, 251)";
+      const wantBody = theme === "dark" ? "rgb(24, 28, 26)" : "rgb(247, 248, 248)";
       if (m.bodyBg !== wantBody) fail(`month ${theme}: page background ${m.bodyBg}, expected ${wantBody}`); else ok(`month ${theme}: page background ${m.bodyBg}`);
       await page.screenshot({ path: path.join(OUT, `theme-month-${theme}.png`), fullPage: true });
       ok(`screenshot test/ui/out/theme-month-${theme}.png`);
@@ -14555,8 +14564,8 @@ try {
           p29Judge("1 contrast: My APP shifts (dark)", await p29Measure(A.pg, "[data-testid=appdays-card]"));
           await A.pg.screenshot({ path: path.join(OUT, "p29-appdays-dark-390.png"), fullPage: true });
           // ---- fix/painter-dark-mode (10/3) on My APP shifts in DARK mode (computed styles): E - a free day tile is the dark surface,
-          //      never rgb(46, 80, 144); the "+ You" / removal / today outlines survive (>= 3:1); the disabled month arrow has no
-          //      fill while the live one keeps the raised one; an active navy button still gets #2E5090. G - a drafted day's unsaved
+          //      never rgb(75, 85, 82); the "+ You" / removal / today outlines survive (>= 3:1); the disabled month arrow has no
+          //      fill while the live one keeps the raised one; an active navy button still gets #4B5552. G - a drafted day's unsaved
           //      mark >= 4.5:1 on its tile, the key line. F (BEHAVIOUR) - leaving Mine with unsaved taps asks: Cancel stays (the taps
           //      kept), OK leaves (the taps gone); the page's beforeunload is armed only while taps are unsaved ----
           {
@@ -14570,8 +14579,8 @@ try {
             });
             const SURF = rgbOf(themeMod.THEME.dark.surface); // D12: the step's third day of the shift (free here)
             const free12 = await tile(D12);
-            if (free12.state !== "free" || free12.bg === "rgb(46, 80, 144)" || free12.bg !== SURF || free12.mark) fail(`${EP} E: the free tile ${D12} should be the dark surface ${SURF} with no unsaved mark, got ${JSON.stringify(free12)}`);
-            else ok(`${EP} E: free tile ${D12} = ${free12.bg} (the dark surface, not rgb(46, 80, 144))`);
+            if (free12.state !== "free" || free12.bg === "rgb(75, 85, 82)" || free12.bg !== SURF || free12.mark) fail(`${EP} E: the free tile ${D12} should be the dark surface ${SURF} with no unsaved mark, got ${JSON.stringify(free12)}`);
+            else ok(`${EP} E: free tile ${D12} = ${free12.bg} (the dark surface, not rgb(75, 85, 82))`);
             await A.pg.click(`[data-testid=appdays-cell][data-day="${D12}"]`);   // + You (add)
             await A.pg.click(`[data-testid=appdays-cell][data-day="${D10}"]`);   // his own -> removal
             await A.pg.waitForTimeout(150);
@@ -14588,13 +14597,13 @@ try {
             await A.pg.click("[data-testid=appdays-range]"); await A.pg.waitForTimeout(80);
             const navy = await A.pg.evaluate(() => { const s = getComputedStyle(document.querySelector("[data-testid=appdays-save]")), r = getComputedStyle(document.querySelector("[data-testid=appdays-range]")); return { saveImg: s.backgroundImage, saveBorder: s.borderTopColor, rangeBg: r.backgroundColor, rangeColor: r.color }; });
             await A.pg.click("[data-testid=appdays-range]"); await A.pg.waitForTimeout(80);
-            if (!/rgb\(46, 80, 144\)/.test(navy.saveImg) || navy.saveBorder !== "rgb(46, 80, 144)" || navy.rangeBg !== "rgb(46, 80, 144)" || navy.rangeColor !== "rgb(255, 255, 255)") fail(`${EP}: the dark sheet's navy rules should still lift Save (css.btn(true)) and Range on (css.mini(true)) to #2E5090: ${JSON.stringify(navy)}`);
+            if (!/rgb\(75, 85, 82\)/.test(navy.saveImg) || navy.saveBorder !== "rgb(75, 85, 82)" || navy.rangeBg !== "rgb(75, 85, 82)" || navy.rangeColor !== "rgb(255, 255, 255)") fail(`${EP}: the dark sheet's navy rules should still lift Save (css.btn(true)) and Range on (css.mini(true)) to #4B5552: ${JSON.stringify(navy)}`);
             else ok(`${EP}: Save (css.btn(true)) keeps the lifted gradient, border ${navy.saveBorder}; Range on (css.mini(true)) ${navy.rangeBg} / ${navy.rangeColor} - the rule still does its job`);
             // the current month: the today outline survives; the disabled "<" has no fill (the dark surface), ">" the raised fill
             for (let i = 0; i < 3 && (await A.pg.$eval("[data-testid=appdays-prev]", el => !el.disabled)); i++) { await A.pg.click("[data-testid=appdays-prev]"); await A.pg.waitForTimeout(120); }
             const todayT = await tile(todayCentral).catch(() => null);
             const arrows = await A.pg.evaluate(() => { const p = document.querySelector("[data-testid=appdays-prev]"), n = document.querySelector("[data-testid=appdays-next]"); return { prevDisabled: p.disabled, prevBg: getComputedStyle(p).backgroundColor, nextBg: getComputedStyle(n).backgroundColor }; });
-            if (!todayT || todayT.border !== rgbOf(themeMod.THEME.dark.accent) || !(todayT.borderRatio >= 3) || todayT.bg === "rgb(46, 80, 144)") fail(`${EP} E: today's tile ${todayCentral} should keep the orange outline (>= 3:1) on its own background: ${JSON.stringify(todayT)}`);
+            if (!todayT || todayT.border !== rgbOf(themeMod.THEME.dark.accent) || !(todayT.borderRatio >= 3) || todayT.bg === "rgb(75, 85, 82)") fail(`${EP} E: today's tile ${todayCentral} should keep the orange outline (>= 3:1) on its own background: ${JSON.stringify(todayT)}`);
             else ok(`${EP} E: today's tile ${todayCentral} keeps its outline ${todayT.border} ${todayT.borderRatio}:1 on ${todayT.bg}`);
             if (!arrows.prevDisabled || arrows.prevBg !== SURF || arrows.nextBg !== rgbOf(themeMod.THEME.dark.raised)) fail(`${EP} E: on the current month '<' should be disabled with no fill (${SURF}) and '>' raised (${rgbOf(themeMod.THEME.dark.raised)}): ${JSON.stringify(arrows)}`);
             else ok(`${EP} E: the disabled '<' has no fill (${arrows.prevBg}), the live '>' the raised ${arrows.nextBg} - it no longer looks active`);
@@ -16002,7 +16011,7 @@ try {
             const shortChips = p.chips.filter(c => c.h < 36 || !c.inside);
             if (!p.chips.length || shortChips.length) bad.push(`${what}: chips under 36 px or outside the card ${JSON.stringify(shortChips)}`);
             if (!(p.value >= 4.5) || !(p.line >= 4.5) || (p.sub !== null && !(p.sub >= 4.5))) bad.push(`${what}: contrast on the card - value ${p.value}, sub row ${p.sub}, data line ${p.line}`);
-            if (theme === "dark" && (p.bodyBg !== "rgb(11, 26, 51)" || p.cardBg !== "rgb(19, 41, 75)" || p.flag !== "true")) bad.push(`${what}: the dark theme did not take (body ${p.bodyBg}, card ${p.cardBg}, flag ${p.flag})`);
+            if (theme === "dark" && (p.bodyBg !== "rgb(24, 28, 26)" || p.cardBg !== "rgb(36, 41, 39)" || p.flag !== "true")) bad.push(`${what}: the dark theme did not take (body ${p.bodyBg}, card ${p.cardBg}, flag ${p.flag})`);
             if (theme === "light" && (p.cardBg !== "rgb(255, 255, 255)" || p.flag === "true")) bad.push(`${what}: the light theme did not take (card ${p.cardBg}, flag ${p.flag})`);
           }
           if (open && (!open.wrap || open.wrap.right > 390.5)) bad.push(`the month list's scroller ${JSON.stringify(open && open.wrap)} is missing or past the screen`);
@@ -16271,7 +16280,7 @@ try {
         if (s.framed !== true || s.root || s.bodyKids !== 1) fail(`framing guard (${label}): the framed app must not mount - SILVIS_FRAMED ${s.framed}, #root ${s.root ? "still there" : "gone"}, body children ${s.bodyKids}`);
         else if (s.display === "none" || !s.text.includes(NOTICE) || !s.text.includes("Open it in its own tab")) fail(`framing guard (${label}): the notice must show - display ${s.display}, text "${s.text.slice(0, 120)}"`);
         else if (s.href !== s.here || s.target !== "_blank" || !/\bnoopener\b/.test(s.rel || "") || !/\bnoreferrer\b/.test(s.rel || "")) fail(`framing guard (${label}): the link must open this page in a new tab, noopener noreferrer - href ${s.href} (page ${s.here}), target ${s.target}, rel ${s.rel}`);
-        else if (s.color !== "rgb(26, 42, 58)" || s.bg !== "rgb(255, 255, 255)") fail(`framing guard (${label}): the notice must be dark on white - color ${s.color}, background ${s.bg}`);
+        else if (s.color !== "rgb(38, 41, 40)" || s.bg !== "rgb(255, 255, 255)") fail(`framing guard (${label}): the notice must be dark on white - color ${s.color}, background ${s.bg}`);
         else if (r.supa !== 0) fail(`framing guard (${label}): the framed page sent ${r.supa} Supabase request(s): ${fgSupa.slice(-3).join(" | ")}`);
         else if (r.top !== parentUrl) fail(`framing guard (${label}): the top left the parent page: ${r.top}`);
         else if (!errorsAllowed && r.errors.length) fail(`framing guard (${label}) page errors: ${r.errors.slice(0, 5).join(" | ")}`);
@@ -18609,7 +18618,7 @@ try {
         await pv.waitForSelector("text=Synced", { timeout: 30000 });
         await pv.waitForTimeout(1200);
         // item 5 (11/1): the seed must take - a light body here would screenshot the dark pass in light without a word
-        { const bgV = await pv.evaluate(() => getComputedStyle(document.body).backgroundColor); if (bgV !== (theme === "dark" ? "rgb(11, 26, 51)" : "rgb(246, 248, 251)")) fail(`viewer (${theme}): the ${theme} theme did not take (body ${bgV})`); }
+        { const bgV = await pv.evaluate(() => getComputedStyle(document.body).backgroundColor); if (bgV !== (theme === "dark" ? "rgb(24, 28, 26)" : "rgb(247, 248, 248)")) fail(`viewer (${theme}): the ${theme} theme did not take (body ${bgV})`); }
         // (a) the shell: no unlinked banner, no Setup / Mine / Paint offers, Time off and Settings present
         const tabs = await pv.$$eval("button[data-tab]", els => els.map(e => e.getAttribute("data-tab")));
         const banner = await pv.$("[data-testid=unlinked-banner]");
@@ -18748,7 +18757,7 @@ try {
         await pf.waitForSelector("text=Synced", { timeout: 30000 });
         await pf.waitForTimeout(1200);
         // item 5 (11/1): the seed must take - a light body here would screenshot the dark pass in light without a word
-        { const bgF = await pf.evaluate(() => getComputedStyle(document.body).backgroundColor); if (bgF !== (theme === "dark" ? "rgb(11, 26, 51)" : "rgb(246, 248, 251)")) fail(`F3 follower (${theme}): the ${theme} theme did not take (body ${bgF})`); }
+        { const bgF = await pf.evaluate(() => getComputedStyle(document.body).backgroundColor); if (bgF !== (theme === "dark" ? "rgb(24, 28, 26)" : "rgb(247, 248, 248)")) fail(`F3 follower (${theme}): the ${theme} theme did not take (body ${bgF})`); }
         // (a) the nav
         const tabs = await pf.$$eval("button[data-tab]", els => els.map(e => [e.getAttribute("data-tab"), (e.textContent || "").trim()]));
         const mineTab = tabs.find(([k]) => k === "myschedule");

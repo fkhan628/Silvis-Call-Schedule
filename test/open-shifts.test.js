@@ -1303,7 +1303,7 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     const darkCss = appSrc.slice(i, j);
     const rule = (/\.table-wrap \{[^}]*\}/.exec(darkCss) || [])[0] || "";
     assert.ok(rule, "a .table-wrap rule inside the darkMode style block");
-    assert.ok(/#16213e/.test(rule) && /background-image/.test(rule) && /!important/.test(rule), "the dark rule repaints the covers in the dark card colour #16213e: " + rule.slice(0, 160));
+    assert.ok(/#202422/.test(rule) && /background-image/.test(rule) && /!important/.test(rule), "the dark rule repaints the covers in the dark card colour #202422: " + rule.slice(0, 160));
     assert.ok(!/#fff|255,\s*255,\s*255/.test(rule), "no white left in the dark .table-wrap rule");
   });
   check("the audit-action list carries schedule.claim (written by the SQL function) and openshifts.notify (client): docs/SCHEMA-REVIEW.md (a) audit_log (B10: the STATUS-2026-09-22 section-6 pin retired with the file)", () => {
@@ -1325,7 +1325,8 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     ["openshifts.png", "openshifts-sheet.png", "openshifts-email-preview.png", "openshifts-390.png", "openshifts-dark.png", "openshifts-390-dark.png"].forEach(f => assert.ok(smoke.indexOf(`"${f}"`) > 0, "screenshot " + f));
     const dark = smoke.slice(smoke.indexOf("const m2 = await mobileProbe()"), smoke.indexOf('"openshifts-390-dark.png"'));
     assert.ok(dark.length > 0, "the dark 390 probe precedes its screenshot");
-    assert.ok(/table-wrap/.test(dark) && /swipe sideways/.test(dark) && /minBtn/.test(dark) && /rgb\\\(11, 26, 51\\\)/.test(dark), "the dark 390 pass checks the wrapper hint, the button height and the dark body like the light pass");
+    // pin moved deliberately 12/15 (Storm and Illini orange): the dark page #0B1A33 / rgb(11, 26, 51) became #181C1A / rgb(24, 28, 26)
+    assert.ok(/table-wrap/.test(dark) && /swipe sideways/.test(dark) && /minBtn/.test(dark) && /rgb\\\(24, 28, 26\\\)/.test(dark), "the dark 390 pass checks the wrapper hint, the button height and the dark body like the light pass");
     // fix round: the probe reads the wrapper's computed background-image and the dark pass fails on a white cover
     assert.ok(/wrapBg: wrap \? getComputedStyle\(wrap\)\.backgroundImage/.test(smoke), "mobileProbe returns the wrapper's computed backgroundImage as wrapBg");
     assert.ok(/rgb\\\(255, 255, 255\\\)\/\.test\(m2\.wrapBg\)/.test(dark), "the dark 390 pass fails when the swipe-hint cover is white");
