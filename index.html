@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-rCLHsIkRACmSwI1328LpIK0On0s7SMf9Al/Sitwu1wY=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-+jWvW5NQxZuZomAYhh91NtyrkJ2+5kTZDS0PJGPIiak=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-SlyRBYQe2scUqaWZceDzaK88dO0cnsNcq7iDe9F45P0=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-YKqnusElLneOhIfJ8Bq8a6np8Gr7xRb1SeGfqpu6yMg=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-+jWvW5NQxZuZomAYhh91NtyrkJ2+5kTZDS0PJGPIiak=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-beUmQBVFuWe1j7xjv3HUe8Vdn2pa+bU9uSO0RXs/YJ8=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -109,7 +109,7 @@
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
     .cal-pill { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; padding: 0 5px; font-weight: 600; border: 1px solid transparent; }
     .cal-code { display: none; }
-    .cal-role { font-size: 9px; font-weight: 800; color: #919393; width: 8px; flex-shrink: 0; }
+    .cal-role { font-size: 9px; font-weight: 800; width: 8px; flex-shrink: 0; }
     .cal-lock { flex-shrink: 0; }
     .cal-skel { display: inline-block; width: 58%; height: 9px; border-radius: 4px; background: #e7e8e8; opacity: 0.9; }
     .cal-mobile-note { display: none; }
@@ -151,15 +151,18 @@
     /* Prompt 43 (Faraz 12/3): the DAY COVER line "D <name> 7a-5p", between P and B - the cover's pill and the hours of the day
        part. The "D" is not a .cal-role, so it stays on a phone (there the line order alone would read it as the backup), where
        the pill gives way to the code and the hours take a line of their own under it, as an APP shift's do. */
-    .cal-cover-tag { font-size: 9px; font-weight: 800; color: #919393; width: 8px; flex-shrink: 0; }
+    .cal-cover-tag { font-size: 9px; font-weight: 800; width: 8px; flex-shrink: 0; }
     .cal-cover-hours { font-size: 10px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
     .week-rows td, .week-rows th { vertical-align: top; }
     /* Generate preview (Prompt 6 Slice E): a previewed day is drawn with a
        dashed violet outline and a light hatch so it can never pass for a
        saved assignment. Nothing is written until Accept & Publish. */
     .cal-cell.cal-preview { outline: 2px dashed #7a4fbf; outline-offset: -2px; background-image: repeating-linear-gradient(135deg, rgba(122,79,191,0.08) 0 6px, transparent 6px 12px) !important; }
-    .cal-preview-tag { position: absolute; bottom: 2px; left: 4px; font-size: 8px; font-weight: 800; letter-spacing: 0.6px; color: #7a4fbf; }
-    .cal-cell.cal-preview { padding-bottom: 13px; }
+    .cal-preview-tag { position: static; display: block; flex: none; margin-top: 3px; border-radius: 3px; text-align: center; font-size: 10px; line-height: 1.3; font-weight: 800; color: #4a2a80; background: #f4eefb; overflow-wrap: anywhere; }
+    .preview-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .preview-actions button { min-height: 44px; min-width: 44px; }
+    .preview-actions .preview-diagnostics { background: #f4eefb !important; color: #4a2a80 !important; }
+    .preview-actions [data-testid=preview-discard] { background: #f4eefb !important; color: #904040 !important; }
     .setup-table { width: 100%; border-collapse: collapse; font-size: 12px; }
     .setup-table th { text-align: left; padding: 6px 8px; color: #676B6A; font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
     .setup-table td { padding: 5px 8px; border-top: 1px solid #ebeceb; vertical-align: top; }
@@ -297,8 +300,8 @@
       .editor-kbd-hint { display: none; }
       /* Prompt 11 mobile pass: the PREVIEW tag no longer clips or sits on the
          B line / vacation bar (smaller, no tracking, and the cell grows). */
-      .cal-cell.cal-preview { min-height: 78px; padding-bottom: 12px; }
-      .cal-preview-tag { font-size: 7px; letter-spacing: 0; left: 2px; bottom: 1px; }
+      .cal-cell.cal-preview { min-height: 78px; }
+      .cal-preview-tag { font-size: 9px; letter-spacing: 0; }
       /* Tables wider than the phone scroll INSIDE their card (never the page):
          a right-edge shade + caption say so, because the action column
          (Delete / Remove / Save / coverage) sits past the edge. */
@@ -393,7 +396,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16e";
+    var APP_VERSION = "2026.12.16f";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -28660,9 +28663,9 @@ function CallSchedule() {
           className: "cal-pill cal-ext",
           title: ext + " (external cover, outside the roster)",
           style: {
-            color: dk ? "#a6a7a7" : "#727574",
+            color: T.text,
             fontStyle: "italic",
-            background: dk ? "#282c2a" : "#f0f1f0",
+            background: T.raised,
             borderColor: dk ? "#3B4240" : "#dcdedd"
           }
         }, React.createElement("span", {
@@ -28694,7 +28697,10 @@ function CallSchedule() {
       return React.createElement("div", {
         className: "cal-line"
       }, React.createElement("span", {
-        className: "cal-role"
+        className: "cal-role",
+        style: {
+          color: T.muted
+        }
       }, role), body, locked && !isPublicMode && (isScheduler || !holder && slotIsOpen(day, holder, todayStr)) ? React.createElement(Padlock, {
         className: "cal-lock",
         title: (role === "P" ? "Primary" : "Backup") + " locked"
@@ -29197,6 +29203,7 @@ function CallSchedule() {
     }, "Schedule not loaded - the calendar shows no one's call until it loads (see Retry above)."), previewGen && React.createElement("div", {
       "data-testid": "preview-banner",
       style: _objectSpread(_objectSpread({}, css.warnBox), {}, {
+        overflowWrap: "anywhere",
         marginBottom: 10,
         display: "flex",
         gap: 8,
@@ -29214,11 +29221,14 @@ function CallSchedule() {
       style: {
         flex: 1
       }
-    }), isScheduler && React.createElement("span", null, "Saves for everyone. Review notifications next."), isScheduler && React.createElement("button", {
+    }), isScheduler && React.createElement("span", null, "Saves for everyone. Review notifications next."), React.createElement("div", {
+      className: "preview-actions"
+    }, isScheduler && React.createElement("button", {
       "data-testid": "preview-accept",
       onClick: acceptPreview,
       disabled: genBusy,
       style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
+        minHeight: 44,
         padding: "4px 12px",
         fontSize: 11
       })
@@ -29226,11 +29236,16 @@ function CallSchedule() {
       "data-testid": "preview-discard",
       onClick: discardPreview,
       disabled: genBusy,
-      style: css.danger
+      style: _objectSpread(_objectSpread({}, css.danger), {}, {
+        minHeight: 44
+      })
     }, "Discard"), React.createElement("button", {
+      className: "preview-diagnostics",
       onClick: () => setView("setup"),
-      style: css.mini(false)
-    }, "Diagnostics")), daysShown && Object.keys(schedule).length === 0 && React.createElement("p", {
+      style: _objectSpread(_objectSpread({}, css.mini(false)), {}, {
+        minHeight: 44
+      })
+    }, "Diagnostics"))), daysShown && Object.keys(schedule).length === 0 && React.createElement("p", {
       style: _objectSpread(_objectSpread({}, muted), {}, {
         fontStyle: "italic",
         marginBottom: 8
@@ -29308,12 +29323,15 @@ function CallSchedule() {
         r: vacHere.length > 0 && col < 6 && pvAt(dNext) === isPreview && calVacKey(dNext) === calVacKey(d)
       };
       const vacTitle = [(vacByDay[d] || []).length ? "On vacation: " + vacByDay[d].map(nameOf).join(", ") : "", (eastVacByDay[d] || []).length ? "East vacation: " + eastVacByDay[d].map(m => nameOf(m.id) + " (" + m.state + (m.feedBusy ? ", feed says busy" : "") + ")").join(", ") : "", (appVacByDay[d] || []).length ? "APP on vacation: " + appVacByDay[d].map(v => v.name).join(", ") : ""].filter(Boolean).join(" | ");
+      const cellBg = hol ? bg : dim ? T.bg : !inMonth ? T.raised : bg;
+      const cellEdge = dim ? "1px dashed " + T.muted : !inMonth ? "1px dotted " + T.muted : "1px solid " + dkCardBorder;
       return React.createElement("div", {
         key: d,
         className: "cal-cell" + (isPreview ? " cal-preview" : ""),
         role: "button",
         tabIndex: 0,
         "data-day": d,
+        "data-filtered": dim ? "1" : undefined,
         "data-preview": isPreview ? "1" : "",
         "data-primary": a && a.primary || "",
         "data-backup": bH || "",
@@ -29332,12 +29350,11 @@ function CallSchedule() {
         },
         title: titleBits.join(" | "),
         style: _objectSpread(_objectSpread({
-          background: bg,
-          border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder
+          background: cellBg,
+          border: isToday ? "2px solid " + T.accent : cellEdge
         }, bracket), {}, {
-          opacity: dim ? 0.28 : inMonth ? 1 : 0.7,
           color: dkText,
-          boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"
+          boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : dim ? "none" : calOnlyOpen || calSurgeonFilters.length ? "inset 0 0 0 2px " + T.muted : "none"
         })
       }, React.createElement("div", {
         style: {
@@ -29358,9 +29375,9 @@ function CallSchedule() {
         className: "cal-hol",
         title: hol.name + " - holiday unit (" + hol.tier + ")",
         style: {
-          fontSize: 9,
+          fontSize: 10,
           fontWeight: 700,
-          color: "#8a6a10",
+          color: T.warnText,
           whiteSpace: "nowrap",
           overflow: "hidden",
           textOverflow: "ellipsis",
@@ -29399,7 +29416,10 @@ function CallSchedule() {
           "data-cover-day": d,
           "data-swap": dayCoverIsSwap(a) ? "1" : undefined
         }, React.createElement("span", {
-          className: "cal-cover-tag"
+          className: "cal-cover-tag",
+          style: {
+            color: T.muted
+          }
         }, "D"), React.createElement("span", {
           className: "cal-pill",
           "data-mine": mineC ? "1" : undefined,
@@ -29481,7 +29501,7 @@ function CallSchedule() {
       }, codeOf(v.id), v.east === "unreviewed" ? "?" : ""), i < vacHere.length - 1 ? "," : "")))), isPreview && React.createElement("span", {
         className: "cal-preview-tag",
         title: "Generated preview - not saved"
-      }, "PREVIEW"));
+      }, "PRE", React.createElement("wbr", null), "VIEW"));
     }))), React.createElement("div", {
       className: "cal-legend",
       style: {
