@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-U1xJnFXo9vgi1pbCf1k9VLiH7Ta7KfD1BAO+0ZB+6Ec=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-tFm1e4heDG5FDYpSlzxwll1seHv13T6B6zvT2XWChow=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-YBwf1Ysf9MgikWRH6SeS94gc8swvQgP+Ka20POoapes=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-4UK0+Nb2s7bYvklKG1DPE0NYjShD6vj3UzOiJ9U3E7E=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15d";
+    var APP_VERSION = "2026.12.15e";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -17658,6 +17658,13 @@ function CallSchedule() {
   const schedulerIdsLoud = async opts => {
     if (schedulerAdminIds.length) return schedulerAdminIds;
     try {
+      const fn = await authFetch(`${SUPABASE_URL}/rest/v1/rpc/silvis_scheduler_person_ids`);
+      if (fn.ok) {
+        const ids = await fn.json();
+        if (!Array.isArray(ids)) throw new Error("silvis_scheduler_person_ids: unexpected response body");
+        return [...new Set(ids.filter(x => typeof x === "string" && x))];
+      }
+      if (fn.status !== 404) throw new Error(`silvis_scheduler_person_ids: HTTP ${fn.status} ${(await fn.text().catch(() => "")).slice(0, 160)}`);
       const res = await fetch(`${SUPABASE_URL}/rest/v1/user_profiles?select=person_id,role&role=in.(scheduler,admin)&person_id=not.is.null`, {
         headers: dbAuthHeaders()
       });
