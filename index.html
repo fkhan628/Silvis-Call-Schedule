@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-YKqnusElLneOhIfJ8Bq8a6np8Gr7xRb1SeGfqpu6yMg=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-+jWvW5NQxZuZomAYhh91NtyrkJ2+5kTZDS0PJGPIiak=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-beUmQBVFuWe1j7xjv3HUe8Vdn2pa+bU9uSO0RXs/YJ8=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-azUKdCH4sV8L5tsdAffqwfLXeIWLnP53XtLJsy5NpzM=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-ec6MpPGo0DTF7p7wauuo3N46tHxOWPB085WpFR962nA=' 'sha256-NfrcVEsxCfTsNdMoE/mJ00jp0yeCGOUDY2xzmRd6YKE=' 'sha256-c3Xa8JF+ZozPHU1H6hAyufRUzYg9UeyLxNONfvNQIMs=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-XuELT42Ia0WO5ncxNVuD6UbNpA7yM4e26uAOgOauD0U=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -396,7 +396,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16f";
+    var APP_VERSION = "2026.12.16g";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -6283,6 +6283,10 @@ function hplPrepare(Y, o) {
   var fcRules = groupRules.eastFeed && groupRules.eastFeed.forecast;
   var threshold = fcRules && typeof fcRules.busyThreshold === "number" ? fcRules.busyThreshold : 0.5;
   var cov = east.eastFeedCoverage && suIsIso(east.eastFeedCoverage.from) && suIsIso(east.eastFeedCoverage.to) ? east.eastFeedCoverage : null;
+   
+   
+  var covMondays = cov && Array.isArray(cov.mondays) ? new Set(cov.mondays) : null;
+  var mondayOf = function (s) { var t = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10); };
   var busy = {}, clear = {};
   pool.forEach(function (id) { busy[id] = hplDaySet(east.eastBusyDays && east.eastBusyDays[id]); clear[id] = hplDaySet(east.eastClear && east.eastClear[id]); });
   var standingOn = function (id, day) {
@@ -6298,7 +6302,7 @@ function hplPrepare(Y, o) {
     if (ov === false) return null;
     if (busy[id].has(day)) return "east-busy";
     if (clear[id].has(day)) return null;            
-    if (cov && day >= cov.from && day <= cov.to) return null;
+    if (cov && (covMondays ? covMondays.has(mondayOf(day)) : day >= cov.from && day <= cov.to)) return null;
     var p = east.eastForecast && east.eastForecast[id] ? east.eastForecast[id][day] : undefined;
     return typeof p === "number" && p >= threshold ? "east-forecast-busy:" + p.toFixed(2) : null;
   };
@@ -11498,8 +11502,15 @@ function buildContext(input) {
   }
 
   if (input.eastFeedCoverage && input.eastFeedCoverage.from && input.eastFeedCoverage.to) {
+     
+     
+     
+     
+    var cm = Array.isArray(input.eastFeedCoverage.mondays) ? input.eastFeedCoverage.mondays.filter(function (m) {
+      return typeof m === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m) && rdInfo(m).wdi === 0;
+    }) : null;
     ctx.eastCoverage = { from: input.eastFeedCoverage.from, to: input.eastFeedCoverage.to,
-      fromN: rdInfo(input.eastFeedCoverage.from).n, toN: rdInfo(input.eastFeedCoverage.to).n };
+      fromN: rdInfo(input.eastFeedCoverage.from).n, toN: rdInfo(input.eastFeedCoverage.to).n, mondays: cm ? new Set(cm) : null };
   }
 
    
@@ -12259,8 +12270,19 @@ function standingEastDays(ctx, surgeonId, from, to) {
  
  
  
+ 
+ 
 function rdInPublishedCoverage(ctx, info) {
-  return !!ctx.eastCoverage && info.n >= ctx.eastCoverage.fromN && info.n <= ctx.eastCoverage.toN;
+  var c = ctx.eastCoverage;
+  if (!c) return false;
+  if (c.mondays) return c.mondays.has(info.monday);
+  return info.n >= c.fromN && info.n <= c.toN;
+}
+ 
+ 
+ 
+function eastPublishedOn(ctx, day) {
+  return !!ctx && !!ctx.eastCoverage && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && rdInPublishedCoverage(ctx, rdInfo(day));
 }
  
  
@@ -13923,6 +13945,7 @@ if (typeof module !== "undefined") {
     standingEastDays: standingEastDays,
     weekendCapCounts: weekendCapCounts,
     eastBusyOn: function (ctx, id, d) { var P = ctx && ctx.per ? ctx.per[id] : null; return !!P && rdEastBusyOn(ctx, P, d); },
+    eastPublishedOn: eastPublishedOn,  
     offerState: offerState,
     offeredOn: offeredOn,
     outsideOffersOn: outsideOffersOn,  
@@ -14467,10 +14490,32 @@ const EAST_DERIVED_LEGEND = "A published Davenport week decides first; for a wee
 
  
  
+ 
+ 
+ 
+ 
+ 
+ 
 function coverageOf(weeks) {
   const ms = (weeks || []).filter(w => w && efIsDateStr(w.weekMonday) && !efIsForecastRow(w)).map(w => w.weekMonday).sort();
   if (!ms.length) return null;
-  return { from: ms[0], to: efFmt(efAddD(efParse(ms[ms.length - 1]), 6)) };
+  return { from: ms[0], to: efFmt(efAddD(efParse(ms[ms.length - 1]), 6)), mondays: ms.filter((m, i) => i === 0 || m !== ms[i - 1]) };
+}
+ 
+ 
+function coverageGaps(coverage) {
+  if (!coverage || !Array.isArray(coverage.mondays) || !efIsDateStr(coverage.from)) return [];
+  const set = new Set(coverage.mondays), out = [], last = coverage.mondays[coverage.mondays.length - 1];
+  if (!efIsDateStr(last) || efMonday(coverage.from) !== coverage.from) return [];
+  for (let d = coverage.from, k = 0; d < last && k < 520; d = efFmt(efAddD(efParse(d), 7)), k++) if (!set.has(d)) out.push(d);
+  return out;
+}
+ 
+ 
+function coverageHasDay(coverage, day) {
+  if (!coverage || !efIsDateStr(day)) return false;
+  if (Array.isArray(coverage.mondays)) return coverage.mondays.indexOf(efMonday(day)) >= 0;
+  return efIsDateStr(coverage.from) && efIsDateStr(coverage.to) && day >= coverage.from && day <= coverage.to;
 }
 
  
@@ -14567,15 +14612,15 @@ function forecastFromFeedRows(rows) {
  
  
  
+ 
+ 
 function forecastOutsideCoverage(forecast, coverage) {
   const out = {};
-  const from = coverage && efIsDateStr(coverage.from) ? coverage.from : null;
-  const to = coverage && efIsDateStr(coverage.to) ? coverage.to : null;
   Object.keys(forecast || {}).forEach(ds => {
     if (!efIsDateStr(ds)) return;
     const p = Number(forecast[ds]);
     if (Number.isNaN(p)) return;
-    if (from && to && ds >= from && ds <= to) return;
+    if (coverageHasDay(coverage, ds)) return;
     out[ds] = p;
   });
   return out;
@@ -14850,7 +14895,7 @@ function eastGuardText(p) {
 if (typeof module !== "undefined") {
   module.exports = {
     EAST_PROJECT, eastGetJson, eastResolveFakId, fetchEastWeeks,
-    deriveKhanBusyDays, deriveFierceWeeks, coverageOf, applyOverrides,
+    deriveKhanBusyDays, deriveFierceWeeks, coverageOf, coverageGaps, coverageHasDay, applyOverrides,
     forecastToBusy, toEastFeedRows, efIsForecastRow, forecastFromFeedRows,
     forecastOutsideCoverage, overridesByPerson,
     eastMergeRanges, vacationsFromTimeOff, attachVacationsToWeeks, keepCachedVacations, planVacationCache, eastVacations,
@@ -20347,11 +20392,13 @@ function CallSchedule() {
         }
       }
       const publishedCoverage = coverageOf(feed.weeks);
+      const prunedMondays = publishedCoverage ? publishedCoverage.mondays.filter(m => efMonday(m) === m) : [];
+      const coverageGapMondays = coverageGaps(publishedCoverage);
       let forecastRowsDeleted = null,
         forecastDeleteError = null,
         forecastCountUnknown = false;
-      if (publishedCoverage) {
-        const delRes = await fetch(`${SUPABASE_URL}/rest/v1/east_forecast?week_monday=gte.${publishedCoverage.from}&week_monday=lte.${publishedCoverage.to}`, {
+      if (prunedMondays.length) {
+        const delRes = await fetch(`${SUPABASE_URL}/rest/v1/east_forecast?week_monday=in.(${prunedMondays.join(",")})`, {
           method: "DELETE",
           headers: _objectSpread(_objectSpread({}, dbAuthHeaders()), {}, {
             Prefer: "return=representation"
@@ -20435,7 +20482,7 @@ function CallSchedule() {
       } else extra.error = "the cache did not reload - skipped";
       const resetText = x => `${fmtMD(x.start)}-${fmtMD(x.end)} (was ${x.decision}; ${x.reason === "changed" ? "dates changed" : "removed from Davenport"})`;
       const resetWord = (reviewResets.length || reviewResetFailures.length ? ` East vacation review(s) reset: ${reviewResets.map(resetText).join(", ") || "none"}${reviewResetFailures.length ? "; could NOT reset " + reviewResetFailures.map(resetText).join(", ") + " - delete the row by hand" : ""}.` : "") + (rr.error ? ` The East vacation reviews could NOT be reset (nothing was reset - refresh again): ${String(rr.error).slice(0, 120)}.` : "");
-      const pruneSummary = !publishedCoverage ? "forecast prune skipped (no published weeks)" : forecastRowsDeleted !== null ? forecastRowsDeleted + " forecast row(s) inside the published coverage deleted" : forecastCountUnknown ? "forecast rows inside the published coverage deleted, count unknown (no representation returned)" : "forecast prune FAILED";
+      const pruneSummary = (!prunedMondays.length ? "forecast prune skipped (no published weeks)" : forecastRowsDeleted !== null ? forecastRowsDeleted + " forecast row(s) of the " + prunedMondays.length + " published week(s) deleted" : forecastCountUnknown ? "forecast rows of the " + prunedMondays.length + " published week(s) deleted, count unknown (no representation returned)" : "forecast prune FAILED") + (coverageGapMondays.length ? "; " + coverageGapMondays.length + " week(s) between them not published (" + coverageGapMondays.join(", ") + ") - their forecast kept" : "");
       const rewrittenWord = rewrittenRows.length ? `; ${rewrittenRows.length} older cached week(s) rewritten (East vacation ranges re-hosted or cleared)` : "";
       const vacationSummary = !vacationCodes.length ? "no East vacation codes" : feed.vacationsError ? "East time_off read FAILED - cached East vacations kept" : !vacTrusted && feed.vacations ? "East vacations NOT trusted (" + vacGuard.problems.map(p => p.code + " " + p.why).join(", ") + ") - cached East vacations kept, no review reset" : feed.vacations ? `${vacationCount} East vacation range(s) for ${Object.keys(feed.vacations).join(", ")} through ${feed.vacationsTo}${unresolvedWord}${rewrittenWord}` : `no East vacations read${unresolvedWord}`;
       const extraSummary = extra.error ? `; Davenport weeks outside the window NOT cached: ${extra.error}` : `; ${extra.weeks} more published week(s) cached (${extra.from}..${extra.to}${extra.skipped ? `; ${extra.skipped} after a gap skipped` : ""})`;
@@ -20461,6 +20508,7 @@ function CallSchedule() {
         to: toMon,
         weeks: weekRows.length,
         coverage: publishedCoverage,
+        missingMondays: coverageGapMondays,
         forecastRowsDeleted,
         forecastDeleteError: forecastDeleteError ? String(forecastDeleteError).slice(0, 200) : null,
         vacations: {
@@ -20480,7 +20528,7 @@ function CallSchedule() {
         reviewResetFailures,
         extra
       });
-      const pruneWord = !publishedCoverage ? "" : forecastRowsDeleted !== null ? ` ${forecastRowsDeleted} forecast row(s) for now-published weeks deleted.` : forecastCountUnknown ? ` Forecast rows inside ${publishedCoverage.from}..${publishedCoverage.to} were deleted but the count is unknown (no representation returned) - check the forecast strip.` : ` But the forecast rows inside ${publishedCoverage.from}..${publishedCoverage.to} were NOT deleted - couldn't delete the forecast rows: ${describeDbError(forecastDeleteError)} (eligibility ignores them; delete them by hand).`;
+      const pruneWord = (!prunedMondays.length ? "" : forecastRowsDeleted !== null ? ` ${forecastRowsDeleted} forecast row(s) for now-published weeks deleted.` : forecastCountUnknown ? ` Forecast rows of the ${prunedMondays.length} published week(s) were deleted but the count is unknown (no representation returned) - check the forecast strip.` : ` But the forecast rows of the ${prunedMondays.length} published week(s) were NOT deleted - couldn't delete the forecast rows: ${describeDbError(forecastDeleteError)} (eligibility ignores them; delete them by hand).`) + (coverageGapMondays.length ? ` Davenport has not published ${coverageGapMondays.length === 1 ? "1 week" : coverageGapMondays.length + " weeks"} between its published ones (${coverageGapMondays.join(", ")}): the forecast and the week lists apply there.` : "");
       const vacationWord = !vacationCodes.length ? "" : feed.vacationsError ? ` East time off could NOT be read - the cached East vacations are kept (a failed read never means 'no vacations'): ${String(feed.vacationsError).slice(0, 120)}` : !vacTrusted && feed.vacations ? ` ${vacGuard.problems.map(eastGuardText).join(" ")}` : feed.vacations ? plan.carriers ? ` ${vacationCount} East vacation range(s) for ${Object.keys(feed.vacations).join(", ")} through ${feed.vacationsTo} cached${unresolvedWord}${rewrittenWord}.` : ` ${vacationCount} East vacation range(s) read but NOT cached - no published week row to hold them.` : ` No East vacations read${unresolvedWord}.`;
       const extraWord = extra.error ? ` Davenport weeks outside the refresh window could NOT be cached (the call totals may undercount): ${extra.error}.` : (extra.weeks ? ` ${extra.weeks} more published week(s) cached.` : "") + (extra.skipped ? ` ${extra.skipped} later week(s) after a gap in Davenport's published weeks not cached (they follow once the weeks between are published).` : "");
       const listsWord = !listsPlan.trusted ? ` ${listsPlan.guard.map(eastListsGuardText).join(" ")}` : ` East week lists read: ${listsCount}${listsWritten ? "" : " - NOT cached (no published week row to hold them)"}.${droppedText ? " " + droppedText + "." : ""}`;
@@ -36232,7 +36280,7 @@ function eastStatusLines(ctx, ctxInputs, day, nameOf) {
         tone: "busy"
       });else {
         const ovFree = !!(P && P.eastOverrides && P.eastOverrides[day] === false);
-        const covered = !!(ctx && ctx.eastCoverage && day >= ctx.eastCoverage.from && day <= ctx.eastCoverage.to);
+        const covered = eastPublishedOn(ctx, day);
         const p = !covered && !ovFree && P && P.eastForecast ? P.eastForecast[day] : undefined;
         if (ovFree) out.push({
           id,
@@ -45954,7 +46002,8 @@ function EastFeedCard({
   const busyIds = Object.keys(meta).filter(id => meta[id].busyDays);
   const forecast = typeof forecastFromFeedRows === "function" && typeof forecastOutsideCoverage === "function" ? forecastOutsideCoverage(forecastFromFeedRows(forecastRows || []), cov) : {};
   const fcWin = typeof eastRefreshWindows === "function" ? eastRefreshWindows(today) : null;
-  const fcInCov = cov ? (forecastRows || []).filter(r => r && r.week_monday >= cov.from && r.week_monday <= cov.to) : [];
+  const fcInCov = cov ? (forecastRows || []).filter(r => r && coverageHasDay(cov, r.week_monday)) : [];
+  const covGaps = typeof coverageGaps === "function" ? coverageGaps(cov) : [];
   const fcPastWin = fcWin ? fcInCov.filter(r => r.week_monday > fcWin.main.to).length : 0;
   const fcBeforeWin = fcWin ? fcInCov.filter(r => r.week_monday < fcWin.main.from).length : 0;
   const fcInsideCov = fcInCov.length - fcPastWin - fcBeforeWin;
@@ -46017,7 +46066,10 @@ function EastFeedCard({
       lineHeight: 1.6,
       marginBottom: 8
     }
-  }, React.createElement("strong", null, "East feed:"), " fetched ", suFmtTs(fetchedAt), ", ", weeks.length, " week(s), coverage ", cov ? cov.from + ".." + cov.to : "none", ", next derived primary week ", nextPrimary ? nextPrimary.weekMonday + " (" + nameOf(nextPrimary.surgeonId) + ", " + eastSourceLabel(nextPrimary.source) + ")" : "none on file", ".", React.createElement("span", {
+  }, React.createElement("strong", null, "East feed:"), " fetched ", suFmtTs(fetchedAt), ", ", weeks.length, " week(s), coverage ", cov ? cov.from + ".." + cov.to : "none", covGaps.length ? React.createElement("span", {
+    "data-testid": "east-coverage-gaps",
+    "data-count": covGaps.length
+  }, " - ", covGaps.length === 1 ? "1 week" : covGaps.length + " weeks", " inside it not published by Davenport (", covGaps.join(", "), "): the forecast and the week lists apply there") : null, ", next derived primary week ", nextPrimary ? nextPrimary.weekMonday + " (" + nameOf(nextPrimary.surgeonId) + ", " + eastSourceLabel(nextPrimary.source) + ")" : "none on file", ".", React.createElement("span", {
     style: {
       marginLeft: 8,
       fontSize: 11
