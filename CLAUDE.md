@@ -274,6 +274,14 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   `mode` - `{}` included - or a key its mode does not take answers 400; v7 sends the live digest on a body it cannot parse, on `{}`
   and on a typo of `dryRun`) and is deployed - 2026-11-28 17:54:16 UTC, Faraz's `deploy-office-body.sh`, after the read-only check
   of the weekly job's body (README section 3, "2026-11-28 - the body fails closed").
+- **What the office was told (Astra's A23 + A19, Faraz's go 12/16 - `office-notifications` v10, README section 3, "2026-12-16 -
+  what the office was told"):** the digest baseline moves only for what the office was told - a publish only when every active
+  contact accepted its e-mail, and only for the items it showed that read exactly as the baseline and the schedule do
+  (`officeProjectPublish`); a digest only when every contact with an address accepted - each write a compare-and-swap on the row's
+  `updated_at`. A publish's `publication_ref` is each e-mail's provider `Idempotency-Key` (Send again reaches only those who missed
+  it). The answers say `complete` / `replayed` / `omitted` / `outstanding`; a publish's `failed` counts a blank address too, so the
+  page's check (`sent` above 0, `failed` 0) holds the publish record and the group notice. The function deploys first; the page
+  that sends `publication_ref` follows (v9 refuses the key, 400).
 - East feed (`east-feed.js`) reads the Davenport project's `schedule_weeks` **read-only** with its public anon key and
   caches into `east_feed`. Fetch failure keeps the cache and warns — never "no East call". Its Davenport `time_off` read is
   guarded the same way (`eastVacationReadGuard`: a failed or suspiciously empty read keeps the cached ranges and resets no

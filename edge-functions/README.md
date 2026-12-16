@@ -1612,6 +1612,64 @@ Rollback: deploy the v3 backup from step 1 (the same flags), download it back, h
 backup is. With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again; the client keeps reading the set -
 nothing else to undo.
 
+### 2026-12-16 - what the office was told (office-notifications v10; Astra's A23 + A19)
+
+*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a23-a19-office` - Astra's A23 and
+A19 in the 12/15 review, on Faraz's go of 12/16 (11:51 CT, "Just put things live. Let's get this thing rolled out. Don't wait for
+Dec 22"; his answers the same minute: each fix goes live once it passes all its checks, SIL telling him after with how to undo
+it; no holiday pause). The page's half follows this deploy in its own change.*
+
+Why: v9 rewrote the WHOLE digest baseline after every publish - and after a publish whose e-mails failed - so a change made since
+the last digest and not in the publish's list (a vacation entered, a backup changed) never reached the office: the next digest
+compared against a baseline that already held it. A digest no contact received moved the baseline too. And Send again after a
+partial failure sent the e-mail once more to everyone, those who had it included.
+
+The change, in `office-notifications` only (v9 -> v10):
+- A publish moves the baseline only when every active contact accepted its e-mail (`complete`), and then only for the primary /
+  backup items of its own list that the e-mail showed and that read exactly as the baseline and the current schedule do
+  (`officeProjectPublish`, the plain-JS `@officeProjection` block). The vacations, the other days, a day with a day cover on
+  either side (the app sends a cover as prose - never parsed), an external cover, two items for one role, an item the schedule
+  moved past - each stays for the next digest. The office may read a cover twice (the publish e-mail, then the digest); it never
+  misses one.
+- A digest moves the baseline only when every contact with an address accepted its e-mail; a quiet week still rolls it forward.
+- Every such write is a compare-and-swap on the row's `updated_at`, the revision the run read (`stateAdvance`): a publish and a
+  digest that cross never write over each other - the one that loses leaves its changes for the next digest. Only a first run
+  inserts the row (`stateInsert`); `rebaseline` still overwrites it on purpose.
+- A publish takes `publication_ref` (null, or 16-128 letters, digits, `-` or `_`; anything else a 400 before any read past the
+  gate): each e-mail then carries the provider's `Idempotency-Key` `silvis-publish-<ref>-<contact id>-<e-mail>` (the last part 16
+  hex of the SHA-256 of its address, subject and HTML), so Send again after a partial failure reaches only those who did not get it
+  - for 24 hours the provider answers the others with their first acceptance (`idempotent-replayed`) and sends nothing - and an
+  e-mail that reads differently since (a name changed) is a new one, never the provider's 409 for a key reused with another body.
+- The answers say `complete`, `sent` (replays included), `replayed`, `failed`, `omitted` (an active contact with a blank address)
+  and `outstanding`; a publish's also `idempotent` and `projected` (`{ advanced, skipped }`). In a publish answer `failed` counts
+  the omitted too, so the app's own check (`sent` above 0 and `failed` 0) holds the publish record and the group notice whichever
+  page sends it; a digest answer counts them apart (a blank address cannot be retried into receiving it).
+
+The page, in its own change after this deploy (a page that sends `publication_ref` to v9 is refused 400, unknown key):
+`triggerPublishNotify` sends `publication_ref` - a SHA-256 of the reviewed list and the last publication record, the same for
+every Send of one review - and reads `complete`. Until then the page sends no ref: v10 sends as v9 did, and the page's own check
+reads v10's answers.
+
+The order: this deploy first, then the page.
+
+The deploy (the Supabase connector's deploy, on Faraz's go of 12/16; not on a Monday from 10:50 to 12:05 UTC, the weekly digest):
+1. Back up the live v9: read it back and hash it - `186bcd29e359a652341685040612b9bfc1cfa9402ae81b10b57ec02ce42e8e04`
+   (`DAY_COVER_DEPLOYED_SHA256["office-notifications"]` in `test/edge-functions.test.js`). Any other hash: stop.
+2. Deploy the merged source (`verify_jwt` false); its sha256 is the one `OFFICE_TOLD_PREPARED_SHA256` pins in
+   `test/edge-functions.test.js`.
+3. Read it back and hash it. Through the connector its two non-ASCII escapes - the en dash of the `@eastCalendar` block and the
+   byte-order mark of `officeBody` - arrive as the characters themselves (section 3's "2026-12-16 - the gap weeks" says why);
+   written back as the escapes, the same bytes.
+4. An unauthenticated POST: 401 `{"error":"unauthorized"}`.
+5. The plain digest dry run, the second statement of section 3's "2026-11-28 - the body fails closed" (the cron secret read from
+   Vault inside the database), read back with that section's second query: `200`, `{"mode":"digest","dryRun":true,...` - nothing
+   sent, nothing written.
+6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
+
+Rollback: deploy the v9 backup from step 1 (`verify_jwt` false), read it back, hash it. With v9 back, a publish rewrites the
+whole baseline again (the gap this closes), and a page that already sends `publication_ref` is refused 400 (unknown key) - roll
+the page back first. No data and no database change is involved: the baseline row keeps its shape.
+
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
 Both jobs were created 2026-09-22, AFTER the secret was set and the functions
