@@ -8546,8 +8546,12 @@ function CallSchedule() {
         td[data-flag="ok"], span[data-flag="ok"] { color: #40c060 !important; }
         /* Prompt 13 fix round: the .table-wrap swipe-hint covers are painted in the light card white (#ffffff)
            in the <head> rule; under dark mode they repaint in the dark card colour so the first column stays
-           readable at 390 px (positions / sizes / attachment come from the light rule - only the images change) */
+           readable at 390 px (positions / sizes / attachment come from the light rule - only the images change).
+           12/15: inside the same max-width: 600px query as the light rule - outside it the images had no sizes, so at desktop width
+           they stretched over the whole table and darkened it (the light page has no covers there) */
+        @media (max-width: 600px) {
         .table-wrap { background-image: linear-gradient(90deg, #202422 30%, rgba(32,36,34,0)), linear-gradient(90deg, rgba(32,36,34,0), #202422 70%), radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)) !important; }
+        }
       `}</style>}
 
       {/* --- Auth Gate --- */}

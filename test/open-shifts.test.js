@@ -1306,6 +1306,21 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     assert.ok(/#202422/.test(rule) && /background-image/.test(rule) && /!important/.test(rule), "the dark rule repaints the covers in the dark card colour #202422: " + rule.slice(0, 160));
     assert.ok(!/#fff|255,\s*255,\s*255/.test(rule), "no white left in the dark .table-wrap rule");
   });
+  check("12/15: the dark .table-wrap covers sit inside the same max-width: 600px query as the light ones - at desktop width no cover stretches over a table", () => {
+    const appSrc = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const i = appSrc.indexOf("{darkMode && <style>{`"), j = appSrc.indexOf("`}</style>}", i);
+    const darkCss = appSrc.slice(i, j);
+    const at = darkCss.search(/\.table-wrap \{ background-image:/);
+    const open = darkCss.lastIndexOf("@media (max-width: 600px) {", at);
+    assert.ok(at > 0 && open > 0, "the dark .table-wrap rule and a max-width: 600px query before it");
+    const between = darkCss.slice(open + "@media (max-width: 600px) {".length, at);
+    assert.ok(!/\}/.test(between.replace(/\/\*[\s\S]*?\*\//g, "")), "nothing closes the query between it and the rule: " + between.slice(0, 120));
+    const after = darkCss.slice(darkCss.indexOf("}", at) + 1);
+    assert.ok(/^\s*\}/.test(after), "the query closes right after the rule");
+    const light = appSrc.slice(0, appSrc.indexOf("</style>"));
+    const lAt = light.indexOf(".table-wrap { background:"), lOpen = light.lastIndexOf("@media (max-width: 600px) {", lAt);
+    assert.ok(lAt > 0 && lOpen > 0 && !/\n    \}/.test(light.slice(lOpen, lAt)), "the light covers are inside a max-width: 600px query too");
+  });
   check("the audit-action list carries schedule.claim (written by the SQL function) and openshifts.notify (client): docs/SCHEMA-REVIEW.md (a) audit_log (B10: the STATUS-2026-09-22 section-6 pin retired with the file)", () => {
     const row = (schemaReview.split("\n").find(l => /^\| `audit_log` \|/.test(l)) || "");
     assert.ok(/`schedule\.claim`/.test(row) && /`openshifts\.notify`/.test(row), "SCHEMA-REVIEW table (a) audit_log row lists both: " + row.slice(0, 160));
