@@ -525,6 +525,12 @@ let holdSnapshotInsert = null, snapshotHeldNow = false; // Prompt 41 review (S3)
 // what the real table would hold after the Accept - so the app's 60 s poll cannot drop the accepted days in the middle
 // of the step. The step clears both (and registers the days in harnessDays, so settleMapToLive waits for their drop).
 let extraTimeOff = [];
+// 12/16 (Astra A5): a saved vacation re-reads time_off at once (commitTimeOffChange), and the live table never holds a row the
+// harness only answered. While timeOffEchoOn is set (the Time off clean range + Item B, the office's add + Remove) every
+// time_off POST's answered row is kept in timeOffEcho and served back on every time_off GET - what the real table would
+// hold - a DELETE by id drops it, and the step clears both, so no later step sees it.
+let timeOffEchoOn = false;
+let timeOffEcho = [];
 let planDaysCapture = false;
 const planDayStore = {};
 let forcedOffer400 = false;     // Prompt 14 part 3a: the browser's own "400" line for the save_offers refusal the harness forced (OF002) - consumed once
@@ -2493,7 +2499,10 @@ const routeSupabase = async (route, scope, asProfile) => {
     // reports a routed request fulfilled with an EMPTY body as requestfailed net::ERR_ABORTED (the B7 note below). The page's
     // db.insert must read either as a written row; the empty-body answer is pinned in test/data-layer.test.js [P21 S2].
     if (method === "POST" && url.pathname === "/rest/v1/audit_log" && /\breturn=minimal\b/.test(req.headers()["prefer"] || "")) return json(201, []);
-    return json(method === "POST" ? 201 : 200, representation(method, url, body));
+    const rep = representation(method, url, body);
+    if (timeOffEchoOn && method === "POST" && url.pathname === "/rest/v1/time_off") timeOffEcho.push(...rep.map(r => ({ ...r })));
+    if (method === "DELETE" && url.pathname === "/rest/v1/time_off") { const gone = (url.searchParams.get("id") || "").replace(/^eq\./, ""); timeOffEcho = timeOffEcho.filter(r => r.id !== gone); }
+    return json(method === "POST" ? 201 : 200, rep);
   }
   // Snapshot list / read from the store (authenticated-only table: anon would answer []).
   if (method === "GET" && url.pathname.startsWith("/rest/v1/call_schedule_snapshots")) {
@@ -2567,10 +2576,11 @@ const routeSupabase = async (route, scope, asProfile) => {
     }
   }
   // Prompt 25 (the holiday plan Re-check): the harness's mocked vacation rows, appended to every time_off GET while set
-  if (extraTimeOff.length && method === "GET" && url.pathname === "/rest/v1/time_off") {
+  // (12/16: + timeOffEcho, the rows this run's own time_off POSTs were answered with while timeOffEchoOn was set)
+  if ((extraTimeOff.length || timeOffEcho.length) && method === "GET" && url.pathname === "/rest/v1/time_off") {
     let rows = fixtureAnswer(url);
     if (!rows) { const res = await route.fetch({ headers: { ...req.headers(), authorization: "Bearer " + ANON_KEY } }); rows = await res.json().catch(() => []); }
-    return json(200, (Array.isArray(rows) ? rows : []).concat(extraTimeOff.map(r => ({ ...r }))));
+    return json(200, (Array.isArray(rows) ? rows : []).concat(extraTimeOff.map(r => ({ ...r })), timeOffEcho.map(r => ({ ...r }))));
   }
   // Prompt 19 S5: the scheduler's page (schedFeed.page) reads schedFeed.rows as its Alerts feed while a check needs it
   // (the anon passthrough answers [] for the authenticated-only notifications table).
@@ -8926,6 +8936,7 @@ try {
     await dates.nth(0).fill(VAC_A);
     await dates.nth(1).fill(VAC_B);
     await page.fill("[data-testid=vac-note]", "harness range");
+    timeOffEchoOn = true; timeOffEcho = []; // 12/16 (A5): the add re-reads time_off at once - serve the answered row back until Item B is read
     await page.click("[data-testid=vac-add]");
     await waitFor(() => writesSince(before2, "/rest/v1/notifications").length > 0, 8000);
     await page.waitForTimeout(700);
@@ -9016,10 +9027,11 @@ try {
       else if (gOff.groups.map(x => x.id + ":" + x.lines).join() !== g.groups.map(x => x.id + ":" + x.lines).join()) fail("Item B Show past (Time off): the list did not return to the upcoming-only picture: " + gOff.groups.map(x => x.id + ":" + x.lines).join(","));
       else ok(`Item B Show past (Time off): ${gp.groups.length} group(s) with ${gp.groups.reduce((n, x) => n + x.past, 0)} past range(s) in all - '+M past' shown exactly where M > 0, lines = upcoming + past, upcoming-only again after unticking`);
     } catch (e) { fail("Item B grouped vacations (Time off) exception: " + errLine(e)); }
+    timeOffEchoOn = false; timeOffEcho = []; // 12/16: the step is read - the next poll drops the harness row, as before A5
     if (!writesSince(before2).every(w => noAddress(w.body))) fail("Time off: a write body carries an email address");
     await page.screenshot({ path: path.join(OUT, "timeoff.png"), fullPage: true });
     ok("screenshot test/ui/out/timeoff.png");
-  } catch (e) { fail("Time off harness exception: " + errLine(e)); }
+  } catch (e) { timeOffEchoOn = false; timeOffEcho = []; fail("Time off harness exception: " + errLine(e)); }
 
   // ---- Trades (Slice G + fg-1 / fg-2 / datalayer-001) ----
   // (A) a single NON-unit day, proposed for Burchett (s2): an ineligible
@@ -18471,6 +18483,7 @@ try {
       else ok("coordinator: the note denylist refuses 'family trip' (toast, no time_off / audit / notification write)");
       const b1 = writes.length;
       await pc.fill("[data-testid=vac-note]", "office entry");
+      timeOffEchoOn = true; timeOffEcho = []; // 12/16 (A5): serve the office's answered row back until its line and Remove are read
       await pc.click("[data-testid=vac-add]");
       await waitFor(() => writesSince(b1, "/rest/v1/audit_log").some(w => (bodyOf(w) || {}).action === "timeoff.add"), 8000);
       await pc.waitForTimeout(800);
@@ -18512,6 +18525,7 @@ try {
         else if (!rmAudit || rmAudit.actor_id !== COORD_UID || rmAudit.detail.person_id !== "s3") fail("coordinator: the audit timeoff.remove must carry actor_id = the profile id: " + JSON.stringify(rmAudit));
         else ok("coordinator: Remove = DELETE time_off?id=eq.<id> + audit timeoff.remove as the office");
       }
+      timeOffEchoOn = false; timeOffEcho = []; // 12/16: the office's step is read
       // (d) the offers relay: pick s3, the painter opens as the office, one free day painted, Save -> save_offers p_person s3
       await pc.selectOption("[data-testid=coord-offers-person]", "s3");
       await pc.click("[data-testid=coord-offers-open]");
@@ -18640,7 +18654,7 @@ try {
         // The theme flag, and a fresh Alerts state: the per-device seen / cleared markers live in the origin's storage
         // (shared by every page of this context), and the light pass's Alerts tap marks the feed seen - without this
         // reset the dark pass would read no badge.
-        await pv.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); } catch (e) {} }, theme === "dark");
+        await pv.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); localStorage.removeItem("silvis-notif-seen-rows"); localStorage.removeItem("silvis-notif-cleared-rows"); } catch (e) {} }, theme === "dark");
         await loadWithRetry(pv, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "viewer page (" + theme + ")");
         await pv.waitForSelector("text=Synced", { timeout: 30000 });
         await pv.waitForTimeout(1200);
@@ -18779,7 +18793,7 @@ try {
     let followerPrefToggles = 0; // P20 R2: toggles (c2) made that passed its checks - (e2) expects one prefs POST each
     try {
       for (const theme of ["light", "dark"]) {
-        await pf.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); } catch (e) {} }, theme === "dark");
+        await pf.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); localStorage.removeItem("silvis-notif-seen-rows"); localStorage.removeItem("silvis-notif-cleared-rows"); } catch (e) {} }, theme === "dark");
         await loadWithRetry(pf, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "follower page (" + theme + ")");
         await pf.waitForSelector("text=Synced", { timeout: 30000 });
         await pf.waitForTimeout(1200);
