@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-BpdA96WeFxZL4HigmNHTLgEZA6UYiRYWllY1lc/Lvnc=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-gTkg1PeHXAizQJRP7d/Gcj/NVK/FOf5wIzVTZbMdcS4=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-qPKsWdLTIEFYRwZT8zl9/Z6J1fU9IQjKD+JJhp7kSag=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-LhUM38Rm0NX6o/rhgwV6zyh1yY7fjheUN6jPKLvDMEQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-gTkg1PeHXAizQJRP7d/Gcj/NVK/FOf5wIzVTZbMdcS4=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Kl2306WN1jhSD0eUSQqBo02yEAMNBUCskVf0CY2OiZE=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-85cAZYW3DntDWwDjRxkad/yVGm2o7iRlK/NfHTEUHuw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -41,6 +41,7 @@
       button, select, input { display: none !important; }
       [style*="position: absolute"] { display: none !important; } /* hide notification panel */
       .tabbar, .tabbar-spacer, .more-sheet, .sheet-backdrop, .notif-panel { display: none !important; } /* 11/1 item 6: the phone tab bar, its spacer and sheets, the phone Alerts sheet (fixed - the rule above misses them) */
+      .notice-stack, .notice-space { display: none !important; }
       div[style*="maxWidth"] { max-width: 100% !important; padding: 0 !important; }
       @page { margin: 0.5cm; size: landscape; }
     }
@@ -85,6 +86,9 @@
        inline so dark mode's selectors keep working. */
     .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
     .cal-hdr { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; text-align: center; padding: 4px 0; }
+    .notice-stack { max-height: 45vh; max-height: 45dvh; overflow-wrap: anywhere; }
+    .notice-stack:not(.lifted) > div:last-child { padding-bottom: var(--notice-pad) !important; }
+    .notice-stack button { color: #fff !important; }
     .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #E1E3E2; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
     .cal-cell:focus-visible { outline: 2px solid #FF5F05; outline-offset: 1px; }
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
@@ -153,6 +157,7 @@
     /* My schedule / Following's 90-day list (review 9/27 Do first 9, 10/1): a 420 px scroller on a wide screen; the phone
        block below drops it (the page scrolls) and gives a row's Trade + Give away (mine-acts) a line of their own. */
     .mine-upcoming { max-height: 420px; overflow-y: auto; }
+    .mine-pair { display: contents; }
     /* ... and none on a short screen either (review of Do first 9, 10/2): a phone in landscape (wider than 600 px, about
        375-430 px tall) would get a 420 px box inside a shorter window */
     @media (max-height: 500px) {
@@ -173,6 +178,19 @@
        harness asserts no pill is clipped), the padlock shrinks to 7px. */
     @media (max-width: 600px) {
       .cal-grid { gap: 2px; }
+      /* Only the grid borrows from the 14px page and 19px card gutters.
+         Leave 33px per side wherever seven 44px days and six gaps fit. */
+      .cal-fit { margin: 0 -33px; padding: 0 var(--cal-right) 0 var(--cal-left); container: weeks / inline-size; }
+      .cal-grid { margin-inline: clamp(0px, 50% - 160px, 33px); }
+      .cal-grid .cal-cell:focus-visible { outline-offset: -3px; outline-style: solid; opacity: 1 !important; }
+      @container weeks (width < 320px) { .cal-grid { column-gap: 1px; } }
+      @container weeks (width < 314px) { .cal-grid { column-gap: 0; } }
+      @container weeks (width < 308px) {
+        .cal-grid { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 2px; }
+        .cal-hdr { display: none; }
+        .cal-cell[data-new-week] { grid-column-start: 1; }
+        .cal-cell::before { content: attr(data-weekday); font-weight: 700; }
+      }
       .cal-cell { min-height: 66px; padding: 3px 2px 2px; font-size: 10px; border-radius: 4px; }
       .cal-vac { margin-bottom: -2px; padding: 1px 2px; font-size: 8.5px; border-radius: 4px; }
       .cal-vac.cal-vac-l { margin-left: -2px; }
@@ -188,6 +206,12 @@
       .cal-hol { display: none; }
       .cal-mobile-note { display: inline; }
       .cal-badges { top: 2px; right: 2px; }
+      @container weeks (width < 386px) {
+        .cal-cell > div:first-child { padding-right: 0 !important; }
+        .cal-badges { position: static; flex-wrap: wrap; }
+        .cal-line { flex-wrap: wrap; }
+        .cal-line .cal-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+      }
       .cal-os-long { display: none; }
       .cal-os-short { display: inline; }
       .ob-role-long { display: none; }
@@ -263,9 +287,18 @@
          Following view the badges sat right after it and left it 11-68 px at 360-390 px ("bac...", the colleague's
          name lost), and at 320 px every row clipped; now badges that do not fit wrap under the name, and a name that
          does not fit beside the date and role takes a line of its own (max-width 100%: a whole row at most). */
-      .mine-upcoming { max-height: none; overflow-y: visible; }
+      .mine-upcoming { max-height: none; overflow-y: visible; container: duties / inline-size; }
       .mine-acts { flex-basis: 100%; justify-content: flex-end; }
       .mine-holder { flex: 1 0 auto; max-width: 100%; }
+      .mine-upcoming [data-testid="mine-day"] { column-gap: 6px !important; }
+      .mine-upcoming [data-testid="mine-role"] { flex-shrink: 0; }
+      .mine-holder[title], .mine-upcoming [data-testid="mine-cover-note"],
+      .mine-upcoming [data-testid="mine-swap-cover"] { white-space: normal !important; overflow-wrap: anywhere; max-width: 100%; }
+      .mine-pair { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+      .mine-pair button { min-height: 44px; min-width: 44px; }
+      @container duties (width < 280px) {
+        .mine-holder[title] { flex-basis: 100%; }
+      }
       .mine-hol-name { display: none; }
       .mine-hol-letter { display: inline; }
     }
@@ -325,7 +358,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16a";
+    var APP_VERSION = "2026.12.16b";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -14955,6 +14988,7 @@ const TABBAR_H = 56;
 const TABBAR_CLEAR = `calc(${TABBAR_H}px + ${SAFE_AREA.bottom})`;
 
 const css = {
+  calInsets: { "--cal-left": "env(safe-area-inset-left, 0px)", "--cal-right": "env(safe-area-inset-right, 0px)" },
   root: { fontFamily:font, background:LIGHT.bg, color:LIGHT.text, minHeight:"100vh" },
   hdr: { background:LIGHT.navy, borderBottom:`1px solid ${LIGHT.navy}`, padding:"14px 20px", paddingTop:`calc(${SAFE_AREA.top} + 14px)`, display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:10 },
   h1: { fontSize:21, fontWeight:700, color:LIGHT.onNavy, margin:0, letterSpacing:-0.5 },
@@ -15613,6 +15647,30 @@ const {
   useEffect,
   useLayoutEffect
 } = React;
+function watchNoticeStack(node, space, page, bar) {
+  if (!node || !space) return;
+  const viewport = typeof window !== "undefined" && window.visualViewport;
+  const measure = () => {
+    if (viewport) {
+      const normal = viewport.scale === 1;
+      node.style.maxHeight = normal ? Math.floor(viewport.height * 0.45) + "px" : "";
+      const obscured = normal ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+      node.style.transform = obscured ? "translateY(-" + obscured + "px)" : "";
+    }
+    const height = Math.ceil(node.getBoundingClientRect().height);
+    space.style.height = height + "px";
+    page.style.scrollPaddingBottom = height ? "calc(" + (bar || "0px") + " + " + height + "px)" : bar;
+  };
+  measure();
+  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+  if (observer) observer.observe(node);else window.addEventListener("resize", measure);
+  if (viewport) for (const name of ["resize", "scroll"]) viewport.addEventListener(name, measure);
+  return () => {
+    if (viewport) for (const name of ["resize", "scroll"]) viewport.removeEventListener(name, measure);
+    if (observer) observer.disconnect();else window.removeEventListener("resize", measure);
+    page.style.scrollPaddingBottom = "";
+  };
+}
 function reviewDialogKeys(root, state) {
   const opener = document.activeElement;
   const focusStart = () => (root.querySelector("[data-dialog-start],button:enabled") || root).focus();
@@ -26203,13 +26261,9 @@ function CallSchedule() {
     });
     return () => cancelAnimationFrame(id);
   }, [tabBarShown, moreOpen, showNotifs]);
-  useEffect(() => {
-    try {
-      document.documentElement.style.scrollPaddingBottom = tabBarShown ? TABBAR_CLEAR : "";
-    } catch (e) {
-      console.warn("tab bar: could not set the page's scroll padding", e);
-    }
-  }, [tabBarShown]);
+  const noticeStackRef = useRef(null),
+    noticeSpaceRef = useRef(null);
+  useLayoutEffect(() => watchNoticeStack(noticeStackRef.current, noticeSpaceRef.current, document.documentElement, tabBarShown ? TABBAR_CLEAR : ""), [tabBarShown, sessionExpired, authUser, forceUpdate, updateAvailable, paintSheet, offerSheet]);
   const tabBtn = on => ({
     flex: "1 1 0",
     minWidth: 0,
@@ -26806,14 +26860,27 @@ function CallSchedule() {
     onDone: finishConfirm,
     T: T,
     dk: dk
-  }), sessionExpired && !!authUser && !isPublicMode && !paintSheet && !offerSheet && React.createElement("div", {
-    role: "alert",
-    "data-testid": "session-expired",
+  }), React.createElement("div", {
+    ref: noticeStackRef,
+    "data-testid": "notice-stack",
+    className: bannerLift ? "notice-stack lifted" : "notice-stack",
     style: _objectSpread(_objectSpread({
       position: "fixed",
       left: 0,
       right: 0,
       zIndex: 9200,
+      display: "flex",
+      flexDirection: "column",
+      overflowY: "auto"
+    }, css.bottomBanner(0, bannerLift)), {}, {
+      paddingBottom: 0,
+      "--notice-pad": css.bottomBanner(0).paddingBottom
+    })
+  }, sessionExpired && !!authUser && !isPublicMode && !paintSheet && !offerSheet && React.createElement("div", {
+    role: "alert",
+    "data-testid": "session-expired",
+    style: {
+      flexShrink: 0,
       background: "#7a2a2a",
       color: "#fff",
       display: "flex",
@@ -26821,18 +26888,18 @@ function CallSchedule() {
       justifyContent: "center",
       flexWrap: "wrap",
       gap: 10,
-      padding: "9px 14px"
-    }, css.bottomBanner((forceUpdate ? 1 : 0) + (updateAvailable ? 1 : 0), bannerLift)), {}, {
+      padding: "9px 14px",
       fontSize: 12.5,
       fontWeight: 600,
       fontFamily: font
-    })
+    }
   }, React.createElement("span", null, "Your session expired - sign in again"), React.createElement("button", {
     "data-testid": "session-expired-signin",
     onClick: openSignInAgain,
     style: {
-      background: "#2a8a5a",
-      border: "none",
+      minHeight: 44,
+      background: "#7a2a2a",
+      border: "1px solid #fff",
       color: "#fff",
       borderRadius: 6,
       padding: "5px 14px",
@@ -26843,11 +26910,8 @@ function CallSchedule() {
     }
   }, "Sign in")), forceUpdate && !paintSheet && !offerSheet && React.createElement("div", {
     role: "alert",
-    style: _objectSpread(_objectSpread({
-      position: "fixed",
-      left: 0,
-      right: 0,
-      zIndex: 9200,
+    style: {
+      flexShrink: 0,
       background: "#7a2a2a",
       color: "#fff",
       display: "flex",
@@ -26855,17 +26919,17 @@ function CallSchedule() {
       justifyContent: "center",
       flexWrap: "wrap",
       gap: 10,
-      padding: "9px 14px"
-    }, css.bottomBanner(updateAvailable ? 1 : 0, bannerLift)), {}, {
+      padding: "9px 14px",
       fontSize: 12.5,
       fontWeight: 600,
       fontFamily: font
-    })
+    }
   }, React.createElement("span", null, "This app version (", APP_VERSION, ") is below the required minimum (", forceUpdate.min_version, "). ", forceUpdate.message), React.createElement("button", {
     onClick: requestRefresh,
     style: {
-      background: "#2a8a5a",
-      border: "none",
+      minHeight: 44,
+      background: "#7a2a2a",
+      border: "1px solid #fff",
       color: "#fff",
       borderRadius: 6,
       padding: "5px 14px",
@@ -26877,11 +26941,8 @@ function CallSchedule() {
   }, "Reload now")), updateAvailable && !paintSheet && !offerSheet && React.createElement("div", {
     role: "status",
     "aria-live": "polite",
-    style: _objectSpread(_objectSpread({
-      position: "fixed",
-      left: 0,
-      right: 0,
-      zIndex: 9200,
+    style: {
+      flexShrink: 0,
       background: "#282A29",
       color: "#fff",
       display: "flex",
@@ -26889,18 +26950,18 @@ function CallSchedule() {
       justifyContent: "center",
       flexWrap: "wrap",
       gap: 10,
-      padding: "9px 14px"
-    }, css.bottomBanner(0, bannerLift)), {}, {
+      padding: "9px 14px",
       fontSize: 12.5,
       fontWeight: 600,
       fontFamily: font,
       boxShadow: "0 -2px 12px rgba(0,0,0,0.25)"
-    })
+    }
   }, React.createElement("span", null, "New version available (", updateAvailable, ")"), React.createElement("button", {
     onClick: requestRefresh,
     style: {
-      background: "#2a8a5a",
-      border: "none",
+      minHeight: 44,
+      background: "#7a2a2a",
+      border: "1px solid #fff",
       color: "#fff",
       borderRadius: 6,
       padding: "5px 14px",
@@ -26918,12 +26979,14 @@ function CallSchedule() {
     style: {
       background: "none",
       border: "none",
-      color: "#969897",
+      color: "#fff",
+      minWidth: 44,
+      minHeight: 44,
       cursor: "pointer",
       fontSize: 14,
       padding: "2px 6px"
     }
-  }, "x")), darkMode && React.createElement("style", null, `
+  }, "x"))), darkMode && React.createElement("style", null, `
         /* Dark theme (Prompt 12 item O.2; Storm since 12/15): dark Storm page #181C1A, surface #242927, text #EAECEB,
            muted #ACAFAE, accent #FF8A4C. React serialises inline colours as rgb(), so the selectors below match the LIGHT
            token literals in that form and re-paint them; the dk* variables / T tokens handle the rest. */
@@ -29085,6 +29148,9 @@ function CallSchedule() {
         marginBottom: 8
       })
     }, "Rules not imported yet: holiday units", eastDetailsVisible ? " (and the day editor's East status)" : "", " appear once Setup imports the seed (Slice E)."), React.createElement("div", {
+      className: "cal-fit",
+      style: css.calInsets
+    }, React.createElement("div", {
       className: "cal-grid",
       "data-testid": "cal-grid",
       "data-week-start": weekStartsOn
@@ -29163,6 +29229,8 @@ function CallSchedule() {
         "data-ext": a && a.externalCover || "",
         "data-open": (openP ? "P" : "") + (openB ? "B" : ""),
         "data-held": (heldP ? "P" : "") + (heldB ? "B" : ""),
+        "data-new-week": col === 0 ? "1" : undefined,
+        "data-weekday": DAY_HDR[dow],
         onClick: () => openCellDay(d),
         onKeyDown: e => {
           if (e.key === "Enter" || e.key === " ") {
@@ -29322,7 +29390,7 @@ function CallSchedule() {
         className: "cal-preview-tag",
         title: "Generated preview - not saved"
       }, "PREVIEW"));
-    })), React.createElement("div", {
+    }))), React.createElement("div", {
       className: "cal-legend",
       style: {
         display: "flex",
@@ -30763,7 +30831,9 @@ function CallSchedule() {
             whiteSpace: "nowrap"
           }
         }, t.text) : null;
-      })(), own && React.createElement("button", {
+      })(), React.createElement("span", {
+        className: "mine-pair"
+      }, own && React.createElement("button", {
         "data-testid": "mine-trade",
         onClick: () => proposeTradeForDay(x.day, x.role),
         title: "Propose a trade for this day",
@@ -30778,7 +30848,7 @@ function CallSchedule() {
           color: T.text,
           borderColor: T.border
         })
-      }, "Give away"))))));
+      }, "Give away")))))));
     };
     const followingCards = () => following.map(fid => React.createElement("div", {
       key: fid,
@@ -33315,7 +33385,11 @@ function CallSchedule() {
     }
   }, React.createElement(NavIcon, {
     name: "undo"
-  }), "Undo the last change")))));
+  }), "Undo the last change")))), React.createElement("div", {
+    ref: noticeSpaceRef,
+    className: "notice-space",
+    "aria-hidden": "true"
+  }));
 }
 const thS = {
   textAlign: "left",
