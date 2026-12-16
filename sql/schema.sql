@@ -276,6 +276,11 @@
 -- silvis_vacation_short_days() re-created to count, on each day, only the active surgeons who take call that day (the day's
 -- total); the person's own day outside them is not checked; VG001 names each day's own total. Their grants are restated. No
 -- table, column, policy, trigger or row changes. am was the last applied before it.
+-- Revision 2026-12-15 ao (sql/migrations/2026-12-15-security-review.sql - PREPARED FOLLOW-UP, NOT MIRRORED: report-first, not applied;
+-- the 12/15 security review's database fixes, Faraz 12/15 20:48 CT): notif_insert by role and subject; user_profiles_read to the
+-- account's own row and the scheduler, with NEW silvis_scheduler_person_ids(); trade_read to the parties and the scheduler;
+-- trade_update_guard keeps a trade's words on a member's update; NEW silvis_note_guard() and two note triggers (time_off,
+-- availability); user_profiles_self_update keeps display_name. Its rollback: sql/rollback/2026-12-15-security-review-ROLLBACK.sql.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================

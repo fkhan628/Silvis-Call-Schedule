@@ -20446,6 +20446,57 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
   })();
 
+  // 12/15 security review (revision ao, prepared): schedulerIdsLoud asks silvis_scheduler_person_ids() first and reads the
+  // scheduler / admin profile rows only while the function is missing (404). The page's own function, run against a fake fetch.
+  await (async () => {
+    const page = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const at = page.indexOf("  const schedulerIdsLoud = async (opts) => {");
+    const code = at < 0 ? "" : page.slice(at, page.indexOf("\n  };", at) + 5);
+    const run = async (answers, cached) => {
+      const calls = [], toasts = [];
+      const fetchFake = async (url, init) => {
+        calls.push({ path: String(url).replace("https://x.test", ""), method: (init && init.method) || "GET" });
+        const a = answers.shift();
+        if (!a) throw new Error("unexpected request " + url);
+        return { ok: a.status >= 200 && a.status < 300, status: a.status, json: async () => a.body, text: async () => JSON.stringify(a.body) };
+      };
+      const fn = vm.runInNewContext(code + "\nschedulerIdsLoud", {
+        schedulerAdminIds: cached || [], SUPABASE_URL: "https://x.test", dbAuthHeaders: () => ({ Authorization: "Bearer t" }),
+        fetch: fetchFake, authFetch: (url, init) => fetchFake(url, init), console: { warn() {} }, showToast: (m, k) => toasts.push([m, k]),
+      });
+      const ids = await fn();
+      return { ids, calls, toasts };
+    };
+    const acheckAO = async (name, f) => { try { await f(); pass++; console.log("ok   " + name); } catch (e) { fail++; console.log("FAIL " + name + "\n     -> " + (e && e.message ? e.message : e)); } };
+    await acheckAO("AO1 schedulerIdsLoud: the function answers - its ids, one GET, no table read", async () => {
+      assert.ok(code.length > 0, "schedulerIdsLoud not found in index-source.html");
+      const r = await run([{ status: 200, body: ["s1", "s1", "", null, 7] }]);
+      assert.deepStrictEqual(Array.from(r.ids), ["s1"]);
+      assert.deepStrictEqual(r.calls, [{ path: "/rest/v1/rpc/silvis_scheduler_person_ids", method: "GET" }]);
+      assert.deepStrictEqual(r.toasts, []);
+    });
+    await acheckAO("AO2 schedulerIdsLoud: the function is missing (404) - the scheduler / admin rows are read instead", async () => {
+      const r = await run([{ status: 404, body: { code: "PGRST202" } }, { status: 200, body: [{ person_id: "s1", role: "admin" }] }]);
+      assert.deepStrictEqual(Array.from(r.ids), ["s1"]);
+      assert.deepStrictEqual(r.calls.map(c => c.path), ["/rest/v1/rpc/silvis_scheduler_person_ids", "/rest/v1/user_profiles?select=person_id,role&role=in.(scheduler,admin)&person_id=not.is.null"]);
+    });
+    await acheckAO("AO3 schedulerIdsLoud: any other failure is a failed lookup - null and the toast, no table read", async () => {
+      for (const a of [{ status: 500, body: { message: "down" } }, { status: 401, body: { message: "JWT expired" } }, { status: 200, body: { not: "a list" } }]) {
+        const r = await run([a]);
+        assert.strictEqual(r.ids, null, "status " + a.status);
+        assert.strictEqual(r.calls.length, 1, "status " + a.status + ": no second request");
+        assert.strictEqual(r.toasts.length, 1); assert.strictEqual(r.toasts[0][1], "error");
+      }
+      const down = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => "" });
+      const quiet = await vm.runInNewContext(code + "\nschedulerIdsLoud", { schedulerAdminIds: [], SUPABASE_URL: "", dbAuthHeaders: () => ({}), fetch: down, authFetch: down, console: { warn() {} }, showToast: () => { throw new Error("toast on a quiet lookup"); } })({ quiet: true });
+      assert.strictEqual(quiet, null);
+    });
+    await acheckAO("AO4 schedulerIdsLoud: the loaded profiles still answer first - no request", async () => {
+      const r = await run([], ["s1"]);
+      assert.deepStrictEqual(Array.from(r.ids), ["s1"]); assert.deepStrictEqual(r.calls, []);
+    });
+  })();
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("test runner crashed:", e); process.exit(1); });
