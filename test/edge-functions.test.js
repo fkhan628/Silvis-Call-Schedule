@@ -113,9 +113,19 @@ const GAP6_DEPLOYED_SHA256 = { "daily-reminder": "fa6a08e86182227d5fccb6ee67ae4a
 // "Merge" at 10:24 CT): east-feed-refresh's source changed, so it is no longer the deployed v3 (EAST_LISTS_DEPLOYED_SHA256 above stays the
 // record of v3's bytes - the README quotes it, and a deploy's backup must equal it). Its header's THE EAST WEEK LISTS paragraph
 // flipped to deployed, as the flip rule says, and THE GAP WEEKS is the new pending paragraph - v4 on base v3, prepared, NOT
-// deployed. This is the PREPARED v4, raw bytes: the file the deploy stages (its NEW hash) - a source change moves this pin and the
-// README record's hash together.
-const GAP_WEEKS_PREPARED_SHA256 = "f5bf63d986c62eeb533e4583d761bc1eeb67da1882e1cf2f8e5269d90e29ff2d";
+// deployed. It was the PREPARED v4, raw bytes: the file the deploy stages (its NEW hash) - a source change moves this pin and the
+// README record's hash together. Pin kept deliberately 12/16 (the deploy's record step; it was GAP_WEEKS_PREPARED_SHA256 until
+// then): this IS the deployed v4 - east-feed-refresh v3 -> v4, deployed 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the
+// Supabase connector on Faraz's go (live as the platform's version 6) - except ONE character, which the live copy stores as itself:
+// line 1018's escape of the byte-order mark (GAP_WEEKS_LIVE_SHA256 below; README section 3's observed paragraph says why; Faraz
+// kept it, 12/16 11:09 CT). The header keeps the as-deployed "prepared, NOT deployed" wording; that wording flips, with this pin, at
+// the next source change.
+const GAP_WEEKS_DEPLOYED_SHA256 = "f5bf63d986c62eeb533e4583d761bc1eeb67da1882e1cf2f8e5269d90e29ff2d";
+// 2026-12-16 (the deploy's record step): the live copy's own bytes, read back through the Supabase connector (versions 4 and 6
+// alike) - this file with refreshBody's six-character escape of the byte-order mark stored as the character itself (a Claude
+// session's tool path turns a typed non-ASCII escape into its character, so no connector upload carried the six characters). The
+// "A9 deploy (12/16)" check below derives it from the source; a CLI deploy would carry GAP_WEEKS_DEPLOYED_SHA256's bytes.
+const GAP_WEEKS_LIVE_SHA256 = "b215dd4fedf169464cd7de2a01c2b267cca9679d641f74404e562829afb4b4dc";
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -4051,7 +4061,9 @@ check("P34 edge-functions/README.md: the east-feed-refresh row names v3 deployed
   assert.ok(rec.includes("coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')") && !/eyJ|sb_secret_/.test(rec), "the secret comes from Vault; no key or secret value in the record");
   ER_API.slice(-7).forEach((k) => assert.ok(flat.includes("`" + k + "`"), "the record names " + k));
   const efRow = readme.split("\n").find((l) => l.startsWith("| `east-feed-refresh` |")) || "";
-  assert.ok(efRow.includes("v3 (the East week lists - Prompt 34, section 3's \"2026-11-11 - the East week lists\") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |") && !/NOT deployed/.test(efRow), "the row names v3 deployed 2026-11-30 18:43:25 UTC - no NOT deployed left");
+  // pin moved deliberately 12/16 (A9's deploy record step): v4 follows v3 in the row (it read "... a first refresh at 18:44 UTC)
+  // | never |"); kept intent: the row names v3 deployed, and no NOT deployed is left in it
+  assert.ok(efRow.includes("v3 (the East week lists - Prompt 34, section 3's \"2026-11-11 - the East week lists\") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC); v4 (") && !/NOT deployed/.test(efRow), "the row names v3 deployed 2026-11-30 18:43:25 UTC, then v4 - no NOT deployed left");
   const s5 = readme.slice(readme.indexOf("### east-feed-refresh (Prompt 31 Part A"), readme.indexOf("## 6."));
   assert.ok(s5.includes("\"lists\":{\"trusted\":true,\"eastPrimary\":N,\"eastBackup\":N"), "section 5's dry-run sample names the lists block");
   // review (11/30): section 5's sample comment names v3 deployed - the README is outside the docs sweep below, so it is pinned here
@@ -4392,7 +4404,9 @@ check("A2 source pins: the handler's FIRST statement is the gate (CRON_SECRET fr
   // deployed (2026-11-30 18:43:25 UTC by Claude Code on Faraz's go; its bytes are EAST_LISTS_DEPLOYED_SHA256's, kept as the
   // record) and names the pending v4 on base v3; this source is that prepared v4 (GAP_WEEKS_PREPARED_SHA256, at the top of this
   // file) (it read: the header keeps v3's "v3 on base v2 - prepared, NOT deployed" and the source is EAST_LISTS_DEPLOYED_SHA256);
-  // kept intent: one pending change in the header, named with its README record, and the source pinned byte for byte
+  // kept intent: one pending change in the header, named with its README record, and the source pinned byte for byte - pin kept
+  // deliberately 12/16 (the deploy's record step): v4 is deployed (2026-12-16 16:58:42 UTC), so the header keeps its as-deployed
+  // wording and the pin is GAP_WEEKS_DEPLOYED_SHA256
   {
     const top = erSrc.split("\n").slice(0, 40).join("\n");
     assert.ok(!/NOT DEPLOYED/.test(top) && /^\/\/ Deployed 2026-10-20 01:42:59 UTC by Faraz \(v1\)\. /m.test(top), "the header records v1 as deployed 2026-10-20 01:42:59 UTC");
@@ -4403,7 +4417,7 @@ check("A2 source pins: the handler's FIRST statement is the gate (CRON_SECRET fr
   }
   assert.notStrictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), RETRY_DEPLOYED_SHA256["east-feed-refresh"], "the source is no longer the deployed v2 (it carries the East week lists)");
   assert.notStrictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_DEPLOYED_SHA256, "the source is no longer the deployed v3 (it carries the gap weeks)");
-  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), GAP_WEEKS_PREPARED_SHA256, "edge-functions/east-feed-refresh/index.ts must stay byte-identical to the PREPARED v4 (the gap weeks - the file its deploy stages) - a source change moves this pin and the README record's hash together");
+  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), GAP_WEEKS_DEPLOYED_SHA256, "edge-functions/east-feed-refresh/index.ts must stay byte-identical to the DEPLOYED v4 (the gap weeks - deployed 2026-12-16 16:58:42 UTC; the live copy is these bytes with one escape stored as its character - GAP_WEEKS_LIVE_SHA256) - a source change moves this pin and the README record's hash together");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(erSrc), "the source is ASCII");
 });
 check("A2 pins on the in-app refresh this function mirrors (index-source.html refreshEastFeed) - the lines the re-statement above runs: the main read with the codes, the plan (planVacationCache or keepCachedVacations), the two row maps, the merge-duplicates upsert, coverageOf + the forecast prune, the reload, the reset floor fromMon, the extra leg (fetchEastWeeks over eastWin.extra, eastExtraWeeks, keepCachedVacations over the reloaded cache) - and their order", () => {
@@ -5552,7 +5566,7 @@ check("10/26 retry: no PostgREST call of this project bypasses rest() - each fun
     assert.strictEqual(s.split("restFetchWithRetry(").length - 1, 2, n + ": restFetchWithRetry defined once, called once (by rest())");
   });
 });
-check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 11/11, daily-reminder 11/27, office-notifications 11/28 and calendar-sync 12/4): the one untouched function (send-notification v13 on v12 - deployed 2026-10-27 03:30 UTC) keeps the as-deployed 'prepared, NOT deployed' wording and is the deployed file RETRY_DEPLOYED_SHA256 pins (raw bytes); calendar-sync, east-feed-refresh, daily-reminder and office-notifications (FLIPPED) record the retry as deployed and are their next version (NEXT: east-feed-refresh's deployed v3; calendar-sync's prepared v9, daily-reminder's prepared v13 and office-notifications' prepared v9 - the day cover)", () => {
+check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 11/11, daily-reminder 11/27, office-notifications 11/28 and calendar-sync 12/4): the one untouched function (send-notification v13 on v12 - deployed 2026-10-27 03:30 UTC) keeps the as-deployed 'prepared, NOT deployed' wording and is the deployed file RETRY_DEPLOYED_SHA256 pins (raw bytes); calendar-sync, east-feed-refresh, daily-reminder and office-notifications (FLIPPED) record the retry as deployed and are their next version (NEXT: east-feed-refresh's deployed v4; calendar-sync's prepared v9, daily-reminder's prepared v13 and office-notifications' prepared v9 - the day cover)", () => {
   const V = { "calendar-sync": [8, 7], "daily-reminder": [11, 10], "east-feed-refresh": [2, 1], "office-notifications": [7, 6], "send-notification": [13, 12] };
   // pin moved deliberately 11/11 (Prompt 34): east-feed-refresh met its next source change (the East week lists, v3 prepared), so
   // ITS header flipped to the deployed wording and its source was the prepared v3; the other four were untouched - still their
@@ -5574,8 +5588,9 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   const FLIPPED = { "calendar-sync": "TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz;", "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
   // pin moved deliberately 12/16 (A9, the gap weeks): east-feed-refresh changed again - its next version is the prepared v4
   // (GAP_WEEKS_PREPARED_SHA256; it read EAST_LISTS_DEPLOYED_SHA256, the deployed v3 - kept as the record); kept intent: each
-  // flipped function is byte for byte its newest version, deployed or prepared
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_PREPARED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
+  // flipped function is byte for byte its newest version, deployed or prepared; pin kept deliberately 12/16 (the deploy's record
+  // step): that v4 is deployed (2026-12-16 16:58:42 UTC) - GAP_WEEKS_DEPLOYED_SHA256
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5584,7 +5599,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - prepared 2026-12-16, NOT deployed (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9 and office-notifications v9, the day cover - deployed 2026-12-05; daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9 and office-notifications v9, the day cover - deployed 2026-12-05; daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -6636,8 +6651,9 @@ check("P43 ship 2 (3) daily-reminder source pins: the reminder's read is the one
   assert.strictEqual(sha256Of("edge-functions/send-notification/index.ts"), RETRY_DEPLOYED_SHA256["send-notification"], "send-notification is untouched: the deployed v13");
   // pin moved deliberately 12/16 (A9, the gap weeks): east-feed-refresh changed for its own reason - the prepared v4, which the
   // day cover does not touch (it read EAST_LISTS_DEPLOYED_SHA256, "untouched: the deployed v3"); kept intent: the second ship
-  // changed no other function - east-feed-refresh is pinned byte for byte to its own newest version
-  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), GAP_WEEKS_PREPARED_SHA256, "east-feed-refresh is its own prepared v4 (the gap weeks), untouched by the day cover");
+  // changed no other function - east-feed-refresh is pinned byte for byte to its own newest version; pin kept deliberately 12/16
+  // (the deploy's record step): that v4 is deployed - GAP_WEEKS_DEPLOYED_SHA256
+  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), GAP_WEEKS_DEPLOYED_SHA256, "east-feed-refresh is its own deployed v4 (the gap weeks), untouched by the day cover");
   assert.ok(!/day_cover|dayCover/.test(erSrc), "east-feed-refresh reads no cover");
 });
 
@@ -6977,15 +6993,23 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
 // PREPARED with the plan - why, the change, the client beside it, the order, the deploy steps against the two hashes (the live
 // v3's in full - EAST_LISTS_DEPLOYED_SHA256 - and the prepared v4's pin by its name), the dry-run proof, the rollback; the
 // functions table still lists deployed versions only (v4 joins its row at the deploy's record step).
-check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the gap weeks' record, the last of section 3, reads PREPARED - NOT deployed (Faraz's go of 12/16 09:03 CT, first planned for January; moved up the same morning - \"Merge\" at 10:24 CT; merge and deploy each a report-first step, this deploy waiting for its own): why (a skipped week read as published; both refreshes deleted its forecast), the change (coverageOf's mondays, coverageGaps, the in.(...) prune, missingMondays, a note never an error), the client in the same change, the order, the six deploy steps (v3's hash in full, GAP_WEEKS_PREPARED_SHA256 by name, the 401, the dry-run read-back), the rollback; the east-feed-refresh row names no v4 yet; section 5's sample names v4 as prepared", () => {
+// pin moved deliberately 12/16 (the deploy's record step): the record reads DEPLOYED with one observed paragraph before its rollback
+// line (the backup, the three uploads, the one character the live copy stores as itself, the 401, the dry run), the plan's step 2
+// names GAP_WEEKS_DEPLOYED_SHA256, the functions table's row names v4, section 7 has its rollback and section 5's sample names v4
+// deployed (it read: PREPARED - NOT deployed, this deploy waiting for its own go; no v4 in the row; section 5's v4 prepared); kept
+// intent: the record and the table say what is live, beside the plan as it was prepared
+check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the gap weeks' record, the last of section 3, reads DEPLOYED 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the Supabase connector on Faraz's go (\"Yes\", 10:44 CT), live as the platform's version 6 with ONE character stored as itself (Faraz kept it, 11:09 CT); the plan as prepared (why, the change, the client, the order, the six deploy steps - v3's hash in full, GAP_WEEKS_DEPLOYED_SHA256 by name, the 401, the dry-run read-back) and one observed paragraph before its rollback line (the backup, the three uploads, why no upload carries the escape, the bytes, the 401, the dry run 2246, nothing written, the flip rule); ASCII; the east-feed-refresh row names v4; section 7 has its rollback; section 5's sample names v4 deployed", () => {
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const i = s3.indexOf("\n" + A9_TITLE);
   assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
   const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
-  assert.ok(flat.includes("*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a9-gap-weeks`") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED - NOT deployed, the branch");
-  ["Astra's A9 in the 12/15 review, on Faraz's go of 12/16 (09:03 CT, \"Okay for all of those\"", "first planned for January, after the holiday freeze of 12/22 - 1/3",
-    "Faraz moved it up the same morning (\"Can we do a9 now?\", 10:22 CT; \"Merge\", 10:24 CT): the client went to main on that go;",
-    "the merge and the deploy are each a report-first step on Faraz's go, and this deploy waits for its own.",
+  const h = (x) => "`" + x.slice(0, 12) + "...`";
+  const ESC = "\\" + "uFEFF"; // the six characters, built from parts (a typed escape would come out as the character)
+  assert.ok(flat.includes("*Status: DEPLOYED 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (\"Yes\", 10:44 CT - his answer to \"Want me to deploy the new daily East refresh (east-feed-refresh v4) now and run those checks?\"): `east-feed-refresh` v3 -> v4, live as the platform's version 6.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-16 16:58:42 UTC on Faraz's go - version 6");
+  ["Its live copy is this file with ONE character stored as itself - line 1018's escape of the byte-order mark (the observed paragraph says why); the same behaviour, and Faraz kept it as it is (11:09 CT, \"Yes\").",
+    "Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a9-gap-weeks` - Astra's A9 in the 12/15 review, on Faraz's go of 12/16 (09:03 CT, \"Okay for all of those\"", "first planned for January, after the holiday freeze of 12/22 - 1/3",
+    "Faraz moved it up the same morning (\"Can we do a9 now?\", 10:22 CT; \"Merge\", 10:24 CT): the client went to main on that go (main `4cd6a2e`, live as 2026.12.16g).",
+    "The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*",
     "so the rules read a skipped week as published", "both refreshes deleted the skipped week's forecast rows",
     "`coverageOf` in the `@eastRefresh` mirror returns the published Mondays beside the bounds (`mondays`: sorted, once each) and `coverageGaps`",
     "`east_forecast?week_monday=in.(...)`", "in place of `week_monday=gte.<from>&week_monday=lte.<to>`", "`missingMondays`",
@@ -6993,15 +7017,59 @@ check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - t
     "`rdInPublishedCoverage`; `eastPublishedOn`", "`forecastOutsideCoverage` keeps a skipped week's forecast (`coverageHasDay`)", "`planHolidays`",
     "A coverage without the set (an older caller) keeps the bounds' reading.", "The order: either is safe.",
     "1. Back up the live v3: download it and hash it - `" + EAST_LISTS_DEPLOYED_SHA256 + "` (`EAST_LISTS_DEPLOYED_SHA256` in `test/edge-functions.test.js`). Any other hash: stop.",
-    "its sha256 is the one `GAP_WEEKS_PREPARED_SHA256` pins in `test/edge-functions.test.js`.", "3. Download it back and hash it: the same bytes (CRLF-normalised).",
+    "its sha256 is the one `GAP_WEEKS_DEPLOYED_SHA256` pins in `test/edge-functions.test.js` (`GAP_WEEKS_PREPARED_SHA256` until the deploy).", "3. Download it back and hash it: the same bytes (CRLF-normalised).",
     "4. An unauthenticated POST: 401 `{\"error\":\"unauthorized\"}`.", "outside 10:20 - 10:35 UTC, the daily run",
-    "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.",
-    "Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it."].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
+    "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change."].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
+  const iOb = flat.indexOf("**Observed** (deploy, 2026-12-16 CT - SIL, through the Supabase connector and pg_net; each step read back before the next).");
+  const iRb = flat.indexOf("Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it - section 7 says where this deploy's backup is.");
+  assert.ok(iOb > 0 && iRb > iOb && flat.split("**Observed** (").length === 2, "one observed paragraph, before the rollback line");
+  const ob = flat.slice(iOb, iRb);
+  [
+    "`east-feed-refresh` version 3, ACTIVE, `verify_jwt` false, updated 2026-11-30 18:43:25 UTC; its `index.ts` 69,409 bytes, sha256 " + h(EAST_LISTS_DEPLOYED_SHA256) + " - main `4bb1a85`'s file, `EAST_LISTS_DEPLOYED_SHA256` - kept as the rollback copy.",
+    "Step 2: main's file uploaded three times (`deploy_edge_function`, `verify_jwt` false).",
+    "Version 4 (16:50:45 UTC) and version 6 (16:58:42 UTC) read back 71,775 bytes, sha256 " + h(GAP_WEEKS_LIVE_SHA256) + ": line 1018's six-character escape `" + ESC + "` - the byte-order mark `refreshBody` strips from a body - arrived as the character itself.",
+    "Version 5 (about 16:54:47 UTC), SIL's over-correction, read `/^\\" + ESC + "/` there - a backslash, then `uFEFF`: a body that starts with a byte-order mark would have been refused 400 (fail closed) instead of read; it was live about four minutes and nothing called it.",
+    "so the connector receives the character however it is escaped.",
+    "Step 3: the live copy is this file byte for byte once that one character is written back as the escape (" + h(GAP_WEEKS_DEPLOYED_SHA256) + ", `GAP_WEEKS_DEPLOYED_SHA256` - checked by script); the same regex, the same behaviour.",
+    "Its own sha256 is `GAP_WEEKS_LIVE_SHA256` (" + h(GAP_WEEKS_LIVE_SHA256) + "), which `test/edge-functions.test.js` derives from this file.",
+    "Step 4: an unauthenticated POST (curl, the body `{\"dryRun\":true}`) - 401 `{\"error\":\"unauthorized\"}`.",
+    "`net._http_response` id 2246, `200`, `timed_out` false, created 17:04:33Z - `dryRun` true, `ok` true, `errors` `[]`, `missingMondays` `[]`, `would.prune` the coverage 2026-11-16 .. 2027-02-21 with its 14 Mondays (2026-11-16 .. 2027-02-15)",
+    "Nothing was written: no `east.refresh` audit row since 16:00Z (the last, 10:30:06Z, is the daily run's), `east_feed`'s newest fetch still 10:30:06Z, `east_forecast` still 14 rows.",
+    "Faraz kept version 6 as it is (11:09 CT).",
+    "The source's own header still reads `v4 on base v3 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
+    "that wording flips, with its pin, at the next source change.",
+    "A deploy from the CLI carries the file as written; through the connector from a Claude session the escape comes out as the character again, the v3 backup's line too.",
+    "Not observed yet: the first scheduled run of v4, 2026-12-17 10:30 UTC.",
+  ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
+  assert.ok(flat.slice(iRb).includes("With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again; the client keeps reading the set - nothing else to undo."), "the rollback line keeps what v3 back means");
   assert.ok(rec.includes("  content::jsonb->'missingMondays' as missing, content::jsonb->'would'->'prune' as prune\nfrom net._http_response where content::text like '{\"dryRun\":true%' order by created desc limit 1;") && !/eyJ|sb_secret_/.test(rec), "the dry-run read-back names the gap; no key or secret value in the record");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII - its escapes as written, no byte-order-mark character in it");
   const efRow = readme.split("\n").find((l) => l.startsWith("| `east-feed-refresh` |")) || "";
-  assert.ok(efRow.length > 0 && !/v4/.test(efRow), "the east-feed-refresh row lists the deployed versions only - v4 joins it at the deploy's record step");
+  assert.ok(efRow.includes("; v4 (the gap weeks - Astra's A9, section 3's \"2026-12-16 - the gap weeks\") deployed 2026-12-16 16:58:42 UTC through the Supabase connector, live as the platform's version 6 (its dry-run proof `200`, `ok` `true`; the live copy stores line 1018's byte-order-mark escape as the character itself - the same behaviour) | never |") && !/NOT deployed/.test(efRow), "the east-feed-refresh row names v4 as deployed, after v3");
+  const s7 = readme.slice(readme.indexOf("## 7.")).replace(/\s+/g, " ");
+  assert.ok(s7.includes("The gap weeks (section 3, \"2026-12-16 - the gap weeks\"; `east-feed-refresh` v4 - deployed 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the Supabase connector, live as the platform's version 6): the backup is the live v3 that step 1 read back (" + h(EAST_LISTS_DEPLOYED_SHA256) + ", `EAST_LISTS_DEPLOYED_SHA256`) - main `4bb1a85`'s `edge-functions/east-feed-refresh/index.ts`, the same bytes.") && s7.includes("`supabase functions deploy east-feed-refresh --workdir <a workdir holding it> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it.") && s7.includes("one character off the backup, the same behaviour."), "section 7: v4's rollback - the v3 backup, main 4bb1a85's bytes, the same flags, the connector's one character");
   const s5 = readme.slice(readme.indexOf("### east-feed-refresh (Prompt 31 Part A"), readme.indexOf("## 6."));
-  assert.ok(s5.includes("#   v4 (the gap weeks - prepared 2026-12-16, NOT deployed; section 3's \"2026-12-16 - the gap weeks\") names the published Mondays:"), "section 5's sample names v4 as prepared");
+  assert.ok(s5.includes("#   v4 (the gap weeks, deployed 2026-12-16 16:58:42 UTC - section 3's \"2026-12-16 - the gap weeks\") names the published Mondays:") && !/v4 \(the gap weeks - prepared/.test(s5), "section 5's sample: v4 deployed, never 'prepared'");
+});
+// pin added 12/16 (A9's deploy record step): the live copy (the platform's version 6, read back through the Supabase connector) is
+// this source with refreshBody's six-character escape of the byte-order mark stored as the character itself - derived here from the
+// source, so the README's live hash cannot drift from it. The escape and the character strip the same: one leading mark, nothing else.
+check("A9 deploy (12/16): the live east-feed-refresh is this source with ONE character stored as itself - refreshBody's escape of the byte-order mark; written back as the escape it is GAP_WEEKS_DEPLOYED_SHA256's bytes; with the character, GAP_WEEKS_LIVE_SHA256 (71,775 bytes); both regexes strip the same", () => {
+  const ESC = "\\" + "uFEFF", BOM = String.fromCharCode(0xfeff); // built from parts: a typed escape would come out as the character
+  const src = fs.readFileSync(path.join(ROOT, "edge-functions/east-feed-refresh/index.ts"), "utf8");
+  const sha = (s) => require("crypto").createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
+  assert.strictEqual(sha(src), GAP_WEEKS_DEPLOYED_SHA256, "the source is the deployed v4's file");
+  assert.strictEqual(src.split(ESC).length - 1, 1, "the source holds the escape once");
+  assert.ok(src.includes("  try { body = JSON.parse(text.replace(/^" + ESC + "/, \"\")); } catch (_e) { return no(\"it is not JSON\"); }"), "... in refreshBody's line");
+  assert.ok(!src.includes(BOM), "the source holds no byte-order-mark character");
+  const live = src.replace(ESC, BOM);
+  assert.strictEqual(sha(live), GAP_WEEKS_LIVE_SHA256, "with the escape stored as its character it is the live copy");
+  assert.strictEqual(Buffer.byteLength(live, "utf8"), 71775, "71,775 bytes, as read back");
+  assert.strictEqual(Buffer.byteLength(src, "utf8") - Buffer.byteLength(live, "utf8"), 3, "three bytes fewer: six ASCII characters became one three-byte character");
+  const reEsc = new RegExp("^" + ESC), reChar = new RegExp("^" + BOM);
+  [BOM + "{}", "{}", BOM + BOM + "{}", " " + BOM + "{}", BOM].forEach((t) => assert.strictEqual(t.replace(reEsc, ""), t.replace(reChar, ""), "the escape and the character strip the same: " + JSON.stringify(t)));
+  assert.strictEqual((BOM + "{}").replace(reChar, ""), "{}", "one leading mark is stripped");
+  assert.strictEqual((BOM + BOM + "{}").replace(reChar, ""), BOM + "{}", "only one");
 });
 // CLAUDE.md, the build guide and the rules doc say the second ship is OUT - its calendar file on main since 12/5 (2026.12.04c), its
 // three functions deployed 2026-12-05 - windowed around each mention, as the record steps' sweeps are: no mention there may say

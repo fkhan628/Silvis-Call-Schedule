@@ -284,8 +284,11 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   Mondays beside the bounds and the rules read the set (`rdInPublishedCoverage`, `rules.eastPublishedOn`), so a week
   Davenport skips between two published ones reads as unpublished (its forecast, `east-unknown`, the week lists) and keeps
   its forecast rows: the in-app Refresh prunes `week_monday=in.(<the published Mondays>)`, as `east-feed-refresh` v4 does
-  (prepared 2026-12-16, NOT deployed - `edge-functions/README.md` section 3, "2026-12-16 - the gap weeks"; until then the daily
-  v3 run prunes between the bounds). Setup > East feed and the refresh name a skipped week (`coverageGaps`, `missingMondays`).
+  (deployed 2026-12-16 16:58:42 UTC by SIL through the Supabase connector on Faraz's go, live as the platform's version 6 -
+  `edge-functions/README.md` section 3, "2026-12-16 - the gap weeks"). Its live copy stores one character of the repo's file as
+  itself - line 1018's byte-order-mark escape (a Claude session's tool path turns a typed non-ASCII escape into its character;
+  the same behaviour; Faraz kept it, 12/16): a connector deploy of any function with such an escape does the same, a CLI deploy
+  carries the file as written. Setup > East feed and the refresh name a skipped week (`coverageGaps`, `missingMondays`).
 - **The East week lists (Prompt 34, Faraz 11/11; rules doc §8 item 29, build guide §26):** for the weeks Davenport has not
   published, Fierce's weeks come from the Davenport app's two lists of Mondays (`backupMondays` = East primary = Silvis
   backup, `fierceBackup` = East backup = Silvis primary). Both refreshes take them from the Davenport setup row they already

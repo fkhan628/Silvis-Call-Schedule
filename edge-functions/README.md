@@ -11,7 +11,7 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 | `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:27 UTC | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
 | `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's "2026-12-07 - the offers mode asks only those whose call dates meet the period") deployed 2026-12-09 03:18:42 UTC |
-| `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC) | never |
+| `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC); v4 (the gap weeks - Astra's A9, section 3's "2026-12-16 - the gap weeks") deployed 2026-12-16 16:58:42 UTC through the Supabase connector, live as the platform's version 6 (its dry-run proof `200`, `ok` `true`; the live copy stores line 1018's byte-order-mark escape as the character itself - the same behaviour) | never |
 
 These are deployed BY HAND with the Supabase CLI. A `git push` never deploys a
 function. All four functions were first deployed on 9/22 (verify_jwt off). The
@@ -1526,11 +1526,15 @@ backup is.
 
 ### 2026-12-16 - the gap weeks (east-feed-refresh v4; Astra's A9)
 
-*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a9-gap-weeks` - Astra's A9 in the
-12/15 review, on Faraz's go of 12/16 (09:03 CT, "Okay for all of those" - SIL's plan: A9 whole, the app, the rules and this
-function in one change, first planned for January, after the holiday freeze of 12/22 - 1/3). Faraz moved it up the same morning
-("Can we do a9 now?", 10:22 CT; "Merge", 10:24 CT): the client went to main on that go; the merge and the deploy are each a
-report-first step on Faraz's go, and this deploy waits for its own.*
+*Status: DEPLOYED 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat ("Yes",
+10:44 CT - his answer to "Want me to deploy the new daily East refresh (east-feed-refresh v4) now and run those checks?"):
+`east-feed-refresh` v3 -> v4, live as the platform's version 6. Its live copy is this file with ONE character stored as itself -
+line 1018's escape of the byte-order mark (the observed paragraph says why); the same behaviour, and Faraz kept it as it is
+(11:09 CT, "Yes"). Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a9-gap-weeks` - Astra's A9 in the 12/15 review, on
+Faraz's go of 12/16 (09:03 CT, "Okay for all of those" - SIL's plan: A9 whole, the app, the rules and this function in one
+change, first planned for January, after the holiday freeze of 12/22 - 1/3). Faraz moved it up the same morning ("Can we do a9
+now?", 10:22 CT; "Merge", 10:24 CT): the client went to main on that go (main `4cd6a2e`, live as 2026.12.16g). The paragraphs
+below are the plan as prepared, then the observed paragraph (the deploy).*
 
 Why: Davenport can publish a week, skip the next and publish the one after. The published coverage was the bounds - the first
 published Monday to the last published week's Sunday - so the rules read a skipped week as published (no published row: "no East
@@ -1564,8 +1568,8 @@ The deploy (a session with the CLI linked, or the Supabase connector's deploy, o
 and outside 10:20 - 10:35 UTC, the daily run):
 1. Back up the live v3: download it and hash it - `0291ed8628defb4abc666b8093cdbf0705a6c3ef0011a9eba655eeedcbda461c`
    (`EAST_LISTS_DEPLOYED_SHA256` in `test/edge-functions.test.js`). Any other hash: stop.
-2. Deploy the merged source, `--no-verify-jwt --use-api`; its sha256 is the one `GAP_WEEKS_PREPARED_SHA256` pins in
-   `test/edge-functions.test.js`.
+2. Deploy the merged source, `--no-verify-jwt --use-api`; its sha256 is the one `GAP_WEEKS_DEPLOYED_SHA256` pins in
+   `test/edge-functions.test.js` (`GAP_WEEKS_PREPARED_SHA256` until the deploy).
 3. Download it back and hash it: the same bytes (CRLF-normalised).
 4. An unauthenticated POST: 401 `{"error":"unauthorized"}`.
 5. The dry-run proof: the `net.http_post` statement of section 3's "2026-11-11 - the East week lists" (the secret read from
@@ -1579,8 +1583,34 @@ from net._http_response where content::text like '{"dryRun":true%' order by crea
    window (`[]` when none).]
 6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
 
-Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it. With v3 back, the next 10:30 UTC run
-deletes a skipped week's forecast again; the client keeps reading the set - nothing else to undo.
+**Observed** (deploy, 2026-12-16 CT - SIL, through the Supabase connector and pg_net; each step read back before the next).
+Step 1: the live function read back - `east-feed-refresh` version 3, ACTIVE, `verify_jwt` false, updated 2026-11-30 18:43:25 UTC;
+its `index.ts` 69,409 bytes, sha256 `0291ed8628de...` - main `4bb1a85`'s file, `EAST_LISTS_DEPLOYED_SHA256` - kept as the rollback
+copy. Step 2: main's file uploaded three times (`deploy_edge_function`, `verify_jwt` false). Version 4 (16:50:45 UTC) and version
+6 (16:58:42 UTC) read back 71,775 bytes, sha256 `b215dd4fedf1...`: line 1018's six-character escape `\uFEFF` - the byte-order mark
+`refreshBody` strips from a body - arrived as the character itself. Version 5 (about 16:54:47 UTC), SIL's over-correction, read
+`/^\\uFEFF/` there - a backslash, then `uFEFF`: a body that starts with a byte-order mark would have been refused 400 (fail closed)
+instead of read; it was live about four minutes and nothing called it. Why no upload carries the escape: a Claude session's
+tool-call path turns a non-ASCII escape (a backslash, `u` and four hex digits) in an argument into its character - read-only
+probes: an escaped accented letter arrived as the letter and the escaped mark as the mark, while an escaped ASCII letter stayed six
+characters - so the connector receives the character however it is escaped. Step 3: the live copy is this file byte for byte
+once that one character is written back as the escape (`f5bf63d986c6...`, `GAP_WEEKS_DEPLOYED_SHA256` - checked by script); the
+same regex, the same behaviour. Its own sha256 is `GAP_WEEKS_LIVE_SHA256` (`b215dd4fedf1...`), which
+`test/edge-functions.test.js` derives from this file. Step 4: an unauthenticated POST (curl, the body `{"dryRun":true}`) - 401
+`{"error":"unauthorized"}`. Step 5: the dry-run proof - the 2026-11-11 statement above, through the connector's `execute_sql`
+(the cron secret read from Vault inside the database, never typed): `net._http_response` id 2246, `200`, `timed_out` false,
+created 17:04:33Z - `dryRun` true, `ok` true, `errors` `[]`, `missingMondays` `[]`, `would.prune` the coverage 2026-11-16 ..
+2027-02-21 with its 14 Mondays (2026-11-16 .. 2027-02-15), `weeks` 14, would upsert 14 rows and 46 extra weeks, the lists and the
+vacations trusted. Nothing was written: no `east.refresh` audit row since 16:00Z (the last, 10:30:06Z, is the daily run's),
+`east_feed`'s newest fetch still 10:30:06Z, `east_forecast` still 14 rows. Faraz kept version 6 as it is (11:09 CT). The source's
+own header still reads `v4 on base v3 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo
+copy stays the deployed v4's bytes with the escape as written - that wording flips, with its pin, at the next source change. A
+deploy from the CLI carries the file as written; through the connector from a Claude session the escape comes out as the
+character again, the v3 backup's line too. Not observed yet: the first scheduled run of v4, 2026-12-17 10:30 UTC.
+
+Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it - section 7 says where this deploy's
+backup is. With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again; the client keeps reading the set -
+nothing else to undo.
 
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
@@ -1978,7 +2008,7 @@ curl.exe -s -i "$URL/east-feed-refresh" -H "x-cron-secret: $SECRET" | Select-Obj
 #       "extra":{"from":...,"to":...,"weeks":N,...},"newRanges":[...],...,"would":{"upsert":N,"weekRows":N,"rewrittenRows":N,"prune":{...},"reset":{"p_from":"<Monday>"},"extra":N}}
 #   v3 (the East week lists, deployed 2026-11-30 18:43:25 UTC - section 3's "2026-11-11 - the East week lists") adds, before "would":
 #       "lists":{"trusted":true,"eastPrimary":N,"eastBackup":N,"readAt":"<the run's time>","written":true,"dropped":[],"guard":[]}
-#   v4 (the gap weeks - prepared 2026-12-16, NOT deployed; section 3's "2026-12-16 - the gap weeks") names the published Mondays:
+#   v4 (the gap weeks, deployed 2026-12-16 16:58:42 UTC - section 3's "2026-12-16 - the gap weeks") names the published Mondays:
 #       "coverage":{"from":...,"to":...,"mondays":["<Monday>",...]},"missingMondays":[<the weeks skipped between them>] and
 #       "would":{...,"prune":{"from":...,"to":...,"mondays":[...]},...}
 ```
@@ -2124,6 +2154,16 @@ daily-reminder --workdir <that backup workdir> --project-ref bzhsroegtagqhutbnsr
 back and hash it. With v13 back, the offers mode asks, reminds and rolls every active, non-outside roster surgeon for every period
 again, so a 2027 period's heads-up, reminders and close roll call would name Dr. Fierce, while the page (#37) keeps reading each
 period's own pool. No data and no database change is involved; the client needs no rollback.
+
+The gap weeks (section 3, "2026-12-16 - the gap weeks"; `east-feed-refresh` v4 - deployed 2026-12-16 16:58:42 UTC by Claude Code
+(SIL) through the Supabase connector, live as the platform's version 6): the backup is the live v3 that step 1 read back
+(`0291ed8628de...`, `EAST_LISTS_DEPLOYED_SHA256`) - main `4bb1a85`'s `edge-functions/east-feed-refresh/index.ts`, the same bytes.
+Deploy that file with the same flags - `supabase functions deploy east-feed-refresh --workdir <a workdir holding it> --project-ref
+bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it. The CLI carries the file as written; through
+the connector from a Claude session its byte-order-mark escape arrives as the character itself (section 3's record says why) -
+one character off the backup, the same behaviour. With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again
+(every Monday between the bounds); the client keeps reading the set. No data and no database change is involved; the client needs
+no rollback.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
 `select cron.unschedule('silvis-east-feed-daily');`. Then leave the function (it is gated and nothing else calls it)
