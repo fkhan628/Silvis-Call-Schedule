@@ -126,6 +126,12 @@ const GAP_WEEKS_DEPLOYED_SHA256 = "f5bf63d986c62eeb533e4583d761bc1eeb67da1882e1c
 // session's tool path turns a typed non-ASCII escape into its character, so no connector upload carried the six characters). The
 // "A9 deploy (12/16)" check below derives it from the source; a CLI deploy would carry GAP_WEEKS_DEPLOYED_SHA256's bytes.
 const GAP_WEEKS_LIVE_SHA256 = "b215dd4fedf169464cd7de2a01c2b267cca9679d641f74404e562829afb4b4dc";
+// 2026-12-16 (Astra's A23 + A19, what the office was told - README section 3, "2026-12-16 - what the office was told"; Faraz's go
+// 12/16): office-notifications' source changed, so it is no longer the deployed v9 (DAY_COVER_DEPLOYED_SHA256 above stays the
+// record of v9's bytes - a deploy's backup must equal it). Its header's THE DAY COVER paragraph flipped to deployed, as the flip
+// rule says, and WHAT THE OFFICE WAS TOLD is the new pending paragraph - v10 on base v9, prepared, NOT deployed. This is the
+// PREPARED v10, raw bytes: the file the deploy stages - a source change moves this pin and the README record's hash together.
+const OFFICE_TOLD_PREPARED_SHA256 = "db3cfc3376cd47b877c6d2f19f00bc7e7280bcd5bb6bad1251c236fe9e09e7c9";
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -1149,7 +1155,9 @@ check("Item D source pins - office-notifications: the digest composes buildEastS
   assert.ok(/renderDigestEmail\("\(contact name\)", changesHtml, east\.html, east\.footerHtml\)/.test(dg), "the dryRun sample renders the section + footer");
   assert.ok(/sample_east_section: renderDigestEmail\("\(contact name\)", "", east\.html, east\.footerHtml\)\.html/.test(dg), "a quiet-week dryRun still returns the rendered section");
   assert.ok(/renderDigestEmail\(c\.name, changesHtml, east\.html, east\.footerHtml\)/.test(dg), "the live mail carries the section + footer");
-  assert.ok(/if \(!diff\.anyChange\) \{/.test(dg) && dg.indexOf("if (!diff.anyChange) {") < dg.indexOf("const contacts = await loadContacts()"), "the send trigger is still the diff (no mail on a quiet week)");
+  // pin moved deliberately 12/16 (v10, what the office was told): loadContacts answers { contacts, omitted } (it read "const contacts =
+  // await loadContacts()"); kept intent: the contacts are read only after the quiet-week return - no mail without a diff
+  assert.ok(/if \(!diff\.anyChange\) \{/.test(dg) && dg.indexOf("if (!diff.anyChange) {") < dg.indexOf("const { contacts, omitted } = await loadContacts()") && dg.indexOf("await loadContacts()") === dg.indexOf("const { contacts, omitted } = await loadContacts()") + "const { contacts, omitted } = ".length, "the send trigger is still the diff (no mail on a quiet week)");
   const b = onSrc.slice(onSrc.indexOf("async function buildEastSection("), onSrc.indexOf("// Mail client"));
   assert.ok(/at Davenport this week<\/p>/.test(b), "the section heading '<Name> at Davenport this week'");
   assert.ok(/eastDigestLines\(eastEntries\(\{ lastName: p\.name, code, rosterId: String\(p\.id\), eastId, weeks, reviews/.test(b), "lines from the shared block (the events' words)");
@@ -3691,6 +3699,7 @@ acheck("A2 handler: dryRun reads everything (Silvis, Davenport's main and extra 
    forecast, the rules read it as unpublished, and the run names it (missingMondays, a note in the summary - never an
    error). The in-app refresh prunes the same rows: its own lines are evaluated below. */
 const A9_TITLE = "### 2026-12-16 - the gap weeks (east-feed-refresh v4; Astra's A9)"; // README section 3's record (checked below)
+const OFFICE_TOLD_TITLE = "### 2026-12-16 - what the office was told (office-notifications v10; Astra's A23 + A19)"; // README section 3's record
 const erGapWorld = () => erWorld({
   davWeeks: ER_DAV_WEEKS.filter((r) => r.week_monday !== "2026-11-02"),
   cache: erWorld().cache.filter((r) => r.week_monday !== "2026-11-02"),
@@ -5590,7 +5599,9 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // (GAP_WEEKS_PREPARED_SHA256; it read EAST_LISTS_DEPLOYED_SHA256, the deployed v3 - kept as the record); kept intent: each
   // flipped function is byte for byte its newest version, deployed or prepared; pin kept deliberately 12/16 (the deploy's record
   // step): that v4 is deployed (2026-12-16 16:58:42 UTC) - GAP_WEEKS_DEPLOYED_SHA256
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
+  // pin moved deliberately 12/16 (office-notifications v10, what the office was told): its next version is the prepared v10
+  // (OFFICE_TOLD_PREPARED_SHA256; it read DAY_COVER_DEPLOYED_SHA256's, the deployed v9 - kept as the record)
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": OFFICE_TOLD_PREPARED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5599,7 +5610,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9 and office-notifications v9, the day cover - deployed 2026-12-05; daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - prepared 2026-12-16 (v9, the day cover, deployed 2026-12-05); daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -5719,6 +5730,10 @@ function onWorld(over) {
     users: { "jwt-scheduler": { id: "u-sched", email: "scheduler@example.org", role: "scheduler" }, "jwt-viewer": { id: "u-view", email: "viewer@example.org", role: "viewer" } },
   }, over || {});
   w.calls = []; w.mails = []; w.states = []; w.logs = []; w.bodyReads = 0;
+  // v10: the row's revision (as PostgREST serves a timestamptz), every provider attempt, the provider's idempotency store, the
+  // compare-and-swap filters sent
+  if (!w.baselineAt) w.baselineAt = "2026-11-23T11:00:05.123456+00:00";
+  w.sends = []; w.idem = {}; w.patches = [];
   return w;
 }
 function onFetch(w) {
@@ -5731,7 +5746,22 @@ function onFetch(w) {
       const usr = w.users[String(hdr("Authorization") || "").replace(/^Bearer\s+/i, "")];
       return usr ? out({ id: usr.id, email: usr.email }) : out({ code: 401, msg: "invalid JWT" }, 401);
     }
-    if (u.href === "https://api.resend.com/emails") { const b = JSON.parse(o.body); w.mails.push({ to: b.to[0], subject: b.subject }); if (Array.isArray(w.htmls)) w.htmls.push({ to: b.to[0], html: b.html }); return out({ id: "mail-" + w.mails.length }); }
+    // v10 (12/16, what the office was told): the provider's Idempotency-Key (a key it holds answers its first acceptance again,
+    // marked idempotent-replayed, and sends nothing; the same key with another body is its 409; a refused attempt is not held)
+    // and refusals (w.refuse: address -> status). w.mails holds what was really sent; w.sends every attempt.
+    if (u.href === "https://api.resend.com/emails") {
+      const b = JSON.parse(o.body), key = hdr("Idempotency-Key"), send = { to: b.to[0], key, status: 200, replayed: false };
+      w.sends.push(send);
+      if (key && w.idem[key]) {
+        if (w.idem[key].body !== o.body) { send.status = 409; return out({ name: "invalid_idempotent_request" }, 409); }
+        send.replayed = true;
+        return new Response(JSON.stringify({ id: w.idem[key].id }), { status: 200, headers: { "Content-Type": "application/json", "idempotent-replayed": "true" } });
+      }
+      if (w.refuse && w.refuse[b.to[0]]) { send.status = w.refuse[b.to[0]]; return out({ name: "refused" }, w.refuse[b.to[0]]); }
+      w.mails.push({ to: b.to[0], subject: b.subject }); if (Array.isArray(w.htmls)) w.htmls.push({ to: b.to[0], html: b.html });
+      if (key) w.idem[key] = { body: o.body, id: "mail-" + w.mails.length };
+      return out({ id: "mail-" + w.mails.length });
+    }
     if (u.origin === ON_URL && u.pathname.indexOf("/rest/v1/") === 0) {
       assert.ok(hdr("apikey") === ON_KEY && hdr("Authorization") === "Bearer " + ON_KEY, "every PostgREST call with the service role: " + u.pathname);
       const table = u.pathname.slice(9), q = u.searchParams;
@@ -5743,8 +5773,28 @@ function onFetch(w) {
       if (method === "GET" && table === "schedule_days" && w.pickDays) return out(w.days.map((r) => Object.fromEntries(String(q.get("select")).split(",").map((c) => [c, r[c] === undefined ? null : r[c]]))));
       if (method === "GET" && table === "schedule_days") return out(w.days);
       if (method === "GET" && table === "time_off") return out(w.timeOff);
-      if (method === "GET" && table === "office_notification_state") return out(w.baseline ? [{ snapshot: w.baseline, last_digest_at: "2026-11-23T11:00:05Z" }] : []);
-      if (method === "POST" && table === "office_notification_state") { w.states.push(JSON.parse(o.body)); return new Response(null, { status: 201 }); }
+      // v10: the row's updated_at (w.baselineAt, with microseconds as the database serves it) rides in the read; a PATCH is the
+      // compare-and-swap - its updated_at filter must be the text served (else no row back); a POST is rebaseline's upsert
+      // (on_conflict=id) or the first run's insert (a row already there: PostgREST's 409). Every write lands in w.states in v9's
+      // order ({ id, updated_at, ...fields }) and becomes the row.
+      // w.rowAppears: no row when the run reads, one by the time it writes (another run created it meanwhile)
+      if (method === "GET" && table === "office_notification_state") return out(w.baseline && !w.rowAppears ? [{ snapshot: w.baseline, last_digest_at: "2026-11-23T11:00:05Z", updated_at: w.baselineAt }] : []);
+      if (method === "PATCH" && table === "office_notification_state") {
+        assert.ok(q.get("id") === "eq.digest_snapshot" && q.get("select") === "id" && hdr("Prefer") === "return=representation", "the compare-and-swap names the row, asks for it back: " + u.search);
+        const b = JSON.parse(o.body);
+        w.patches.push(String(q.get("updated_at") || ""));
+        if (!w.baseline || w.casMoved || q.get("updated_at") !== "eq." + w.baselineAt) return out([]);
+        assert.ok(Date.parse(b.updated_at) > Date.parse(w.baselineAt), "the new stamp is later than the revision");
+        w.states.push(Object.assign({ id: "digest_snapshot", updated_at: b.updated_at }, b));
+        w.baseline = b.snapshot; w.baselineAt = b.updated_at;
+        return out([{ id: "digest_snapshot" }]);
+      }
+      if (method === "POST" && table === "office_notification_state") {
+        const b = JSON.parse(o.body), upsert = q.get("on_conflict") === "id";
+        if (!upsert && w.baseline) return new Response('{"code":"23505","details":null,"hint":null,"message":"duplicate key value violates unique constraint"}', { status: 409 });
+        w.states.push(b); w.baseline = b.snapshot; w.baselineAt = b.updated_at;
+        return new Response(null, { status: 201 });
+      }
       if (method === "GET" && table === "office_contacts") return out(w.contacts);
     }
     throw new Error("the fake does not serve " + method + " " + u.href);
@@ -5771,6 +5821,16 @@ async function onCall(w, raw, opts) {
   let body = null;
   try { body = JSON.parse(text); } catch (e) { body = null; }
   return { status: res.status, text, body };
+}
+// v10 (12/16, what the office was told): the keys v10's answers add - taken out where a check holds v10 to an older version's
+// answer byte for byte (an answer without them comes back unchanged)
+const ON_V10_KEYS = ["complete", "idempotent", "projected", "replayed", "omitted", "outstanding"];
+function onV10Text(text) {
+  let o;
+  try { o = JSON.parse(text); } catch (e) { return text; }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return text;
+  ON_V10_KEYS.forEach((k) => { delete o[k]; });
+  return JSON.stringify(o);
 }
 const onNothing = (w, label, reads) => assert.deepStrictEqual([w.calls, w.mails.length, w.states.length], [reads || [], 0, 0], label + ": nothing read past the gate, nothing sent, no baseline write - " + JSON.stringify(w.calls).slice(0, 200));
 // jsonb's text form, what pg_net sends: keys shorter first, then in byte order; ": " and ", " between
@@ -5833,7 +5893,11 @@ check("11/28 (the body fails closed): office-notifications v8 reads its body thr
   const appKeys = onAppPublishKeys();
   assert.deepStrictEqual(appKeys, ["mode", "period_label", "changes", "change_lines", "groups"], "the app's publish body carries these keys");
   assert.deepStrictEqual(list("OFFICE_BODY_KEYS"), ["mode", "dryRun"], "digest / rebaseline / test: mode and dryRun");
-  assert.deepStrictEqual(list("OFFICE_PUBLISH_KEYS"), ["mode", "dryRun"].concat(appKeys.filter((k) => k !== "mode")), "publish: mode, dryRun and the app's keys - exactly");
+  // pin moved deliberately 12/16 (v10, what the office was told): the publish keys end with publication_ref - the key the page
+  // that ships after v10's deploy sends (until then the app's body carries none, and the function takes it or not); it read
+  // exactly mode, dryRun and the app's keys. Kept intent: no key past the app's but the one v10 adds for it
+  const v10Keys = appKeys.indexOf("publication_ref") < 0 ? ["publication_ref"] : [];
+  assert.deepStrictEqual(list("OFFICE_PUBLISH_KEYS"), ["mode", "dryRun"].concat(appKeys.filter((k) => k !== "mode")).concat(v10Keys), "publish: mode, dryRun and the app's keys, then publication_ref (v10) - exactly");
   assert.ok(fb.includes("const keys = body.mode === \"publish\" ? OFFICE_PUBLISH_KEYS : OFFICE_BODY_KEYS;"), "the publish keys for mode publish only");
   assert.ok(appSrc.includes("const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, { method: \"POST\", body: JSON.stringify({ mode: \"digest\" }) });"), "index-source.html: the digest button's body is { mode: \"digest\" }");
   assert.strictEqual(appSrc.split("${EDGE_FN_BASE}/office-notifications`").length - 1, 2, "the app calls office-notifications from those two places only");
@@ -6048,13 +6112,20 @@ check("11/28 (the body fails closed): edge-functions/README.md - section 3's '20
   // (DAY_COVER_PREPARED_SHA256) - OFFICE_BODY_DEPLOYED_SHA256 keeps the deployed v8's bytes as the record. The README's observed
   // paragraph above keeps its own sentence about the header as it was written on 11/28 (a record of that day); pin kept
   // deliberately 12/5 (the deploy's record step): that v9 is deployed (2026-12-05 15:21:27 UTC) - DAY_COVER_DEPLOYED_SHA256
+  // pin moved deliberately 12/16 (v10, what the office was told - the next source change): the flip rule ran - the header records
+  // v9 as deployed (2026-12-05 15:21:27 UTC by Faraz; its bytes are DAY_COVER_DEPLOYED_SHA256's, kept as the record) and names the
+  // pending v10 on base v9; the source is that prepared v10 (OFFICE_TOLD_PREPARED_SHA256) (it read: THE DAY COVER paragraph
+  // pending, the source DAY_COVER_DEPLOYED_SHA256's); kept intent: one pending change, named with its README record, the source
+  // pinned byte for byte
   {
     const head = onSrc.slice(0, onSrc.indexOf("\nimport "));
     assert.ok(head.includes("THE BODY FAILS CLOSED (2026-11-28; v8 - deployed 2026-11-28 17:54:16 UTC by Faraz;") && !head.includes("v8 on base v7 - prepared"), "the source header records v8 as deployed 2026-11-28 17:54:16 UTC (the flip at this source change)");
-    assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head), "the new paragraph: v9 on base v8 - prepared, NOT deployed");
+    assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v9 - deployed 2026-12-05 15:21:27 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head) && !head.includes("v9 on base v8 - prepared"), "the header records v9 (the day cover) as deployed 2026-12-05 15:21:27 UTC - the flip at this source change");
+    assert.ok(/^\/\/ WHAT THE OFFICE WAS TOLD \(Astra's A23 \+ A19, the 12\/15 review - Faraz's go 2026-12-16; v10 on base v9 - prepared, NOT deployed;$/m.test(head) && /^\/\/ edge-functions\/README\.md section 3 "2026-12-16 - what the office was told"\): /m.test(head), "the new paragraph: v10 on base v9 - prepared, NOT deployed, and its README record");
     assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
     assert.notStrictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_BODY_DEPLOYED_SHA256, "the source is no longer the deployed v8 (it carries the day cover)");
-    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), DAY_COVER_DEPLOYED_SHA256["office-notifications"], "edge-functions/office-notifications/index.ts is the deployed v9 (the day cover, 2026-12-05) - the file deploy-day-cover-functions-r2.sh staged");
+    assert.notStrictEqual(sha256Of("edge-functions/office-notifications/index.ts"), DAY_COVER_DEPLOYED_SHA256["office-notifications"], "the source is no longer the deployed v9 (it carries what the office was told)");
+    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_TOLD_PREPARED_SHA256, "edge-functions/office-notifications/index.ts is the PREPARED v10 (what the office was told) - a source change moves this pin and the README record's hash together");
   }
   [
     "v7 reads its body with `req.json()` and a `{}` fallback, and a missing or non-string `mode` as `digest`",
@@ -6741,9 +6812,18 @@ acheck("P43 ship 2 (4) the REAL office-notifications handler: a cover CHANGED (t
   assert.strictEqual(pub.r.status, 200, pub.r.text.slice(0, 300));
   assert.deepStrictEqual([pub.r.body.changes_rendered, pub.r.body.changes_dropped, pub.r.body.sent, pub.w.states.length], [1, 0, 2, 1]);
   assert.ok(pub.w.htmls[0].html.includes(li("Primary", "no day cover", "Acton 7a-5p (day cover), then Fierce")), "the publish mail prints the app's item: " + pub.w.htmls[0].html.slice(pub.w.htmls[0].html.indexOf("Changes in this publish"), pub.w.htmls[0].html.indexOf("Changes in this publish") + 500));
-  assert.strictEqual(pub.w.states[0].snapshot.days["2026-12-07"].d, "s3|07:00|17:00", "the baseline the publish writes carries the cover");
-  const after2 = onWorld({ days: dcvOnDays([dcvCov("2026-12-07", "s3")]), baseline: pub.w.states[0].snapshot, pickDays: true });
-  assert.strictEqual((await onCall(after2, { mode: "digest", dryRun: true })).body.message, "No changes since last digest", "the digest after that publish does not report the cover again");
+  // pin moved deliberately 12/16 (office-notifications v10, what the office was told): a complete publish moves the baseline only
+  // for what its e-mail showed in a form read back exactly - the app sends a day cover as prose (a primary item of display
+  // strings), never parsed, so the covered day stays as the baseline had it and the next digest reports the cover once more: the
+  // office reads it twice, never not at all (it read: the baseline the publish writes carries the cover, and the digest after it
+  // reports nothing). Kept intent: the publish mail prints the app's item, and once a digest has told the office, nothing again
+  assert.deepStrictEqual([pub.r.body.complete, pub.r.body.snapshot_updated, pub.r.body.projected], [true, true, { advanced: 0, skipped: 1 }], "a complete publish moves the baseline - the covered day skipped: " + pub.r.text.slice(0, 200));
+  assert.ok(pub.w.states[0].snapshot.days["2026-12-07"] && pub.w.states[0].snapshot.days["2026-12-07"].d === undefined, "the covered day stays as the baseline had it");
+  const after2 = onWorld({ days: dcvOnDays([dcvCov("2026-12-07", "s3")]), baseline: pub.w.states[0].snapshot, pickDays: true, htmls: [] });
+  const again = await onCall(after2, { mode: "digest" });
+  assert.ok(again.status === 200 && again.body.total_day_changes === 1 && after2.mails.length === 2 && /Day cover: /.test(after2.htmls.map((m) => m.html).join("")) && after2.states.length === 1, "the digest after that publish reports the cover once more: " + again.text.slice(0, 200));
+  const after3 = onWorld({ days: dcvOnDays([dcvCov("2026-12-07", "s3")]), baseline: after2.states[0].snapshot, pickDays: true });
+  assert.strictEqual((await onCall(after3, { mode: "digest", dryRun: true })).body.message, "No changes since last digest", "and after that digest, nothing more");
 });
 acheck("P43 ship 2 (4) the REAL office-notifications handler: its schedule read names the three cover columns (rows picked by the select carry the cover into the digest); a database WITHOUT them (the read a 400) answers 502 - nothing sent and the baseline untouched, never a digest that silently leaves the covers out; a schedule without a cover is diffed and stored exactly as before", async () => {
   const days = dcvOnDays([dcvCov("2026-12-07", "s3")]), base = dcvOnBase({ "2026-12-07": { p: "s5", b: "s4", x: null } });
@@ -6788,7 +6868,9 @@ check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "
   // pin moved deliberately 12/16 (A9, the gap weeks): the prepared v4's record follows gap 6's (it read "gap 6's record alone
   // follows it (the last of section 3)"); kept intent: the record follows the v8 record, and only the records listed after it
   // come after it, in their order
-  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.indexOf("\n" + A9_TITLE) > s3.indexOf("\n" + GAP6_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + A9_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 3, "the record follows the v8 record, and gap 6's record and then A9's alone follow it (A9's the last of section 3)");
+  // pin moved deliberately 12/16 (office-notifications v10, what the office was told): its record follows A9's (it read "A9's the
+  // last of section 3"); kept intent: the record follows the v8 record, and only the records listed after it come after it
+  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.indexOf("\n" + A9_TITLE) > s3.indexOf("\n" + GAP6_TITLE) && s3.indexOf("\n" + OFFICE_TOLD_TITLE) > s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + OFFICE_TOLD_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 4, "the record follows the v8 record, and gap 6's record, A9's and then v10's alone follow it (v10's the last of section 3)");
   // pin moved deliberately 12/4 evening (built again on top of Prompt 44): the status names the second branch (it read "...his go to
   // start it 12/4) - NOT deployed." before)
   // pin moved deliberately 12/5 (the deploy's record step): PREPARED -> DEPLOYED, and the observed paragraph from the log; it read
@@ -6959,7 +7041,9 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
   // record ends at it (it read "the record is the last of section 3", and the slice ran to the end of section 3); kept intent:
   // this record is read alone, and only A9's follows it
   const j6 = s3.indexOf("\n### ", i + 10);
-  assert.ok(i > 0 && j6 === s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === j6, "the record is followed only by A9's (the last of section 3)");
+  // pin moved deliberately 12/16 (office-notifications v10): A9's record is followed by v10's (it read "A9's ... the last of
+  // section 3"); kept intent: this record is read alone, and A9's comes next
+  assert.ok(i > 0 && j6 === s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + OFFICE_TOLD_TITLE), "the record is followed by A9's, then v10's (the last of section 3)");
   const flat = s3.slice(i, j6).replace(/\s+/g, " ");
   const h = (x) => "`" + x.slice(0, 12) + "...`";
   assert.ok(flat.includes("*Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz (the steps of `deploy-gap6-reminder.sh` as PowerShell commands, run by hand in one window): `daily-reminder` v13 -> v14.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz");
@@ -7001,8 +7085,11 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
 check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the gap weeks' record, the last of section 3, reads DEPLOYED 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the Supabase connector on Faraz's go (\"Yes\", 10:44 CT), live as the platform's version 6 with ONE character stored as itself (Faraz kept it, 11:09 CT); the plan as prepared (why, the change, the client, the order, the six deploy steps - v3's hash in full, GAP_WEEKS_DEPLOYED_SHA256 by name, the 401, the dry-run read-back) and one observed paragraph before its rollback line (the backup, the three uploads, why no upload carries the escape, the bytes, the 401, the dry run 2246, nothing written, the flip rule); ASCII; the east-feed-refresh row names v4; section 7 has its rollback; section 5's sample names v4 deployed", () => {
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const i = s3.indexOf("\n" + A9_TITLE);
-  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
-  const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
+  // pin moved deliberately 12/16 (office-notifications v10): v10's record follows this one and the record ends at it (it read
+  // "the record is the last of section 3", the slice running to the end of section 3); kept intent: this record, read alone
+  const j9 = s3.indexOf("\n### ", i + 10);
+  assert.ok(i > 0 && j9 === s3.indexOf("\n" + OFFICE_TOLD_TITLE) && s3.lastIndexOf("\n### ") === j9, "the record is followed only by v10's (the last of section 3)");
+  const rec = s3.slice(i, j9), flat = rec.replace(/\s+/g, " ");
   const h = (x) => "`" + x.slice(0, 12) + "...`";
   const ESC = "\\" + "uFEFF"; // the six characters, built from parts (a typed escape would come out as the character)
   assert.ok(flat.includes("*Status: DEPLOYED 2026-12-16 16:58:42 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (\"Yes\", 10:44 CT - his answer to \"Want me to deploy the new daily East refresh (east-feed-refresh v4) now and run those checks?\"): `east-feed-refresh` v3 -> v4, live as the platform's version 6.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-16 16:58:42 UTC on Faraz's go - version 6");
@@ -7202,7 +7289,9 @@ const DCV_UNCHANGED = {
     "the rebaseline": "15045f154670c72b",
     "a first run, live": "47747e00117ad1f0",
     "a first run, dry": "d0db99e2a917dd81",
-    "a publish": "96e3a54fba45cd64",
+    // captured again 12/16 from bfbba01's files (P43_CAPTURE): since v10 "a publish" hashes its answer and e-mails only - it read
+    // 96e3a54fba45cd64, the baseline written and the log lines in the hash too; the other 27 came back unchanged
+    "a publish": "86f49662bfaf0340",
     "an outside primary, an open slot, a vacation; live": "fc7cda6a0cf1ae17",
     "an outside primary, an open slot, a vacation; dry": "2637afab8dfe2eeb",
   },
@@ -7301,7 +7390,14 @@ acheck("P43 ship 2 (6) a schedule WITHOUT a cover is answered, mailed, pushed, l
         if (label === "a change, live") assert.ok(r.status === 200 && w.mails.length === 2 && w.states.length === 1, "the plain world mails both contacts and writes the baseline: " + r.text.slice(0, 160));
         if (label === "a publish") assert.ok(r.status === 200 && w.mails.length === 2 && r.body.changes_rendered === 3, "the publish mails: " + r.text.slice(0, 160));
         if (label.indexOf(", dry") > 0) assert.ok(w.mails.length === 0 && w.states.length === 0, "a dry run sends and writes nothing");
-        got.digest[label] = h16({ status: r.status, text: r.text, mails: w.mails, htmls: w.htmls, states: w.states, logs: w.logs });
+        // pin moved deliberately 12/16 (office-notifications v10, what the office was told): the keys v10's answers add
+        // (ON_V10_KEYS) are taken out before the hash - v8's answers have none, so its hashes stand. A publish now moves the
+        // baseline only for what its e-mail showed and logs its contacts' blank addresses and its ref, so "a publish" holds its
+        // answer and its e-mails to v8's, and its baseline and log lines are held by the v10 checks (it hashed both too; its hash
+        // captured again from bfbba01's files with P43_CAPTURE, every other hash unchanged). Kept intent: no cover, no difference
+        // but the ones v10 makes on purpose
+        const text = onV10Text(r.text);
+        got.digest[label] = h16(label === "a publish" ? { status: r.status, text, mails: w.mails, htmls: w.htmls } : { status: r.status, text, mails: w.mails, htmls: w.htmls, states: w.states, logs: w.logs });
       }
     }
     // the calendar. The clock is fixed, so DTSTAMP is too
@@ -7654,7 +7750,10 @@ acheck("P43 swap (6) a covered week that is NO swap is answered, mailed, pushed,
         const w = onWorld({ days: dcvOnDays(days.map((d) => Object.assign({}, d))), baseline: JSON.parse(JSON.stringify(base)), pickDays: true, htmls: [] });
         const r = await onCall(w, body);
         if (label === "covers set, live") assert.ok(r.status === 200 && w.mails.length === 2 && w.states.length === 1 && /Day cover: /.test(w.htmls.map((m) => m.html).join("")), "the covers are mailed: " + r.text.slice(0, 160));
-        got.digest[label] = h16({ status: r.status, text: r.text, mails: w.mails, htmls: w.htmls, states: w.states, logs: w.logs });
+        // pin moved deliberately 12/16 (office-notifications v10, what the office was told): the keys v10's answers add
+        // (ON_V10_KEYS) are taken out before the hash - c44df28's answers have none (it hashed r.text as it came); kept intent:
+        // every other byte of the answer, every e-mail, baseline and log line as c44df28 gives them
+        got.digest[label] = h16({ status: r.status, text: onV10Text(r.text), mails: w.mails, htmls: w.htmls, states: w.states, logs: w.logs });
       }
     }
     // the calendar - the covered week of check (2); the clock is fixed, so DTSTAMP is too
@@ -7686,6 +7785,183 @@ check("P43 swap (6) the docs: edge-functions/README.md section 3 (the record) an
   assert.ok(at > 0 && rd.slice(at).includes("`test/edge-functions.test.js`'s check \"P43 swap (6)\" holds a covered week that is no swap, on " + n + " schedules, to hashes of what the version reviewed on 12/4 (`c44df28`, before the swap) gives - every answer, e-mail, phone notice, log line, baseline and calendar (`P43S_CAPTURE=<a folder with its three files>` captures them again)."), "the README record names the check");
 });
 /* P43-SWAP-SECTION-END */
+
+/* ---- 2026-12-16 (office-notifications v10 on base v9, what the office was told - README section 3, "2026-12-16 - what the
+   office was told"; Astra's A23 + A19, the 12/15 review; Faraz's go 12/16): the baseline moves only for what the office was told,
+   by a compare-and-swap on updated_at; a publish with the app's publication_ref sends each e-mail with the provider's
+   Idempotency-Key. The projection block run alone, then the REAL handler (types stripped) against the on harness's fakes. ---- */
+const V10_REF = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+function onProjectionBlock() {
+  const a = onSrc.indexOf("\n// @officeProjection-start\n"), b = onSrc.indexOf("\n// @officeProjection-end\n");
+  assert.ok(a > 0 && b > a && onSrc.split("@officeProjection-start").length === 2 && onSrc.split("@officeProjection-end").length === 2, "office-notifications: one @officeProjection block");
+  return onSrc.slice(a, b);
+}
+check("v10 (12/16): the @officeProjection block is plain JavaScript (no type annotation, no I/O) and moves only what a complete publish showed - one item per role that reads as the baseline's holder and the current one; a covered day, an external cover, two items for one role, a holder off the roster, an item the schedule moved past, a day outside the window or past the e-mail's shown days stay; the window, captured_at, the vacations and every other day are the baseline's, and the baseline passed in is untouched", () => {
+  const blk = onProjectionBlock();
+  assert.ok(!/fetch\(|rest\(|Deno\.|await |console\./.test(blk), "no I/O");
+  assert.ok(!/function officeProjectPublish\([^)]*:/.test(blk) && !/\)\s*:\s*[A-Za-z{]/.test(blk.replace(/\/\/[^\n]*/g, "")), "no type annotation");
+  const P = new Function(blk + "\nreturn officeProjectPublish;")();
+  const ids = new Set(["s1", "s2", "s3", "s4", "s5", "s6"]);
+  const base = { v: 2, days: { "2026-12-01": { p: "s1", b: "s3", x: null }, "2026-12-02": { p: "s4", b: "s1", x: null }, "2026-12-03": { p: "s5", b: "s4", x: null, d: "s3|07:00|17:00" }, "2026-12-04": { p: null, b: "s2", x: "Dr. Outside" }, "2026-12-09": { p: "s2", b: "s6", x: null } }, vacations: { s3: [["2026-12-20", "2026-12-27"]] }, vacSource: "time_off", window: { from: "2026-11-23", to: "2027-12-28" }, captured_at: "2026-11-23T11:00:04.000Z" };
+  const frozen = JSON.stringify(base);
+  const current = { v: 2, days: { "2026-12-01": { p: "s2", b: "s4", x: null }, "2026-12-02": { p: "s6", b: "s1", x: null }, "2026-12-03": { p: "s6", b: "s4", x: null }, "2026-12-04": { p: "s3", b: "s2", x: null }, "2026-12-05": { p: "s1", b: "s2", x: null }, "2026-12-09": { p: "s2", b: "s5", x: null } }, vacations: { s3: [["2026-12-20", "2026-12-27"]], s1: [["2026-12-10", "2026-12-12"]] }, vacSource: "time_off", window: { from: "2026-11-30", to: "2028-01-04" }, captured_at: "2026-11-30T11:00:05.000Z" };
+  const changes = [
+    { day: "2026-12-01", role: "primary", from: "s1", to: "s2" },             // told: moves (12/1's backup s3 -> s4 is not in the list: stays)
+    { day: "2026-12-02", role: "primary", from: "s4", to: "s3" },             // the schedule moved on to s6 since the review: stays
+    { day: "2026-12-03", role: "primary", from: "s5", to: "s6" },             // the baseline's day carries a cover: the day stays
+    { day: "2026-12-04", role: "primary", from: "Dr. Outside", to: "s3" },   // an external cover: stays
+    { day: "2026-12-05", role: "primary", from: "OPEN", to: "s1" },           // a day the baseline lacks: moves from open
+    { day: "2026-12-05", role: "backup", from: null, to: "s2" },              // moves
+    { day: "2026-12-09", role: "backup", from: "s6", to: "s5" },              // two items for one role: stays
+    { day: "2026-12-09", role: "backup", from: "s6", to: "s5" },
+    { day: "2026-11-20", role: "primary", from: "s1", to: "s2" },             // before the window
+    { day: "2026-12-11", role: "dayCover", from: "x", to: "y" },              // a role the e-mail does not print: not a day it showed
+    { day: "12/12", role: "primary", from: "s1", to: "s2" },                  // not a date
+  ];
+  const out = P(base, current, changes, ids, 2000, 300);
+  assert.strictEqual(JSON.stringify(base), frozen, "the baseline passed in is untouched");
+  assert.deepStrictEqual(out.advanced, [{ day: "2026-12-01", role: "primary" }, { day: "2026-12-05", role: "primary" }, { day: "2026-12-05", role: "backup" }], "what moved");
+  assert.deepStrictEqual(out.skipped.map((s) => [s.day, s.role, s.why]), [["2026-11-20", null, "outside-window"], ["2026-12-02", "primary", "stale"], ["2026-12-03", null, "day-cover"], ["2026-12-04", "primary", "external-cover"], ["2026-12-09", "backup", "ambiguous"]], "what stayed, and why");
+  assert.deepStrictEqual(out.snapshot.days["2026-12-01"], { p: "s2", b: "s3", x: null }, "12/1: the told primary moved; the backup the list did not name stayed");
+  assert.deepStrictEqual(out.snapshot.days["2026-12-05"], { p: "s1", b: "s2", x: null }, "12/5: a day the baseline lacked takes both told roles");
+  ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-09"].forEach((d) => assert.deepStrictEqual(out.snapshot.days[d], base.days[d], d + ": as the baseline had it"));
+  assert.ok(out.snapshot.vacations === base.vacations && out.snapshot.window === base.window && out.snapshot.captured_at === base.captured_at && out.snapshot.vacSource === "time_off" && out.snapshot.v === 2, "the vacations, the window and captured_at are the baseline's");
+  // the e-mail's own limits: the first maxDays days it showed, of the first maxChanges items
+  const many = [0, 1, 2, 3, 4].map((i) => ({ day: "2026-12-" + (11 + i), role: "primary", from: null, to: "s1" }));
+  const curMany = { days: {}, window: { from: "2026-12-01", to: "2027-12-01" } };
+  many.forEach((c) => { curMany.days[c.day] = { p: "s1", b: null, x: null }; });
+  assert.deepStrictEqual(P({ days: {} }, curMany, many, ids, 4, 3).advanced.map((a) => a.day), ["2026-12-11", "2026-12-12", "2026-12-13"], "only the days the e-mail showed: the first 3 days of the first 4 items");
+  assert.deepStrictEqual(P({ days: { "2026-12-01": { p: "s9", b: null, x: null } } }, { days: { "2026-12-01": { p: "s2", b: null, x: null } }, window: current.window }, [{ day: "2026-12-01", role: "primary", from: "s9", to: "s2" }], ids, 2000, 300).skipped.map((s) => s.why), ["outside-roster"], "a holder off the roster stays");
+  assert.deepStrictEqual(P(base, current, null, ids, 2000, 300).advanced, [], "no list: nothing moves");
+});
+// the plain world (onWorld): today Mon 11/30; 12/1's primary moved Khan -> Burchett since the last digest. v10's worlds add an
+// unannounced change - 12/2's backup Khan -> Sarkar - and an unannounced vacation (Khan 12/10 - 12/12)
+const v10World = (over) => onWorld(Object.assign({
+  days: [{ day: "2026-12-01", primary_id: "s2", backup_id: "s3", external_cover: null }, { day: "2026-12-02", primary_id: "s4", backup_id: "s6", external_cover: null }],
+  timeOff: [{ person_id: "s3", start_date: "2026-12-20", end_date: "2026-12-27" }, { person_id: "s1", start_date: "2026-12-10", end_date: "2026-12-12" }],
+}, over || {}));
+const v10Publish = (ref) => Object.assign({ mode: "publish", period_label: "Dec 1 - Dec 1", changes: [{ day: "2026-12-01", role: "primary", from: "s1", to: "s2" }], change_lines: ["12/1 P Khan -> Burchett"], groups: [] }, ref === undefined ? {} : { publication_ref: ref });
+acheck("v10 (12/16): a COMPLETE publish (every active contact accepted it) moves the baseline for the item its e-mail showed and nothing else - by a compare-and-swap on the updated_at it read, as PostgREST served it; each e-mail carries the Idempotency-Key silvis-publish-<ref>-<contact id>; the next digest still reports the unannounced backup change and the unannounced vacation, and not the told primary", async () => {
+  const w = v10World();
+  const r = await onCall(w, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  const b = r.body;
+  assert.deepStrictEqual([b.complete, b.idempotent, b.sent, b.replayed, b.failed, b.omitted, b.outstanding, b.snapshot_updated, b.projected], [true, true, 2, 0, 0, 0, 0, true, { advanced: 1, skipped: 0 }], "the answer: " + r.text.slice(0, 300));
+  const keyRe = (c) => new RegExp("^silvis-publish-" + V10_REF + "-" + c + "-[0-9a-f]{16}$");
+  assert.ok(w.sends.length === 2 && keyRe("c1").test(w.sends[0].key) && keyRe("c2").test(w.sends[1].key) && w.sends[0].key.length <= 256, "one key per contact, naming the e-mail: " + w.sends.map((s) => s.key).join(", "));
+  const crypto = require("crypto");
+  const html1 = (await (async () => { const w0 = v10World({ htmls: [] }); await onCall(w0, v10Publish(V10_REF), { jwt: "jwt-scheduler" }); return w0.htmls[0].html; })());
+  assert.strictEqual(w.sends[0].key.slice(-16), crypto.createHash("sha256").update("office1@example.org\n" + "New Silvis Call Schedule Published - Dec 1 - Dec 1" + "\n" + html1).digest("hex").slice(0, 16), "the last part: 16 hex of the SHA-256 of the address, the subject and the HTML");
+  assert.deepStrictEqual(w.patches, ["eq.2026-11-23T11:00:05.123456+00:00"], "one compare-and-swap, from the revision read (microseconds and all)");
+  assert.strictEqual(w.states.length, 1, "one baseline write");
+  const s = w.states[0];
+  assert.ok(s.last_publish_at && s.snapshot.captured_at === "2026-11-23T11:00:04.000Z" && s.snapshot.window.from === "2026-11-23", "the baseline's own window and captured_at stand");
+  assert.deepStrictEqual(s.snapshot.days, { "2026-12-01": { p: "s2", b: "s3", x: null }, "2026-12-02": { p: "s4", b: "s1", x: null } }, "12/1's primary moved; 12/2's backup (not told) stayed");
+  assert.deepStrictEqual(s.snapshot.vacations, { s3: [["2026-12-20", "2026-12-27"]] }, "the unannounced vacation is not in the baseline");
+  const d = await onCall(w, { mode: "digest", dryRun: true });
+  assert.ok(d.status === 200 && d.body.total_day_changes === 1 && d.body.total_vacation_changes === 1 && /Sarkar/.test(d.body.sample.html) && !/Burchett/.test(d.body.sample.html.slice(d.body.sample.html.indexOf("<ul"))), "the next digest: the backup change and the vacation, not the told primary - " + d.text.slice(0, 300));
+});
+acheck("v10 (12/16): a publish one contact REFUSED is incomplete - the answer says so (complete false, sent 1, failed 1, outstanding 1) and nothing is written; Send again with the same publication_ref: the contact who had it gets no second copy (the provider replays it), the other gets it, and the now complete publish moves the baseline; a third Send replays both and moves nothing more", async () => {
+  const w = v10World({ refuse: { "office2@example.org": 429 } });
+  const r1 = await onCall(w, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.deepStrictEqual([r1.status, r1.body.complete, r1.body.sent, r1.body.replayed, r1.body.failed, r1.body.omitted, r1.body.outstanding, r1.body.snapshot_updated, r1.body.projected], [200, false, 1, 0, 1, 0, 1, false, null], "the first Send: " + r1.text.slice(0, 300));
+  assert.deepStrictEqual(r1.body.results, [{ contact_id: "c1", status: "sent" }, { contact_id: "c2", status: "failed_429" }], "who got it");
+  assert.ok(w.states.length === 0 && w.patches.length === 0 && w.mails.length === 1, "nothing written; one e-mail sent");
+  assert.ok(!(r1.body.sent > 0 && r1.body.failed === 0), "a page before v10 reads it as not delivered (its check: sent > 0 and failed 0)");
+  delete w.refuse;
+  const r2 = await onCall(w, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.deepStrictEqual([r2.body.complete, r2.body.sent, r2.body.replayed, r2.body.failed, r2.body.outstanding, r2.body.snapshot_updated, r2.body.projected], [true, 2, 1, 0, 0, true, { advanced: 1, skipped: 0 }], "Send again: " + r2.text.slice(0, 300));
+  assert.deepStrictEqual(r2.body.results, [{ contact_id: "c1", status: "replayed" }, { contact_id: "c2", status: "sent" }], "c1 replayed, c2 sent");
+  assert.deepStrictEqual(w.mails.map((m) => m.to), ["office1@example.org", "office2@example.org"], "each contact got it once");
+  assert.strictEqual(w.states.length, 1, "the baseline moved once");
+  const r3 = await onCall(w, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.deepStrictEqual([r3.body.complete, r3.body.replayed, r3.body.projected], [true, 2, { advanced: 0, skipped: 1 }], "a third Send: both replayed; the told primary already moved (stale now)");
+  assert.strictEqual(w.mails.length, 2, "still one e-mail each");
+  // a contact renamed since: its e-mail reads differently, so its key differs - a new e-mail, never the provider's 409
+  w.contacts = [{ id: "c1", name: "Office One Renamed", email: "office1@example.org" }, w.contacts[1]];
+  const r4 = await onCall(w, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.deepStrictEqual([r4.body.complete, r4.body.replayed, r4.body.failed, w.mails.length, w.sends.filter((s) => s.status === 409).length], [true, 1, 0, 3, 0], "a renamed contact gets the e-mail as it now reads; the other is replayed: " + r4.text.slice(0, 200));
+});
+acheck("v10 (12/16): publication_ref - null or absent sends without an Idempotency-Key (idempotent false), as v9 sent; a ref that is not 16-128 letters, digits, - or _ (too short, a number, a space, a slash) is a 400 before any read past the gate, any send or any write", async () => {
+  for (const ref of [null, undefined]) {
+    const w = v10World();
+    const r = await onCall(w, v10Publish(ref), { jwt: "jwt-scheduler" });
+    assert.ok(r.status === 200 && r.body.complete === true && r.body.idempotent === false && w.sends.every((s) => s.key === null), "ref " + ref + ": no key - " + r.text.slice(0, 200));
+  }
+  for (const ref of ["short", 12345678901234567890, "0123456789abcdef 0123456789abcdef", "0123456789abcdef/0123456789abcdef", "x".repeat(129)]) {
+    const w = v10World();
+    const r = await onCall(w, v10Publish(ref), { jwt: "jwt-scheduler" });
+    assert.ok(r.status === 400 && /publication_ref must be null or 16-128/.test(r.body.error), "ref " + JSON.stringify(ref).slice(0, 40) + ": 400 - " + r.text.slice(0, 200));
+    onNothing(w, "ref " + JSON.stringify(ref).slice(0, 40), ON_GATE_READS);
+  }
+});
+acheck("v10 (12/16): an active contact with a blank address - a publish is incomplete (failed counts it, omitted says it) and writes nothing; a digest still moves the baseline when every contact WITH an address accepted it (omitted 1); a digest one contact refused leaves the baseline as it was (complete false) - the next digest reports the changes again", async () => {
+  const contacts = [{ id: "c1", name: "Office One", email: "office1@example.org" }, { id: "c2", name: "Office Two", email: "office2@example.org" }, { id: "c3", name: "Office Blank", email: "   " }];
+  const w1 = v10World({ contacts });
+  const p = await onCall(w1, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.deepStrictEqual([p.body.complete, p.body.sent, p.body.failed, p.body.omitted, p.body.outstanding, p.body.snapshot_updated, w1.states.length], [false, 2, 1, 1, 1, false, 0], "the publish: " + p.text.slice(0, 300));
+  const w2 = v10World({ contacts });
+  const g = await onCall(w2, { mode: "digest" });
+  assert.deepStrictEqual([g.status, g.body.complete, g.body.sent, g.body.failed, g.body.omitted, g.body.snapshot_updated, w2.states.length], [200, true, 2, 0, 1, true, 1], "the digest: " + g.text.slice(0, 300));
+  const w3 = v10World({ refuse: { "office1@example.org": 500 } });
+  const g3 = await onCall(w3, { mode: "digest" });
+  assert.deepStrictEqual([g3.body.complete, g3.body.sent, g3.body.failed, g3.body.snapshot_updated, w3.states.length, w3.patches.length], [false, 1, 1, false, 0, 0], "a refused digest: " + g3.text.slice(0, 300));
+  const again = await onCall(w3, { mode: "digest", dryRun: true });
+  assert.strictEqual(again.body.total_day_changes, 2, "the next digest reports the changes again");
+});
+acheck("v10 (12/16): the compare-and-swap - a row that moved since the run read it (a digest and a publish that crossed) is never written over: the publish answers complete with snapshot_updated false and nothing is written, and so does a digest; the first run (no row) INSERTS the current schedule - a publish's and a digest's - and rebaseline still upserts", async () => {
+  const w = v10World({ casMoved: true });
+  const r = await onCall(w, v10Publish(V10_REF), { jwt: "jwt-scheduler" });
+  assert.deepStrictEqual([r.body.complete, r.body.snapshot_updated, w.states.length, w.patches.length], [true, false, 0, 1], "the publish: " + r.text.slice(0, 200));
+  const w2 = v10World({ casMoved: true });
+  const g = await onCall(w2, { mode: "digest" });
+  assert.deepStrictEqual([g.body.complete, g.body.snapshot_updated, w2.states.length], [true, false, 0], "the digest: " + g.text.slice(0, 200));
+  for (const body of [v10Publish(V10_REF), { mode: "digest" }]) {
+    const w3 = v10World({ baseline: null });
+    const r3 = await onCall(w3, body, body.mode === "publish" ? { jwt: "jwt-scheduler" } : {});
+    assert.ok(r3.status === 200 && r3.body.snapshot_updated === true && w3.states.length === 1 && w3.states[0].id === "digest_snapshot" && w3.patches.length === 0, body.mode + ": the first run inserts - " + r3.text.slice(0, 200));
+    assert.deepStrictEqual(Object.keys(w3.states[0].snapshot.days).sort(), ["2026-12-01", "2026-12-02"], body.mode + ": the current schedule");
+  }
+  const w4 = v10World();
+  const rb = await onCall(w4, { mode: "rebaseline" });
+  assert.ok(rb.status === 200 && w4.states.length === 1 && w4.patches.length === 0, "rebaseline upserts as before");
+  // a row another run created between this run's read and its write: the first run's insert loses (PostgREST's 409), and the
+  // row stands - an upsert would have written over it
+  for (const body of [v10Publish(V10_REF), { mode: "digest" }]) {
+    const w5 = v10World({ rowAppears: true });
+    const r5 = await onCall(w5, body, body.mode === "publish" ? { jwt: "jwt-scheduler" } : {});
+    assert.ok(r5.body.snapshot_updated === false && w5.states.length === 0, body.mode + ": a row that appeared meanwhile is not written over - " + r5.text.slice(0, 200));
+  }
+});
+// pin added 12/16 (v10, prepared): the record of the prepared v10 is the last of section 3 and reads PREPARED with the plan - why,
+// the change, the page after it, the order, the deploy steps against v9's hash in full and the prepared pin by its name, the
+// connector's two characters, the 401, the dry run, the rollback; the office row still lists deployed versions only.
+check("v10 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - what the office was told' record, the last of section 3, reads PREPARED - NOT deployed (Faraz's go of 12/16 11:51 CT and his answers): why (v9 rewrote the whole baseline, after a failed send too; Send again mailed everyone), the change (complete, officeProjectPublish, the compare-and-swap, publication_ref and the Idempotency-Key, the answers' counts), the page after the deploy, the order, the six deploy steps (v9's hash in full, OFFICE_TOLD_PREPARED_SHA256 by name, the connector's two characters, the 401, the dry run), the rollback; ASCII; the office-notifications row names no v10 yet", () => {
+  const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
+  const i = s3.indexOf("\n" + OFFICE_TOLD_TITLE);
+  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
+  const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
+  assert.ok(flat.includes("*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a23-a19-office`") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED - NOT deployed, the branch");
+  [
+    "on Faraz's go of 12/16 (11:51 CT, \"Just put things live. Let's get this thing rolled out. Don't wait for Dec 22\";",
+    "v9 rewrote the WHOLE digest baseline after every publish - and after a publish whose e-mails failed",
+    "A publish moves the baseline only when every active contact accepted its e-mail (`complete`)",
+    "(`officeProjectPublish`, the plain-JS `@officeProjection` block)", "The office may read a cover twice (the publish e-mail, then the digest); it never misses one.",
+    "A digest moves the baseline only when every contact with an address accepted its e-mail; a quiet week still rolls it forward.",
+    "a compare-and-swap on the row's `updated_at`, the revision the run read (`stateAdvance`)", "Only a first run inserts the row (`stateInsert`); `rebaseline` still overwrites it on purpose.",
+    "`Idempotency-Key` `silvis-publish-<ref>-<contact id>-<e-mail>` (the last part 16 hex of the SHA-256 of its address, subject and HTML)", "In a publish answer `failed` counts the omitted too",
+    "a page that sends `publication_ref` to v9 is refused 400, unknown key", "The order: this deploy first, then the page.",
+    "1. Back up the live v9: read it back and hash it - `" + DAY_COVER_DEPLOYED_SHA256["office-notifications"] + "` (`DAY_COVER_DEPLOYED_SHA256[\"office-notifications\"]` in `test/edge-functions.test.js`). Any other hash: stop.",
+    "its sha256 is the one `OFFICE_TOLD_PREPARED_SHA256` pins in `test/edge-functions.test.js`.",
+    "the en dash of the `@eastCalendar` block and the byte-order mark of `officeBody` - arrive as the characters themselves",
+    "4. An unauthenticated POST: 401 `{\"error\":\"unauthorized\"}`.", "the second statement of section 3's \"2026-11-28 - the body fails closed\"",
+    "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.",
+    "Rollback: deploy the v9 backup from step 1 (`verify_jwt` false), read it back, hash it.", "roll the page back first.",
+  ].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec) && !/eyJ|sb_secret_/.test(rec), "ASCII; no key or secret value in the record");
+  const row = readme.split("\n").find((l) => l.startsWith("| `office-notifications` |")) || "";
+  assert.ok(row.length > 0 && !/v10/.test(row), "the office-notifications row lists the deployed versions only - v10 joins it at the deploy's record step");
+});
 
 (async () => {
   for (const [name, fn] of ASYNC) {

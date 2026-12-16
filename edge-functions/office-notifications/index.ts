@@ -11,15 +11,22 @@
 //
 // Modes (POST JSON):
 //
-//   { mode: "publish", period_label: "Nov 2 - Jan 3", changes?: [{ day, role, from, to }] }
+//   { mode: "publish", period_label: "Nov 2 - Jan 3", changes?: [{ day, role, from, to }], publication_ref?: "<hash>" }
 //     Manual trigger from the app after a publish. Broadcasts a "new schedule
 //     published" email to every active contact, rendering the change list the
 //     CLIENT computed (the function never invents schedule facts; roster ids
 //     in from/to are resolved to names, unresolvable ids are never rendered).
-//     Then rewrites the digest baseline so the next digest reports only
-//     changes made AFTER this publish. Scheduler JWT only. The app's body
-//     also carries change_lines and groups (read nowhere here; officeBody
-//     takes them, the publish keys being the app's).
+//     Then - only when every active contact accepted it (v10) - moves the
+//     digest baseline for the items that e-mail showed and nothing else, so
+//     the next digest still reports every change the office was not told
+//     about (v9 rewrote the whole baseline, even after a failed send).
+//     Scheduler JWT only. The app's body also carries change_lines and groups
+//     (read nowhere here; officeBody takes them, the publish keys being the
+//     app's) and, from v10, publication_ref: null or the app's hash of the
+//     reviewed list; each e-mail then carries the Idempotency-Key
+//     "silvis-publish-<ref>-<contact id>-<16 hex of the e-mail>", so Send
+//     again after a partial failure reaches only those who did not get it
+//     (an e-mail that reads differently since is a new one).
 //
 //   { mode: "digest" }
 //     Weekly cron (or the app's "run digest now" button). Diffs the CURRENT
@@ -62,8 +69,10 @@
 // Baseline row: office_notification_state (id = 'digest_snapshot'). The table
 // is defined in sql/schema.sql (applied to the live project 2026-09-22; the
 // SQL is repeated in edge-functions/README.md section 2 for reference). It
-// has no RLS policies (service role only); the client never reads it. Writes
-// are UPSERTs, so a missing row can never turn into a silent 0-row PATCH.
+// has no RLS policies (service role only); the client never reads it. Since
+// v10 a digest or a publish writes it with a compare-and-swap on updated_at
+// (one row back, or nothing written - never a silent 0-row PATCH), the first
+// run inserts it, and only rebaseline still UPSERTs over it on purpose.
 // Baseline shape: { v: 2, days: { "YYYY-MM-DD": { p, b, x } }, vacations:
 // { person_id: [[start, end], ...] }, vacSource: "time_off", window: { from,
 // to }, captured_at }   (p = primary_id, b = backup_id, x = external_cover;
@@ -100,7 +109,7 @@
 // inner quotes - and {} (or a mode that is not a string) as mode digest: the LIVE digest e-mail to every office contact.
 // The weekly cron's {"mode":"digest"} and the app's publish and digest bodies pass.
 //
-// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v9 on base v8 - prepared, NOT deployed; edge-functions/README.md
+// THE DAY COVER (Prompt 43, the second ship - Faraz 2026-12-03; v9 - deployed 2026-12-05 15:21:27 UTC by Faraz; edge-functions/README.md
 // section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"): the digest reports a day cover set,
 // changed (who or when) or removed since the last notice, on a line of its own between the day's Primary and Backup lines -
 // "Day cover: no day cover -> Acton 7a-5p (Fierce keeps 5p-7a)" - and a cover set again, the same, beside a new primary
@@ -119,6 +128,22 @@
 // unchanged - the app sends a cover change as an item this function already prints (helpers.js officePublishChange). The
 // read names the three columns, so this version needs revision ad in the database (applied 2026-12-04): without them the
 // read is a 400 and the run answers 502 with the baseline untouched - never a digest that silently leaves the covers out.
+//
+// WHAT THE OFFICE WAS TOLD (Astra's A23 + A19, the 12/15 review - Faraz's go 2026-12-16; v10 on base v9 - prepared, NOT deployed;
+// edge-functions/README.md section 3 "2026-12-16 - what the office was told"): the baseline moves only for what the office was
+// told. v9 rewrote the WHOLE baseline after a publish - and after a send that failed - so a vacation entered, or a backup changed,
+// since the last digest and not in the publish's list never reached the office; a digest no contact received moved it too.
+//   - A publish moves it only when every active contact accepted the e-mail (complete), and then only for the primary / backup
+//     items of its own list that the e-mail showed and that read exactly as the baseline and the current schedule do
+//     (officeProjectPublish, the plain-JS @officeProjection block). Everything else stays for the next digest: the vacations, the
+//     other days, a day with a day cover on either side (the app sends a cover as prose, never parsed), an external cover.
+//   - A digest moves it only when every contact with an address accepted the e-mail (a quiet week still rolls it forward).
+//   - Every such write is a compare-and-swap on the row's updated_at, the revision the run read (stateAdvance): a publish and a
+//     digest that cross never write over each other - the one that loses leaves its changes for the next digest. Only a first
+//     run inserts the row (stateInsert), and rebaseline still overwrites it on purpose.
+//   - The answer says complete, sent (replays included), replayed, failed, omitted (an active contact with a blank address) and
+//     outstanding. In a publish answer failed counts the omitted too - the app's own check (sent > 0 and failed 0) then holds
+//     the publish record and the group notice whichever page sends it; a digest answer counts them apart.
 //
 // Deploy: supabase functions deploy office-notifications --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt
 
@@ -670,22 +695,26 @@ async function buildEastSection(roster: Roster, today: string): Promise<EastSect
   return out;
 }
 
-// Mail client. Logs counts/keys only - never the address.
-async function sendEmail(to: string, subject: string, html: string, logKey: string): Promise<{ ok: boolean; status: number }> {
+// Mail client. Logs counts/keys only - never the address. idemKey (v10, a publish with the app's publication_ref): the
+// provider's Idempotency-Key - a repeat within 24 hours returns the first accepted answer, marked idempotent-replayed, and sends
+// nothing; a refused attempt is not stored, so its retry sends. The same key with a different body is the provider's 409.
+async function sendEmail(to: string, subject: string, html: string, logKey: string, idemKey: string | null = null): Promise<{ ok: boolean; status: number; replayed: boolean }> {
   try {
+    const headers: Record<string, string> = { "Content-Type": "application/json", Authorization: `Bearer ${RESEND_API_KEY}` };
+    if (idemKey) headers["Idempotency-Key"] = idemKey;
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${RESEND_API_KEY}` },
+      headers,
       body: JSON.stringify({ from: FROM_EMAIL, to: [to], subject, html }),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       console.error(`[email] ${logKey}: provider HTTP ${res.status} ${redactAddresses(body).slice(0, 160)}`);
     }
-    return { ok: res.ok, status: res.status };
+    return { ok: res.ok, status: res.status, replayed: res.ok && res.headers.get("idempotent-replayed") === "true" };
   } catch (e) {
     console.error(`[email] ${logKey}: ${redactAddresses((e as Error).message)}`);
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, replayed: false };
   }
 }
 
@@ -760,9 +789,10 @@ async function buildCurrent(today: string): Promise<Snapshot> {
   return { v: 2, days, vacations, vacSource: "time_off", window: { from, to }, captured_at: new Date().toISOString() };
 }
 
-async function readBaseline(): Promise<{ snapshot: any; last_digest_at: string | null } | null> {
+// v10: the row's updated_at rides along - the revision a digest or a publish advances from (stateAdvance).
+async function readBaseline(): Promise<{ snapshot: any; last_digest_at: string | null; updated_at: string } | null> {
   try {
-    const rows = await rest(`office_notification_state?select=snapshot,last_digest_at&id=eq.${STATE_ID}`);
+    const rows = await rest(`office_notification_state?select=snapshot,last_digest_at,updated_at&id=eq.${STATE_ID}`);
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) {
@@ -772,7 +802,52 @@ async function readBaseline(): Promise<{ snapshot: any; last_digest_at: string |
   }
 }
 
-// UPSERT so a missing row can never become a silent 0-row PATCH.
+// v10 (A23): a digest or a publish moves the baseline with a compare-and-swap on the row's updated_at - the revision its own
+// read saw. One row comes back, or nothing was written (the row moved since: a digest and a publish that crossed - or it is
+// gone); the loser's changes then stay for the next digest. The new stamp is later than the revision, so a second writer from
+// the same revision cannot match it. PostgREST compares the timestamptz with the text it served.
+async function stateAdvance(revision: string, fields: Record<string, unknown>): Promise<boolean> {
+  if (typeof revision !== "string" || !revision) return false;
+  const was = Date.parse(revision);
+  const stamp = new Date(Number.isFinite(was) ? Math.max(Date.now(), was + 1) : Date.now()).toISOString();
+  try {
+    const rows = await rest(`office_notification_state?id=eq.${STATE_ID}&updated_at=eq.${encodeURIComponent(revision)}&select=id`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ ...fields, updated_at: stamp }),
+    });
+    const ok = Array.isArray(rows) && rows.length === 1 && !!rows[0] && rows[0].id === STATE_ID;
+    if (!ok) console.warn(`[office-notifications] baseline NOT advanced: the row moved since this run read it (or it is gone) - its changes stay for the next digest`);
+    return ok;
+  } catch (e) {
+    console.error(`[office-notifications] baseline write FAILED: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+// v10: the first run only (no row yet) - an INSERT, never an upsert: a row another run created meanwhile is a conflict, and
+// nothing is written.
+async function stateInsert(fields: Record<string, unknown>): Promise<boolean> {
+  try {
+    await rest(`office_notification_state`, {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ id: STATE_ID, updated_at: new Date().toISOString(), ...fields }),
+    });
+    return true;
+  } catch (e) {
+    console.error(`[office-notifications] baseline insert FAILED: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+// v10: the hex SHA-256 of a text (the Idempotency-Key's last part names the e-mail it was sent with).
+async function sha256Hex(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(digest).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Rebaseline only (a deliberate reset): an UPSERT, so a missing row can never become a silent 0-row PATCH.
 async function writeState(fields: Record<string, unknown>): Promise<boolean> {
   try {
     await rest(`office_notification_state?on_conflict=id`, {
@@ -1016,6 +1091,54 @@ function renderClientChangesHtml(list: any[], roster: Roster): { html: string; r
   return { html: wrapChanges(html), rendered, dropped };
 }
 
+// v10 (A23): what a COMPLETE publish told the office, applied to the digest baseline. Plain JavaScript between the markers:
+// test/edge-functions.test.js extracts this block, evaluates it and runs it, and runs the handler that calls it.
+// officeProjectPublish(base, current, changes, rosterIds, maxChanges, maxDays) -> { snapshot, advanced: [{ day, role }],
+// skipped: [{ day, role, why }] }. The days the e-mail showed are those renderClientChangesHtml printed: the first maxDays days
+// (sorted) of the first maxChanges items whose day is a date and whose role is primary or backup. On such a day inside the
+// current window, a role with EXACTLY ONE item whose from and to read as the baseline's holder and the current holder (null,
+// "" and "OPEN" are open; both in the roster) takes the current holder - the office was told. Nothing else moves: a day with a
+// day cover on either side (the app sends a cover as prose, never parsed here), an external cover on the primary, two items
+// for one role, an item that no longer reads as the baseline and the schedule do (the schedule moved after the review) - each
+// stays for the next digest, which reports it. The window, captured_at, the vacations and every other day are the baseline's.
+// @officeProjection-start
+function officeProjectPublish(base, current, changes, rosterIds, maxChanges, maxDays) {
+  const YMD = /^\d{4}-\d{2}-\d{2}$/;
+  const EMPTY = { p: null, b: null, x: null };
+  const baseDays = base && base.days && typeof base.days === "object" ? base.days : {};
+  const curDays = current && current.days && typeof current.days === "object" ? current.days : {};
+  const win = (current && current.window) || {};
+  const days = Object.assign({}, baseDays);
+  const advanced = [], skipped = [];
+  const open = (v) => v === null || v === undefined || (typeof v === "string" && (v.trim() === "" || v.trim().toUpperCase() === "OPEN"));
+  const holder = (v) => (open(v) ? null : v);
+  const known = (id) => id === null || (typeof id === "string" && rosterIds.has(id));
+  const items = (Array.isArray(changes) ? changes : []).slice(0, maxChanges)
+    .filter((c) => c && typeof c.day === "string" && YMD.test(c.day) && (c.role === "primary" || c.role === "backup"));
+  const shown = Array.from(new Set(items.map((c) => c.day))).sort().slice(0, maxDays);
+  for (const day of shown) {
+    if (!(typeof win.from === "string" && typeof win.to === "string" && day >= win.from && day <= win.to)) { skipped.push({ day, role: null, why: "outside-window" }); continue; }
+    const a = baseDays[day] || EMPTY, b = curDays[day] || EMPTY;
+    if (a.d || b.d) { skipped.push({ day, role: null, why: "day-cover" }); continue; }
+    const next = { p: a.p || null, b: a.b || null };
+    for (const role of ["primary", "backup"]) {
+      const mine = items.filter((c) => c.day === day && c.role === role);
+      if (mine.length === 0) continue;
+      if (mine.length > 1) { skipped.push({ day, role, why: "ambiguous" }); continue; }
+      const k = role === "primary" ? "p" : "b";
+      const old = a[k] || null, now = b[k] || null;
+      if (role === "primary" && (a.x || b.x)) { skipped.push({ day, role, why: "external-cover" }); continue; }
+      if (!known(old) || !known(now)) { skipped.push({ day, role, why: "outside-roster" }); continue; }
+      if (holder(mine[0].from) !== old || holder(mine[0].to) !== now) { skipped.push({ day, role, why: "stale" }); continue; }
+      next[k] = now;
+      advanced.push({ day, role });
+    }
+    if (next.p !== (a.p || null) || next.b !== (a.b || null)) days[day] = Object.assign({}, a, { p: next.p, b: next.b });
+  }
+  return { snapshot: Object.assign({}, base, { days }), advanced, skipped };
+}
+// @officeProjection-end
+
 // footerHtml (Item D): extra lines under the "copy this link" paragraph - the digest's combined-feed link(s).
 function shell(headline: string, sub: string, name: string, intro: string, changesHtml: string, cta: string, footerHtml: string = ""): string {
   return `
@@ -1074,31 +1197,36 @@ function renderTestEmail(name: string): { subject: string; html: string } {
 // ---------------------------------------------------------------------------
 interface Contact { id: string; name: string; email: string }
 
-async function loadContacts(): Promise<Contact[]> {
+// omitted (v10): the active contacts with a blank address - skipped as before, and now counted, so an answer can say it.
+async function loadContacts(): Promise<{ contacts: Contact[]; omitted: number }> {
   const rows = await rest("office_contacts?select=id,name,email&active=eq.true&order=created_at.asc");
   const seen = new Set<string>();
   const out: Contact[] = [];
+  let omitted = 0;
   for (const r of (Array.isArray(rows) ? rows : [])) {
     const email = typeof r.email === "string" ? r.email.trim() : "";
-    if (!email) { console.warn(`[office-notifications] contact ${r.id} has no email - skipped`); continue; }
+    if (!email) { omitted++; console.warn(`[office-notifications] contact ${r.id} has no email - skipped`); continue; }
     const key = email.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ id: String(r.id), name: r.name || "there", email });
   }
-  return out;
+  return { contacts: out, omitted };
 }
 
-async function broadcast(contacts: Contact[], compose: (c: Contact) => { subject: string; html: string }, logTag: string) {
+// keyOf (v10, a publish with the app's publication_ref): each contact's Idempotency-Key, from the contact and the e-mail composed
+// for it. sent counts every accepted e-mail, a provider replay included (that contact had it already); replayed counts the replays
+// apart.
+async function broadcast(contacts: Contact[], compose: (c: Contact) => { subject: string; html: string }, logTag: string, keyOf: ((c: Contact, mail: { subject: string; html: string }) => Promise<string>) | null = null) {
   const results: { contact_id: string; status: string }[] = [];
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, replayed = 0;
   for (const c of contacts) {
     const { subject, html } = compose(c);
-    const r = await sendEmail(c.email, subject, html, `${logTag} contact=${c.id}`);
-    if (r.ok) { sent++; results.push({ contact_id: c.id, status: "sent" }); }
+    const r = await sendEmail(c.email, subject, html, `${logTag} contact=${c.id}`, keyOf ? await keyOf(c, { subject, html }) : null);
+    if (r.ok) { sent++; if (r.replayed) replayed++; results.push({ contact_id: c.id, status: r.replayed ? "replayed" : "sent" }); }
     else { failed++; results.push({ contact_id: c.id, status: `failed_${r.status}` }); }
   }
-  return { sent, failed, results };
+  return { sent, failed, replayed, results };
 }
 
 // The request body, read as TEXT and failing closed (2026-11-28, v8 - east-feed-refresh's refreshBody and daily-reminder's
@@ -1114,7 +1242,9 @@ async function broadcast(contacts: Contact[], compose: (c: Contact) => { subject
 // One leading byte-order mark and white space around the JSON are accepted (PowerShell's pipe adds both). The mode and dryRun
 // values are judged after this, as before.
 const OFFICE_BODY_KEYS = ["mode", "dryRun"];
-const OFFICE_PUBLISH_KEYS = ["mode", "dryRun", "period_label", "changes", "change_lines", "groups"];
+const OFFICE_PUBLISH_KEYS = ["mode", "dryRun", "period_label", "changes", "change_lines", "groups", "publication_ref"];
+// v10: publication_ref - null, or the app's hash of the reviewed list (the Idempotency-Key's middle part)
+const PUBLICATION_REF_RE = /^[A-Za-z0-9_-]{16,128}$/;
 function officeBody(text: unknown): { body: any; error: string | null } {
   const no = (why: string) => ({ body: null, error: "the body must be a JSON object with a mode and that mode's keys only (" + why + "); nothing was sent or written" });
   if (typeof text !== "string") return no("it could not be read");
@@ -1156,6 +1286,10 @@ serve(async (req) => {
     const dryRun: boolean = body?.dryRun === true;
     if (dryRun && mode !== "digest") {
       return json(400, { error: `dryRun is only supported for mode=digest (got mode=${mode}); nothing was sent or written` });
+    }
+    const pubRef = mode === "publish" && typeof body.publication_ref === "string" ? body.publication_ref : null;
+    if (mode === "publish" && "publication_ref" in body && body.publication_ref !== null && !(pubRef && PUBLICATION_REF_RE.test(pubRef))) {
+      return json(400, { error: `publication_ref must be null or 16-128 letters, digits, - or _; nothing was sent or written` });
     }
     if (caller.via === "cron" && mode !== "digest" && mode !== "rebaseline") {
       return json(403, { error: `mode=${mode} requires a scheduler session, not the cron secret` });
@@ -1208,8 +1342,10 @@ serve(async (req) => {
       if (!usable) {
         console.warn("[digest] no usable baseline - first run: rebaseline without mail");
         if (dryRun) return json(200, { mode, dryRun: true, message: "no usable baseline; a live run would rebaseline without mail", would_send: 0, sent: 0, east: eastOut, ...summary });
-        const ok = await writeState({ snapshot: current, last_digest_at: new Date().toISOString() });
-        return json(ok ? 200 : 502, { mode, first_run: true, rebaselined: true, snapshot_updated: ok, sent: 0, east: eastOut, ...summary });
+        // v10: no row - the first run inserts it; a row nothing can read - replaced, from the revision this run read
+        const fields = { snapshot: current, last_digest_at: new Date().toISOString() };
+        const ok = state ? await stateAdvance(state.updated_at, fields) : await stateInsert(fields);
+        return json(ok ? 200 : 502, { mode, first_run: true, rebaselined: ok, snapshot_updated: ok, sent: 0, east: eastOut, ...summary });
       }
       const vacValid = baseline.vacSource === "time_off";
       if (!vacValid) {
@@ -1226,12 +1362,12 @@ serve(async (req) => {
         // WOULD read so it can be proven on a quiet week too.
         if (dryRun) return json(200, { mode, dryRun: true, message: "No changes since last digest", would_send: 0, sent: 0, east: eastOut, sample_east_section: renderDigestEmail("(contact name)", "", east.html, east.footerHtml).html, excluded: diff.excluded, ...summary });
         // Quiet week: still write the current snapshot (rolls the window
-        // forward and heals an unstamped baseline).
-        const ok = await writeState({ snapshot: current, last_digest_at: new Date().toISOString() });
+        // forward and heals an unstamped baseline) - v10: from the revision this run read.
+        const ok = await stateAdvance(state.updated_at, { snapshot: current, last_digest_at: new Date().toISOString() });
         return json(200, { mode, message: "No changes since last digest", sent: 0, rebaselined: !vacValid, snapshot_updated: ok, east: eastOut, excluded: diff.excluded, ...summary });
       }
 
-      const contacts = await loadContacts();
+      const { contacts, omitted } = await loadContacts();
       console.log(`[digest] ${contacts.length} active contact(s)`);
       const changesHtml = wrapChanges(renderDayChangesHtml(diff.dayChanges, roster) + renderVacationChangesHtml(diff.vacationChanges, roster));
       const counts = {
@@ -1252,9 +1388,14 @@ serve(async (req) => {
       }
 
       const out = await broadcast(contacts, (c) => renderDigestEmail(c.name, changesHtml, east.html, east.footerHtml), "digest");
-      // A failed write here means the next digest re-reports the same changes - say so.
-      const ok = await writeState({ snapshot: current, last_digest_at: new Date().toISOString() });
-      return json(200, { mode, ...counts, rebaselined: !vacValid, snapshot_updated: ok, sent: out.sent, failed: out.failed, results: out.results, ...summary });
+      // v10 (A19): the baseline moves only when every contact with an address accepted the e-mail, from the revision this run
+      // read. Otherwise - or when the row moved meanwhile - the next digest reports these changes again (those who got this one
+      // read them twice; nobody misses them). A contact with a blank address cannot be retried into receiving it: counted
+      // (omitted), never a reason to hold the baseline.
+      const complete = out.failed === 0 && out.sent === contacts.length;
+      const ok = complete ? await stateAdvance(state.updated_at, { snapshot: current, last_digest_at: new Date().toISOString() }) : false;
+      if (!complete) console.warn(`[digest] ${out.failed} of ${contacts.length} e-mail(s) refused - baseline left as it was: the next digest reports these changes again`);
+      return json(200, { mode, ...counts, rebaselined: !vacValid, snapshot_updated: ok, complete, sent: out.sent, failed: out.failed, omitted, results: out.results, ...summary });
     }
 
     // --- PUBLISH ---
@@ -1262,17 +1403,45 @@ serve(async (req) => {
       const periodLabel = typeof body?.period_label === "string" ? body.period_label.trim().slice(0, 120) : "";
       const clientChanges = Array.isArray(body?.changes) ? body.changes : [];
       const rendered = renderClientChangesHtml(clientChanges, roster);
-      const contacts = await loadContacts();
-      console.log(`[publish] ${contacts.length} active contact(s), period_label="${periodLabel}", changes=${rendered.rendered} (dropped ${rendered.dropped})`);
+      // v10: the baseline as it stood BEFORE the send - the revision this publish moves it from
+      const prior = await readBaseline();
+      const { contacts, omitted } = await loadContacts();
+      console.log(`[publish] ${contacts.length} active contact(s) (${omitted} without an address), period_label="${periodLabel}", changes=${rendered.rendered} (dropped ${rendered.dropped}), ref=${pubRef ? "yes" : "none"}`);
       if (contacts.length === 0) {
-        return json(200, { mode, message: "No active office contacts", sent: 0, changes_rendered: rendered.rendered, changes_dropped: rendered.dropped });
+        // v9's answer, plus v10's counts; failed only when an active contact has a blank address (a page before v10 then reads
+        // counts, and without one its "No active office contacts" message as before)
+        return json(200, { mode, message: "No active office contacts", sent: 0, ...(omitted ? { failed: omitted } : {}), omitted, complete: false, outstanding: omitted, snapshot_updated: false, changes_rendered: rendered.rendered, changes_dropped: rendered.dropped });
       }
-      const out = await broadcast(contacts, (c) => renderPublishEmail(c.name, periodLabel, rendered.html), "publish");
-      const ok = await writeState({ snapshot: current, last_publish_at: new Date().toISOString() });
+      // the key names the publication, the contact and what this e-mail says (a short hash of its address, subject and HTML): one
+      // review's Send again replays what a contact already accepted, and an e-mail that reads differently (a name changed since)
+      // is a new e-mail, never the provider's 409 for a key reused with another body
+      const out = await broadcast(contacts, (c) => renderPublishEmail(c.name, periodLabel, rendered.html), "publish",
+        pubRef ? async (c, mail) => `silvis-publish-${pubRef}-${c.id}-${(await sha256Hex(c.email + "\n" + mail.subject + "\n" + mail.html)).slice(0, 16)}` : null);
+      // v10 (A19 + A23): complete = every active contact accepted it (a replay is an earlier acceptance). Only then does the
+      // baseline move - and only for what this e-mail showed (officeProjectPublish), from the revision read before the send. No
+      // row yet: the first write inserts the current schedule, as v9 did; a row nothing can read is replaced (the digest's own
+      // healing). Incomplete: nothing is written - the next digest reports every change to every contact.
+      const complete = omitted === 0 && out.failed === 0 && out.sent === contacts.length;
+      let ok = false, projection: any = null;
+      if (complete) {
+        const at = new Date().toISOString();
+        const base = prior ? prior.snapshot : null;
+        if (!prior) ok = await stateInsert({ snapshot: current, last_publish_at: at });
+        else if (!(base && typeof base === "object" && base.days && typeof base.days === "object")) ok = await stateAdvance(prior.updated_at, { snapshot: current, last_publish_at: at });
+        else {
+          projection = officeProjectPublish(base, current, clientChanges, roster.ids, MAX_CLIENT_CHANGES, MAX_RENDERED_DAYS);
+          ok = await stateAdvance(prior.updated_at, { snapshot: projection.snapshot, last_publish_at: at });
+        }
+      } else {
+        console.warn(`[publish] incomplete (${out.failed} refused, ${omitted} without an address) - baseline left as it was`);
+      }
       return json(200, {
         mode, period_label: periodLabel,
         changes_rendered: rendered.rendered, changes_dropped: rendered.dropped,
-        snapshot_updated: ok, sent: out.sent, failed: out.failed, results: out.results, ...summary,
+        complete, idempotent: !!pubRef,
+        snapshot_updated: ok, projected: projection ? { advanced: projection.advanced.length, skipped: projection.skipped.length } : null,
+        sent: out.sent, replayed: out.replayed, failed: out.failed + omitted, omitted, outstanding: contacts.length - out.sent + omitted,
+        results: out.results, ...summary,
       });
     }
 
