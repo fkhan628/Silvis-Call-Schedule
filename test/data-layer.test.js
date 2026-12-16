@@ -21002,7 +21002,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
   })();
 
-  // 12/15 security review (revision ao, prepared): schedulerIdsLoud asks silvis_scheduler_person_ids() first and reads the
+  // 12/15 security review (revision ao, applied 2026-12-16 08:20Z): schedulerIdsLoud asks silvis_scheduler_person_ids() first and reads the
   // scheduler / admin profile rows only while the function is missing (404). The page's own function, run against a fake fetch.
   await (async () => {
     const page = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");

@@ -276,11 +276,12 @@
 -- silvis_vacation_short_days() re-created to count, on each day, only the active surgeons who take call that day (the day's
 -- total); the person's own day outside them is not checked; VG001 names each day's own total. Their grants are restated. No
 -- table, column, policy, trigger or row changes. am was the last applied before it.
--- Revision 2026-12-15 ao (sql/migrations/2026-12-15-security-review.sql - PREPARED FOLLOW-UP, NOT MIRRORED: report-first, not applied;
--- the 12/15 security review's database fixes, Faraz 12/15 20:48 CT): notif_insert by role and subject; user_profiles_read to the
--- account's own row and the scheduler, with NEW silvis_scheduler_person_ids(); trade_read to the parties and the scheduler;
--- trade_update_guard keeps a trade's words on a member's update; NEW silvis_note_guard() and two note triggers (time_off,
--- availability); user_profiles_self_update keeps display_name. Its rollback: sql/rollback/2026-12-15-security-review-ROLLBACK.sql.
+-- Revision 2026-12-15 ao (sql/migrations/2026-12-15-security-review.sql - applied 2026-12-16 08:20Z by SIL; the 12/15 security
+-- review's database fixes, Faraz 12/15 20:48 CT): notif_insert by role and subject; user_profiles_read to the account's own row and
+-- the scheduler, with NEW silvis_scheduler_person_ids(); trade_read to the parties and the scheduler; trade_update_guard keeps a
+-- trade's words on a member's update; NEW silvis_note_guard() and two note triggers (time_off, availability);
+-- user_profiles_self_update keeps display_name. Its rollback: sql/rollback/2026-12-15-security-review-ROLLBACK.sql. an was the
+-- last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
 -- ============================================================================
@@ -711,6 +712,37 @@ create index if not exists availability_person_idx on public.availability(person
 create unique index if not exists availability_stmt_uniq
   on public.availability(person_id, kind, role, start_date, end_date, coalesce(source, ''));
 
+-- ---------- vacation and availability notes (revision ao, 2026-12-15; sql/migrations/2026-12-15-security-review.sql - applied
+-- 2026-12-16 08:20Z): both tables are readable with the public key, so the database refuses a note carrying one of the page's
+-- 19 personal words (index-source.html SU_NOTE_DENYLIST, importer.js IMP_NOTE_DENYLIST) from every writer - NOTE_PERSONAL.
+-- Rows on file before it were not re-checked (none carried a listed word on 12/15).
+create or replace function public.silvis_note_guard()
+ returns trigger
+ language plpgsql
+ set search_path = ''
+as $function$
+declare
+  hit text;
+begin
+  -- The page's denylist (index-source.html SU_NOTE_DENYLIST, importer.js IMP_NOTE_DENYLIST - the same 19 words); \m and \M are
+  -- the word edges, ~* ignores case. Until revision ao only the page refused such a note.
+  hit := substring(new.note from '(?i)\m(family|families|wife|husband|kid|kids|child|children|daughter|son|parents|in-laws|school|medical|maternity|hosts|hosting|illness|funeral)\M');
+  if hit is not null then
+    raise exception 'NOTE_PERSONAL: the note carries a personal word ("%") - keep it operational or leave it blank; this table is readable with the public key', hit
+      using errcode = 'P0001';
+  end if;
+  return new;
+end $function$;
+comment on function public.silvis_note_guard() is
+  'Revision ao (2026-12-15): refuses a time_off / availability note with one of the page''s 19 denylisted personal words (SU_NOTE_DENYLIST).';
+
+drop trigger if exists time_off_note_guard on public.time_off;
+create trigger time_off_note_guard before insert or update of note on public.time_off
+  for each row execute function public.silvis_note_guard();
+drop trigger if exists availability_note_guard on public.availability;
+create trigger availability_note_guard before insert or update of note on public.availability
+  for each row execute function public.silvis_note_guard();
+
 -- ---------- East (Davenport) feed cache + manual overrides
 create table if not exists public.east_feed (
   week_monday  date primary key,
@@ -1060,8 +1092,15 @@ comment on column public.shift_trade_requests.accepted_by is 'revision y: the to
 -- trade_update filters the UPDATE out first (0 rows). The status transitions below are unchanged.
 -- 2026-10-18 y (sql/migrations/2026-10-18-trade-offer.sql): the consent stamps (proposed_by / accepted_by, above) are written at the
 -- top, before the scheduler's return, for every caller; the body below them is revision n's (give-kind), byte for byte.
-create or replace function public.trade_update_guard() returns trigger
-language plpgsql as $$
+-- 2026-12-15 ao (sql/migrations/2026-12-15-security-review.sql - applied 2026-12-16 08:20Z): for a member (not the scheduler)
+-- the trade's names, detail and submitted_at stay as they were on every update - a client's value is overwritten, like the
+-- consent stamps; the rest is revision y's body, byte for byte. Mirrored from the migration as applied (its $function$ quoting
+-- and its set search_path = '' clause).
+create or replace function public.trade_update_guard()
+ returns trigger
+ language plpgsql
+ set search_path = ''
+as $function$
 declare
   me      text := public.silvis_person_id();
   today_c date := (now() at time zone 'America/Chicago')::date;
@@ -1083,6 +1122,12 @@ begin
     new.accepted_by := old.accepted_by;
   end if;
   if public.silvis_is_sched() then return new; end if;
+  -- (2026-12-15, revision ao) a member's update keeps the trade's words as they were: the names (the insert guard's, from the
+  -- roster), the detail and when it was submitted - a client's value is overwritten, like the consent stamps above
+  new.from_surgeon_name := old.from_surgeon_name;
+  new.to_surgeon_name   := old.to_surgeon_name;
+  new.detail            := old.detail;
+  new.submitted_at      := old.submitted_at;
   if new.from_surgeon_id <> old.from_surgeon_id or new.to_surgeon_id <> old.to_surgeon_id
      or new.day <> old.day or new.role <> old.role
      or new.return_day is distinct from old.return_day or new.return_role is distinct from old.return_role
@@ -1104,7 +1149,7 @@ begin
   end if;
   if me = old.from_surgeon_id and new.status = 'cancelled' then return new; end if;
   raise exception 'TRADE_FORBIDDEN: % may not set status % on this trade', coalesce(me, 'anon'), new.status using errcode = 'P0001';
-end $$;
+end $function$;
 drop trigger if exists trade_update_guard_trg on public.shift_trade_requests;
 create trigger trade_update_guard_trg
   before update on public.shift_trade_requests
@@ -3197,32 +3242,62 @@ create policy east_vacation_reviews_self_delete on public.east_vacation_reviews 
 -- is pinned too (review 10/2: app_call_names shows it to every signed-in user - the calendar's A line, the refusal texts, the
 -- audit summary), so the admin names APPs; every other account still renames itself. Both texts are the followers texts plus
 -- those clauses (self_insert: not is_app; self_update: the is_app pin and the APP display_name pin).
+-- Revision ao (2026-12-15, applied 2026-12-16 08:20Z): a member reads his own row only - the scheduler / admin every row (the
+-- Users and Client versions cards); it read "or role in ('admin','scheduler')" too, so every member read those rows, e-mail
+-- included. A member's page gets the scheduler's roster ids from silvis_scheduler_person_ids() below.
 drop policy if exists user_profiles_read on public.user_profiles;
 create policy user_profiles_read on public.user_profiles for select to authenticated
-  using (id = auth.uid() or public.silvis_is_sched() or role in ('admin','scheduler'));
+  using (id = auth.uid() or public.silvis_is_sched());
 drop policy if exists user_profiles_self_insert on public.user_profiles;
 create policy user_profiles_self_insert on public.user_profiles for insert to authenticated
   with check (id = auth.uid() and role = 'viewer' and person_id is null and follows = '[]'::jsonb and not is_app);   -- signup lands as viewer, unlinked, following nobody, not an APP; admin links + promotes
+-- Revision ao (2026-12-15, applied 2026-12-16 08:20Z): every member keeps his display_name (it was kept for an APP account
+-- only); the admin names accounts (user_profiles_admin). Self-service still may not re-point person_id or email, choose whom it
+-- follows or flip the APP flag.
 drop policy if exists user_profiles_self_update on public.user_profiles;
 create policy user_profiles_self_update on public.user_profiles for update to authenticated
   using (id = auth.uid())
-  with check (id = auth.uid()
-    and role = (select role from public.user_profiles p where p.id = auth.uid())
-    and person_id is not distinct from (select person_id from public.user_profiles p where p.id = auth.uid())
-    and email is not distinct from (select email from public.user_profiles p where p.id = auth.uid())
-    and follows is not distinct from (select follows from public.user_profiles p where p.id = auth.uid())
-    and is_app is not distinct from (select is_app from public.user_profiles p where p.id = auth.uid())
-    and (not is_app or display_name is not distinct from (select display_name from public.user_profiles p where p.id = auth.uid())));   -- self-service may not re-point person_id or email, nor choose whom it follows or flip the APP flag; an APP may not rename itself
+  with check (
+    id = auth.uid()
+    and role = (select p.role from public.user_profiles p where p.id = auth.uid())
+    and not (person_id is distinct from (select p.person_id from public.user_profiles p where p.id = auth.uid()))
+    and not (email is distinct from (select p.email from public.user_profiles p where p.id = auth.uid()))
+    and not (follows is distinct from (select p.follows from public.user_profiles p where p.id = auth.uid()))
+    and not (is_app is distinct from (select p.is_app from public.user_profiles p where p.id = auth.uid()))
+    and not (display_name is distinct from (select p.display_name from public.user_profiles p where p.id = auth.uid()))
+  );
 drop policy if exists user_profiles_admin on public.user_profiles;
 create policy user_profiles_admin on public.user_profiles for all to authenticated
   using (public.silvis_role() = 'admin') with check (public.silvis_role() = 'admin');
+-- Revision ao (2026-12-15, applied 2026-12-16 08:20Z): the roster ids of the scheduler and admin accounts, nothing else - all a
+-- member's page needs of their rows (index-source.html schedulerIdsLoud asks it first and reads the table only on a 404).
+create or replace function public.silvis_scheduler_person_ids()
+returns text[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(array_agg(distinct p.person_id order by p.person_id), '{}'::text[])
+    from public.user_profiles p
+   where auth.uid() is not null
+     and p.role in ('scheduler', 'admin')
+     and p.person_id is not null;
+$$;
+revoke execute on function public.silvis_scheduler_person_ids() from public, anon;
+grant execute on function public.silvis_scheduler_person_ids() to authenticated, service_role;
+comment on function public.silvis_scheduler_person_ids() is
+  'Revision ao (2026-12-15): the roster ids of the scheduler and admin accounts - all a member''s page needs of their rows (index-source.html schedulerIdsLoud). No e-mail, no name.';
 
 -- shift_trade_requests: parties + scheduler
 drop policy if exists trade_insert on public.shift_trade_requests;
 create policy trade_insert on public.shift_trade_requests for insert to authenticated
   with check (from_surgeon_id = public.silvis_person_id() or public.silvis_is_sched());
+-- Revision ao (2026-12-15, applied 2026-12-16 08:20Z): the scheduler / admin read every trade, a linked surgeon the trades he is a
+-- party to, nobody else any (it read using (true) - every signed-in account read every trade).
 drop policy if exists trade_read on public.shift_trade_requests;
-create policy trade_read on public.shift_trade_requests for select to authenticated using (true);
+create policy trade_read on public.shift_trade_requests for select to authenticated
+  using (public.silvis_is_sched() or public.silvis_person_id() in (from_surgeon_id, to_surgeon_id));
 drop policy if exists trade_update on public.shift_trade_requests;
 create policy trade_update on public.shift_trade_requests for update to authenticated
   using (public.silvis_is_sched() or from_surgeon_id = public.silvis_person_id() or to_surgeon_id = public.silvis_person_id());
@@ -3258,9 +3333,22 @@ create policy call_periods_write on public.call_periods for all to authenticated
 -- delete by scheduler / admin only (spam removal; no UI yet).
 drop policy if exists notif_read on public.notifications;
 create policy notif_read on public.notifications for select to authenticated using (true);
+-- Revision ao (2026-12-15, sql/migrations/2026-12-15-security-review.sql - applied 2026-12-16 08:20Z): each role adds only the
+-- alerts the page writes for it - the scheduler / admin any; the office vacation_logged; a linked surgeon vacation_logged about
+-- himself and the trade alerts of a trade he is a party to; nobody else any (before it, any linked surgeon or the office added
+-- any row). claim_open_slot and the edge functions write as the owner or the service role, outside the policy.
 drop policy if exists notif_insert on public.notifications;
 create policy notif_insert on public.notifications for insert to authenticated
-  with check (public.silvis_is_sched() or public.silvis_person_id() is not null or public.silvis_is_coord());
+  with check (
+    public.silvis_is_sched()
+    or (public.silvis_is_coord() and type = 'vacation_logged')
+    or (public.silvis_person_id() is not null and (
+          (type = 'vacation_logged' and data ->> 'surgeon_id' = public.silvis_person_id())
+       or (type in ('trade_proposed', 'trade_accepted', 'trade_declined', 'trade_cancelled', 'trade_applied', 'day_cover_removed')
+           and exists (select 1 from public.shift_trade_requests t
+                        where t.id::text = data ->> 'trade_id'
+                          and public.silvis_person_id() in (t.from_surgeon_id, t.to_surgeon_id)))))
+  );
 drop policy if exists notif_delete_sched on public.notifications;
 create policy notif_delete_sched on public.notifications for delete to authenticated using (public.silvis_is_sched());
 
