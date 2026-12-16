@@ -2,9 +2,15 @@
 -- Silvis Call Schedule - migration 2026-12-15 (revision ao): the 12/15 security review's database fixes (SIL's read-only review
 -- of the live project, after Astra declined the live testing; Faraz 12/15 20:48 CT in SIL's chat: "Go ahead and fix all of these
 -- and then stop").
--- PREPARED FOLLOW-UP - REPORT-FIRST, NOT APPLIED. NOT MIRRORED in sql/schema.sql until its apply is recorded.
--- Faraz's go on the apply step is still needed (his rule: a database change comes to him as a report-first step - what changes,
--- who it affects, how to roll it back - and happens only after his go on that step).
+-- APPLIED 2026-12-16 between 08:19:09Z and 08:21:14Z (02:20 CT) by SIL, as SQL through the Supabase connector, on Faraz's go in
+-- SIL's chat: 12/15 22:06 CT ("you can fix what needs to get fixed without my go - you have permission"; SIL's send at 22:17
+-- stopped at the connector's confirmation and nothing ran) and 12/16 02:14 CT ("Go ahead. I can give access you can give Astra
+-- access"). One implicit transaction: a precondition (trade_update_guard's pg_get_functiondef sha256 e3fcef64..., the four
+-- policies' md5s of 12/15, neither new function nor trigger present), this file as prepared (sha256 a1690dad..., byte for byte),
+-- a postcondition. Read back at 08:21:14Z: pg_get_functiondef sha256 73dc9f9f... (trade_update_guard), 7b1b548c...
+-- (silvis_note_guard) and 17e7793e... (silvis_scheduler_person_ids); EXECUTE on silvis_scheduler_person_ids for authenticated
+-- and service_role, not anon; the four policies at their new md5s; both triggers; both comments. Mirrored in sql/schema.sql by
+-- its record step. After the run only this header changed: these lines, and the rollback's path below (it named sql/migrations/).
 --
 -- What changes:
 --   (1) S-1, alerts can be faked: notif_insert (the only way a member adds an Alerts row) now lets each role add only the alerts
@@ -57,7 +63,7 @@
 -- member's own row - its e-mail to the scheduler is then skipped (the in-app alert still lands) until the page is reloaded. So:
 -- the page first, then the apply.
 -- Re-running: idempotent (drop policy if exists / create; create or replace; drop trigger if exists / create).
--- Rolling back (one transaction): sql/migrations/2026-12-15-security-review-ROLLBACK.sql - the five policies and the guard as
+-- Rolling back (one transaction): sql/rollback/2026-12-15-security-review-ROLLBACK.sql - the five policies and the guard as
 -- they were on 12/15, the two triggers, silvis_note_guard() and silvis_scheduler_person_ids() dropped, a schema-cache reload.
 -- ============================================================================
 
