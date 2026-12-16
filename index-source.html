@@ -9867,15 +9867,16 @@ function CallSchedule() {
             // 11/1 (item 4): a row's padlock and the hero's " - locked" are the scheduler's (as on the grid and in the day editor) -
             // trades ignore locks (tradeEligibility passes ignoreLocks), so to a surgeon, a follower or an APP's Following card the
             // mark only read as "you cannot trade this day"
+            const backupOnly = next?.role === "backup" && !next.swapCover;
             return <>
-              <div data-testid="next-call" data-next-day={next ? next.day : ""} data-next-role={next ? next.role : ""} style={{padding:"12px 14px",borderRadius:8,marginBottom:12,background:next ? (next.role !== "backup" || next.swapCover ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : "linear-gradient(135deg,#8a6a20,#b08a30)") : T.raised,color:next ? "#fff" : dkText}}>
+              <div data-testid="next-call" data-next-day={next ? next.day : ""} data-next-role={next ? next.role : ""} style={{padding:"12px 14px",borderRadius:8,marginBottom:12,background:backupOnly ? T.noticeBg : next ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : T.raised,border:backupOnly ? "1px solid " + T.noticeBorder : undefined,color:backupOnly ? T.noticeText : next ? T.onPrimary : dkText}}>
                 {!loaded ? <span style={{fontStyle:"italic"}}>Loading schedule</span> : !daysReadOk ? <span data-testid="next-call-unread" style={{fontStyle:"italic"}}>Schedule not loaded - the next call is not known until it loads.</span> : !next ? <span>No upcoming call on file for {nameOf(who)}.</span> : (
                   <>
-                    <div style={{fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",opacity:0.85}}>Next call - {countdown(next.day)}</div>
+                    <div style={{fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase"}}>Next call - {countdown(next.day)}</div>
                     <div data-testid="next-call-role" style={{fontSize:18,fontWeight:700,marginTop:2}}>{roleLabelOf(next)} - {dowShort(next.day)} {MO[parse(next.day).getMonth()]} {parse(next.day).getDate()}, {parse(next.day).getFullYear()}</div>
                     {next.role === "dayCover"
-                      ? <div data-testid="next-call-cover" style={{fontSize:12.5,marginTop:4,opacity:0.95}}>For {holderLabel(next.other, nameOf)}, who keeps the rest of the 07:00 to 07:00 shift{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>
-                      : <div style={{fontSize:12.5,marginTop:4,opacity:0.95}}>{next.role === "primary" ? "Backup" : "Primary"}: {holderLabel(next.other, nameOf)} - 07:00 to 07:00 next day{next.locked && isScheduler ? " - locked" : ""}{coverNoteOf(next) ? " - " + coverNoteOf(next) : ""}{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>}
+                      ? <div data-testid="next-call-cover" style={{fontSize:12.5,marginTop:4,color:backupOnly ? T.text : T.onPrimary}}>For {holderLabel(next.other, nameOf)}, who keeps the rest of the 07:00 to 07:00 shift{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>
+                      : <div style={{fontSize:12.5,marginTop:4,color:backupOnly ? T.text : T.onPrimary}}>{next.role === "primary" ? "Backup" : "Primary"}: {holderLabel(next.other, nameOf)} - 07:00 to 07:00 next day{next.locked && isScheduler ? " - locked" : ""}{coverNoteOf(next) ? " - " + coverNoteOf(next) : ""}{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>}
                   </>
                 )}
               </div>

@@ -15749,6 +15749,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const card = sliceP("function AppDaysCard(", "\n}\n");
     const lumP = (hex) => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     const ratioP = (a, b) => { const x = lumP(a), y = lumP(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    check("C1: backup alone uses solid notice ink, including the countdown and other holder", () => {
+      const hero = sliceP('data-testid="next-call"', 'alignItems:"baseline"');
+      assert.ok(PSRC.includes('const backupOnly = next?.role === "backup" && !next.swapCover;'));
+      for (const key of ["T.noticeText", "T.noticeBg", "T.noticeBorder", "T.text", "T.primaryStart", "T.primaryEnd"]) assert.ok(hero.includes(key), key);
+      assert.ok(!hero.includes("opacity:") && !hero.includes("#b08a30"));
+      for (const T of [L, D]) for (const fg of [T.noticeText, T.text]) assert.ok(ratioP(fg, T.noticeBg) >= 4.5);
+    });
     const rgbP = (hex) => "rgb(" + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(", ") + ")";
     // every <button ...> opening tag (brace / string aware), for the sweep
     const buttonTags = () => {
