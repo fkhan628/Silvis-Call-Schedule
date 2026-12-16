@@ -7672,3 +7672,47 @@ record step.
 `sql/migrations/2026-10-14-east-vacations.sql` (revision x) with their grants and comment;
 `revoke execute on function public.time_off_vacation_guard() from public, anon, authenticated;`;
 `drop function public.silvis_call_eligible(jsonb, jsonb, date);`; `notify pgrst, 'reload schema';`.
+
+## 2026-12-15 - the security review's fixes (revision ao): PREPARED, NOT APPLIED - report-first, waiting for Faraz's go on the apply
+
+**Why.** SIL's read-only security review of 12/15 (catalog and count queries, Supabase's own security advisor, the repo's sources)
+found the database sound at its base - sign-ups closed, RLS on every table, anon reading only the eight public tables and writing
+none, every RPC checking its caller - and named six gaps. Faraz, 12/15 20:48 CT in SIL's chat: "Go ahead and fix all of these and
+then stop". His standing rule keeps the apply his: the change comes to him as a report-first step and runs only after his go on it.
+
+**What changes** (`sql/migrations/2026-12-15-security-review.sql`; its header has the detail):
+
+| Gap | Before (live 12/15) | After |
+|---|---|---|
+| S-1 alerts can be faked | `notif_insert`: any linked surgeon or the office adds any Alerts row, any type, any text | the scheduler / admin any; the office `vacation_logged`; a surgeon `vacation_logged` about himself and the trade alerts of a trade he is a party to; nobody else any |
+| S-2 the scheduler's e-mail | `user_profiles_read`: a member reads his own row and the scheduler / admin rows, e-mail included | his own row only (the scheduler / admin still read all); NEW `silvis_scheduler_person_ids()` gives a member's page the roster ids it needs, no e-mail or name |
+| S-3 trades | `trade_read`: every signed-in account reads every trade | the scheduler / admin all; a surgeon the trades he is a party to; viewers, followers, APP accounts and the office none |
+| S-4 a trade's words | a party's status update may also rewrite the names, detail and submitted_at | `trade_update_guard` keeps them for a member (the scheduler unchanged) |
+| S-5 vacation notes | only the page refuses a note with a personal word | NEW `silvis_note_guard()` on `time_off` and `availability` refuses the page's 19 denylisted words for every writer |
+| S-6 renaming | `user_profiles_self_update` lets a non-APP member rename himself | every member keeps `display_name`; the admin names accounts |
+
+Not changed, on purpose: `call_offers`, `call_periods`, `app_call_days`, `app_time_off` and `east_vacation_reviews` stay readable by
+every signed-in account - the open-shifts board shows every account who is eligible now (it reads everyone's offers), the calendar
+shows APP shifts to viewers, and the client vacation check reads the reviews; hiding any of them is a product change, named in the
+PR. `notif_read` stays `true` (the page filters what each account is shown).
+
+**Proof, before the apply** (SIL, 12/15, a throwaway local Postgres 16 holding the live state of the five policies, the four policy
+helpers and `trade_update_guard` - its `pg_get_functiondef` sha256 `e3fcef64...` equal to the live one): 47 scenarios as seven
+accounts (admin, three surgeons, the office, a follower, an APP account), run before the migration, after it, after a second run of
+it and after the rollback. After: every spoof above refused (42501, or NOTE_PERSONAL), every write the page sends accepted (an own
+vacation alert, a party's trade alerts and day_cover_removed, the office's vacation alert, a proposal with its returning row, an
+accept and a cancel as the page sends them, the admin's edits), the new function answering `{s1}` to any signed-in account and
+refusing anon; the second run gave the same 47 results; the rollback gave the 47 results of before and the guard's sha256
+`e3fcef64...` again. One gap stays by design: a note with no listed word passes (for example "nephew graduation") - the word list
+is the page's, and widening it is Faraz's call.
+
+**The page** (same PR): `schedulerIdsLoud` asks `silvis_scheduler_person_ids()` first (a GET through `authFetch`) and reads the
+scheduler / admin rows only while the function is missing (404). So the page ships first; after the apply, a page from before this
+PR still loads and works, but its e-mail to the scheduler is skipped (the in-app alert still lands) until it is reloaded.
+
+**Apply live** (one transaction, on Faraz's go): the precondition (the five policies and the guard's sha256 as above, neither new
+function nor trigger present), the migration's body, the read-back (`pg_policies` for the five, `pg_get_functiondef` of the three
+functions, `has_function_privilege` for anon / authenticated / service_role on the new function, the two triggers), then the record
+step (the migration's header, this section, `sql/schema.sql` mirrored and taken off `PREPARED_NOT_MIRRORED`).
+
+**Rolling back** (one transaction): `sql/rollback/2026-12-15-security-review-ROLLBACK.sql`.

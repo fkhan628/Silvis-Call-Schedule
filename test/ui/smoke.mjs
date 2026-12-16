@@ -2251,6 +2251,13 @@ const routeSupabase = async (route, scope, asProfile) => {
   if (APP_PATH_RE.test(url.pathname)) return appRoute(route, req, url, method, json);
   // Prompt 31 Part A (A3): the derived East vacations and the shared review reset - answered here on every page (see
   // p31aDerivedRows above), never passed through to the live project
+  // 12/15 security review (revision ao, prepared): schedulerIdsLoud asks silvis_scheduler_person_ids() first - answered here like
+  // the function (the roster ids of the scheduler / admin accounts: the harness's admin, s1), never passed through to the live
+  // project, where it does not exist until revision ao is applied. Not a write: a GET, as the page sends it.
+  if (url.pathname === "/rest/v1/rpc/silvis_scheduler_person_ids") {
+    if (method !== "GET") return json(405, { code: "PGRST117", message: "Unsupported HTTP method", details: null, hint: null });
+    return json(200, [FAKE_PROFILE.person_id]);
+  }
   if (url.pathname === "/rest/v1/rpc/silvis_derived_vacations") {
     let pg = null; try { pg = req.frame().page(); } catch (e) { pg = null; }
     p31aDerivedServed.push({ page: pg, method, auth: req.headers()["authorization"] || "", at: Date.now() });

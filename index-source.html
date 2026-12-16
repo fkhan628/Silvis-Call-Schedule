@@ -2493,9 +2493,21 @@ function CallSchedule() {
   // the caller skips the email rather than broadcasting or failing silently.
   // opts.quiet: no toast (console only) - the caller's own final toast says what
   // happened (Prompt 19 S3 review: the applied give still mails the two parties).
+  // 12/15 security review (revision ao): a member reads only his own profile row once revision ao is applied, so the roster ids
+  // come from silvis_scheduler_person_ids() (stable: a GET, like silvis_derived_vacations; through authFetch, like every RPC) -
+  // ids only, no e-mail, no name. Only while that function is missing (404 - before the apply, or after its rollback, when the
+  // old policy is back) does the read of the scheduler / admin rows below answer instead; any other failure is a failed lookup
+  // (null, as before).
   const schedulerIdsLoud = async (opts) => {
     if (schedulerAdminIds.length) return schedulerAdminIds;
     try {
+      const fn = await authFetch(`${SUPABASE_URL}/rest/v1/rpc/silvis_scheduler_person_ids`);
+      if (fn.ok) {
+        const ids = await fn.json();
+        if (!Array.isArray(ids)) throw new Error("silvis_scheduler_person_ids: unexpected response body");
+        return [...new Set(ids.filter(x => typeof x === "string" && x))];
+      }
+      if (fn.status !== 404) throw new Error(`silvis_scheduler_person_ids: HTTP ${fn.status} ${(await fn.text().catch(() => "")).slice(0, 160)}`);
       const res = await fetch(`${SUPABASE_URL}/rest/v1/user_profiles?select=person_id,role&role=in.(scheduler,admin)&person_id=not.is.null`, { headers: dbAuthHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text().catch(() => "")).slice(0, 160)}`);
       const rows = await res.json();
