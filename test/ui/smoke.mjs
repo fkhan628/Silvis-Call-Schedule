@@ -14172,7 +14172,8 @@ try {
         try {
           await bCdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, topMax: 47, bottom: 34, bottomMax: 34, left: 0, leftMax: 0, right: 0, rightMax: 0 } });
           await sess.waitForTimeout(200);
-          const bb = await sess.$eval("[data-testid=session-expired]", el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { padBottom: cs.paddingBottom, bottom: cs.bottom, gap: Math.round(window.innerHeight - r.bottom) }; });
+          // pin moved deliberately 12/16 (Astra C4): measure the parent anchor (it read the individual row bottom); kept intent: no gap and 43px inset padding.
+          const bb = await sess.$eval("[data-testid=session-expired]", el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { padBottom: cs.paddingBottom, bottom: getComputedStyle(el.parentElement).bottom, gap: Math.round(window.innerHeight - r.bottom) }; });
           if (bb.padBottom !== "43px" || bb.bottom !== "0px" || bb.gap !== 0) fail("A5 safe area: the session-expired banner (the lowest one) should sit at bottom 0 and pad 34 + 9 = 43px under a 34px inset: " + JSON.stringify(bb));
           else ok(`A5 safe area: the session-expired banner sits at the bottom edge and pads ${bb.padBottom} (34px inset + 9px)`);
         } catch (e) { fail("A5 safe area (banner): " + errLine(e)); }
@@ -16156,7 +16157,8 @@ try {
         if (!save || !editor || !banner) return { missing: { save: !save, editor: !editor, banner: !banner } };
         const r = save.getBoundingClientRect(), b = banner.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { hitIsSave: hit === save || save.contains(hit), hitTag: hit ? (hit.getAttribute("data-testid") || hit.tagName + (hit.getAttribute("role") ? "[" + hit.getAttribute("role") + "]" : "")) : "nothing", overlap: r.bottom > b.top && r.top < b.bottom, bannerZ: getComputedStyle(banner).zIndex, editorZ: getComputedStyle(editor).zIndex, save: { top: Math.round(r.top), bottom: Math.round(r.bottom) }, banner: { top: Math.round(b.top), bottom: Math.round(b.bottom) } };
+        // pin moved deliberately 12/16 (Astra C4): read the shared stacking context, still hit-test the actual row.
+        return { hitIsSave: hit === save || save.contains(hit), hitTag: hit ? (hit.getAttribute("data-testid") || hit.tagName + (hit.getAttribute("role") ? "[" + hit.getAttribute("role") + "]" : "")) : "nothing", overlap: r.bottom > b.top && r.top < b.bottom, bannerZ: getComputedStyle(banner.closest("[data-testid=notice-stack]")).zIndex, editorZ: getComputedStyle(editor).zIndex, save: { top: Math.round(r.top), bottom: Math.round(r.bottom) }, banner: { top: Math.round(b.top), bottom: Math.round(b.bottom) } };
       });
       if (zc.missing) fail("B9c: " + JSON.stringify(zc.missing));
       else if (!zc.hitIsSave || !(Number(zc.bannerZ) < Number(zc.editorZ))) fail(`B9c: at 390 px the minimum-version banner (z ${zc.bannerZ}, ${zc.banner.top}-${zc.banner.bottom}px) must sit under the day editor (z ${zc.editorZ}); the point at the centre of Save (${zc.save.top}-${zc.save.bottom}px) hit '${zc.hitTag}'`);

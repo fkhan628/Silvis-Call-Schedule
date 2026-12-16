@@ -41,6 +41,7 @@
       button, select, input { display: none !important; }
       [style*="position: absolute"] { display: none !important; } /* hide notification panel */
       .tabbar, .tabbar-spacer, .more-sheet, .sheet-backdrop, .notif-panel { display: none !important; } /* 11/1 item 6: the phone tab bar, its spacer and sheets, the phone Alerts sheet (fixed - the rule above misses them) */
+      .notice-stack, .notice-space { display: none !important; }
       div[style*="maxWidth"] { max-width: 100% !important; padding: 0 !important; }
       @page { margin: 0.5cm; size: landscape; }
     }
@@ -85,6 +86,9 @@
        inline so dark mode's selectors keep working. */
     .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
     .cal-hdr { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; text-align: center; padding: 4px 0; }
+    .notice-stack { max-height: 45vh; max-height: 45dvh; overflow-wrap: anywhere; }
+    .notice-stack:not(.lifted) > div:last-child { padding-bottom: var(--notice-pad) !important; }
+    .notice-stack button { color: #fff !important; }
     .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #E1E3E2; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
     .cal-cell:focus-visible { outline: 2px solid #FF5F05; outline-offset: 1px; }
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
@@ -509,6 +513,33 @@
        =================================================================== */
     const { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } = React;
 
+function watchNoticeStack(node, space, page, bar) {
+  if (!node || !space) return;
+  const viewport = typeof window !== "undefined" && window.visualViewport;
+  const measure = () => {
+    // Mobile keyboards can shrink only the visual viewport. Leave pinch zoom alone.
+    if (viewport) {
+      const normal = viewport.scale === 1;
+      node.style.maxHeight = normal ? Math.floor(viewport.height * 0.45) + "px" : "";
+      const obscured = normal ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+      node.style.transform = obscured ? "translateY(-" + obscured + "px)" : "";
+    }
+    const height = Math.ceil(node.getBoundingClientRect().height);
+    space.style.height = height + "px";
+    page.style.scrollPaddingBottom = height ? "calc(" + (bar || "0px") + " + " + height + "px)" : bar;
+  };
+  measure();
+  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+  if (observer) observer.observe(node);
+  else window.addEventListener("resize", measure);
+  if (viewport) for (const name of ["resize", "scroll"]) viewport.addEventListener(name, measure);
+  return () => {
+    if (viewport) for (const name of ["resize", "scroll"]) viewport.removeEventListener(name, measure);
+    if (observer) observer.disconnect();
+    else window.removeEventListener("resize", measure);
+    page.style.scrollPaddingBottom = "";
+  };
+}
 function reviewDialogKeys(root, state) {
   const opener = document.activeElement;
   const focusStart = () => (root.querySelector("[data-dialog-start],button:enabled") || root).focus();
@@ -8530,9 +8561,9 @@ function CallSchedule() {
     return () => cancelAnimationFrame(id);
   }, [tabBarShown, moreOpen, showNotifs]);
   // focus() and scrollIntoView stop above the bar (the trade card's first empty field, a Setup card): the page's scroll padding.
-  useEffect(() => {
-    try { document.documentElement.style.scrollPaddingBottom = tabBarShown ? TABBAR_CLEAR : ""; } catch (e) { console.warn("tab bar: could not set the page's scroll padding", e); }
-  }, [tabBarShown]);
+  const noticeStackRef = useRef(null), noticeSpaceRef = useRef(null);
+  useLayoutEffect(() => watchNoticeStack(noticeStackRef.current, noticeSpaceRef.current, document.documentElement, tabBarShown ? TABBAR_CLEAR : ""),
+    [tabBarShown, sessionExpired, authUser, forceUpdate, updateAvailable, paintSheet, offerSheet]);
   // The bar's and the More sheet's looks (theme tokens; the layout is css.tabBar). Active: the onNavy label, bold, an accent mark.
   const tabBtn = (on) => ({ flex:"1 1 0", minWidth:0, position:"relative", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:3, padding:"6px 2px 5px", background:"none", border:"none", color:on ? T.onNavy : T.navTab, fontSize:10.5, fontWeight:on ? 700 : 600, lineHeight:1.15, fontFamily:font, cursor:"pointer" });
   const tabMark = { position:"absolute", top:0, left:"50%", transform:"translateX(-50%)", width:28, height:3, borderRadius:"0 0 3px 3px", background:T.accent };
@@ -8701,6 +8732,8 @@ function CallSchedule() {
       {/* C3 (12/6): the in-app confirm dialog (askConfirm) - above every other layer, the publish dialog and the toast included;
           keyed by the ask, so each ask starts with an empty field */}
       {confirmAsk && <ConfirmDialog key={confirmAsk.id} ask={confirmAsk} onDone={finishConfirm} T={T} dk={dk} />}
+      <div ref={noticeStackRef} data-testid="notice-stack" className={bannerLift ? "notice-stack lifted" : "notice-stack"}
+        style={{position:"fixed",left:0,right:0,zIndex:9200,display:"flex",flexDirection:"column",overflowY:"auto",...css.bottomBanner(0, bannerLift),paddingBottom:0,"--notice-pad":css.bottomBanner(0).paddingBottom}}>
       {/* Session-expired banner (Prompt 16 A3): ONE persistent line while auth.sessionExpired; its button opens the
           sign-in card in place (openSignInAgain) - no reload, no biometric.unenroll(), no data dropped. Sits above the
           two version banners when they show. Prompt 16 B9 (c): like the version banners it is zIndex 9200 and stays
@@ -8709,31 +8742,28 @@ function CallSchedule() {
           the person finishes or cancels the dialog first (a save meanwhile fails loudly per A3) and taps Sign in
           the moment it closes. */}
       {sessionExpired && !!authUser && !isPublicMode && !paintSheet && !offerSheet && (
-        <div role="alert" data-testid="session-expired" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner((forceUpdate ? 1 : 0) + (updateAvailable ? 1 : 0), bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font}}>
+        <div role="alert" data-testid="session-expired" style={{flexShrink:0,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:font}}>
           <span>Your session expired - sign in again</span>
-          <button data-testid="session-expired-signin" onClick={openSignInAgain} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Sign in</button>
+          <button data-testid="session-expired-signin" onClick={openSignInAgain} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Sign in</button>
         </div>
       )}
       {/* Minimum-version gate (client_versions row 'main') - persistent, reload is user-initiated. Both banners' reload buttons
           ask first while My APP days holds unsaved taps (spec F review: reloadForUpdate - an iPhone never shows beforeunload) */}
       {forceUpdate && !paintSheet && !offerSheet && (
-        <div role="alert" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(updateAvailable ? 1 : 0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font}}>
+        <div role="alert" style={{flexShrink:0,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:font}}>
           <span>This app version ({APP_VERSION}) is below the required minimum ({forceUpdate.min_version}). {forceUpdate.message}</span>
-          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
+          <button onClick={requestRefresh} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
         </div>
       )}
-      {/* Update-available banner (version.json). The three fixed bottom banners stack 44 px apart through css.bottomBanner
-          (Prompt 16 A5): the lowest one pads by the iOS home-indicator inset, the ones above it are lifted by it. All three
-          sit at z 9200 (Prompt 16 B9 c) - UNDER the painter sheets (9300), the day editor and the claim sheet (9500) - so
-          a banner never covers a dialog's sticky Save row or the claim buttons on a phone; the toast stays above (9999). 11/1 item 6:
-          while the phone tab bar shows (z 9100) the stack stands ON it (bannerLift), so no banner covers a tab. */}
+      {/* Update last, nearest the safe area or tab bar. Measured rows stay below the dialog layers. */}
       {updateAvailable && !paintSheet && !offerSheet && (
-        <div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font,boxShadow:"0 -2px 12px rgba(0,0,0,0.25)"}}>
+        <div role="status" aria-live="polite" style={{flexShrink:0,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:font,boxShadow:"0 -2px 12px rgba(0,0,0,0.25)"}}>
           <span>New version available ({updateAvailable})</span>
-          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
-          <button aria-label="Dismiss" onClick={()=>{ updateDismissedRef.current = updateAvailable; setUpdateAvailable(null); }} style={{background:"none",border:"none",color:"#969897",cursor:"pointer",fontSize:14,padding:"2px 6px"}}>x</button>
+          <button onClick={requestRefresh} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
+          <button aria-label="Dismiss" onClick={()=>{ updateDismissedRef.current = updateAvailable; setUpdateAvailable(null); }} style={{background:"none",border:"none",color:"#fff",minWidth:44,minHeight:44,cursor:"pointer",fontSize:14,padding:"2px 6px"}}>x</button>
         </div>
       )}
+      </div>
       {darkMode && <style>{`
         /* Dark theme (Prompt 12 item O.2; Storm since 12/15): dark Storm page #181C1A, surface #242927, text #EAECEB,
            muted #ACAFAE, accent #FF8A4C. React serialises inline colours as rgb(), so the selectors below match the LIGHT
@@ -10781,6 +10811,7 @@ function CallSchedule() {
       )}
       {/* --- end of the phone tab bar --- */}
       </>}
+      <div ref={noticeSpaceRef} className="notice-space" aria-hidden="true"/>
     </div>
   );
 }
