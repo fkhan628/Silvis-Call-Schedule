@@ -167,11 +167,14 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   the top to load the page and, once the body exists, show ONE static notice with a link that opens the app in its own tab
   (Faraz 11:43 via DAV: not a blank page); the mount at the end of the JSX block runs only when not framed. data-layer [FG]
   (with its mutants) and the smoke's framing-guard step (cross-origin and sandboxed frames: the notice, nothing mounted, 0
-  reads; a same-origin frame: the top moves to the app) pin it. Since 2026-12-08 03:15:54Z the `client_versions` `main` row's
-  `min_version` is 2026.12.07c, the call dates' build (PR #32 - an older build's Roster save drops the dates), raised from
-  2026.12.06e (the frame guard's build, raised 2026-12-06 19:12:42Z from 2026.12.04b); each time SEC's one guarded UPDATE on
-  Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` "2026-12-06 - the minimum version raised to 2026.12.06e" and
-  "2026-12-07 - the minimum version raised to 2026.12.07c": a page on an older build shows the reload banner, which forces nothing.
+  reads; a same-origin frame: the top moves to the app) pin it. Since 2026-12-16 09:10:05Z the `client_versions` `main` row's
+  `min_version` is 2026.12.15e, revision ao's page (since revision ao an older page skips its e-mail to the scheduler), raised by
+  SIL's one guarded UPDATE on Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` "2026-12-16 - the minimum version raised to
+  2026.12.15e". Before it, from 2026-12-08 03:15:54Z, it was 2026.12.07c, the call dates' build (PR #32 - an older build's Roster
+  save drops the dates), raised from 2026.12.06e (the frame guard's build, raised 2026-12-06 19:12:42Z from 2026.12.04b); each
+  time SEC's one guarded UPDATE on Faraz's word, the message kept - `docs/SCHEMA-REVIEW.md` "2026-12-06 - the minimum version
+  raised to 2026.12.06e" and "2026-12-07 - the minimum version raised to 2026.12.07c": a page on an older build shows the reload
+  banner, which forces nothing.
 - Branch + PR for anything touching destructive paths, sync/state, RLS, or many call sites. **A push to `main` is a live deploy.**
 - localStorage keys are prefixed `silvis-` (Davenport uses `dsg-`) so both PWAs coexist in one browser.
 
@@ -201,8 +204,8 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   no name), a surgeon reads only the trades he is a party to (the scheduler all), each role adds only the Alerts rows the page
   writes for it, a member's trade update keeps the trade's names and text, no member renames himself (the admin names accounts),
   and the database refuses a `time_off` / `availability` note carrying one of the page's 19 personal words (`silvis_note_guard`,
-  NOTE_PERSONAL). `min_version` stays 2026.12.07c for now: a page older than 2026.12.15e skips its e-mail to the scheduler until
-  it is reloaded (the in-app alert still lands).
+  NOTE_PERSONAL). A page older than 2026.12.15e skips its e-mail to the scheduler until it is reloaded (the in-app alert still
+  lands); `min_version` is 2026.12.15e since 09:10:05Z the same morning, so such a page shows the reload banner.
   An RLS-blocked read returns HTTP 200 + `[]` — **silent**. Reads must distinguish failure from empty (`db.query` throws on
   non-2xx; keep that). **The service-role key is server-side only — never in client code or a URL.** RLS changes apply to
   the live DB instantly — always report-first with blast radius.

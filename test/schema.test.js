@@ -140,7 +140,7 @@ function read(p) {
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's. The eighth (12/6, the C record step) is
 // the pass's one data change, not a revision: SEC's raise of the minimum version to the frame guard's build (its pins at the end).
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)", "## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision)", "## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions)", "## 2026-12-07 - the vacation guard counts call dates and windows (revision an)", "## 2026-12-15 - the security review's fixes (revision ao)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)", "## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision)", "## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions)", "## 2026-12-07 - the vacation guard counts call dates and windows (revision an)", "## 2026-12-15 - the security review's fixes (revision ao)", "## 2026-12-16 - the minimum version raised to 2026.12.15e (a data change, not a revision)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
@@ -10441,7 +10441,10 @@ step("12/7 the minimum version raised to " + C2_MIN + ": SCHEMA-REVIEW.md's sect
   migFiles.forEach((f) => ok(!migText[f].includes(C2_MIN), "sql/migrations/" + f + " does not carry " + C2_MIN + " - the minimum is data"));
   ok(!schema.includes(C2_MIN), "schema.sql does not carry " + C2_MIN);
   const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
-  ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C2_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C2_MIN + ", the call dates' build (PR #32 - an older build's Roster save drops the dates), raised from " + C_MIN) && cm.includes("\"2026-12-07 - the minimum version raised to " + C2_MIN + "\": a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md gives the current minimum right after the frame guard's sentence, and names the 12/7 section");
+  // pin moved deliberately 12/16 (the 12/16 raise): CLAUDE.md gives 2026.12.15e as the current minimum and this raise as the one
+  // before it (it read "Since " + C2_RAISED_AT + " ... is " + C2_MIN); kept intent: CLAUDE.md keeps the 12/7 raise, its time, its reason
+  // and its section, right after the frame guard's sentence
+  ok(cm.includes("Before it, from " + C2_RAISED_AT + ", it was " + C2_MIN + ", the call dates' build (PR #32 - an older build's Roster save drops the dates), raised from " + C_MIN) && cm.includes("\"2026-12-07 - the minimum version raised to " + C2_MIN + "\": a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md names the 12/7 raise as the one before the current minimum, and the 12/7 section");
 }
 // ---- 12/7 (night): Dr. Fierce's call dates entered and his 41 slots of 2027 released - data changes, not revisions ----
 // Step 6 (roster s5 activeTo by SQL, as Save roster writes it) and S1 (the release) were SEC's SQL on Faraz's word, read back by
@@ -10455,7 +10458,8 @@ step("12/7 Dr. Fierce's call dates and the release: SCHEMA-REVIEW.md's section f
   // pin moved deliberately 12/7 (revision an): revision an's section follows this one (it read "and is the last section"); kept intent: it
   // follows the 12/7 raise's, and only the listed sections come after it
   // pin moved deliberately 12/15 (revision ao, prepared): the list holds 14 sections (it read "length === 13"); kept intent: an's follows this one
-  ok(SECURITY_PASS_HEADINGS.length === 14 && at11 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) > 0 && end11 > 0 && review.slice(end11 + 1).startsWith(SECURITY_PASS_HEADINGS[12]), "SCHEMA-REVIEW.md: the call dates' and release's section follows the 12/7 raise's, and revision an's follows it");
+  // pin moved deliberately 12/16 (the 12/16 raise): the list holds 15 sections (it read "length === 14"); kept intent: an's follows this one
+  ok(SECURITY_PASS_HEADINGS.length === 15 && at11 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) > 0 && end11 > 0 && review.slice(end11 + 1).startsWith(SECURITY_PASS_HEADINGS[12]), "SCHEMA-REVIEW.md: the call dates' and release's section follows the 12/7 raise's, and revision an's follows it");
   ok(flat.includes("at 2026-12-08 03:19:44.742565Z") && flat.includes("\"You can change his call until date\"") && flat.includes("at 2026-12-08 03:38:28.813188Z") && flat.includes("\"Go ahead and run the s1\""), "both writes, with their times and Faraz's words");
   ok(flat.includes("(server PR #40)") && flat.includes("`docs/PUBLISH-2026-12-07.md`") && flat.includes("so there is no migration, no `sql/schema.sql` line and no probe"), "where the SQL and the outcome live; no schema change");
   ok(flat.includes("md5 `a12b71859b50e813294f31917830d8de`, unchanged"), "SIL's read-back: the rows before 2027 unchanged");
@@ -10558,15 +10562,18 @@ step("revision an (applied 2026-12-08 11:52:54Z by SEC): the migration as applie
   const sec = at12 < 0 ? "" : review.slice(at12 + 1, end12 < 0 ? review.length : end12), flat = sec.replace(/\s+/g, " ");
   // pin moved deliberately 12/15 (revision ao, prepared): revision ao's section follows this one (it read "length === 13" and
   // "end12 < 0" - the last section); kept intent: an's follows the call dates', and only the listed sections come after it
-  ok(SECURITY_PASS_HEADINGS.length === 14 && at12 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) > 0 && end12 > 0 && review.slice(end12 + 1).startsWith(SECURITY_PASS_HEADINGS[13]), "SCHEMA-REVIEW.md: revision an's section follows the call dates', and revision ao's follows it");
+  // pin moved deliberately 12/16 (the 12/16 raise): the list holds 15 sections (it read "length === 14"); kept intent: ao's follows an's
+  ok(SECURITY_PASS_HEADINGS.length === 15 && at12 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) > 0 && end12 > 0 && review.slice(end12 + 1).startsWith(SECURITY_PASS_HEADINGS[13]), "SCHEMA-REVIEW.md: revision an's section follows the call dates', and revision ao's follows it");
   // 12/15 (revision ao): its section is the last and names the migration and its rollback
   // pin moved deliberately 12/16 (revision ao's record step): the heading and the status read APPLIED, with Faraz's two answers, the
   // run's files, the read-back and the body's sha256 (it read ": PREPARED, NOT APPLIED - report-first, waiting for Faraz's go on the
   // apply"); kept intent: the heading says the section's state, and the section names the migration and its rollback
   {
     const at13 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[13]), end13 = at13 < 0 ? -1 : review.indexOf("\n## ", at13 + 1);
-    const ao = at13 < 0 ? "" : review.slice(at13 + 1), aoFlat = ao.replace(/\s+/g, " ");
-    ok(at13 > at12 && end13 < 0, "SCHEMA-REVIEW.md: revision ao's section follows revision an's and is the last section");
+    // pin moved deliberately 12/16 (the 12/16 raise): the raise's section follows ao's (it read "end13 < 0" - the last section, and
+    // sliced ao's text to the end of the file); kept intent: ao's follows an's, and only the listed sections come after it
+    const ao = at13 < 0 ? "" : review.slice(at13 + 1, end13 < 0 ? review.length : end13), aoFlat = ao.replace(/\s+/g, " ");
+    ok(at13 > at12 && end13 > 0 && review.slice(end13 + 1).startsWith(SECURITY_PASS_HEADINGS[14]), "SCHEMA-REVIEW.md: revision ao's section follows revision an's, and the 12/16 raise's follows it");
     ok(ao.startsWith(SECURITY_PASS_HEADINGS[13] + ": APPLIED 2026-12-16 08:20Z by SIL, on Faraz's go\n"), "revision ao's heading says it is applied, when and by whom");
     ok(aoFlat.includes("`sql/migrations/2026-12-15-security-review.sql`") && aoFlat.includes("`sql/rollback/2026-12-15-security-review-ROLLBACK.sql`"), "revision ao's section names the migration and its rollback");
     ok(aoFlat.includes("**Status: APPLIED 2026-12-16 between 08:19:09Z and 08:21:14Z (02:20 CT) by SIL**") && !aoFlat.includes("PREPARED, NOT APPLIED") && ["\"you can fix what needs to get fixed without my go - you have permission\"", "\"Go ahead. I can give access you can give Astra access\"", "d21fe31717f70951cb1043c6a95c306d0eab79d48878a4cb303093d4075775df", "a1690dad89912232b710ac8e74e7a66e1460c140e0b3d1764b8cac707e47c606", "73dc9f9f81907918b434652b5a420a9959f7641ab82f050ca2a81da0b484be15", "7b1b548cdec07be6736e292cc2a9aada24f399b57f79e981c39a7de8fc32946d", "17e7793e54fba80835ade10153ae90692ce7b134dbb8ad35e9027852dd4bcfae", "62cdaf7d988dc777164c2ac8e0da830a7d0db6fa8c115110a42af90da3b1e5a7", "`20261207221244`"].every((w) => aoFlat.includes(w)), "revision ao's status reads APPLIED with Faraz's two answers, the run's files, the read-back and the body's sha256");
@@ -10604,6 +10611,30 @@ step("revision ao (applied 2026-12-16 08:20Z by SIL): the migration's header rea
   const aoLine = hdrSchema.indexOf("\n-- Revision 2026-12-15 ao (sql/migrations/" + AO_FILE + " - applied 2026-12-16 08:20Z by SIL; the 12/15 security\n");
   ok(aoLine > hdrSchema.indexOf("\n-- Revision 2026-12-07 an") && aoLine < hdrSchema.indexOf("-- Two same-day migrations") && hdrSchema.slice(aoLine).split("\n-- Two same-day migrations")[0].includes("an was the\n-- last applied before it."), "schema.sql's header carries revision ao's line after an's, before the same-day rule");
   ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(aoMig) && !/eyJ|sb_secret_/.test(aoMig), AO_FILE + " carries no address and no key");
+}
+// ---- 12/16: the minimum version raised to 2026.12.15e - a data change, not a revision ----
+// SIL raised the client_versions `main` row's min_version from 2026.12.07c to 2026.12.15e (revision ao's page: since revision ao an
+// older page finds no scheduler and skips its e-mail to him) at 2026-12-16 09:10:05.778178Z with one UPDATE guarded on the old
+// value, on Faraz's word in SIL's chat at 03:09 CT; the message kept. Recorded like the 12/7 raise: SCHEMA-REVIEW.md's section and
+// CLAUDE.md's sentence.
+const C3_RAISED_AT = "2026-12-16 09:10:05Z", C3_MIN = "2026.12.15e";
+step("12/16 the minimum version raised to " + C3_MIN + ": SCHEMA-REVIEW.md's section follows revision ao's and is the last - DONE " + C3_RAISED_AT + " by SIL on Faraz's word, the guarded statement verbatim, the row before and after with the kept message, the anon read and the rollback; no migration or schema.sql line carries it; CLAUDE.md gives the current minimum after the frame guard's sentence");
+{
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at14 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[14]), end14 = at14 < 0 ? -1 : review.indexOf("\n## ", at14 + 1);
+  const sec = at14 < 0 ? "" : review.slice(at14 + 1, end14 < 0 ? review.length : end14), flat = sec.replace(/\s+/g, " ");
+  ok(SECURITY_PASS_HEADINGS[14] === "## 2026-12-16 - the minimum version raised to " + C3_MIN + " (a data change, not a revision)" && at14 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[13]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[13]) > 0 && end14 < 0, "SCHEMA-REVIEW.md: the 12/16 raise's section follows revision ao's and is the last section");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[14] + ": the `client_versions` `main` row's `min_version`, from " + C2_MIN + " to revision ao's page\n"), "its heading names the row and the two versions");
+  ok(flat.includes("**Status: DONE " + C3_RAISED_AT + " by SIL** (03:10 CT), on Faraz's word in SIL's chat at 03:09 CT: \"Finish the list c5 can move forward. Raise the min version\".") && flat.includes("**The reason: revision ao**"), "its status: DONE " + C3_RAISED_AT + " by SIL on Faraz's quoted word, for revision ao");
+  ok(sec.includes("\n```sql\nUPDATE public.client_versions SET min_version = '" + C3_MIN + "', updated_at = now()\n WHERE id = 'main' AND min_version = '" + C2_MIN + "'\nRETURNING id, min_version, updated_at, md5(message) AS message_md5;\n```\n"), "it quotes the guarded statement verbatim");
+  ok(flat.includes("| `min_version` | `" + C2_MIN + "` (the 12/7 raise) | `" + C3_MIN + "` |") && flat.includes("| `updated_at` | 2026-12-08 03:15:54.363974Z | 2026-12-16 09:10:05.778178Z |") && flat.includes("the same 85 characters, md5 `0a5607b2...`") && flat.includes("md5 `2fc795f7...` before and after"), "the row before and after, the message and the heartbeat rows kept");
+  ok(flat.includes("answered HTTP 200: `min_version` " + C3_MIN + ", `updated_at` 2026-12-16T09:10:05.778178+00:00"), "the anon read-back");
+  ok(flat.includes("`UPDATE public.client_versions SET min_version = '" + C2_MIN + "', updated_at = now() WHERE id = 'main' AND min_version = '" + C3_MIN + "';`"), "the rollback, guarded the same way");
+  migFiles.forEach((f) => ok(!migText[f].includes(C3_MIN), "sql/migrations/" + f + " does not carry " + C3_MIN + " - the minimum is data"));
+  ok(!schema.includes(C3_MIN), "schema.sql does not carry " + C3_MIN);
+  const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
+  ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C3_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C3_MIN + ", revision ao's page") && cm.includes("\"2026-12-16 - the minimum version raised to " + C3_MIN + "\". Before it, from " + C2_RAISED_AT), "CLAUDE.md gives the current minimum right after the frame guard's sentence, names the 12/16 section, then the 12/7 raise");
+  ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(sec) && !/eyJ|sb_secret_|sb_publishable_/.test(sec), "the section holds no e-mail address and no key");
 }
 // S1 (12/6): every bash run of this file sits in a top-level block SCHEMA_SKIP_SCRIPTS=1 can skip - `if (scriptsBlock(...)) {`
 step("S1 (12/6): every bash run of this file sits in a block that SCHEMA_SKIP_SCRIPTS=1 can skip (a local opt-out: no workflow sets it - test/ci.test.js)");
