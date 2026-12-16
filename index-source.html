@@ -157,6 +157,7 @@
     /* My schedule / Following's 90-day list (review 9/27 Do first 9, 10/1): a 420 px scroller on a wide screen; the phone
        block below drops it (the page scrolls) and gives a row's Trade + Give away (mine-acts) a line of their own. */
     .mine-upcoming { max-height: 420px; overflow-y: auto; }
+    .mine-pair { display: contents; }
     /* ... and none on a short screen either (review of Do first 9, 10/2): a phone in landscape (wider than 600 px, about
        375-430 px tall) would get a 420 px box inside a shorter window */
     @media (max-height: 500px) {
@@ -286,9 +287,18 @@
          Following view the badges sat right after it and left it 11-68 px at 360-390 px ("bac...", the colleague's
          name lost), and at 320 px every row clipped; now badges that do not fit wrap under the name, and a name that
          does not fit beside the date and role takes a line of its own (max-width 100%: a whole row at most). */
-      .mine-upcoming { max-height: none; overflow-y: visible; }
+      .mine-upcoming { max-height: none; overflow-y: visible; container: duties / inline-size; }
       .mine-acts { flex-basis: 100%; justify-content: flex-end; }
       .mine-holder { flex: 1 0 auto; max-width: 100%; }
+      .mine-upcoming [data-testid="mine-day"] { column-gap: 6px !important; }
+      .mine-upcoming [data-testid="mine-role"] { flex-shrink: 0; }
+      .mine-holder[title], .mine-upcoming [data-testid="mine-cover-note"],
+      .mine-upcoming [data-testid="mine-swap-cover"] { white-space: normal !important; overflow-wrap: anywhere; max-width: 100%; }
+      .mine-pair { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+      .mine-pair button { min-height: 44px; min-width: 44px; }
+      @container duties (width < 280px) {
+        .mine-holder[title] { flex-basis: 100%; }
+      }
       .mine-hol-name { display: none; }
       .mine-hol-letter { display: inline; }
     }
@@ -9948,8 +9958,8 @@ function CallSchedule() {
                 // (<= 600px, the <style> block) drops max-height / overflow-y, so the page scrolls, never a box inside it; no
                 // cap on the rows. A row: the padlock sits INSIDE the date span (it used to wrap onto a line of its own at
                 // 390 px), the holder takes what is left of the line (see below), and on the own view Trade + Give
-                // away sit together in mine-acts - on a phone a line of their own, right-aligned (each >= 36 px by the
-                // phone button rule). The inner own guards keep the pinned button lines. Review of Do first 9 (10/2): on
+                // away sit together in mine-acts - a 44 px pair on phones, right-aligned under the date.
+                // The inner own guards keep the pinned button lines. Review of Do first 9 (10/2): on
                 // the own view the badges and the offer tag sit in mine-acts too, ahead of Trade - beside the date and
                 // role they left the holder 11-64 px at 390 px ("bac...", the colleague's name lost; the title is
                 // unreachable on a touch screen); on a wide screen they still sit at the row's end, next to Trade (they
@@ -9981,8 +9991,10 @@ function CallSchedule() {
                       {own && <span data-testid="mine-acts" className="mine-acts" style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",marginLeft:"auto"}}>
                         {badgeEls(x)}
                         {own && (() => { const t = offerTagOf(x.day, x.role); return t ? <span data-testid="mine-offer-tag" data-offer={t.kind} title={t.title} style={{fontSize:9,fontWeight:800,padding:"0 5px",borderRadius:4,background:t.bg,color:t.fg,whiteSpace:"nowrap"}}>{t.text}</span> : null; })()}
+                        <span className="mine-pair">
                         {own && <button data-testid="mine-trade" onClick={()=>proposeTradeForDay(x.day, x.role)} title="Propose a trade for this day" style={{...css.mini(false),color:"#6030a0",borderColor:"#c0a8e0"}}>Trade</button>}
                         {own && <button data-testid="mine-give" onClick={()=>proposeGiveForDay(x.day, x.role, who)} style={{...css.mini(false),color:T.text,borderColor:T.border}}>Give away</button>}
+                        </span>
                       </span>}
                     </div>
                   ))}

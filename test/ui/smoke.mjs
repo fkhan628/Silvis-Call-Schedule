@@ -8797,7 +8797,7 @@ try {
           if (p.lockOutside) bad.push(`${p.day}: a padlock outside the date span`);
           else if (p.spread === null || p.spread > 6) bad.push(`${p.day}: the date / role / holder are not one line (centre spread ${p.spread} px)`);
           else if (!t || !gv || t.text !== "Trade" || !t.inActs || !gv.inActs) bad.push(`${p.day}: 'Trade' + 'Give away' not together in mine-acts ${JSON.stringify(p.btns)}`);
-          else if (t.h < 36 || gv.h < 36) bad.push(`${p.day}: a row button under 36 px (Trade ${t.h}, Give away ${gv.h})`);
+          else if (t.h < 44 || gv.h < 44) bad.push(`${p.day}: a row button under 44 px (Trade ${t.h}, Give away ${gv.h})`);
           else if (Math.abs(t.top - gv.top) > 2 || p.actsTop < p.dateBottom) bad.push(`${p.day}: 'Trade' + 'Give away' are not one line under the date (tops ${t.top} / ${gv.top}, mine-acts ${p.actsTop}, date bottom ${p.dateBottom})`);
           // review of Do first 9 (10/2): the badges / offer tag sit in mine-acts (line two), so the holder's name is never clipped
           else if (p.chipsOutside) bad.push(`${p.day}: ${p.chipsOutside} badge / offer tag(s) outside mine-acts (beside the holder on line one)`);

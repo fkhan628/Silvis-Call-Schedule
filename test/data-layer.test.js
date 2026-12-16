@@ -11412,13 +11412,20 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       box.offerTagOf = () => ({ kind: "other-role", text: "offered B only", title: "t", bg: "#e", fg: "#f" });
       const row = byId(daysBlock("s2", true), "mine-day")[0];
       const acts = byId(row, "mine-acts")[0];
-      const ids = kids(acts).map(c => (c.props && (c.props["data-testid"] || (c.props["data-badge"] ? "badge-" + c.props["data-badge"] : null))) || null);
+      // pin moved deliberately 12/16 (Astra C7): buttons travel as a pair. Preserve the original order and owner.
+      const pair = kids(acts).at(-1);
+      assert.strictEqual(pair.props.className, "mine-pair");
+      assert.deepStrictEqual(kids(pair).map(b => b.props["data-testid"]), ["mine-trade","mine-give"]);
+      const ids = kids(acts).flatMap(c => c === pair ? kids(c) : [c]).map(c => (c.props && (c.props["data-testid"] || (c.props["data-badge"] ? "badge-" + c.props["data-badge"] : null))) || null);
       assert.deepStrictEqual(ids, ["badge-H", "badge-F", "mine-offer-tag", "mine-trade", "mine-give"], "mine-acts: the badges, the offer tag, Trade, Give away - in that order");
       assert.deepStrictEqual(kids(row).map(c => c.props["data-testid"] || "?"), ["mine-date", "mine-role", "mine-holder", "mine-acts"], "the row's items: the date, the role, the holder, mine-acts");
       assert.strictEqual(all(row, x => x.props && x.props["data-badge"]).length, 2, "each badge once");
       assert.strictEqual(acts.props.style.flexWrap, "wrap", "mine-acts wraps (H + F + EV + a tag on a 360 px phone never push the page sideways)");
       const fol = byId(daysBlock("s2", false), "mine-day")[0];
       assert.deepStrictEqual(kids(fol).map(c => c.props["data-testid"] || (c.props["data-badge"] ? "badge-" + c.props["data-badge"] : "?")), ["mine-date", "mine-role", "mine-holder", "badge-H", "badge-F"], "the Following row: the badges right after the holder");
+    });
+    check("C7: protect the role and partner when actions and long notes wrap", () => {
+      for (const rule of ['.mine-pair button { min-height: 44px; min-width: 44px;', '.mine-pair { display: flex; gap: 8px; flex-wrap: wrap;', 'white-space: normal !important; overflow-wrap: anywhere;', '.mine-holder[title] { flex-basis: 100%; }', '[data-testid="mine-role"] { flex-shrink: 0; }']) assert.ok(src.includes(rule), rule);
     });
     check("DF9 list: mine-upcoming carries the class mine-upcoming and NO inline maxHeight / overflowY (an inline one would beat the phone rule); every upcoming day is a row - 60 days, 60 rows (no cap: the smoke compares the count with the served rows)", () => {
       const { daysBlock, box } = liftDaysBlock();
@@ -11451,7 +11458,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(ul[1].at && ul[1].at.q === "@media (max-height: 500px)" && ul[1].body === "max-height: none; overflow-y: visible;", "no 420 px box inside a window under 500 px tall (a phone in landscape): " + JSON.stringify(ul[1]));
       const phoneBlocks = media.filter(m => m.q === "@media (max-width: 600px)");
       assert.strictEqual(phoneBlocks.length, 2, "two phone blocks (the general one, then the grid's)");
-      assert.ok(ul[2].at === phoneBlocks[1] && ul[2].body === "max-height: none; overflow-y: visible;", "the phone rule drops the scroller: " + JSON.stringify(ul[2]));
+      // pin moved deliberately 12/16 (Astra C7): keep the uncapped phone list and size the partner line to its width.
+      assert.ok(ul[2].at === phoneBlocks[1] && ul[2].body === "max-height: none; overflow-y: visible; container: duties / inline-size;", "the phone rule drops the scroller: " + JSON.stringify(ul[2]));
       // second review fixes (10/2) - pin moved deliberately: on a phone the holder never shrinks below its words (1 0 auto,
       // max-width 100%) - with 1 1 0 the Following view's badges right after it clipped the colleague's name at 360-390 px
       assert.ok(holder.length === 2 && holder[0].at === null && holder[0].body === "flex: 0 1 auto;" && holder[1].at === phoneBlocks[1] && holder[1].body === "flex: 1 0 auto; max-width: 100%;", "the holder: its text width on a wide screen (the Following view's badges follow the name); on a phone the rest of the line but never less than its words, a whole row at most: " + JSON.stringify(holder));
