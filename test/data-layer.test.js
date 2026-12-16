@@ -15749,6 +15749,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const card = sliceP("function AppDaysCard(", "\n}\n");
     const lumP = (hex) => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     const ratioP = (a, b) => { const x = lumP(a), y = lumP(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    check("C2: calendar contrast survives filters, adjacent months and holidays", () => {
+      for (const T of [L, D]) {
+        for (const bg of [T.bg, T.surface, T.raised, T.holiday, T.weekend]) assert.ok(ratioP(T.muted, bg) >= 4.5);
+        assert.ok(ratioP(T.warnText, T.holiday) >= 4.5 && ratioP(T.text, T.raised) >= 4.5);
+      }
+      for (const part of ['className="cal-role" style={{color:T.muted}}', 'className="cal-cover-tag" style={{color:T.muted}}', 'color:T.warnText,whiteSpace:"nowrap"', 'color:T.text,fontStyle:"italic",background:T.raised', 'data-filtered={dim ? "1" : undefined}']) assert.ok(PSRC.includes(part), part);
+      assert.ok(!PSRC.includes("opacity: dim ?"));
+    });
     check("C1: backup alone uses solid notice ink, including the countdown and other holder", () => {
       const hero = sliceP('data-testid="next-call"', 'alignItems:"baseline"');
       assert.ok(PSRC.includes('const backupOnly = next?.role === "backup" && !next.swapCover;'));
@@ -15904,7 +15912,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const untyped = Array.from(IS.matchAll(/<input\b(?![^>]*\btype=)[^>]*>/g)).length, areas = cnt("<textarea"), dynamic = Array.from(IS.matchAll(/<input\b[^>]*\btype=\{/g)).length;
       assert.ok(used.length >= 6 && used.every(t => sel.includes(`input[type="${t}"]`)) && (untyped === 0 || sel.includes("input:not([type])")) && (areas === 0 || sel.includes("textarea")) && sel.includes("select") && dynamic === 0,
         "the rule covers every field kind: " + JSON.stringify({ used, untyped, areas, dynamic, sel }));
-      assert.ok(IS.includes("opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText,") && IS.includes('color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>') && !IS.includes('inMonth?dkText:"#9aa4ae"'), "the neighbouring month's day: 0.7 and T.muted");
+      // pin moved deliberately 12/15 (Astra C2): use edges instead of whole-cell fading (it read 0.28 and 0.7); kept intent: distinguish neighbouring dates with readable T.muted.
+      assert.ok(IS.includes('const cellEdge = dim ? "1px dashed " + T.muted : !inMonth ? "1px dotted " + T.muted') && IS.includes('cellEdge, ...bracket, color:dkText,') && IS.includes('color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>') && !IS.includes('inMonth?dkText:"#9aa4ae"'), "the neighbouring month's day: dotted and T.muted");
     });
     // ---- [C3] the in-app confirm dialog (12/6, SIL 1740 + DAV 1756) ----
     check("[C3] helpers.typedConfirmReady(input, word): ready only when the field holds exactly the word - surrounding spaces aside, capitals as asked; empty, another word, lower case, a word inside other text, a missing input and a guard without its word are never ready", () => {
