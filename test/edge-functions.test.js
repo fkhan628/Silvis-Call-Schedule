@@ -146,9 +146,19 @@ const OFFICE_TOLD_LIVE_SHA256 = "fddc0c99819c375310e2bb355b98de57e2ea62381b0fa66
 // 2026-12-16 (Astra's G3, the clock changes - README section 3, "2026-12-16 - the clock changes"; Faraz's go 12/16):
 // daily-reminder's source changed, so it is no longer the deployed v14 (GAP6_DEPLOYED_SHA256 above stays the record of v14's
 // bytes - a deploy's backup must equal it). Its header's THE PERIOD'S OWN POOL paragraph flipped to deployed, as the flip rule
-// says, and THE CLOCK CHANGES is the new pending paragraph - v15 on base v14, prepared, NOT deployed. This is the PREPARED v15,
+// says, and THE CLOCK CHANGES is the new pending paragraph - v15 on base v14, prepared, NOT deployed. It was the PREPARED v15,
 // raw bytes: the file the deploy stages - a source change moves this pin and the README record's hash together.
-const DST_PREPARED_SHA256 = "27e9c5fecbb67e153e584410ecfde84d7a97fb35461b9daf07e902a84859ab1e";
+// Pin kept deliberately 12/16 (the deploy's record step; it was DST_PREPARED_SHA256 until then): this IS the deployed v15 -
+// daily-reminder v14 -> v15, deployed 2026-12-16 19:51:06 UTC by Claude Code (SIL) through the Supabase connector on Faraz's go
+// (live as the platform's version 15) - except ONE character, which the live copy stores as itself: the escape of the byte-order
+// mark (reminderBody) - DST_LIVE_SHA256 below; README section 3's observed paragraph says why. The header keeps the as-deployed
+// "prepared, NOT deployed" wording; that wording flips, with this pin, at the next source change.
+const DST_DEPLOYED_SHA256 = "27e9c5fecbb67e153e584410ecfde84d7a97fb35461b9daf07e902a84859ab1e";
+// 2026-12-16 (the deploy's record step): the live copy's own bytes, read back through the Supabase connector (version 15) - this
+// file with its one non-ASCII six-character escape stored as the character itself (a Claude session's tool path turns a typed
+// non-ASCII escape into its character). The "v15 deploy (12/16)" check below derives it from the source; a CLI deploy would carry
+// DST_DEPLOYED_SHA256's bytes.
+const DST_LIVE_SHA256 = "080a5e340e9b955e023272bc72e28ea0813c8ad53797695d0e9113a8cb7e042c";
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -5332,14 +5342,15 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   // v14 as deployed (2026-12-09 03:18:42 UTC by Faraz), as the flip rule said; THE CLOCK CHANGES is the pending v15 on base v14;
   // the source is the PREPARED v15 (DST_PREPARED_SHA256) - GAP6_DEPLOYED_SHA256 keeps v14's bytes as the record (it read: v14's
   // paragraph pending, the source GAP6_DEPLOYED_SHA256's); kept intent: one pending change, named with its README record, the
-  // source pinned byte for byte
+  // source pinned byte for byte - pin kept deliberately 12/16 (the deploy's record step): v15 is deployed (2026-12-16 19:51:06
+  // UTC), so the header keeps its as-deployed wording and the pin is DST_DEPLOYED_SHA256
   assert.ok(/^\/\/ THE PERIOD'S OWN POOL \(gap 6 of the 2027 project - Faraz 2026-12-07; v14 - deployed 2026-12-09 03:18:42 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"\): /m.test(head) && !/v14 on base v13 - prepared/.test(head), "the period's own pool records v14 as deployed 2026-12-09 03:18:42 UTC (the flip at this source change)");
   assert.ok(/^\/\/ THE CLOCK CHANGES \(Astra's G3, the 12\/15 review - Faraz's go 2026-12-16; v15 on base v14 - prepared, NOT deployed;$/m.test(head) && /^\/\/ edge-functions\/README\.md section 3 "2026-12-16 - the clock changes"\): /m.test(head), "the new paragraph: v15 on base v14 - prepared, NOT deployed, and its README record");
   assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "the source is no longer the deployed v12 (it carries the day cover)");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "the source is no longer the deployed v13 (it carries the period's own pool)");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), GAP6_DEPLOYED_SHA256["daily-reminder"], "the source is no longer the deployed v14 (it carries the clock changes)");
-  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DST_PREPARED_SHA256, "edge-functions/daily-reminder/index.ts is the PREPARED v15 (G3, the clock changes) - a source change moves this pin and the README record's hash together");
+  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DST_DEPLOYED_SHA256, "edge-functions/daily-reminder/index.ts is the DEPLOYED v15 (G3, the clock changes - deployed 2026-12-16 19:51:06 UTC; the live copy is these bytes with one escape stored as its character - DST_LIVE_SHA256) - a source change moves this pin and the README record's hash together");
   assert.ok(!/OneSignal push \(send-push/.test(head) && /shift_reminders_push/.test(head) && /VAPID_PUBLIC_KEY,\n\/\/ VAPID_PRIVATE_KEY, VAPID_SUBJECT/.test(head), "the header no longer says push was dropped; it names the switch and the three secrets");
   assert.ok(/^\/\/ Deploy: supabase functions deploy daily-reminder --workdir <linked dir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api$/m.test(head), "the deploy line");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(drSrc), "the source is ASCII");
@@ -5635,8 +5646,9 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // (OFFICE_TOLD_PREPARED_SHA256; it read DAY_COVER_DEPLOYED_SHA256's, the deployed v9 - kept as the record); pin kept deliberately
   // 12/16 (the deploy's record step): that v10 is deployed (2026-12-16 18:29:50 UTC) - OFFICE_TOLD_DEPLOYED_SHA256
   // pin moved deliberately 12/16 (daily-reminder v15, G3 - the clock changes): its next version is the prepared v15
-  // (DST_PREPARED_SHA256; it read GAP6_DEPLOYED_SHA256's, the deployed v14 - kept as the record)
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": DST_PREPARED_SHA256, "office-notifications": OFFICE_TOLD_DEPLOYED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
+  // (DST_PREPARED_SHA256; it read GAP6_DEPLOYED_SHA256's, the deployed v14 - kept as the record); pin kept deliberately 12/16 (the
+  // deploy's record step): that v15 is deployed (2026-12-16 19:51:06 UTC) - DST_DEPLOYED_SHA256
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": DST_DEPLOYED_SHA256, "office-notifications": OFFICE_TOLD_DEPLOYED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5645,7 +5657,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - deployed 2026-12-16 18:29:50 UTC (v9, the day cover, deployed 2026-12-05); daily-reminder v15, the clock changes - prepared 2026-12-16 (v14, the period's own pool, deployed 2026-12-09 03:18:42 UTC)) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - deployed 2026-12-16 18:29:50 UTC (v9, the day cover, deployed 2026-12-05); daily-reminder v15, the clock changes - deployed 2026-12-16 19:51:06 UTC (v14, the period's own pool, deployed 2026-12-09 03:18:42 UTC)) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -7111,7 +7123,9 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
     "Not observed yet: the first live offers run over a period that starts after 2026-12-31 (none is on file).",
   ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
   const row = readme.split("\n").find((l) => l.startsWith("| `daily-reminder` |")) || "";
-  assert.ok(row.includes("deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's \"2026-12-07 - the offers mode asks only those whose call dates meet the period\") deployed 2026-12-09 03:18:42 UTC |"), "the daily-reminder row names v14 as deployed, after v13");
+  // pin moved deliberately 12/16 (v15's deploy record step): v15 follows v14 in the row (it read: v14's entry ended the row, " |");
+  // kept intent: the row names v14 as deployed, after v13
+  assert.ok(row.includes("deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's \"2026-12-07 - the offers mode asks only those whose call dates meet the period\") deployed 2026-12-09 03:18:42 UTC; v15 (the clock changes"), "the daily-reminder row names v14 as deployed, after v13 (v15 after it)");
   const s7 = readme.slice(readme.indexOf("## 7.")).replace(/\s+/g, " ");
   assert.ok(s7.includes("The period's own pool (section 3, \"2026-12-07 - the offers mode asks only those whose call dates meet the period\"; `daily-reminder` v14 - deployed 2026-12-09 03:18:42 UTC by Faraz): the backup is the live v13 his step (3) downloaded") && s7.includes("(" + h(DAY_COVER_DEPLOYED_SHA256["daily-reminder"]) + ", `DAY_COVER_DEPLOYED_SHA256`); v13 is also main `53d425a`'s `edge-functions/daily-reminder/index.ts` (the same bytes).") && s7.includes("--project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it."), "section 7: v14's rollback - the v13 backup, main 53d425a's bytes, the same flags");
 });
@@ -8154,13 +8168,21 @@ acheck("G3 (12/16) the REAL daily-reminder handler, run at every hourly tick of 
 // pin added 12/16 (v15, prepared): the record of the prepared v15 is the last of section 3 and reads PREPARED with the plan - why,
 // the change, what it leaves out, the deploy steps against v14's hash in full and the prepared pin by its name, the connector's one
 // character, the 401, the dry run, the rollback; the daily-reminder row still lists deployed versions only.
-check("G3 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the clock changes' record, the last of section 3, reads PREPARED - NOT deployed (Faraz's go of 12/16 11:51 CT): why (the UTC hourly job; 2 AM never sent on the spring-forward day, 1 AM sent twice on the fall-back day; nobody's hour today), the change (reminderDueHours, the served hours, served_hours, every other tick byte for byte), what it leaves out (no catch-up for a missed tick), the six deploy steps (v14's hash in full, DST_PREPARED_SHA256 by name, the connector's one character, the 401, the dry run by its id), the rollback; ASCII; the daily-reminder row names no v15 yet", () => {
+// pin moved deliberately 12/16 (the deploy's record step): the record reads DEPLOYED with one observed paragraph before its rollback
+// line (the backup, the one upload, the one character the live copy stores as itself, the 401, the dry run, the first scheduled
+// tick), the plan's step 2 names DST_DEPLOYED_SHA256, the functions table's row names v15 and section 7 has its rollback (it read:
+// PREPARED - NOT deployed; no v15 in the row); kept intent: the record and the table say what is live, beside the plan as prepared
+check("G3 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the clock changes' record, the last of section 3, reads DEPLOYED 2026-12-16 19:51:06 UTC by Claude Code (SIL) through the Supabase connector on Faraz's go (11:51 CT and his answers), live as the platform's version 15 with ONE character stored as itself; the plan as prepared (why, the change, what it leaves out, the six deploy steps - v14's hash in full, DST_DEPLOYED_SHA256 by name, the connector's one character, the 401, the dry run by its id) and one observed paragraph before its rollback line (the backup, the upload, the bytes, the 401, the dry run 2250, the first scheduled tick, the flip rule); ASCII; the daily-reminder row names v15; section 7 has its rollback", () => {
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const i = s3.indexOf("\n" + DST_TITLE);
   assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
   const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
-  assert.ok(flat.includes("*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g3-dst-reminders` - Astra's G3 in the 12/15 review, on Faraz's go of 12/16 (11:51 CT, \"Just put things live. Let's get this thing rolled out. Don't wait for Dec 22\";") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED - NOT deployed, the branch, the go");
+  const h = (x) => "`" + x.slice(0, 12) + "...`";
+  assert.ok(flat.includes("*Status: DEPLOYED 2026-12-16 19:51:06 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (11:51 CT - see below): `daily-reminder` v14 -> v15, live as the platform's version 15.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-16 19:51:06 UTC on Faraz's go - version 15");
   [
+    "Its live copy is this file with ONE character stored as itself - the escape of the byte-order mark in `reminderBody` (the observed paragraph says why); the same regex, the same behaviour.",
+    "Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g3-dst-reminders` (PR #62, main `327c1c9`) - Astra's G3 in the 12/15 review, on Faraz's go of 12/16 (11:51 CT, \"Just put things live. Let's get this thing rolled out. Don't wait for Dec 22\";",
+    "The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*",
     "the hourly job (`silvis-daily-reminder-hourly`, section 4) runs on UTC hours",
     "so a 2 AM reminder was never sent;", "so a 1 AM reminder was sent twice - the person's e-mail, each follower's and the phone push alike",
     "Today nobody has either hour (the two stored hours are 7 and 8; everyone else takes the default, 17), and the next clock change is 2027-03-14.",
@@ -8169,17 +8191,64 @@ check("G3 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - t
     "A clock-change tick's answer adds `served_hours` (`[2,3]`, or `[]`) and its log a `clock change` line; every other tick is answered, mailed, pushed and logged byte for byte as in v14.",
     "Not in this change: a tick the job misses is not made up - nothing records what was sent.",
     "1. Back up the live v14: read it back and hash it - `" + GAP6_DEPLOYED_SHA256["daily-reminder"] + "` (`GAP6_DEPLOYED_SHA256[\"daily-reminder\"]` in `test/edge-functions.test.js`). Any other hash: stop.",
-    "its sha256 is the one `DST_PREPARED_SHA256` pins in `test/edge-functions.test.js`.",
+    "its sha256 is the one `DST_DEPLOYED_SHA256` pins in `test/edge-functions.test.js` (`DST_PREPARED_SHA256` until the deploy).",
     "the byte-order mark of `reminderBody` - arrives as the character itself",
     "4. An unauthenticated POST: 401 `{\"error\":\"unauthorized\"}`.",
     "body := '{\"dryRun\":true}'::jsonb,", "from net._http_response where id = <the id>;", "[`200`, `dry_run` `true`, `sent` `0`, and no `served_hours` - an ordinary hour.]",
     "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.",
-    "Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it.",
   ].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
+  const iOb = flat.indexOf("**Observed** (deploy, 2026-12-16 CT - SIL, through the Supabase connector and pg_net; each step read back before the next; the coordination folder read first - nothing new - and a DEPLOYING note left at 13:39 CT, DEPLOYED at 13:52 CT).");
+  const iRb = flat.indexOf("Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it - section 7 says where this deploy's backup is.");
+  assert.ok(iOb > 0 && iRb > iOb && flat.split("**Observed** (").length === 2, "one observed paragraph, before the rollback line");
+  const ob = flat.slice(iOb, iRb);
+  [
+    "Step 1: the live function read back at 19:38Z - `daily-reminder` version 14, ACTIVE, `verify_jwt` false; its `index.ts` 164,123 bytes, sha256 " + h(GAP6_DEPLOYED_SHA256["daily-reminder"]) + " - main `1fd50f7`'s file, `GAP6_DEPLOYED_SHA256[\"daily-reminder\"]` - kept as the rollback copy.",
+    "Step 2: main `327c1c9`'s file uploaded once (`deploy_edge_function`, `verify_jwt` false): version 15, 19:51:06 UTC.",
+    "Step 3: it read back 168,552 bytes, sha256 " + h(DST_LIVE_SHA256) + ": the file's one six-character escape - the byte-order mark `reminderBody` strips from a body - arrived as the character itself, as predicted",
+    "Written back as the escape it is this file byte for byte (" + h(DST_DEPLOYED_SHA256) + ", `DST_DEPLOYED_SHA256` - checked by script); the same regex, the same behaviour.",
+    "Its own sha256 is `DST_LIVE_SHA256` (" + h(DST_LIVE_SHA256) + "), which `test/edge-functions.test.js` derives from this file.",
+    "Step 4: an unauthenticated POST (curl, the body `{}`) - 401 `{\"error\":\"unauthorized\"}`.",
+    "(the cron secret read from Vault inside the database, never typed)",
+    "`net._http_response` id 2250, `200`, created 19:51:36Z - `date_tomorrow` 2026-12-17, `current_hour` 13, `dry_run` true, `sent` 0, no `served_hours`;",
+    "Nothing was sent.",
+    "The first scheduled tick on v15, 20:00 UTC (14:00 CT - nobody's hour), read back the same way: `net._http_response` id 2251, `200`, `timed_out` false - `current_hour` 14, `dry_run` false, `sent` 0, `failed` 0, no `served_hours`, the push no error.",
+    "The source's own header still reads `v15 on base v14 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
+    "that wording flips, with its pin, at the next source change.",
+    "A deploy from the CLI carries the file as written; through the connector from a Claude session the escape comes out as the character again, the v14 backup's too.",
+    "Not observed yet: the first tick on v15 at a reminder hour (17:00 CT, the default - 2026-12-16 23:00 UTC) and the first clock-change tick (2027-03-14 08:00 UTC, the 3:00 tick serving 2 and 3).",
+  ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
+  assert.ok(flat.slice(iRb).includes("With v14 back, a 2 AM reminder on the spring-forward day is not sent and a 1 AM reminder on the fall-back day is sent twice. No data and no database change is involved."), "the rollback line keeps what v14 back means");
   assert.ok(rec.includes("coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')") && !/eyJ|sb_secret_/.test(rec), "the secret comes from Vault; no key or secret value in the record");
-  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII - its escape named in words, no such character in it");
   const row = readme.split("\n").find((l) => l.startsWith("| `daily-reminder` |")) || "";
-  assert.ok(row.length > 0 && !/v15/.test(row), "the daily-reminder row lists the deployed versions only - v15 joins it at the deploy's record step");
+  assert.ok(row.includes("; v15 (the clock changes: every reminder hour of every Central date served once - Astra's G3, section 3's \"2026-12-16 - the clock changes\") deployed 2026-12-16 19:51:06 UTC through the Supabase connector, live as the platform's version 15 (its hourly dry run `200`, nothing sent; the live copy stores the byte-order-mark escape as the character itself - the same behaviour) |") && !/NOT deployed/.test(row), "the daily-reminder row names v15 as deployed, after v14");
+  const s7 = readme.slice(readme.indexOf("## 7.")).replace(/\s+/g, " ");
+  assert.ok(s7.includes("The clock changes (section 3, \"2026-12-16 - the clock changes\"; `daily-reminder` v15 - deployed 2026-12-16 19:51:06 UTC by Claude Code (SIL) through the Supabase connector, live as the platform's version 15): the backup is the live v14 that step 1 read back (" + h(GAP6_DEPLOYED_SHA256["daily-reminder"]) + ", `GAP6_DEPLOYED_SHA256[\"daily-reminder\"]`) - main `1fd50f7`'s `edge-functions/daily-reminder/index.ts`, the same bytes.")
+    && s7.includes("not from :55 to :05 of an hour (the hourly run) - `supabase functions deploy daily-reminder --workdir <a workdir holding it> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it.")
+    && s7.includes("one character off the backup, the same behaviour. With v14 back, a 2 AM reminder on the spring-forward day (2027-03-14) is not sent and a 1 AM reminder on the fall-back day (2027-11-07) is sent twice"), "section 7: v15's rollback - the v14 backup, main 1fd50f7's bytes, the same flags, the hour to avoid, the connector's one character");
+});
+// pin added 12/16 (v15's deploy record step): the live copy (the platform's version 15, read back through the Supabase connector)
+// is this source with its one non-ASCII six-character escape - the byte-order mark reminderBody strips - stored as the character
+// itself; derived here from the source, so the README's live hash cannot drift from it. The escape and the character strip the same.
+check("v15 deploy (12/16): the live daily-reminder is this source with ONE character stored as itself - reminderBody's byte-order mark; written back as the escape it is DST_DEPLOYED_SHA256's bytes; with the character, DST_LIVE_SHA256 (168,552 bytes); the same strip", () => {
+  const BS = "\\"; // one backslash: the escape below is built from parts (a typed escape would come out as the character)
+  const ESC_BOM = BS + "uFEFF";
+  const BOM = String.fromCharCode(0xfeff);
+  const src = fs.readFileSync(path.join(ROOT, "edge-functions/daily-reminder/index.ts"), "utf8");
+  const sha = (s) => require("crypto").createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
+  assert.strictEqual(sha(src), DST_DEPLOYED_SHA256, "the source is the deployed v15's file");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(src), "the source is ASCII - no such character in it");
+  assert.strictEqual(src.split(ESC_BOM).length - 1, 1, "the source holds the byte-order-mark escape once");
+  assert.ok(src.includes("  try { body = JSON.parse(text.replace(/^" + ESC_BOM + "/, \"\")); } catch (_e) { return no(\"it is not JSON\"); }"), "... in reminderBody's line");
+  const nonAscii = (src.match(new RegExp(BS + BS + "u[0-9A-Fa-f]{4}", "g")) || []).filter((m) => parseInt(m.slice(2), 16) >= 0x80);
+  assert.deepStrictEqual(nonAscii, [ESC_BOM], "that is the source's only non-ASCII escape");
+  const live = src.replace(ESC_BOM, BOM);
+  assert.strictEqual(sha(live), DST_LIVE_SHA256, "with the escape stored as its character it is the live copy");
+  assert.strictEqual(Buffer.byteLength(live, "utf8"), 168552, "168,552 bytes, as read back");
+  assert.strictEqual(Buffer.byteLength(src, "utf8") - Buffer.byteLength(live, "utf8"), 3, "three bytes fewer: six ASCII characters became one three-byte character");
+  const reEsc = new RegExp("^" + ESC_BOM), reChar = new RegExp("^" + BOM);
+  [BOM + "{}", "{}", BOM + BOM + "{}", " " + BOM + "{}", BOM].forEach((t) => assert.strictEqual(t.replace(reEsc, ""), t.replace(reChar, ""), "the escape and the character strip the same: " + JSON.stringify(t)));
+  assert.strictEqual((BOM + "{\"dryRun\":true}").replace(reChar, ""), "{\"dryRun\":true}", "one leading mark is stripped");
 });
 
 (async () => {

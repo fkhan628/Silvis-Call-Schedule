@@ -294,8 +294,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   fall-back day (v14 sent a 2 AM reminder not at all and a 1 AM one twice). Each tick serves the hours of its Central date after
   the previous tick's, up to its own (`reminderDueHours`, the plain-JS `@reminderClock` block): every reminder hour of every date
   once - the person, his followers and the push alike; a clock-change tick's answer adds `served_hours`, every other tick is
-  answered byte for byte as in v14. A tick the job misses is not made up (nothing records what was sent). Prepared on branch
-  `claude/g3-dst-reminders`; live only once its README record reads DEPLOYED.
+  answered byte for byte as in v14. A tick the job misses is not made up (nothing records what was sent). Deployed 2026-12-16
+  19:51:06 UTC by SIL through the Supabase connector on Faraz's go, live as the platform's version 15 (its live copy stores the
+  byte-order-mark escape as the character itself, as v4's and v10's do - the same behaviour).
 - East feed (`east-feed.js`) reads the Davenport project's `schedule_weeks` **read-only** with its public anon key and
   caches into `east_feed`. Fetch failure keeps the cache and warns — never "no East call". Its Davenport `time_off` read is
   guarded the same way (`eastVacationReadGuard`: a failed or suspiciously empty read keeps the cached ranges and resets no
