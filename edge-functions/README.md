@@ -1912,6 +1912,55 @@ $$);
 select jobid, jobname, schedule, active from cron.job;   -- five rows since 2026-10-20 (jobids 1, 2, 3, 5 and 8, all active)
 ```
 
+G4 - the sixth job, the watch on the daily East refresh (Astra's G4 in the 12/15 review; Faraz's go 12/16 11:51 CT and his
+answer "Me, in-app alert"). *Status: PREPARED - NOT created. Prepared 2026-12-16 by Claude Code (SIL) on branch
+`claude/g4-east-watch`.* The daily refresh above runs unattended: a run that never happens (the job stopped, the function
+down) or that stops on a Davenport read leaves the East cache as it was, and until now nobody was told - Setup > East feed's
+last-refresh line says it only to whoever opens it. At 10:45 UTC, fifteen minutes after the refresh, this job reads the
+newest `east.refresh` audit row the function wrote (`actor_id` `cron` - the in-app Refresh's rows carry the scheduler's id)
+since 10:25 UTC today and, when there is none (`missed`) or it does not read `ok` true (`degraded` - its summary is quoted, at
+most 300 characters), writes ONE in-app alert: a `notifications` row of type `east_refresh_alert`, `data` `{ slot, outcome }`
+(the date and the word - no name, no address). At most one alert per day (`not exists` on the slot), none on a healthy day; a
+problem that lasts is said again each day it lasts. The job is SQL alone - no function, no secret, no network - so it alerts
+even when the function cannot run. The page shows the alert to the scheduler only (`helpers.js` `NOTIF_SCHEDULER_TYPES`: an
+account that reads every row otherwise - the office coordinator - skips it) and a tap on it opens Setup, where East feed and
+its Refresh from Davenport are. Not in this change: Astra's G4 also proposed holding the whole write on any incomplete read (a
+gap, a lost cached Monday, an untrusted list). The function already keeps the cached vacations and lists on an untrusted read
+and never deletes a cached week, and a hold on a gap would stop the cache's other weeks too whenever Davenport skips one (A9
+made a gap a note of the run) - so the watch reports such a run instead of holding it.
+
+```sql
+-- G4: the watch on the daily East refresh, 10:45 UTC (prepared 2026-12-16 - see above)
+select cron.schedule('silvis-east-feed-watch', '45 10 * * *', $$
+  insert into public.notifications (type, title, message, data)
+  select 'east_refresh_alert',
+    case when r.created_at is null then 'East refresh did not run' else 'East refresh had a problem' end,
+    case when r.created_at is null
+      then 'The daily 10:30 UTC refresh from Davenport left no record on ' || to_char(s.slot at time zone 'UTC', 'Mon FMDD')
+        || '. The East feed may be out of date - open Setup > East feed and tap Refresh from Davenport.'
+      else 'The daily 10:30 UTC refresh from Davenport on ' || to_char(s.slot at time zone 'UTC', 'Mon FMDD') || ' reported: '
+        || left(coalesce(r.detail ->> 'summary', 'no summary'), 300) || ' - open Setup > East feed to check it.'
+    end,
+    jsonb_build_object('slot', to_char(s.slot at time zone 'UTC', 'YYYY-MM-DD'),
+      'outcome', case when r.created_at is null then 'missed' else 'degraded' end)
+  from (select date_trunc('day', now(), 'UTC') + interval '10 hours 30 minutes' as slot) s
+  left join lateral (
+    select a.created_at, a.detail from public.audit_log a
+    where a.action = 'east.refresh' and a.actor_id = 'cron' and a.created_at >= s.slot - interval '5 minutes'
+    order by a.created_at desc limit 1) r on true
+  where (r.created_at is null or coalesce(r.detail ->> 'ok', '') <> 'true')
+    and not exists (select 1 from public.notifications n
+      where n.type = 'east_refresh_alert' and n.data ->> 'slot' = to_char(s.slot at time zone 'UTC', 'YYYY-MM-DD'));
+$$);
+select jobid, jobname, schedule, active from cron.job where jobname = 'silvis-east-feed-watch';   -- one row, active
+```
+
+Before the job, read-only: its `select` run on its own (from `select 'east_refresh_alert'` to the end, the `insert` line left
+out) answers no row on a healthy day; with `now()` replaced by tomorrow's 10:45 UTC (before tomorrow's run) it answers the
+`missed` row. Rollback: `select cron.unschedule('silvis-east-feed-watch');` - nothing else to undo (the alerts it wrote stay
+in the feed until cleared; the page's filter stays harmless). Stopping the East refresh itself (section 7) stops this watch
+first, or it alerts every day the refresh is off.
+
 ## 5. Verification - safe steps (no mail can result)
 
 Placeholders: `$URL = "https://bzhsroegtagqhutbnsrp.supabase.co/functions/v1"`,
@@ -2353,7 +2402,8 @@ arrives as the character itself (section 3's record says why) - one character of
 twice; nobody has either hour today. No data and no database change is involved; the client needs no rollback.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
-`select cron.unschedule('silvis-east-feed-daily');`. Then leave the function (it is gated and nothing else calls it)
+`select cron.unschedule('silvis-east-feed-daily');` - and, once it exists, its watch (G4, section 4):
+`select cron.unschedule('silvis-east-feed-watch');`, or it alerts every day the refresh is off. Then leave the function (it is gated and nothing else calls it)
 or delete it (PowerShell): `supabase functions delete east-feed-refresh --project-ref bzhsroegtagqhutbnsrp --workdir "$env:USERPROFILE\projects\supa-silvis"`. The data needs no
 rollback: a run writes only what the in-app refresh writes (cached weeks, the forecast prune), and every review it
 reset is in its `eastvac.review` audit row (the dates and the decision) and can be entered again by hand. The

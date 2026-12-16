@@ -9181,7 +9181,7 @@ function CallSchedule() {
               <CardGuard key={n.id} ck="alerts_row" css={css} line="This notification could not be shown.">
               <GuardedRow render={() => {
               // Prompt 38 (review): the row's own computation runs one fiber below its CardGuard (GuardedRow) - a throw here costs this row only
-              const tabMap = {schedule_published:"calendar",schedule_changed:"calendar",manual_edit:"calendar",trade_submitted:"timeoff",trade_proposed:"timeoff",trade_accepted:"timeoff",trade_declined:"timeoff",trade_cancelled:"timeoff",trade_applied:"timeoff",vacation_logged:"timeoff",shift_reminder:"myschedule",open_shifts:"openshifts",shift_claimed:"calendar"};
+              const tabMap = {schedule_published:"calendar",schedule_changed:"calendar",manual_edit:"calendar",trade_submitted:"timeoff",trade_proposed:"timeoff",trade_accepted:"timeoff",trade_declined:"timeoff",trade_cancelled:"timeoff",trade_applied:"timeoff",vacation_logged:"timeoff",shift_reminder:"myschedule",open_shifts:"openshifts",shift_claimed:"calendar",east_refresh_alert:"setup"};
               // Prompt 38: the map's OWN keys only - a row whose type is "constructor" / "valueOf" ... is no tab
               const targetTab = typeof n.type === "string" && Object.prototype.hasOwnProperty.call(tabMap, n.type) ? tabMap[n.type] : null;
               const giveT = notifGiveTrade(n);                      // Prompt 19 S3: a pending give this account may answer

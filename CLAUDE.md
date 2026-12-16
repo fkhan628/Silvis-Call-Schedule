@@ -297,6 +297,15 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   answered byte for byte as in v14. A tick the job misses is not made up (nothing records what was sent). Deployed 2026-12-16
   19:51:06 UTC by SIL through the Supabase connector on Faraz's go, live as the platform's version 15 (its live copy stores the
   byte-order-mark escape as the character itself, as v4's and v10's do - the same behaviour).
+- **The East refresh watch (Astra's G4, Faraz's go 12/16 and his answer "Me, in-app alert" - `edge-functions/README.md`
+  section 4, "G4 - the sixth job"):** pg_cron `silvis-east-feed-watch` at 10:45 UTC, SQL alone (no function, no secret), reads
+  the newest `east.refresh` audit row of actor `cron` since 10:25 UTC today and, when there is none (`missed`) or it does not read
+  `ok` true (`degraded`), writes ONE `east_refresh_alert` row (`data` `{ slot, outcome }`) - at most one a day. The page shows that
+  type to the scheduler alone (`helpers.js` `NOTIF_SCHEDULER_TYPES`; the office coordinator, who reads every other row, skips it)
+  and its tap opens Setup. Astra's hold of the whole write on any incomplete read is not taken: the refresh already keeps the
+  cached vacations and lists on an untrusted read and never deletes a cached week, and a hold on a gap would stop the cache's
+  other weeks whenever Davenport skips one (A9 made a gap a note). Prepared on branch `claude/g4-east-watch`; the job exists only
+  once section 4 says created.
 - East feed (`east-feed.js`) reads the Davenport project's `schedule_weeks` **read-only** with its public anon key and
   caches into `east_feed`. Fetch failure keeps the cache and warns — never "no East call". Its Davenport `time_off` read is
   guarded the same way (`eastVacationReadGuard`: a failed or suspiciously empty read keeps the cached ranges and resets no

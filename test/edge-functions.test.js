@@ -8251,6 +8251,53 @@ check("v15 deploy (12/16): the live daily-reminder is this source with ONE chara
   assert.strictEqual((BOM + "{\"dryRun\":true}").replace(reChar, ""), "{\"dryRun\":true}", "one leading mark is stripped");
 });
 
+/* ---- 2026-12-16 (Astra's G4, the watch on the daily East refresh - README section 4, "G4 - the sixth job"; Faraz's go 12/16
+   and his answer "Me, in-app alert"): a pg_cron job at 10:45 UTC writes ONE east_refresh_alert row when the 10:30 UTC refresh
+   left no audit row or did not read ok; the page shows it to the scheduler alone. ---- */
+function g4Job() {
+  const s4 = readme.slice(readme.indexOf("## 4. pg_cron schedules"), readme.indexOf("## 5. Verification"));
+  const i = s4.indexOf("select cron.schedule('silvis-east-feed-watch', '45 10 * * *', $$"), j = s4.indexOf("\n$$);", i);
+  assert.ok(i > 0 && j > i && s4.split("silvis-east-feed-watch', '45 10 * * *'").length === 2, "section 4: the watch job's statement, once");
+  return { s4, job: s4.slice(i, j + 5) };
+}
+check("G4 (12/16) the watch job (README section 4): silvis-east-feed-watch at 10:45 UTC daily - SQL alone (no function, no secret, no net.http_post); it reads the newest east.refresh audit row of actor cron since 10:25 UTC today and writes ONE east_refresh_alert row (data { slot, outcome } - missed when there is none, degraded when it does not read ok true, its summary cut to 300) unless that slot already has one; the statement names no address, key or secret; the page's scheduler-only list holds that type", () => {
+  const { s4, job } = g4Job();
+  const flat = job.replace(/\s+/g, " ");
+  assert.ok(!/net\.http_post|vault|decrypted_secret|functions\/v1|x-cron-secret|eyJ|sb_secret_|@/.test(job), "SQL alone: no call out, no secret, no address");
+  [
+    "insert into public.notifications (type, title, message, data) select 'east_refresh_alert',",
+    "case when r.created_at is null then 'East refresh did not run' else 'East refresh had a problem' end,",
+    "|| left(coalesce(r.detail ->> 'summary', 'no summary'), 300) ||",
+    "jsonb_build_object('slot', to_char(s.slot at time zone 'UTC', 'YYYY-MM-DD'), 'outcome', case when r.created_at is null then 'missed' else 'degraded' end)",
+    "from (select date_trunc('day', now(), 'UTC') + interval '10 hours 30 minutes' as slot) s",
+    "where a.action = 'east.refresh' and a.actor_id = 'cron' and a.created_at >= s.slot - interval '5 minutes' order by a.created_at desc limit 1) r on true",
+    "where (r.created_at is null or coalesce(r.detail ->> 'ok', '') <> 'true')",
+    "and not exists (select 1 from public.notifications n where n.type = 'east_refresh_alert' and n.data ->> 'slot' = to_char(s.slot at time zone 'UTC', 'YYYY-MM-DD'));",
+  ].forEach((s) => assert.ok(flat.includes(s), "the job: " + s.slice(0, 100)));
+  assert.strictEqual(job.split("$$").length - 1, 2, "one dollar-quoted command, nothing nested in it");
+  // the job's 10:30 is the refresh's own schedule, and its actor is the one the function writes
+  assert.ok(s4.includes("select cron.schedule('silvis-east-feed-daily', '30 10 * * *', $$"), "the refresh runs at 10:30 UTC");
+  assert.ok(erSrc.includes("body: JSON.stringify({ actor_id: \"cron\", actor_name: \"east-feed-refresh (cron)\", action: \"east.refresh\", detail }),"), "the function's audit row: actor cron, action east.refresh, detail (with ok and summary)");
+  assert.ok(/r\.ok = r\.errors\.length === 0;/.test(erSrc) && /r\.summary = eastRefreshSummary\(r\);/.test(erSrc), "the row's ok and summary are the run's");
+  assert.deepStrictEqual(H20.NOTIF_SCHEDULER_TYPES, ["east_refresh_alert"], "the page keeps that type to the scheduler");
+  const flatS4 = s4.replace(/\s+/g, " ");
+  assert.ok(flatS4.includes("*Status: PREPARED - NOT created. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g4-east-watch`.*") && flatS4.includes("Rollback: `select cron.unschedule('silvis-east-feed-watch');`"), "the job's status and its rollback");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(job), "the statement is ASCII");
+});
+check("G4 (12/16) the page: an east_refresh_alert row is read by the scheduler alone - not by an account that otherwise reads every row (no roster link - the office coordinator), a surgeon, a viewer or a follower; every other row is read as before; a tap on it opens Setup (the East feed's card)", () => {
+  const n = (id, type, data) => ({ id, type, title: "t", message: "m", data: data || {}, created_at: "2026-12-17T10:45:00.000Z" });
+  const feed = [n("a1", "east_refresh_alert", { slot: "2026-12-17", outcome: "missed" }), n("p1", "schedule_published"), n("o1", "open_shifts"), n("v1", "vacation_logged", { surgeon_id: "s2" }), n("x1", "trade_proposed", { from_surgeon_id: "s1", to_surgeon_id: "s3" })];
+  const ids = (who) => H20.notifVisibleTo(feed, who).map((r) => r.id);
+  assert.deepStrictEqual(ids({ isScheduler: true, mySurgeon: "s1" }), ["a1", "p1", "o1", "v1", "x1"], "the scheduler reads everything, the alert included");
+  assert.deepStrictEqual(ids({ isScheduler: true }), ["a1", "p1", "o1", "v1", "x1"], "a scheduler account with no roster link too");
+  assert.deepStrictEqual(ids({ mySurgeon: "" }), ["p1", "o1", "v1", "x1"], "no roster link (the office coordinator): everything else, not the alert");
+  assert.deepStrictEqual(ids({ mySurgeon: "s2" }), ["p1", "o1", "v1"], "a surgeon: as before, not the alert");
+  assert.deepStrictEqual(ids({ isViewer: true }), ["p1", "o1"], "a viewer: as before");
+  assert.deepStrictEqual(ids({ isViewer: true, follows: ["s3"] }), ["p1", "o1", "x1"], "a follower: as before");
+  const tabMap = appSrc.split("\n").find((l) => /const tabMap = \{/.test(l)) || "";
+  assert.ok(/,east_refresh_alert:"setup"\}/.test(tabMap), "the alert's tap opens Setup");
+});
+
 (async () => {
   for (const [name, fn] of ASYNC) {
     try { await fn(); passed++; console.log("ok   " + name); }
