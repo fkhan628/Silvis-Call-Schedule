@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-LyFqFZD3H4qMiQ1uZH160i3yQiDWmRqx7mV21bgEz2M=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-gTkg1PeHXAizQJRP7d/Gcj/NVK/FOf5wIzVTZbMdcS4=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-RSGRhIhmVMOYEDMO6FWsKc2IqSgvNTqQ01LCvvPYaNw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-6kseVN6EcyFnTp2foYtyWyjSO2k9B42uK0Aa51rzFz0=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-+jWvW5NQxZuZomAYhh91NtyrkJ2+5kTZDS0PJGPIiak=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-uru2P0q8rQYapgIdhvu09hsZeVv8hC+9pYd1TpJDrh0=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -393,7 +393,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16c";
+    var APP_VERSION = "2026.12.16d";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -3614,7 +3614,31 @@ function makeDaySync() {
   };
   s.landedSince = (day, seq) => typeof seq === "number" && (s.landedAt[day] || 0) > seq;
   s.bump = () => { s.epoch += 1; };
-  s.reset = () => { s.sent = {}; s.epoch += 1; };
+   
+   
+  const edits = new Map();
+  s.stageEdit = (day, after, notify) => edits.set(day, { key: dayAssignmentKey(day, after), notify });
+  s.editFor = (day, a) => {
+    const edit = edits.get(day);
+    return edit && edit.key === dayAssignmentKey(day, a) ? edit : null;
+  };
+  s.dropEdit = (day, edit) => { if (edit && edits.get(day) === edit) edits.delete(day); };
+  s.finishEdit = (day, edit, before) => {
+    if (!edit || edits.get(day) !== edit) return;
+    edits.delete(day);
+    try { edit.notify(before || emptyDayAssignment()); }
+    catch (e) { console.warn("Could not record the confirmed day edit", e); }
+  };
+  s.readEdit = (day, version, row, before) => {
+    const edit = s.editFor(day, row);
+    if (!edit) return;
+    if (s.own(day, version, row)) s.finishEdit(day, edit, before);
+    else s.dropEdit(day, edit);
+  };
+  s.retainEdits = map => {
+    for (const day of edits.keys()) if (!s.editFor(day, map[day])) edits.delete(day);
+  };
+  s.reset = () => { edits.clear(); s.sent = {}; s.epoch += 1; };
   return s;
 }
 
@@ -16178,6 +16202,9 @@ function CallSchedule() {
   useEffect(() => {
     scheduleRef.current = schedule;
   }, [schedule]);
+  useEffect(() => {
+    daySyncRef.current.retainEdits(schedule);
+  }, [schedule]);
   const scheduleHistoryRef = useRef([]);
   const [scheduleHistory, setScheduleHistory] = useState([]);
   const setHistory = h => {
@@ -18314,6 +18341,7 @@ function CallSchedule() {
       if (typeof held === "number" && typeof got === "number" && got < held && (localChanged || !ds.newerStamp(day, stamps[day]))) continue;
       if (localChanged) {
         if (typeof got === "number" && got !== held && (ds.own(day, got, fresh.sched[day]) || sameAssignment(day, fresh.sched[day], local[day]))) {
+          ds.readEdit(day, got, fresh.sched[day], base[day]);
           base[day] = JSON.parse(JSON.stringify(fresh.sched[day]));
           vers[day] = got;
           ds.stamp(day, stamps[day]);
@@ -18508,6 +18536,7 @@ function CallSchedule() {
       const a = next[day] || emptyDayAssignment();
       const steps = dayCoverWriteSteps(day, prev[day], a);
       const row = steps[0].row;
+      const manual = ds.editFor(day, a);
       const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);
       const ver = pinned ? pins[day] === null ? undefined : pins[day] : dayVersionsRef.current[day];
       let sentAgainst = ver;
@@ -18553,6 +18582,7 @@ function CallSchedule() {
         failMsg = writeFailToast(r.status, r.error);
         if (r.status === 401 || r.status === 403) authFail = r.status;
         if (r.status >= 400 && r.status < 500) ds.drop(day, sentAgainst, steps[0].state);
+        if (r.status >= 400 && r.status < 500) ds.dropEdit(day, manual);
         console.warn("schedule_days write failed", day, r.status, String(r.error).slice(0, 200));
         continue;
       }
@@ -18587,6 +18617,7 @@ function CallSchedule() {
           failMsg = writeFailToast(r2.status, r2.error);
           if (r2.status === 401 || r2.status === 403) authFail = r2.status;
           if (r2.status >= 400 && r2.status < 500) ds.drop(day, r.version, steps[1].state);
+          if (r2.status >= 400 && r2.status < 500) ds.dropEdit(day, manual);
           console.warn("schedule_days write failed (day cover step)", day, r2.status, String(r2.error).slice(0, 200));
           continue;
         }
@@ -18601,6 +18632,7 @@ function CallSchedule() {
         persisted[day] = JSON.parse(JSON.stringify(steps[1].state));
         ds.landed(day, r.version, r2.version, ts);
       }
+      ds.finishEdit(day, manual, prev[day]);
       written++;
     }
     lastSyncRef.current = persisted;
@@ -18653,6 +18685,7 @@ function CallSchedule() {
           const serverChanged = !sameAssignment(day, fresh.sched[day], persisted[day]);
           const missed = missedDays.includes(day);
           if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) {
+            ds.readEdit(day, fresh.vers[day], fresh.sched[day], persisted[day]);
             ownMissed++;
             if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++;
             merged[day] = local[day];
@@ -18663,6 +18696,7 @@ function CallSchedule() {
             kept++;
           } else if (localChanged && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
         }
+        ds.retainEdits(merged);
         Object.keys(fresh.vers).forEach(d => {
           ds.stamp(d, (fresh.stamps || {})[d]);
           ds.settle(d, fresh.vers[d]);
@@ -18956,6 +18990,7 @@ function CallSchedule() {
           if (typeof held === "number" && typeof nw.version === "number" && nw.version < held) return;
           const base = lastSyncRef.current || {};
           const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a));
+          if (m.takeVersion) ds.readEdit(day, nw.version, a, base[day]);
           if (m.takeVersion) {
             dayVersionsRef.current[day] = nw.version;
             ds.stamp(day, nw.updated_at);
@@ -19801,52 +19836,54 @@ function CallSchedule() {
     setSchedule(p => _objectSpread(_objectSpread({}, p), {}, {
       [day]: after
     }));
-    const lines = diffScheduleDays({
-      [day]: before
-    }, {
-      [day]: after
-    }).map(c => formatDayChange(c, nameOf));
-    const dayEditLogged = logAudit("schedule.day_edit", fmtMD(day) + ": " + (lines.join("; ") || "edited"), {
-      day,
-      before: assignmentToDayRow(day, before),
-      after: assignmentToDayRow(day, after),
-      overrides
-    });
-    if (overrides.length) {
-      const overrideText = overrides.map(o => nameOf(o.id) + " " + (o.role === "dayCover" ? "day cover" : o.role) + " despite " + o.reasons.join(", ")).join("; ");
-      const overrideLogged = logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, {
+    daySyncRef.current.stageEdit(day, after, before => {
+      const lines = diffScheduleDays({
+        [day]: before
+      }, {
+        [day]: after
+      }).map(c => formatDayChange(c, nameOf));
+      const dayEditLogged = logAudit("schedule.day_edit", fmtMD(day) + ": " + (lines.join("; ") || "edited"), {
         day,
+        before: assignmentToDayRow(day, before),
+        after: assignmentToDayRow(day, after),
         overrides
       });
-      Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {
-        if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");else if (!de || !ov) console.warn("override audit: one of the two rows was refused; the " + (de ? "schedule.day_edit" : "schedule.override") + " row keeps the reasons", day);
-      });
-    }
-    const lockChanges = ["primary", "backup"].filter(r => !!before[r + "Locked"] !== !!after[r + "Locked"]).map(r => ({
-      role: r,
-      locked: !!after[r + "Locked"]
-    }));
-    if (lockChanges.length) logAudit("schedule.lock", fmtMD(day) + ": " + lockChanges.map(c => c.role + (c.locked ? " locked" : " unlocked")).join(", "), {
-      day,
-      changes: lockChanges
-    });
-    const coverBefore = dayCoverOf(before),
-      coverAfter = dayCoverOf(after);
-    const roleChanged = before.primary !== after.primary || before.backup !== after.backup || (before.externalCover || null) !== (after.externalCover || null) || dayCoverKey(before) !== dayCoverKey(after);
-    const affected = [...new Set([before.primary, before.backup, after.primary, after.backup, coverBefore && coverBefore.id, coverAfter && coverAfter.id].filter(Boolean))];
-    if (roleChanged && affected.length) {
-      const msg = manualEditMsg(lines.filter(l => / [PDB] /.test(l)), (userProfile === null || userProfile === void 0 ? void 0 : userProfile.display_name) || nameOf(mySurgeon));
-      addNotification("manual_edit", "Schedule changed", msg, {
-        surgeon_id: after.primary || after.backup || before.primary || before.backup,
+      if (overrides.length) {
+        const overrideText = overrides.map(o => nameOf(o.id) + " " + (o.role === "dayCover" ? "day cover" : o.role) + " despite " + o.reasons.join(", ")).join("; ");
+        const overrideLogged = logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, {
+          day,
+          overrides
+        });
+        Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {
+          if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");else if (!de || !ov) console.warn("override audit: one of the two rows was refused; the " + (de ? "schedule.day_edit" : "schedule.override") + " row keeps the reasons", day);
+        });
+      }
+      const lockChanges = ["primary", "backup"].filter(r => !!before[r + "Locked"] !== !!after[r + "Locked"]).map(r => ({
+        role: r,
+        locked: !!after[r + "Locked"]
+      }));
+      if (lockChanges.length) logAudit("schedule.lock", fmtMD(day) + ": " + lockChanges.map(c => c.role + (c.locked ? " locked" : " unlocked")).join(", "), {
         day,
-        affected
+        changes: lockChanges
       });
-      sendEmailNotif("manual_edit", {
-        message: msg,
-        subject: "Schedule changed - " + fmtMD(day),
-        day
-      }, affected);
-    }
+      const coverBefore = dayCoverOf(before),
+        coverAfter = dayCoverOf(after);
+      const roleChanged = before.primary !== after.primary || before.backup !== after.backup || (before.externalCover || null) !== (after.externalCover || null) || dayCoverKey(before) !== dayCoverKey(after);
+      const affected = [...new Set([before.primary, before.backup, after.primary, after.backup, coverBefore && coverBefore.id, coverAfter && coverAfter.id].filter(Boolean))];
+      if (roleChanged && affected.length) {
+        const msg = manualEditMsg(lines.filter(l => / [PDB] /.test(l)), (userProfile === null || userProfile === void 0 ? void 0 : userProfile.display_name) || nameOf(mySurgeon));
+        addNotification("manual_edit", "Schedule changed", msg, {
+          surgeon_id: after.primary || after.backup || before.primary || before.backup,
+          day,
+          affected
+        });
+        sendEmailNotif("manual_edit", {
+          message: msg,
+          subject: "Schedule changed - " + fmtMD(day),
+          day
+        }, affected);
+      }
+    });
     return true;
   };
   const tradeCardRef = useRef(null);
