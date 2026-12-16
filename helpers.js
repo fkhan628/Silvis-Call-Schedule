@@ -6942,9 +6942,12 @@ function authLinkError(hash, search) {
 // - a FOLLOWER (Prompt 20 F3: a viewer whose who.follows names roster ids) reads exactly what each followed surgeon
 //   reads - the group-wide types plus every row naming one of them (a give from Prompt 19 names its parties like any
 //   trade) - instead of the two viewer types. A coordinator already reads everything; follows never narrows that.
+// - the scheduler's own types (G4, 12/16: east_refresh_alert - the daily East refresh missed or had a problem, written by the
+//   pg_cron watch job) are read by the scheduler alone: an account that reads everything otherwise (no roster link) skips them.
 // clearedBefore is the per-device Clear watermark (the feed is shared; Clear is local). Never throws.
 const NOTIF_VIEWER_TYPES = ["schedule_published", "open_shifts"];
 const NOTIF_GROUP_TYPES = ["schedule_published", "schedule_changed", "manual_edit", "open_shifts"];
+const NOTIF_SCHEDULER_TYPES = ["east_refresh_alert"];
 // A22: the device can run fast. Remember exact server stamps and IDs so another
 // row with an equal (or older) stamp still arrives. Four feed windows, no message text.
 function notifRowKey(n) { return String(n.created_at || "") + "/" + String(n.id); }
@@ -6972,7 +6975,8 @@ function notifVisibleTo(rows, who) {
   });
   let base;
   if (w.isViewer) base = follows.length ? readsAs(follows) : list.filter(n => NOTIF_VIEWER_TYPES.includes(n.type));
-  else if (w.isScheduler || !w.mySurgeon) base = list;
+  else if (w.isScheduler) base = list;
+  else if (!w.mySurgeon) base = list.filter(n => !NOTIF_SCHEDULER_TYPES.includes(n.type));
   else base = readsAs([w.mySurgeon]);
   return base.filter(n => notifIsNew(n, cleared));
 }
@@ -8579,7 +8583,7 @@ if (typeof module !== "undefined" && module.exports) {
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
-    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
+    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, NOTIF_SCHEDULER_TYPES, notifPopupStep, notifSeenAdd,
     profilePollMerge, PROFILE_POLL_KEYS,
     FOLLOWER_ROLES, followsOf, followsColumnState, followsToggle, followsAuditText, followsPatch, followedIdsOf,
     notifPrefSaveRequest, notifPrefReadFailureState,
