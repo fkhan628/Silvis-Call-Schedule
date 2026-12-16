@@ -103,13 +103,22 @@
 // revision ad in the database (applied 2026-12-04): without them the read is a 400 and the run answers 502 - never a
 // reminder that silently leaves the cover out.
 //
-// THE PERIOD'S OWN POOL (gap 6 of the 2027 project - Faraz 2026-12-07; v14 on base v13 - prepared, NOT deployed; edge-functions/README.md
+// THE PERIOD'S OWN POOL (gap 6 of the 2027 project - Faraz 2026-12-07; v14 - deployed 2026-12-09 03:18:42 UTC by Faraz; edge-functions/README.md
 // section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"): mode offers asks, reminds and
 // rolls each period's own pool - otmPoolIds(roster, period), the mirror of helpers.js offerPoolIds: a surgeon whose call dates
 // (roster activeFrom / activeTo) leave the WHOLE period - his last day before its start_day, or his first after its end_day -
 // gets no heads-up for it and is not on its roll call or its close summary (Dr. Fierce takes no call from 2027-01-01). A
 // roster without call dates is asked, reminded and rolled exactly as in v13. The hourly reminder and the open-shifts mode
 // are untouched.
+//
+// THE CLOCK CHANGES (Astra's G3, the 12/15 review - Faraz's go 2026-12-16; v15 on base v14 - prepared, NOT deployed;
+// edge-functions/README.md section 3 "2026-12-16 - the clock changes"): the hourly job runs on UTC hours, so on the day the
+// clocks spring forward the Central hour 2:00 never comes (v14 sent a 2 AM reminder not at all) and on the day they fall back
+// 1:00 comes twice (v14 sent a 1 AM reminder twice). Each tick now serves the Central hours of its own date from the hour after
+// the previous tick's up to its own (reminderDueHours, the plain-JS @reminderClock block), so every reminder hour of every
+// Central date is served once - at its own hour, or at 3:00 for the 2:00 that never comes - for the person, his followers and
+// the phone push alike; the answer of such a tick adds served_hours. Every other tick is answered byte for byte as in v14. A
+// tick the job misses is not made up: nothing records what was sent.
 //
 // Dropped from Davenport on purpose: OneSignal (send-push does not exist in
 // the Silvis project - the reminder's phone push is Silvis's own Web Push, 6.
@@ -288,6 +297,38 @@ function centralNow(date: Date = new Date()): { ymd: string; hour: number; weekd
   if (hour === 24) hour = 0; // some implementations return 24 at midnight
   return { ymd: `${get("year")}-${get("month")}-${get("day")}`, hour, weekday: get("weekday") };
 }
+
+// ---------------------------------------------------------------------------
+// The clock changes (Astra's G3, the 12/15 review; v15). Plain JavaScript between the markers: test/edge-functions.test.js
+// extracts this block, evaluates it and runs it over every hourly tick of the days around both clock changes, and runs the
+// handler that calls it. now and prev are centralNow's answers for this tick and for the wall clock an hour earlier.
+// reminderDueHours(now, prev): the Central hours this tick serves - those of its own date after prev's hour, up to its own
+// (from 0 when prev is on the day before). Normally just now.hour; on the spring-forward day the 3:00 tick serves 2 and 3
+// (2:00 never comes); on the fall-back day the second 1:00 tick serves none (the first one served 1).
+// reminderTickHour(now, due): the hour the plans compare with - now.hour when this tick serves it, else -1, which matches no
+// one. reminderServedHour(h, due, tick): a reminder hour this tick serves reads as the tick's hour; any other stays as it is.
+// reminderServedPrefs(p, due, tick): a preferences row with its reminder_hour_central read that way (the same object when
+// nothing changes; a copy otherwise - the row read is never written to).
+// ---------------------------------------------------------------------------
+// @reminderClock-start
+function reminderDueHours(now, prev) {
+  const from = prev && prev.ymd === now.ymd ? prev.hour + 1 : 0;
+  const out = [];
+  for (let h = from; h <= now.hour; h++) out.push(h);
+  return out;
+}
+function reminderTickHour(now, due) {
+  return due.indexOf(now.hour) >= 0 ? now.hour : -1;
+}
+function reminderServedHour(h, due, tick) {
+  return typeof h === "number" && due.indexOf(h) >= 0 ? tick : h;
+}
+function reminderServedPrefs(p, due, tick) {
+  if (!p || typeof p !== "object" || typeof p.reminder_hour_central !== "number") return p;
+  const h = reminderServedHour(p.reminder_hour_central, due, tick);
+  return h === p.reminder_hour_central ? p : Object.assign({}, p, { reminder_hour_central: h });
+}
+// @reminderClock-end
 
 function parseYmd(s: string): [number, number, number] {
   const [y, m, d] = s.split("-").map(Number);
@@ -2256,6 +2297,12 @@ serve(async (req) => {
     const now = centralNow();
     const tomorrow = addDays(now.ymd, 1);
     console.log(`[daily-reminder] central=${now.ymd} ${now.weekday} ${pad(now.hour)}:00 tomorrow=${tomorrow} dryRun=${dryRun}`);
+    // v15 (G3, the clock changes): the Central hours this tick serves and the hour the plans compare with (the @reminderClock
+    // block) - normally just now.hour; on the two clock-change days the tick that meets a skipped or repeated hour
+    const dueHours = reminderDueHours(now, centralNow(new Date(Date.now() - 3600000)));
+    const tickHour = reminderTickHour(now, dueHours);
+    const clockChange = !(dueHours.length === 1 && dueHours[0] === now.hour);
+    if (clockChange) console.log(`[daily-reminder] clock change: this tick serves hour(s) ${dueHours.join(",") || "(none)"}`);
 
     // v13: the three day-cover columns ride in the same read (revision ad). A database without them answers 400, which
     // rest() throws - a 502 below, never a reminder that silently leaves the cover out.
@@ -2308,7 +2355,7 @@ serve(async (req) => {
     for (const o of onCall) {
       const pref = prefsById[o.person_id] || {};
       const userHour = typeof pref.reminder_hour_central === "number" ? pref.reminder_hour_central : DEFAULT_REMINDER_HOUR;
-      if (userHour !== now.hour) {
+      if (dueHours.indexOf(userHour) < 0) {
         wrongHour++;
         results.push({ person_id: o.person_id, role: o.role, status: "skipped_wrong_hour", user_hour: userHour });
         continue;
@@ -2355,7 +2402,12 @@ serve(async (req) => {
         rest("notification_preferences?select=*"),
       ]);
       const followers = followerIndex(fProfiles, fPrefRows);
-      const plan = followerReminderPlan(followers, onCall, now.hour, DEFAULT_REMINDER_HOUR);
+      // v15: each follower's hour as this tick serves it (reminderServedPrefs - the same objects on any other tick)
+      const servedFollowers = followers.map((f: any) => {
+        const p = f && f.prefs ? reminderServedPrefs(f.prefs, dueHours, tickHour) : null;
+        return p && p !== f.prefs ? Object.assign({}, f, { prefs: p }) : f;
+      });
+      const plan = followerReminderPlan(servedFollowers, onCall, tickHour, reminderServedHour(DEFAULT_REMINDER_HOUR, dueHours, tickHour));
       const fResults: { follower: string; surgeon: string; role: string; status: string; user_hour?: number }[] = [];
       let fSent = 0, fFailed = 0, fWrongHour = 0, fOff = 0, fNoEmail = 0;
       let sample: { subject: string; line: string } | null = null;
@@ -2395,7 +2447,10 @@ serve(async (req) => {
     // hour (the usual hourly tick) reads and imports nothing.
     let pushOut: any;
     try {
-      const entries = reminderPushPlan(onCall, tomorrow, names, prefsById, accountsById, pushFollowers, pushFollowerPlan, now.hour, DEFAULT_REMINDER_HOUR, dayWords);
+      // v15: the person's hour as this tick serves it, as for the e-mail (the follower plan already carries the served hours)
+      const servedPrefsById: Record<string, any> = {};
+      for (const pid of Object.keys(prefsById)) servedPrefsById[pid] = reminderServedPrefs(prefsById[pid], dueHours, tickHour);
+      const entries = reminderPushPlan(onCall, tomorrow, names, servedPrefsById, accountsById, pushFollowers, pushFollowerPlan, tickHour, reminderServedHour(DEFAULT_REMINDER_HOUR, dueHours, tickHour), dayWords);
       const targets = entries.flatMap((e: any) => e.targets);
       if (!targets.length && !dryRun) {
         pushOut = reminderPushMerge(entries.map((e: any) => ({ entry: e, summary: pushSummary({ recipients: [], devices: { sent: 0, failed: 0, removed: 0 } }, e.skipped, true) })));
@@ -2428,7 +2483,7 @@ serve(async (req) => {
     console.log(`[daily-reminder] push: tags=${(pushOut.tags || []).join(",") || "(none)"} sent=${pushOut.sent || 0} failed=${pushOut.failed || 0} removed=${pushOut.removed || 0} no_device=${pushOut.skipped_no_device || 0} pref_off=${pushOut.skipped_pref_off || 0}${pushOut.dry_run ? ` dry_run composed=${pushOut.composed || 0} devices=${pushOut.devices_found || 0}` : ""}${pushOut.error ? ` error=${pushOut.error}` : ""}`);
 
     return json(200, {
-      date_tomorrow: tomorrow, current_hour: now.hour, dry_run: dryRun,
+      date_tomorrow: tomorrow, current_hour: now.hour, ...(clockChange ? { served_hours: dueHours } : {}), dry_run: dryRun,
       on_call: onCall.length, sent, failed,
       skipped_wrong_hour: wrongHour, skipped_off: off, skipped_no_email: noEmail,
       results,

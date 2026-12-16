@@ -143,6 +143,12 @@ const OFFICE_TOLD_DEPLOYED_SHA256 = "db3cfc3376cd47b877c6d2f19f00bc7e7280bcd5bb6
 // non-ASCII escape into its character). The "v10 deploy (12/16)" check below derives it from the source; a CLI deploy would carry
 // OFFICE_TOLD_DEPLOYED_SHA256's bytes.
 const OFFICE_TOLD_LIVE_SHA256 = "fddc0c99819c375310e2bb355b98de57e2ea62381b0fa66147d243205f2f2083";
+// 2026-12-16 (Astra's G3, the clock changes - README section 3, "2026-12-16 - the clock changes"; Faraz's go 12/16):
+// daily-reminder's source changed, so it is no longer the deployed v14 (GAP6_DEPLOYED_SHA256 above stays the record of v14's
+// bytes - a deploy's backup must equal it). Its header's THE PERIOD'S OWN POOL paragraph flipped to deployed, as the flip rule
+// says, and THE CLOCK CHANGES is the new pending paragraph - v15 on base v14, prepared, NOT deployed. This is the PREPARED v15,
+// raw bytes: the file the deploy stages - a source change moves this pin and the README record's hash together.
+const DST_PREPARED_SHA256 = "27e9c5fecbb67e153e584410ecfde84d7a97fb35461b9daf07e902a84859ab1e";
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -1373,7 +1379,11 @@ check("P20 F3 source pins - daily-reminder (reminder mode): after the surgeons' 
   const h = drSrc.slice(drSrc.indexOf("serve(async (req) =>"));
   const iLoop = h.indexOf("for (const o of onCall) {"), iPlan = h.indexOf("followerReminderPlan(");
   assert.ok(iLoop > 0 && iPlan > iLoop, "followers after the surgeons' loop");
-  assert.ok(h.includes("followerReminderPlan(followers, onCall, now.hour, DEFAULT_REMINDER_HOUR)"), "the follower's own hour, else the function default");
+  // pin moved deliberately 12/16 (v15, G3 - the clock changes): the plan takes the followers with their hours as this tick serves
+  // them, the tick's hour and the default as served (it read followerReminderPlan(followers, onCall, now.hour,
+  // DEFAULT_REMINDER_HOUR)); kept intent: the follower's own hour, else the function default - on any tick but a clock change's,
+  // the same values exactly (the "G3" checks below run it)
+  assert.ok(h.includes("const plan = followerReminderPlan(servedFollowers, onCall, tickHour, reminderServedHour(DEFAULT_REMINDER_HOUR, dueHours, tickHour));") && h.includes("const p = f && f.prefs ? reminderServedPrefs(f.prefs, dueHours, tickHour) : null;"), "the follower's own hour, else the function default");
   assert.ok(h.includes('rest("user_profiles?select=*&role=in.(viewer,coordinator)")') && h.includes('rest("notification_preferences?select=*")'), "the follower accounts + every prefs row (a follower's row is keyed by profile_id)");
   // pin moved deliberately (revision z, 10/20): the reminder's phone push reads push_subscriptions by profile_id (the device
   // table's own column since revision w - send-notification's glue, copied byte for byte); the rule stays for the e-mail
@@ -3711,6 +3721,7 @@ acheck("A2 handler: dryRun reads everything (Silvis, Davenport's main and extra 
    error). The in-app refresh prunes the same rows: its own lines are evaluated below. */
 const A9_TITLE = "### 2026-12-16 - the gap weeks (east-feed-refresh v4; Astra's A9)"; // README section 3's record (checked below)
 const OFFICE_TOLD_TITLE = "### 2026-12-16 - what the office was told (office-notifications v10; Astra's A23 + A19)"; // README section 3's record
+const DST_TITLE = "### 2026-12-16 - the clock changes (daily-reminder v15; Astra's G3)"; // README section 3's record of daily-reminder v15
 const erGapWorld = () => erWorld({
   davWeeks: ER_DAV_WEEKS.filter((r) => r.week_monday !== "2026-11-02"),
   cache: erWorld().cache.filter((r) => r.week_monday !== "2026-11-02"),
@@ -5282,7 +5293,10 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   assert.ok(!/_email\b|emailById|\bresults\b|followersOut/.test(fanCode), "the fan-out reads no e-mail flag, no address and nothing of the e-mail answer");
   // pin moved deliberately 12/4 (Prompt 43, the second ship): the plan also takes the day in words (dayWords - reminderDay's
   // answer), from which a covered day's third entry and lines come; the hour rule and the default are unchanged
-  assert.ok(fanCode.includes("reminderPushPlan(onCall, tomorrow, names, prefsById, accountsById, pushFollowers, pushFollowerPlan, now.hour, DEFAULT_REMINDER_HOUR, dayWords)"), "the plan: the same hour rule and default as the e-mail (D11)");
+  // pin moved deliberately 12/16 (v15, G3 - the clock changes): the plan reads the person's hour as this tick serves it
+  // (servedPrefsById), the tick's hour and the default as served (it read prefsById, now.hour and DEFAULT_REMINDER_HOUR); kept
+  // intent: the same hour rule and default as the e-mail
+  assert.ok(fanCode.includes("reminderPushPlan(onCall, tomorrow, names, servedPrefsById, accountsById, pushFollowers, pushFollowerPlan, tickHour, reminderServedHour(DEFAULT_REMINDER_HOUR, dueHours, tickHour), dayWords)") && fanCode.includes("for (const pid of Object.keys(prefsById)) servedPrefsById[pid] = reminderServedPrefs(prefsById[pid], dueHours, tickHour);"), "the plan: the same hour rule and default as the e-mail (D11)");
   assert.ok(fanCode.includes("await countPushDevices(") && fanCode.includes("await readPushSubscriptions(") && fanCode.indexOf("else if (dryRun)") < fanCode.indexOf("await readPushSubscriptions("), "dryRun counts, a live run reads the devices");
   assert.ok(/push: pushOut,\s*\}\);/.test(h.slice(iRet, iRet + 500)), "the answer carries push");
   assert.ok(h.includes("rest(`user_profiles?select=id,person_id,email&person_id=${inList}`)"), "the profiles read adds the account id");
@@ -5314,11 +5328,18 @@ check("revision z (4) source pins - daily-reminder: the push fan-out sits AFTER 
   // (GAP6_PREPARED_SHA256) - DAY_COVER_DEPLOYED_SHA256 keeps v13's bytes as the record; pin kept deliberately 12/8 (the deploy's
   // record step): the source IS the deployed v14 now (GAP6_DEPLOYED_SHA256), and the header keeps its as-deployed wording
   assert.ok(/^\/\/ THE DAY COVER \(Prompt 43, the second ship - Faraz 2026-12-03; v13 - deployed 2026-12-05 15:21:30 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-04 - the day cover in the calendars, the reminder and the digest"\)/m.test(head) && !/v13 on base v12 - prepared/.test(head), "the day cover's paragraph records v13 as deployed 2026-12-05 15:21:30 UTC (the flip at this source change)");
-  assert.ok(/^\/\/ THE PERIOD'S OWN POOL \(gap 6 of the 2027 project - Faraz 2026-12-07; v14 on base v13 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"\): /m.test(head), "the new paragraph: v14 on base v13 - prepared, NOT deployed");
+  // pins moved deliberately 12/16 (v15, G3 - the clock changes, the next source change): THE PERIOD'S OWN POOL paragraph records
+  // v14 as deployed (2026-12-09 03:18:42 UTC by Faraz), as the flip rule said; THE CLOCK CHANGES is the pending v15 on base v14;
+  // the source is the PREPARED v15 (DST_PREPARED_SHA256) - GAP6_DEPLOYED_SHA256 keeps v14's bytes as the record (it read: v14's
+  // paragraph pending, the source GAP6_DEPLOYED_SHA256's); kept intent: one pending change, named with its README record, the
+  // source pinned byte for byte
+  assert.ok(/^\/\/ THE PERIOD'S OWN POOL \(gap 6 of the 2027 project - Faraz 2026-12-07; v14 - deployed 2026-12-09 03:18:42 UTC by Faraz; edge-functions\/README\.md$/m.test(head) && /^\/\/ section 3 "2026-12-07 - the offers mode asks only those whose call dates meet the period"\): /m.test(head) && !/v14 on base v13 - prepared/.test(head), "the period's own pool records v14 as deployed 2026-12-09 03:18:42 UTC (the flip at this source change)");
+  assert.ok(/^\/\/ THE CLOCK CHANGES \(Astra's G3, the 12\/15 review - Faraz's go 2026-12-16; v15 on base v14 - prepared, NOT deployed;$/m.test(head) && /^\/\/ edge-functions\/README\.md section 3 "2026-12-16 - the clock changes"\): /m.test(head), "the new paragraph: v15 on base v14 - prepared, NOT deployed, and its README record");
   assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), CLOSE_TEXT_DEPLOYED_SHA256, "the source is no longer the deployed v12 (it carries the day cover)");
   assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DAY_COVER_DEPLOYED_SHA256["daily-reminder"], "the source is no longer the deployed v13 (it carries the period's own pool)");
-  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), GAP6_DEPLOYED_SHA256["daily-reminder"], "edge-functions/daily-reminder/index.ts must stay byte-identical to the DEPLOYED v14 (gap 6, the period's own pool - deployed 2026-12-09 03:18:42 UTC) until the next source change, which moves this pin");
+  assert.notStrictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), GAP6_DEPLOYED_SHA256["daily-reminder"], "the source is no longer the deployed v14 (it carries the clock changes)");
+  assert.strictEqual(sha256Of("edge-functions/daily-reminder/index.ts"), DST_PREPARED_SHA256, "edge-functions/daily-reminder/index.ts is the PREPARED v15 (G3, the clock changes) - a source change moves this pin and the README record's hash together");
   assert.ok(!/OneSignal push \(send-push/.test(head) && /shift_reminders_push/.test(head) && /VAPID_PUBLIC_KEY,\n\/\/ VAPID_PRIVATE_KEY, VAPID_SUBJECT/.test(head), "the header no longer says push was dropped; it names the switch and the three secrets");
   assert.ok(/^\/\/ Deploy: supabase functions deploy daily-reminder --workdir <linked dir> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api$/m.test(head), "the deploy line");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(drSrc), "the source is ASCII");
@@ -5613,7 +5634,9 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // pin moved deliberately 12/16 (office-notifications v10, what the office was told): its next version is the prepared v10
   // (OFFICE_TOLD_PREPARED_SHA256; it read DAY_COVER_DEPLOYED_SHA256's, the deployed v9 - kept as the record); pin kept deliberately
   // 12/16 (the deploy's record step): that v10 is deployed (2026-12-16 18:29:50 UTC) - OFFICE_TOLD_DEPLOYED_SHA256
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": OFFICE_TOLD_DEPLOYED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
+  // pin moved deliberately 12/16 (daily-reminder v15, G3 - the clock changes): its next version is the prepared v15
+  // (DST_PREPARED_SHA256; it read GAP6_DEPLOYED_SHA256's, the deployed v14 - kept as the record)
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": DST_PREPARED_SHA256, "office-notifications": OFFICE_TOLD_DEPLOYED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5622,7 +5645,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - deployed 2026-12-16 18:29:50 UTC (v9, the day cover, deployed 2026-12-05); daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - deployed 2026-12-16 18:29:50 UTC (v9, the day cover, deployed 2026-12-05); daily-reminder v15, the clock changes - prepared 2026-12-16 (v14, the period's own pool, deployed 2026-12-09 03:18:42 UTC)) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -6883,7 +6906,7 @@ check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "
   // come after it, in their order
   // pin moved deliberately 12/16 (office-notifications v10, what the office was told): its record follows A9's (it read "A9's the
   // last of section 3"); kept intent: the record follows the v8 record, and only the records listed after it come after it
-  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.indexOf("\n" + A9_TITLE) > s3.indexOf("\n" + GAP6_TITLE) && s3.indexOf("\n" + OFFICE_TOLD_TITLE) > s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + OFFICE_TOLD_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 4, "the record follows the v8 record, and gap 6's record, A9's and then v10's alone follow it (v10's the last of section 3)");
+  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.indexOf("\n" + A9_TITLE) > s3.indexOf("\n" + GAP6_TITLE) && s3.indexOf("\n" + OFFICE_TOLD_TITLE) > s3.indexOf("\n" + A9_TITLE) && s3.indexOf("\n" + DST_TITLE) > s3.indexOf("\n" + OFFICE_TOLD_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + DST_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 5, "the record follows the v8 record, and gap 6's record, A9's, v10's and then G3's alone follow it (G3's the last of section 3)");
   // pin moved deliberately 12/4 evening (built again on top of Prompt 44): the status names the second branch (it read "...his go to
   // start it 12/4) - NOT deployed." before)
   // pin moved deliberately 12/5 (the deploy's record step): PREPARED -> DEPLOYED, and the observed paragraph from the log; it read
@@ -7056,7 +7079,9 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
   const j6 = s3.indexOf("\n### ", i + 10);
   // pin moved deliberately 12/16 (office-notifications v10): A9's record is followed by v10's (it read "A9's ... the last of
   // section 3"); kept intent: this record is read alone, and A9's comes next
-  assert.ok(i > 0 && j6 === s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + OFFICE_TOLD_TITLE), "the record is followed by A9's, then v10's (the last of section 3)");
+  // pin moved deliberately 12/16 (daily-reminder v15, G3): G3's record follows v10's (it read "... then v10's (the last of
+  // section 3)"); kept intent: this record is read alone, and A9's comes next
+  assert.ok(i > 0 && j6 === s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + DST_TITLE) && s3.indexOf("\n" + DST_TITLE) > s3.indexOf("\n" + OFFICE_TOLD_TITLE), "the record is followed by A9's, then v10's, then G3's (the last of section 3)");
   const flat = s3.slice(i, j6).replace(/\s+/g, " ");
   const h = (x) => "`" + x.slice(0, 12) + "...`";
   assert.ok(flat.includes("*Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz (the steps of `deploy-gap6-reminder.sh` as PowerShell commands, run by hand in one window): `daily-reminder` v13 -> v14.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz");
@@ -7101,7 +7126,9 @@ check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - t
   // pin moved deliberately 12/16 (office-notifications v10): v10's record follows this one and the record ends at it (it read
   // "the record is the last of section 3", the slice running to the end of section 3); kept intent: this record, read alone
   const j9 = s3.indexOf("\n### ", i + 10);
-  assert.ok(i > 0 && j9 === s3.indexOf("\n" + OFFICE_TOLD_TITLE) && s3.lastIndexOf("\n### ") === j9, "the record is followed only by v10's (the last of section 3)");
+  // pin moved deliberately 12/16 (daily-reminder v15, G3): v10's record is followed by G3's (it read "the record is followed only
+  // by v10's (the last of section 3)"); kept intent: this record, read alone, then v10's
+  assert.ok(i > 0 && j9 === s3.indexOf("\n" + OFFICE_TOLD_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + DST_TITLE) && s3.indexOf("\n" + DST_TITLE) > j9, "the record is followed by v10's, then G3's (the last of section 3)");
   const rec = s3.slice(i, j9), flat = rec.replace(/\s+/g, " ");
   const h = (x) => "`" + x.slice(0, 12) + "...`";
   const ESC = "\\" + "uFEFF"; // the six characters, built from parts (a typed escape would come out as the character)
@@ -7956,8 +7983,11 @@ acheck("v10 (12/16): the compare-and-swap - a row that moved since the run read 
 check("v10 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - what the office was told' record, the last of section 3, reads DEPLOYED 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector on Faraz's go (11:51 CT and his answers), live as the platform's version 10 with TWO characters stored as themselves; the plan as prepared (why, the change, the page after the deploy, the order, the six deploy steps - v9's hash in full, OFFICE_TOLD_DEPLOYED_SHA256 by name, the connector's two characters, the 401, the dry run) and one observed paragraph before its rollback line (the backup, the upload, the bytes, the 401, the dry run 2248, nothing written, the flip rule); ASCII; the office-notifications row names v10; section 7 has its rollback", () => {
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const i = s3.indexOf("\n" + OFFICE_TOLD_TITLE);
-  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
-  const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
+  // pin moved deliberately 12/16 (daily-reminder v15, G3): G3's record follows this one and the record ends at it (it read "the
+  // record is the last of section 3", the slice running to the end of section 3); kept intent: this record, read alone
+  const jT = s3.indexOf("\n### ", i + 10);
+  assert.ok(i > 0 && jT === s3.indexOf("\n" + DST_TITLE) && s3.lastIndexOf("\n### ") === jT, "the record is followed only by G3's (the last of section 3)");
+  const rec = s3.slice(i, jT), flat = rec.replace(/\s+/g, " ");
   const h = (x) => "`" + x.slice(0, 12) + "...`";
   assert.ok(flat.includes("*Status: DEPLOYED 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (11:51 CT - see below): `office-notifications` v9 -> v10, live as the platform's version 10.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-16 18:29:50 UTC on Faraz's go - version 10");
   [
@@ -8033,6 +8063,119 @@ check("v10 deploy (12/16): the live office-notifications is this source with TWO
   const reEsc = new RegExp("^" + ESC_BOM), reChar = new RegExp("^" + BOM);
   [BOM + "{}", "{}", BOM + BOM + "{}", " " + BOM + "{}", BOM].forEach((t) => assert.strictEqual(t.replace(reEsc, ""), t.replace(reChar, ""), "the escape and the character strip the same: " + JSON.stringify(t)));
   assert.strictEqual((BOM + "{\"mode\":\"digest\"}").replace(reChar, ""), "{\"mode\":\"digest\"}", "one leading mark is stripped");
+});
+
+/* ---- 2026-12-16 (daily-reminder v15 on base v14, the clock changes - README section 3, "2026-12-16 - the clock changes";
+   Astra's G3, the 12/15 review; Faraz's go 12/16): the hourly job runs on UTC hours, so on the spring-forward day 2:00 Central
+   never comes and on the fall-back day 1:00 comes twice. Each tick serves the hours of its Central date after the previous
+   tick's, up to its own (the @reminderClock block): every reminder hour of every Central date once. ---- */
+function drClock() {
+  const s = drSrc.indexOf("// @reminderClock-start"), e = drSrc.indexOf("// @reminderClock-end");
+  assert.ok(s > 0 && e > s && drSrc.split("// @reminderClock-start").length === 2, "daily-reminder: the @reminderClock block, once");
+  return new Function(drSrc.slice(s, e) + "\nreturn { reminderDueHours, reminderTickHour, reminderServedHour, reminderServedPrefs };")();
+}
+// centralNow, RE-STATED (the function's own Intl reading: America/Chicago, the date and the 0-23 hour)
+const dstCentral = (ms) => {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false }).formatToParts(new Date(ms));
+  const get = (t) => (parts.find((p) => p.type === t) || {}).value || "";
+  const hour = parseInt(get("hour") || "0", 10) % 24;
+  return { ymd: get("year") + "-" + get("month") + "-" + get("day"), hour };
+};
+// every UTC hour tick (minute 0, as pg_cron fires the job) whose Central date is ymd
+const dstTicks = (ymd) => { const t0 = Date.parse(ymd + "T00:00:00Z"), out = []; for (let i = 0; i < 36; i++) { const ms = t0 + i * 3600000; if (dstCentral(ms).ymd === ymd) out.push(ms); } return out; };
+check("G3 (12/16) the @reminderClock block: on every Central date - the two clock changes of 2027 and the days around them, and an ordinary day - every hour 0-23 is served by exactly one tick; the spring-forward day's 3:00 tick serves 2 and 3 (2:00 never comes), the fall-back day's second 1:00 tick serves none (its tick hour -1 matches no one); every other tick serves its own hour alone, at its own hour; a served hour reads as the tick's hour, a row is copied only when its hour moves and never written to", () => {
+  const C = drClock();
+  for (const ymd of ["2027-03-13", "2027-03-14", "2027-03-15", "2027-11-06", "2027-11-07", "2027-11-08", "2026-12-16"]) {
+    const served = {}, odd = [];
+    dstTicks(ymd).forEach((ms) => {
+      const now = dstCentral(ms), due = C.reminderDueHours(now, dstCentral(ms - 3600000)), tick = C.reminderTickHour(now, due);
+      due.forEach((h) => { served[h] = (served[h] || 0) + 1; });
+      if (!(due.length === 1 && due[0] === now.hour && tick === now.hour)) odd.push(new Date(ms).toISOString().slice(11, 16) + "Z " + JSON.stringify(due) + " tick " + tick);
+    });
+    for (let h = 0; h < 24; h++) assert.strictEqual(served[h], 1, ymd + ": hour " + h + " is served exactly once (" + JSON.stringify(served) + ")");
+    const want = ymd === "2027-03-14" ? ["08:00Z [2,3] tick 3"] : ymd === "2027-11-07" ? ["07:00Z [] tick -1"] : [];
+    assert.deepStrictEqual(odd, want, ymd + ": the ticks that serve something other than their own hour alone");
+  }
+  assert.deepStrictEqual(C.reminderDueHours({ ymd: "2027-03-14", hour: 1 }, { ymd: "2027-03-13", hour: 23 }), [0, 1], "a tick that opens a Central date serves every hour of it up to its own (here 0 and 1 - in Central every date opens at 0:00, so it is 0 alone)");
+  const due = [2, 3], p = { person_id: "s2", reminder_hour_central: 2, shift_reminders_email: true }, q = { reminder_hour_central: 7 };
+  assert.deepStrictEqual([C.reminderServedHour(2, due, 3), C.reminderServedHour(3, due, 3), C.reminderServedHour(17, due, 3), C.reminderServedHour(null, due, 3), C.reminderServedHour(1, [], -1)], [3, 3, 17, null, 1], "a served hour reads as the tick's hour; any other, or none, as it is");
+  const p2 = C.reminderServedPrefs(p, due, 3);
+  assert.ok(p2 !== p && p2.reminder_hour_central === 3 && p2.shift_reminders_email === true && p2.person_id === "s2" && p.reminder_hour_central === 2, "a row whose hour moves is copied, every other field kept; the row read is untouched");
+  assert.ok(C.reminderServedPrefs(q, due, 3) === q && C.reminderServedPrefs(q, [7], 7) === q && C.reminderServedPrefs(null, due, 3) === null && C.reminderServedPrefs({}, due, 3).reminder_hour_central === undefined, "a row whose hour does not move is the same object; no row and no hour stay as they are");
+});
+// the REAL handler, one run per tick across a whole Central date, the world kept between runs (the mails and pushes add up)
+async function dstDay(ymd, hour) {
+  const { env } = await zEnv();
+  const tomorrow = new Date(Date.parse(ymd + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+  const w = zWorld({
+    day: { day: tomorrow, primary_id: "s2", backup_id: "s1", external_cover: null, note: null },
+    profiles: [
+      { id: Z_A.a1, role: "admin", person_id: "s1", email: "s1@example.org", display_name: null, follows: [] },
+      { id: Z_A.a2, role: "surgeon", person_id: "s2", email: "s2@example.org", display_name: null, follows: [] },
+      { id: Z_F.f1, role: "viewer", person_id: null, email: "f1@example.org", display_name: "Follower one", follows: ["s2"] },
+    ],
+    prefs: [
+      { person_id: "s2", profile_id: null, reminder_hour_central: hour },
+      { person_id: "s1", profile_id: null, reminder_hour_central: 18 },
+      { person_id: null, profile_id: Z_F.f1, reminder_hour_central: hour },
+    ],
+  });
+  await zDevices(w, [[Z_A.a2, "g3-s2"]]);
+  const at = { s2: [], s1: [], f1: [], push: [] }, answers = [];
+  for (const ms of dstTicks(ymd)) {
+    const before = { s2: w.mails.filter((m) => m.to === "s2@example.org").length, s1: w.mails.filter((m) => m.to === "s1@example.org").length, f1: w.mails.filter((m) => m.to === "f1@example.org").length, push: w.pushes.length };
+    const r = await zCall(zHandler(env, w, new Date(ms).toISOString()), {});
+    assert.strictEqual(r.status, 200, ymd + " " + new Date(ms).toISOString() + ": " + r.text.slice(0, 200));
+    const stamp = new Date(ms).toISOString().slice(11, 16) + "Z";
+    if (w.mails.filter((m) => m.to === "s2@example.org").length > before.s2) at.s2.push(stamp);
+    if (w.mails.filter((m) => m.to === "s1@example.org").length > before.s1) at.s1.push(stamp);
+    if (w.mails.filter((m) => m.to === "f1@example.org").length > before.f1) at.f1.push(stamp);
+    if (w.pushes.length > before.push) at.push.push(stamp);
+    answers.push({ stamp, served: r.body && r.body.served_hours, keys: r.body ? Object.keys(r.body) : [] });
+  }
+  return { w, at, answers };
+}
+acheck("G3 (12/16) the REAL daily-reminder handler, run at every hourly tick of a whole Central date: a 2 AM reminder on the spring-forward day (2027-03-14) goes out ONCE, at the 3:00 tick (v14: never) - the person's e-mail, his follower's and his phone push alike; a 1 AM reminder on the fall-back day (2027-11-07) goes out ONCE, at the first 1:00 (v14: twice); the same hours on an ordinary day and an evening hour on all three go out once at their own tick; served_hours rides only in the answer of a clock-change tick", async () => {
+  const spring = await dstDay("2027-03-14", 2);
+  assert.deepStrictEqual(spring.at, { s2: ["08:00Z"], s1: ["23:00Z"], f1: ["08:00Z"], push: ["08:00Z"] }, "spring forward: the 2 AM person, follower and push at the 3:00 CDT tick (08:00Z), once; the 6 PM person at 18:00 CDT, once");
+  assert.deepStrictEqual(spring.answers.filter((a) => a.served !== undefined).map((a) => [a.stamp, a.served]), [["08:00Z", [2, 3]]], "served_hours only in the 3:00 tick's answer");
+  assert.ok(spring.answers.every((a) => a.served !== undefined || a.keys.indexOf("served_hours") < 0), "every other answer has no served_hours key");
+  const fall = await dstDay("2027-11-07", 1);
+  assert.deepStrictEqual(fall.at, { s2: ["06:00Z"], s1: ["00:00Z"], f1: ["06:00Z"], push: ["06:00Z"] }, "fall back: the 1 AM person, follower and push at the first 1:00 (CDT, 06:00Z), once - not again at 1:00 CST (07:00Z); the 6 PM person once");
+  assert.deepStrictEqual(fall.answers.filter((a) => a.served !== undefined).map((a) => [a.stamp, a.served]), [["07:00Z", []]], "served_hours [] only in the second 1:00 tick's answer");
+  const plain = await dstDay("2027-03-13", 2);
+  assert.deepStrictEqual(plain.at, { s2: ["08:00Z"], s1: ["00:00Z"], f1: ["08:00Z"], push: ["08:00Z"] }, "an ordinary day: 2:00 CST is 08:00Z, 18:00 CST is 00:00Z - each once, at its own tick");
+  assert.ok(plain.answers.every((a) => a.served === undefined), "no clock change, no served_hours");
+});
+// pin added 12/16 (v15, prepared): the record of the prepared v15 is the last of section 3 and reads PREPARED with the plan - why,
+// the change, what it leaves out, the deploy steps against v14's hash in full and the prepared pin by its name, the connector's one
+// character, the 401, the dry run, the rollback; the daily-reminder row still lists deployed versions only.
+check("G3 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the clock changes' record, the last of section 3, reads PREPARED - NOT deployed (Faraz's go of 12/16 11:51 CT): why (the UTC hourly job; 2 AM never sent on the spring-forward day, 1 AM sent twice on the fall-back day; nobody's hour today), the change (reminderDueHours, the served hours, served_hours, every other tick byte for byte), what it leaves out (no catch-up for a missed tick), the six deploy steps (v14's hash in full, DST_PREPARED_SHA256 by name, the connector's one character, the 401, the dry run by its id), the rollback; ASCII; the daily-reminder row names no v15 yet", () => {
+  const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
+  const i = s3.indexOf("\n" + DST_TITLE);
+  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
+  const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
+  assert.ok(flat.includes("*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g3-dst-reminders` - Astra's G3 in the 12/15 review, on Faraz's go of 12/16 (11:51 CT, \"Just put things live. Let's get this thing rolled out. Don't wait for Dec 22\";") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED - NOT deployed, the branch, the go");
+  [
+    "the hourly job (`silvis-daily-reminder-hourly`, section 4) runs on UTC hours",
+    "so a 2 AM reminder was never sent;", "so a 1 AM reminder was sent twice - the person's e-mail, each follower's and the phone push alike",
+    "Today nobody has either hour (the two stored hours are 7 and 8; everyone else takes the default, 17), and the next clock change is 2027-03-14.",
+    "(`reminderDueHours`, the plain-JS `@reminderClock` block)", "on the spring-forward day the 3:00 tick serves 2 and 3; on the fall-back day the second 1:00 tick serves none",
+    "So every hour of every Central date is served once.", "The `@followers` block (send-notification's mirror) and the `@reminderPush` block are unchanged.",
+    "A clock-change tick's answer adds `served_hours` (`[2,3]`, or `[]`) and its log a `clock change` line; every other tick is answered, mailed, pushed and logged byte for byte as in v14.",
+    "Not in this change: a tick the job misses is not made up - nothing records what was sent.",
+    "1. Back up the live v14: read it back and hash it - `" + GAP6_DEPLOYED_SHA256["daily-reminder"] + "` (`GAP6_DEPLOYED_SHA256[\"daily-reminder\"]` in `test/edge-functions.test.js`). Any other hash: stop.",
+    "its sha256 is the one `DST_PREPARED_SHA256` pins in `test/edge-functions.test.js`.",
+    "the byte-order mark of `reminderBody` - arrives as the character itself",
+    "4. An unauthenticated POST: 401 `{\"error\":\"unauthorized\"}`.",
+    "body := '{\"dryRun\":true}'::jsonb,", "from net._http_response where id = <the id>;", "[`200`, `dry_run` `true`, `sent` `0`, and no `served_hours` - an ordinary hour.]",
+    "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.",
+    "Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it.",
+  ].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
+  assert.ok(rec.includes("coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')") && !/eyJ|sb_secret_/.test(rec), "the secret comes from Vault; no key or secret value in the record");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII");
+  const row = readme.split("\n").find((l) => l.startsWith("| `daily-reminder` |")) || "";
+  assert.ok(row.length > 0 && !/v15/.test(row), "the daily-reminder row lists the deployed versions only - v15 joins it at the deploy's record step");
 });
 
 (async () => {
