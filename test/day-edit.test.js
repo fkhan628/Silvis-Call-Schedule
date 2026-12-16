@@ -600,4 +600,55 @@ step("H: Prompt 43 - a covered day (the cover stays through a backup edit, leave
   eq([take8.days[0].coverRemoved != null, DE.pickTimeSchedules(live8, byHand8)[day8][day8].primary], [true, null], "a change of hands is asked on the cleared slot whatever the plan says of the cover");
 }
 
+// A25: repeat a render on the same date. The summary follows the live row,
+// whereas an editor's in-progress change and original stale check must survive.
+{
+  const src = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+  const vm = require("vm"), day = "2027-02-15";
+  const lines = (a, b, start = 0) => {
+    const x = src.indexOf(a, start), y = src.indexOf(b, x + 1);
+    assert.ok(x >= 0 && y > x, a);
+    return src.slice(x, y);
+  };
+  const at = src.indexOf("function DayEditor(props)");
+  const body = lines("  }, [focusExternal, day]);", "  const [overrides,", at).split("\n").slice(1).join("\n") +
+    lines("  const norm = (a)", "  // Prompt 30 review", at) +
+    lines("  const myRole = mySurgeon && entry", "  // Item C: the", at) +
+    lines("  const roleBlock = (role)", '    return (\n      <div data-testid={"editor-" + role + "-block"}', at) +
+    "}; return { draft, opened, stale, dirty, setDraft, label: canEdit ? '' : roleBlock('primary') };";
+  const jsx = require("@babel/plugin-transform-react-jsx");
+  const js = require("@babel/core").transformSync("(function(entry){" + body + "})", {
+    configFile: false, babelrc: false, plugins: [[jsx.default || jsx, { runtime: "classic" }]],
+  }).code;
+  const mount = canEdit => {
+    let i = 0;
+    const cells = [], React = {
+      useMemo(fn, deps) { const k = i++; if (!cells[k] || deps.some((d, j) => cells[k].deps[j] !== d)) cells[k] = { v: fn(), deps }; return cells[k].v; },
+      useState(v) { const k = i++; if (!cells[k]) cells[k] = { v }; return [cells[k].v, next => { cells[k].v = next; }]; },
+      createElement: (_, attrs, ...kids) => kids.filter(x => typeof x === "string").join(" ").trim(),
+    };
+    const render = vm.runInNewContext(js, { ...H, React, canEdit, day, isPublicMode: false, mySurgeon: "s2", opts: { primary: [] },
+      emptyDayAssignment: () => ({ primary: null }), assignmentToDayRow: (_, a) => a,
+      todayCentral: () => "2027-02-01", nameOf: id => id, colorOf: () => ({}), roster: [], T: {}, held: null,
+      overSoftTag: null, border: "", label: {}, overrides: [], awaitingConfirmation: a => !!a.pending, confirmBadgeStyle: {} });
+    return entry => { i = 0; return render(entry); };
+  };
+  const old = { primary: "s1" }, fresh = { primary: "s2", primaryLocked: true, pending: true, dayCover: "s3", note: "latest" };
+  const view = mount(false), edit = mount(true);
+  view(old);
+  const now = view(fresh);
+  eq(now.label, mount(false)(fresh).label, "A25: same-day summary must match reopening it");
+  assert.match(now.label, /s2.*You.*confirm/);
+  eq([now.draft.dayCover, now.draft.note, now.dirty], ["s3", "latest", false], "no stale cover, note or dirty flag");
+  assert.match(view(null).label, /OPEN/);
+  edit(old).setDraft({ primary: "s4" });
+  const changed = edit(fresh);
+  eq([changed.draft.primary, changed.opened.primary, changed.stale, changed.dirty], ["s4", "s1", true, true], "editing keeps its draft and stale guard");
+  for (const [loaded, read] of [[false,false], [false,true], [true,false], [true,true]]) {
+    const guard = src.split("\n").find(l => l.includes("const refuseUnreadDay = "));
+    const blocked = vm.runInNewContext(guard + "\nrefuseUnreadDay()", { loaded, daysReadOkRef: { current: read }, showToast() {}, DAYS_UNREAD_DAY_MSG: "" });
+    eq(blocked, !(loaded && read), "wait for first read");
+  }
+}
+
 console.log("ok " + n + " assertions");

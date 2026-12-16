@@ -746,7 +746,8 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     // review 9/25: an Alerts row posted before 9/25 (any origin - the app's 5a / 5b or the cron's feed row) is read through
     // openSlotsMessageCurrent in the feed and in the browser notification; the row itself is never rewritten
     // pin moved deliberately 11/27 (Prompt 38): the line prints through helpers.displayText (text only, never an object)
-    assert.ok(appSrc.includes('{displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)}</p>}'), "the Alerts feed reads an open_shifts message through openSlotsMessageCurrent");
+    // pin moved deliberately 12/15 (Astra A22): use phrasing content in the destination (it read p); kept intent: current wording for stored open-shift messages.
+    assert.ok(appSrc.includes('{displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)}</span>}'), "the Alerts feed reads an open_shifts message through openSlotsMessageCurrent");
     assert.ok(appSrc.includes('newOnes.forEach(n => sendBrowserNotif(n.title || "Silvis Call Schedule", (n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message) || "", `silvis-${n.id}`));'), "the browser notification reads it the same way");
     const daily = fs.readFileSync(path.join(ROOT, "edge-functions", "daily-reminder", "index.ts"), "utf8");
     assert.ok(!/OPEN_SLOT_REASON|openSlotReason\(|East feed busy|East-derived week|not available/.test(daily), "daily-reminder must not carry its own reason table or category words - it relays the stored sentence");
@@ -1209,7 +1210,8 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     assert.ok(/= async \(quiet\)/.test(def) && /return null;/.test(def) && /return \{ text:/.test(def), "announceOpenShiftsAfterPublish(quiet) returns null when nothing is open, else the outcome { text, tone }");
     const send = appSrc.slice(appSrc.indexOf("const sendOpenShiftsNotice = async"), appSrc.indexOf("const notifyOpenShifts = async"));
     assert.ok(/= async \(origin, n, quiet\)/.test(send) && /if \(!quiet\) showToast\(text, tone\);/.test(send) && /return \{ count: count, through: thru, mail: mail, text: text, tone: tone \};/.test(send), "sendOpenShiftsNotice(origin, n, quiet) toasts only when not quiet and returns the outcome");
-    assert.ok(/open-shifts note[^<]*goes out either way/.test(appSrc), "the dialog copy says the group note goes out whether the office notice is sent or skipped");
+    // pin moved deliberately 12/15 (Astra U10): spell out Skip and close (it read goes out either way); kept intent: both paths announce when armed, with a separate unarmed case.
+    assert.ok(appSrc.includes("Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send.") && appSrc.includes("Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing."), "the dialog copy says the group note goes out whether the office notice is sent or skipped");
   });
   check("index-source.html (fix round): the Email-the-group preview dialog focuses Cancel when it opens, keeps Tab inside (claimSheetKeyDown) and returns focus to the 'Email the group now' button on close", () => {
     assert.ok(/const obCancelRef = useRef\(null\)/.test(appSrc) && /const obEmailBtnRef = useRef\(null\)/.test(appSrc), "refs for the dialog's Cancel and the opener");
@@ -1370,6 +1372,7 @@ async function claimReplyTests() {
       setClaimChecks: f => { ctx.claimChecks = f(ctx.claimChecks); }, setClaimBusy: b => { ctx.claimBusy = b; },
       closeClaimSheet: () => { ctx.claimSheet = null; }, showToast: m => events.push(m),
       boardElig: { [day + "|" + role]: [{ id: "s2", ok: true }] }, openSlotKey: (d, r) => d + "|" + r,
+      boardKeys: new Set([day + "|" + role]), rulesCtx: {}, reasonLabel: s => s,
       DAY_HDR: ["Sun", "Mon"], parse: d => new Date(d + "T12:00:00"), fmtMD: () => "2/15", describeDbError: t => t,
       SUPABASE_URL: "offline", console: { warn() {} }, logAudit: (...row) => audits.push(row),
       authFetch: async (_, opts) => {
@@ -1388,6 +1391,18 @@ async function claimReplyTests() {
     try { await fn(); check("A17 " + label, () => {}); }
     catch (e) { check("A17 " + label, () => { throw e; }); }
   };
+  await test("U4: missing slot before unavailable rules before absent member", async () => {
+    for (const [present, loaded, want] of [[false, false, "This shift is no longer open. Refresh the board."], [true, false, "rules-unavailable"], [true, true, "unknown-surgeon"]]) {
+      const c = setup("primary", "ok", () => []);
+      c.ctx.boardElig = {};
+      c.ctx.rulesCtx = loaded ? {} : null;
+      if (!present) c.ctx.boardKeys.clear();
+      await c.runClaim();
+      assert.ok(c.events[0].includes(want), c.events[0]);
+      assert.strictEqual(c.ctx.claimSheet, null);
+      assert.deepStrictEqual([c.posts, c.audits, c.notices], [[], [], []]);
+    }
+  });
   for (const role of ["primary", "backup"]) for (const owner of ["s2", "s3", null]) {
     await test("lost reply, " + role + ", current owner " + owner, async () => {
       const row = { day, primary_id: "s2", backup_id: "s2", [role + "_id"]: owner };

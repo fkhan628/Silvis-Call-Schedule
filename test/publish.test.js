@@ -628,6 +628,14 @@ const LC = require(path.join(REPO, "scripts", "live-ctx.js"));
 const G = require(path.join(REPO, "generator.js"));
 const { spawnSync } = require("child_process");
 async function p41() {
+  {
+    const page = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8");
+    eq(page.split("Saves for everyone. Review notifications next.").length - 1, 2, "U10: both preview actions explain the save");
+    const dialog = page.slice(page.indexOf('data-testid="publish-dialog"'), page.indexOf('data-testid="publish-send"') + 500);
+    for (const text of ["Skip office notice", "Send office and group update", "pendingOpenShiftsNoticeRef.current", "s.day <= lastPublishedDay", "No open shifts", "Skipping or closing", "active office contact"]) {
+      eq(dialog.includes(text), true, "U10: " + text);
+    }
+  }
   // A4: two devices, with a second change before Send and a third during delivery.
   {
     const page = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8").replace(/\r\n/g, "\n");

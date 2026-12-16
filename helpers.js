@@ -1114,6 +1114,7 @@ function makeDaySync() {
     const key = dayAssignmentKey(day, a);
     return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);
   };
+  s.ownRow = (day, row) => row && row.day === day && s.own(day, row.version, dayRowToAssignment(row));
   s.settle = (day, version) => {
     if (typeof version !== "number" || !s.sent[day]) return;
     const list = s.sent[day].filter(e => e.ver + 1 > version);
@@ -2833,11 +2834,14 @@ function suParseDateList(text, defaultYear) {
     if (!a || !b || b < a || suDaysBetween(a, b) > 366) { bad.push(tok); return; }
     for (let d = a; d <= b; d = suAddDays(d, 1)) out.add(d);
   };
-  const norm = String(text || "").replace(/(\d)\s+(?:-|to)\s+(\d)/g, "$1-$2").replace(/(\d)\s*\.\.\s*(\d)/g, "$1..$2");
+  // Normalize range connectors without consuming the first digit of the next date.
+  // Full ISO dates still own their internal hyphens. Match the whole token, never a prefix.
+  const norm = String(text || "").replace(/(\d)\s*(?:[-\u2010-\u2014\u2212]|\.\.|to|thru|through)\s*(?=\d)/gi, "$1-");
+  const date = "(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)";
+  const pair = new RegExp("^(" + date + ")-(" + date + ")$");
   norm.split(/[,\s;]+/).map(t => t.trim()).filter(Boolean).forEach(tok => {
-    let m;
-    if (tok.indexOf("..") > 0) { const p = tok.split(".."); addRange(one(p[0]), one(p[1]), tok); return; }
-    if ((m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)-(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)$/.exec(tok))) { addRange(one(m[1]), one(m[2]), tok); return; }
+    const m = pair.exec(tok);
+    if (m) { addRange(one(m[1]), one(m[2]), tok); return; }
     const d = one(tok);
     if (d) out.add(d); else bad.push(tok);
   });
@@ -6913,6 +6917,18 @@ function authLinkError(hash, search) {
 // clearedBefore is the per-device Clear watermark (the feed is shared; Clear is local). Never throws.
 const NOTIF_VIEWER_TYPES = ["schedule_published", "open_shifts"];
 const NOTIF_GROUP_TYPES = ["schedule_published", "schedule_changed", "manual_edit", "open_shifts"];
+// A22: the device can run fast. Remember exact server stamps and IDs so another
+// row with an equal (or older) stamp still arrives. Four feed windows, no message text.
+function notifRowKey(n) { return String(n.created_at || "") + "/" + String(n.id); }
+function notifIsNew(n, mark) {
+  const before = typeof mark === "string" ? mark : (mark && mark.before) || "";
+  return (n.created_at || "") > before && !(mark && Array.isArray(mark.keys) && mark.keys.includes(notifRowKey(n)));
+}
+function notifObserved(rows, previous) {
+  const before = typeof previous === "string" ? previous : previous.before;
+  const keys = rows.map(notifRowKey).concat(previous.keys || []);
+  return { before, keys: Array.from(new Set(keys)).slice(0, 200) };
+}
 function notifVisibleTo(rows, who) {
   const list = (Array.isArray(rows) ? rows : []).filter(n => n && typeof n === "object");
   const w = who || {};
@@ -6930,7 +6946,7 @@ function notifVisibleTo(rows, who) {
   if (w.isViewer) base = follows.length ? readsAs(follows) : list.filter(n => NOTIF_VIEWER_TYPES.includes(n.type));
   else if (w.isScheduler || !w.mySurgeon) base = list;
   else base = readsAs([w.mySurgeon]);
-  return base.filter(n => (n.created_at || "") > cleared);
+  return base.filter(n => notifIsNew(n, cleared));
 }
 
 /* === Browser pop-ups by seen ids (review 9/27 Do first 6) === */
@@ -8535,7 +8551,7 @@ if (typeof module !== "undefined" && module.exports) {
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
-    notifVisibleTo, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
+    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
     profilePollMerge, PROFILE_POLL_KEYS,
     FOLLOWER_ROLES, followsOf, followsColumnState, followsToggle, followsAuditText, followsPatch, followedIdsOf,
     notifPrefSaveRequest, notifPrefReadFailureState,

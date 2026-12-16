@@ -509,6 +509,38 @@
        =================================================================== */
     const { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } = React;
 
+function reviewDialogKeys(root, state) {
+  const opener = document.activeElement;
+  const focusStart = () => (root.querySelector("[data-dialog-start],button:enabled") || root).focus();
+  focusStart();
+  const key = e => {
+    const active = document.activeElement;
+    if (!root.contains(active) && active?.closest?.('[aria-modal="true"]')) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (!state.current.busy) state.current.close();
+    } else if (e.key === "Tab") {
+      const items = Array.from(root.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled,a[href],[tabindex="0"]'))
+        .filter(el => el.tabIndex !== -1 && el.getClientRects().length && !el.matches?.(":disabled"));
+      const next = items.length ? focusTrapNext(e.shiftKey, items, active) : root;
+      if (next) { e.preventDefault(); next.focus(); }
+    }
+  };
+  document.addEventListener("keydown", key, true);
+  return () => {
+    document.removeEventListener("keydown", key, true);
+    const back = opener && opener.isConnected && opener !== document.body && !opener.disabled ? opener : document.querySelector('button[data-tab][aria-selected="true"],button[data-tab]');
+    if (back) back.focus();
+  };
+}
+function ReviewDialog({ label, description, close, busy, style, children }) {
+  const ref = React.useRef(null), state = React.useRef(null);
+  state.current = { close, busy };
+  React.useLayoutEffect(() => reviewDialogKeys(ref.current, state), []);
+  return <div ref={ref} role="dialog" aria-modal="true" aria-label={label} aria-describedby={description} tabIndex={-1}
+    onClick={e => e.stopPropagation()} style={style || { position: "fixed", inset: 0, zIndex: 9300 }}>{children}</div>;
+}
+
 // 2b (12/6; SEC 1548 / 2136, DAV 2134 / 2316 - Davenport's client half, its PR 139, ported): a crash's first line reaches
 // the scheduler's Client versions card (Settings). A crash - the ErrorBoundary catching a render, or an uncaught error or
 // rejection from the app's own scripts (helpers.js crashFromApp over the app's FOLDER, never the origin it shares with
@@ -640,6 +672,7 @@ function CallSchedule() {
   // vacations: { person_id: [[start, end, id, note], ...] } from time_off (vacations only).
   const [vacations, setVacations] = useState({});
   const [timeOffRows, setTimeOffRows] = useState([]); // raw rows (export / restore)
+  const timeOffRowsRef = useRef([]);
   const [availabilityRows, setAvailabilityRows] = useState([]); // dated availability statements
   // Ship review 10/2 (Prompt 28): true once an availability read was adopted this session. A failed read leaves the list
   // at its initial [] (never a sign of "no rows"), so the painter cannot show the person's No primary days until then.
@@ -835,11 +868,11 @@ function CallSchedule() {
     setSaveStatus(s => s === LOAD_FAILED_STATUS ? "" : s);
   };
   // Review 9/28: every route into the day editor (a cell tap, goToDay from Setup / Time off / the trades list, the
-  // board's Assign...) and saveDayEdit refuse while a finished load holds no read of schedule_days - the editor would
+  // board's Assign...) and saveDayEdit refuse until a first schedule read is shown - the editor would
   // read the empty map as OPEN, and a save there survives the recovery merge as a "local change" (base {}) and is
   // CAS-written over the real row. One message, one predicate.
   const DAYS_UNREAD_DAY_MSG = "The schedule has not loaded - retry first (the banner above); days cannot be opened until it loads.";
-  const refuseUnreadDay = () => { if (!loaded || daysReadOkRef.current) return false; showToast(DAYS_UNREAD_DAY_MSG, "error"); return true; };
+  const refuseUnreadDay = () => { if (loaded && daysReadOkRef.current) return false; showToast(loaded ? DAYS_UNREAD_DAY_MSG : "The schedule is still loading. Wait for it before opening a day.", "error"); return true; };
   // Review 9/27 Do first 4: runGenerate's own refusal over an unread schedule (see there).
   const GEN_DAYS_UNREAD_MSG = "Not run: the schedule has not loaded, so this run would treat every day as open and ignore the locks on file. Retry the load (the banner above), then generate. Nothing was run.";
   // Review of Do first 4 (10/1): the same refusal while the load is still running (header "Connecting") - there is no
@@ -1270,13 +1303,16 @@ function CallSchedule() {
   // "failed" (the last read threw), "ok" - so an empty panel says "No notifications yet" only after a read that landed.
   const [notifsRead, setNotifsRead] = useState("unread");
   const [showNotifs, setShowNotifs] = useState(false);
-  const [notifLastSeen, setNotifLastSeen] = useState(() => {
-    try { return localStorage.getItem("silvis-notif-seen") || "2000-01-01T00:00:00Z"; } catch(e) { console.warn("Couldn't read the notifications-seen marker (every alert reads as unread):", e); return "2000-01-01T00:00:00Z"; }
-  });
-  // Per-device "cleared" watermark (the feed is shared; Clear is local only).
-  const [notifClearedBefore, setNotifClearedBefore] = useState(() => {
-    try { return localStorage.getItem("silvis-notif-cleared") || "2000-01-01T00:00:00Z"; } catch(e) { console.warn("Couldn't read the notifications-cleared marker:", e); return "2000-01-01T00:00:00Z"; }
-  });
+  const readNotifMark = key => {
+    try {
+      const mark = JSON.parse(localStorage.getItem(key + "-rows") || "null");
+      if (mark && Array.isArray(mark.keys) && typeof mark.before === "string") return mark;
+      return localStorage.getItem(key) || "2000-01-01T00:00:00Z";
+    } catch(e) { console.warn("Couldn't read the alert marker:", e); return "2000-01-01T00:00:00Z"; }
+  };
+  const [notifLastSeen, setNotifLastSeen] = useState(() => readNotifMark("silvis-notif-seen"));
+  const [notifOpenMark, setNotifOpenMark] = useState(notifLastSeen);
+  const [notifClearedBefore, setNotifClearedBefore] = useState(() => readNotifMark("silvis-notif-cleared"));
 
   // --- Email notification preferences (notification_preferences, own row) ---
   const [browserNotifPermission, setBrowserNotifPermission] = useState(() => {
@@ -1353,7 +1389,7 @@ function CallSchedule() {
   // watermark applies to all. 11/1 (phone polish review): nothing until the profile is known - before it lands the role filter
   // cannot run (a viewer would briefly see the unfiltered feed and its count, on the phone tab bar's More as in the wide nav).
   const myNotifications = useMemo(() => userProfile ? notifVisibleTo(notifications, { isScheduler, isViewer, mySurgeon, follows: myFollows, clearedBefore: notifClearedBefore }) : [], [userProfile, notifications, isScheduler, isViewer, mySurgeon, myFollows, notifClearedBefore]);
-  const myUnreadCount = useMemo(() => myNotifications.filter(n => n.created_at > notifLastSeen).length, [myNotifications, notifLastSeen]);
+  const myUnreadCount = useMemo(() => myNotifications.filter(n => notifIsNew(n, notifLastSeen)).length, [myNotifications, notifLastSeen]);
   const myTradeRequests = useMemo(() => {
     if (isScheduler || !mySurgeon) return tradeRequests;
     return tradeRequests.filter(r => r.from_surgeon_id === mySurgeon || r.to_surgeon_id === mySurgeon);
@@ -2290,6 +2326,7 @@ function CallSchedule() {
   // no approval, no kinds. Writes go through the helpers below and nowhere else.
   // ====================================================================
   const adoptTimeOffRows = (rows) => {
+    timeOffRowsRef.current = rows;
     setTimeOffRows(rows);
     setVacations(buildTimeOffMaps(rows));
     if (rows.length > 0) everHadRealDataRef.current = true;
@@ -2312,6 +2349,7 @@ function CallSchedule() {
     const readEpoch = backupReadEpoch();
     try {
       const rows = await db.queryAll("time_off", { order: "start_date.asc,id.asc" });
+      if (seq <= (timeOffReadSeqRef.current.invalidThrough || 0)) return false;
       if (seq < timeOffReadSeqRef.current.adopted) return true;
       timeOffReadSeqRef.current.adopted = seq;
       adoptTimeOffRows(Array.isArray(rows) ? rows : []);
@@ -2343,6 +2381,19 @@ function CallSchedule() {
       if (typeof quiet === "function") quiet(msg); else if (!quiet) showToast(msg, "error");
       return false;
     }
+  };
+  // A5: invalidate every read already in flight at the time of a successful
+  // write. This is independent of adopted, which requires a real full read.
+  const invalidateTimeOffReads = () => {
+    timeOffReadSeqRef.current.invalidThrough = timeOffReadSeqRef.current.started;
+  };
+  const commitTimeOffChange = (saved, removedId) => {
+    invalidateTimeOffReads();
+    const latest = new Map(timeOffRowsRef.current.map(row => [row.id, row]));
+    if (saved) latest.set(saved.id, saved); // a Realtime echo may have arrived first
+    else latest.delete(removedId);
+    adoptTimeOffRows(Array.from(latest.values()));
+    loadTimeOff(true); // keep the merged rows on screen if this reread fails
   };
   // Prompt 14 part 3a: offers and periods. readAuthOnlyTable returns null (not []) without a fresh session token,
   // so a stale session never adopts an RLS-empty answer over the current lists; a failed read keeps the rows.
@@ -2592,7 +2643,7 @@ function CallSchedule() {
         showToast("Couldn't save the vacation: " + vacationGuardWords(why), "error"); // 10/30: the words without the database token
         return { ok: false, error: why };
       }
-      adoptTimeOffRows([...timeOffRows, data]);
+      commitTimeOffChange(data);
       logAudit("timeoff.add", `Added vacation for ${nameOf(personId)}: ${start}${start !== end ? " -> " + end : ""}` + (override ? " - scheduler override, " + vacationGuardOverrideText(override) : ""), { person_id: personId, start, end, note: (note || "").trim() || null, ...(override ? { vacation_guard_override: override } : {}) });
       // In-app note for the scheduler(s) + the composed email text (send-notification
       // renders data.message and rejects a payload without it).
@@ -2634,7 +2685,7 @@ function CallSchedule() {
     if (!isScheduler && row && String(row.start_date).slice(0, 10) <= todayStr) { showToast("That vacation has started or passed - it stays on record. Ask the scheduler if it needs to go.", "error"); return { ok: false }; }
     const r = await deleteTimeOffRow(rowId);
     if (!r.ok) return r;
-    adoptTimeOffRows(timeOffRows.filter(x => x.id !== rowId));
+    commitTimeOffChange(null, rowId);
     // Always audited - the DELETE succeeded even when the local list was stale
     // and no longer held the row (then the ids stand in for the dates).
     if (row) logAudit("timeoff.remove", `Removed vacation for ${nameOf(personId)}: ${row.start_date}${row.start_date !== row.end_date ? " -> " + row.end_date : ""}`, { person_id: personId, row_id: rowId, start: row.start_date, end: row.end_date });
@@ -2679,7 +2730,7 @@ function CallSchedule() {
       // patchTradeStatus). A 2xx non-JSON body counts as zero rows.
       let rows = []; try { rows = JSON.parse(text); } catch (e) { console.warn("time_off update: 2xx with a non-JSON body (treated as no row updated)", text.slice(0, 160), e); rows = []; }
       if (!Array.isArray(rows) || rows.length !== 1) { console.warn("time_off update matched no row", rowId); showToast("That vacation was not changed - it may have been removed, or your account may no longer be allowed to edit it (list reloaded).", "error"); loadTimeOff(true); return { ok: false }; }
-      adoptTimeOffRows(timeOffRows.map(r => r.id === rowId ? rows[0] : r));
+      commitTimeOffChange(rows[0]);
       logAudit("timeoff.edit", `Changed vacation for ${nameOf(personId)}: ${old ? old.start_date + "->" + old.end_date : "?"} to ${newStart}->${newEnd}` + (override ? " - scheduler override, " + vacationGuardOverrideText(override) : ""), { person_id: personId, row_id: rowId, before: old ? { start: old.start_date, end: old.end_date } : null, start: newStart, end: newEnd, ...(override ? { vacation_guard_override: override } : {}) });
       return { ok: true, override };
     } catch (e) { console.warn("time_off edit ex", e); showToast("Couldn't save that change - check your connection and try again.", "error"); return { ok: false }; }
@@ -2839,7 +2890,7 @@ function CallSchedule() {
 
   // The ONLY steady-state writer of schedule_days. Serialized: two runs never
   // interleave. Diff vs lastSyncRef; wipe guard; per changed day: unknown
-  // version -> POST v1 (409 -> adopt the row's version, retry once as PATCH);
+  // version -> POST v1 (409 -> retry only over an own row proved by the ledger);
   // known version N -> PATCH ?day&version=N with version N+1; zero rows back
   // -> conflict -> reload the table, keep local edits that don't collide.
   // Rows are NEVER deleted here; a day dropped from memory is written empty.
@@ -2949,21 +3000,21 @@ function CallSchedule() {
         if (ver === undefined) {
           ds.note(day, 0, steps[0].state);
           r = await postDayRow(row, by, ts);
+          // A duplicate did not land. Only an earlier still-outstanding send can prove ownership.
+          if (r.duplicate) ds.drop(day, 0, steps[0].state);
           if (r.duplicate && pinned) {
             r = { conflict: true }; // a pinned day had no row when its run read it: a row there now is someone else's - never retried over
           } else if (r.duplicate) {
-            // The row exists (another device created it, or our version map is
-            // stale): adopt its version and retry ONCE as a CAS update. The retry
-            // goes out against the re-read version (B1: an undo entry recorded at
-            // "no row" must NOT follow it - that day reads as "changed since").
+            // A1: the unversioned editor did not see another device's row. Retry
+            // only on our own lost reply. Undo stays pinned to the version actually used.
             const cur = await fetchDayRow(day);
-            if (cur && typeof cur.version === "number") {
+            if (ds.ownRow(day, cur)) {
               ds.note(day, cur.version, steps[0].state);
               dayVersionsRef.current[day] = cur.version;
               sentAgainst = cur.version;
               r = await patchDayRow(row, cur.version, by, ts);
             } else {
-              r = { error: "duplicate day and re-read failed", status: 409 };
+              r = { conflict: true }; // foreign or unreadable: reload, never adopt its version for a retry
             }
           }
         } else {
@@ -3079,15 +3130,16 @@ function CallSchedule() {
         const merged = { ...fresh.sched };
         let kept = 0, ownMissed = 0, ownOwed = 0;
         const dropped = [];
+        // Rebase later edits on this run's confirmed writes, including a return to the original holder.
         for (const day of Object.keys(local)) {
-          const localChanged = !sameAssignment(day, local[day], prev[day]);
-          const serverChanged = !sameAssignment(day, fresh.sched[day], prev[day]);
+          const localChanged = !sameAssignment(day, local[day], persisted[day]);
+          const serverChanged = !sameAssignment(day, fresh.sched[day], persisted[day]);
           const missed = missedDays.includes(day);
           // S78: our own earlier write of the day had landed - no conflict. An edit made since (the map differs from that row)
           // is still owed: it goes out on the next pass, against this row's version.
           if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) { ownMissed++; if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++; merged[day] = local[day]; continue; }
           if (localChanged && !serverChanged) { merged[day] = local[day]; kept++; }
-          else if (localChanged && missed && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
+          else if (localChanged && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
         }
         Object.keys(fresh.vers).forEach(d => { ds.stamp(d, (fresh.stamps || {})[d]); ds.settle(d, fresh.vers[d]); });
         dayVersionsRef.current = fresh.vers;
@@ -3095,11 +3147,11 @@ function CallSchedule() {
         scheduleRef.current = merged;
         setSchedule(merged);
         ds.bump();
-        if (ownMissed === missedDays.length) {
+        if (!dropped.length && ownMissed === missedDays.length) {
           console.warn(`schedule_days: ${ownMissed} write(s) matched no row because this session's own earlier write of the day had already landed - taken as ours, no conflict` + (ownOwed ? `; ${ownOwed} day(s) edited since go out on the next pass.` : "."));
           return failed ? { ok: false, error: failMsg, failed } : { ok: true, changed: written + ownMissed - ownOwed };
         }
-        const named = dropped.slice(0, 4).map(fmtMD).join(", ") + (dropped.length > 4 ? ", ..." : "");
+        const named = dropped.map(fmtMD).join(", ");
         showToast("Changed by someone else - reloaded" + (dropped.length ? `; your change to ${named} was not saved - the newer change stands` : "") + (kept ? ` (kept ${kept} of your edits)` : "") + ".", "error");
       } catch (e) {
         console.warn("conflict reload failed", e);
@@ -3593,7 +3645,7 @@ function CallSchedule() {
   useEffect(() => {
     if (!loaded) return;
     if (isPublicMode) return;  // Public viewers never write to the DB
-    if (loadedAtRef.current && Date.now() - loadedAtRef.current < 3000) return; // hydration window
+    const hydrationMs = loadedAtRef.current ? Math.max(0, 3000 - (Date.now() - loadedAtRef.current)) : 0;
     if (loadFailedRef.current) {
       // Faraz 9/29: refused exactly as before; the header's wording only - while the schedule has never been read
       // (daysReadOk false) it keeps "Schedule not loaded" (the banner carries the Retry) instead of switching to
@@ -3607,6 +3659,12 @@ function CallSchedule() {
     // under the new JWT (the same gate as resyncPendingRef).
     if (switchedUserRef.current) return;
     const payload = buildStateBundle();
+    // Keep the first read quiet. Arm actual day edits for page hide immediately,
+    // and let their normal timer wait out the remaining hydration window.
+    if (hydrationMs > 0) {
+      const base = lastSyncRef.current || {}, next = payload.schedule || {};
+      if (!Object.keys({ ...base, ...next }).some(day => !sameAssignment(day, base[day], next[day]))) return;
+    }
     pendingSaveRef.current = payload;
     // Arm the guard as soon as we hold real data locally.
     if (!payloadLooksWiped(payload)) everHadRealDataRef.current = true;
@@ -3625,7 +3683,7 @@ function CallSchedule() {
       // Leg 1 - schedule_days (CAS). Its own error handling is loud. A run that landed releases the payload it
       // was armed with (a later payload stays armed for its own leg; the keepalive flush reads it).
       syncScheduleDays(payload.schedule).then((r) => { if (r && r.ok && pendingSaveRef.current === payload) pendingSaveRef.current = null; });
-    }, 800);
+    }, Math.max(800, hydrationMs));
     return () => clearTimeout(timer);
   }, [loaded, schedule, vacations, availabilityRows, saveTick]);
   // blobLocalRef follows the committed setup state (what adoptBlob merges a foreign blob into).
@@ -4053,6 +4111,8 @@ function CallSchedule() {
     // exhaustive surgeon's 'not-offered' is live in the day editor and the generator; the board gate and the trade
     // path read a claim / an acceptance as an offer made on the spot (the eligibility claim flag - rules doc 2c).
   }, [surgeons, surgeonRules, groupRules, holidays, timeOffRows, availabilityRows, schedule, eastFeedRows, eastForecastRows, eastOverrideRows, eastIdByCode, eastVacationReviewRows, offerRows, periodRows]);
+  const previewInputsRef = useRef(ctxInputs);
+  previewInputsRef.current = ctxInputs;
   const rulesCtxState = useMemo(() => safeBuildContext(ctxInputs), [ctxInputs]);
   const rulesCtx = rulesCtxState.ctx;
   // Prompt 12 C.4 (9/22): the East conflict report over the WHOLE schedule map
@@ -4820,6 +4880,37 @@ function CallSchedule() {
     const live = previewGenRef.current;
     return live === pv || !!(live && pv && live.schedule === pv.schedule && live.ranAt === pv.ranAt);
   };
+  // A3: only the dates and people can change a vacation decision. Include
+  // the day after the range for the day-before-vacation rule.
+  const previewVacationKey = (rows, start, end) => {
+    const through = suAddDays(end, 1);
+    return JSON.stringify(rows.filter(r => r.start_date <= through && (r.end_date || r.start_date) >= start)
+      .map(r => [r.person_id, r.start_date, r.end_date || r.start_date]).sort());
+  };
+  const previewVacationProblem = (pv, cur, next) => {
+    const rows = timeOffRowsRef.current;
+    if (previewVacationKey(rows, pv.start, pv.end) !== pv.vacationKey) return "Vacations changed since this preview was generated.";
+    // SIL on review (12/15): a slot the run itself listed as a lock violation (a derived week's lock that stands the day before
+    // his vacation, rules.js rdDerivedUnitsAndVacations) is the generator's decision over these same vacation rows - shown
+    // in the preview's Lock violations - not a new conflict
+    const listed = new Set(((pv.diagnostics || {}).lockViolations || []).map(v => v.day + "|" + v.role + "|" + v.id));
+    let ctx;
+    for (const day of Object.keys(pv.schedule || {})) {
+      for (const role of ["primary", "backup"]) {
+        const id = next[day]?.[role];
+        if (!id || id === cur[day]?.[role] || listed.has(day + "|" + role + "|" + id)) continue;
+        if (!ctx) {
+          ctx = safeBuildContext({ ...previewInputsRef.current, schedule: cur, timeOffRows: rows, rangeStart: pv.start, rangeEnd: pv.end }).ctx;
+          if (!ctx) return "Could not recheck vacation rules.";
+        }
+        const vacationGate = eligibility(ctx, day, role, id, { ignoreLocks: true });
+        if (eastMaskedReasons(vacationGate.hard, eastDetailsVisible).some(reason => reason.startsWith("time-off:") || reason === "day-before-vacation")) {
+          return "A vacation blocks the new " + role + " on " + day + ".";
+        }
+      }
+    }
+    return "";
+  };
   const beginPreviewAction = (action, pv) => {
     if (previewActionRef.current || !samePreview(pv)) return false;
     previewActionRef.current = action;
@@ -4881,7 +4972,7 @@ function CallSchedule() {
       const ms = Date.now() - t0;
       const dg = res.diagnostics || {};
       if (dg.warnings && dg.warnings.length) console.warn("generate warnings:", dg.warnings);
-      setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing, start, end, seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, ranAt: new Date().toISOString(), ms, offersStale });
+      setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing, start, end, seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, vacationKey: previewVacationKey(inputs.timeOffRows, start, end), ranAt: new Date().toISOString(), ms, offersStale });
       setGenOpts(p => ({ ...p, start, end, bestOf }));
       const sd = parse(start); setCalMonth(sd.getMonth()); setCalYear(sd.getFullYear());
       const open = (dg.uncovered || []).length;
@@ -4992,6 +5083,16 @@ function CallSchedule() {
       setSaveStatus("");
       return;
     }
+    // The office can add a vacation without moving any day version. Read
+    // after the snapshot, then recheck both inputs before entering the queue.
+    setSaveStatus("Checking vacations");
+    const vacationsRead = await loadTimeOff(true);
+    if (!samePreview(pv)) { setSaveStatus(""); return; }
+    if (!vacationsRead) {
+      setSaveStatus("");
+      showToast("Could not refresh vacations. No schedule day was written. Check your connection and try again.", "error");
+      return;
+    }
     // Re-derive from the CURRENT map: a row that landed on the preview's days while the snapshot was in flight makes it stale
     // like any other - nothing more is written (review S3: comparing counts let a different set of slots through under one
     // REPLACE). A row outside them leaves the merge as it was.
@@ -5012,6 +5113,14 @@ function CallSchedule() {
       : `${written} - this preview is out of date: ${stale.length} day(s) changed ${when}: ${stale.slice(0, 6).map(c => suStaleDayText(c, nameOf)).join("; ")}${stale.length > 6 ? "; and " + (stale.length - 6) + " more" : ""}. ${reroll}, or Discard it.`;
   };
   const acceptMerged = async (pv, cur, next, snap) => {
+    let problem;
+    try { problem = previewVacationProblem(pv, cur, next); }
+    catch (e) { console.warn("Preview vacation check failed", e); problem = "Could not check vacations."; }
+    if (problem) {
+      setSaveStatus("");
+      showToast(problem + " No schedule day was written. Re-roll or discard this preview.", "error");
+      return;
+    }
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     const covers = suDayCoverFate(cur, next, Object.keys(pv.schedule || {})); // Prompt 43: the day covers on the generated days - kept with their primary, or removed with it
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
@@ -5411,6 +5520,7 @@ function CallSchedule() {
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/time_off`, { method: "POST", headers: { ...dbAuthHeaders(), Prefer: "return=minimal" }, body: JSON.stringify({ person_id: r.person_id, start_date: r.start_date, end_date: r.end_date, note: r.note || null, created_by: r.created_by || "seed" }) });
         if (!res.ok) { const t = await res.text().catch(() => ""); counts.time_off_failed.push(`${nameOf(r.person_id)} ${r.start_date}..${r.end_date}: ${describeDbError(t)}`); continue; }
+        invalidateTimeOffReads();
         counts.time_off_inserted++;
       } catch (e) { counts.time_off_failed.push(`${nameOf(r.person_id)} ${r.start_date}..${r.end_date}: ${errText(e)}`); }
     }
@@ -6097,9 +6207,11 @@ function CallSchedule() {
 
   // --- Mark Notifications as Seen ---
   const markNotifsSeen = () => {
-    const now = new Date().toISOString();
-    setNotifLastSeen(now);
-    try { localStorage.setItem("silvis-notif-seen", now); } catch(e) { console.warn("Couldn't persist notifications-seen marker:", e); }
+    setNotifOpenMark(notifLastSeen);
+    if (notifsRead !== "ok" || !myNotifications.length) return;
+    const seen = notifObserved(myNotifications, notifLastSeen);
+    setNotifLastSeen(seen);
+    try { localStorage.setItem("silvis-notif-seen-rows", JSON.stringify(seen)); } catch(e) { console.warn("Couldn't persist notifications-seen marker:", e); }
   };
   // "Waiting on you": the pending trades / gives addressed to this surgeon (helpers.tradesWaitingOn) - the block at the top
   // of Time off & Trades and a surgeon's tab badge. ONE row per proposal (Faraz 9/27): a weekend-block / holiday-unit
@@ -6117,15 +6229,13 @@ function CallSchedule() {
   const auditGiveIds = useMemo(() => auditGiveTradeIds(auditEntries, tradeRequests, tradeIsGiveProposal), [auditEntries, tradeRequests]);
   // --- Clear Notifications (local view, this device only) ---
   const clearAllNotifications = useCallback(() => {
+    if (notifsRead !== "ok" || !myNotifications.length) return;
     if (!confirm("Clear notifications from this view? Only this device is affected - the shared feed and other devices are untouched.")) return;
-    const now = new Date().toISOString();
-    setNotifClearedBefore(now);
-    setNotifLastSeen(now);
-    try {
-      localStorage.setItem("silvis-notif-cleared", now);
-      localStorage.setItem("silvis-notif-seen", now);
-    } catch(e) { console.warn("Couldn't persist notifications-cleared marker:", e); }
-  }, []);
+    const cleared = notifObserved(myNotifications, notifClearedBefore);
+    setNotifClearedBefore(cleared);
+    markNotifsSeen();
+    try { localStorage.setItem("silvis-notif-cleared-rows", JSON.stringify(cleared)); } catch(e) { console.warn("Couldn't persist notifications-cleared marker:", e); }
+  }, [notifsRead, myNotifications, notifClearedBefore, notifLastSeen]);
 
   // Browser Notification API (in-app pop-up while the app is open; the phone notification - Web Push through sw.js, Prompt 30 -
   // is the Phone notifications box's, sent server-side).
@@ -6539,6 +6649,22 @@ function CallSchedule() {
   const [paintSheet, setPaintSheet] = useState(false);
   const commitTimeOffPaint = async (entries) => {
     try {
+      // A lost acknowledgement can leave the whole batch on file. Reconcile before every attempt.
+      if (entries.some((en, i) => entries.slice(0, i).some(r => r.personId === en.personId && r.start <= en.end && en.start <= r.end))) {
+        return { ok: false, error: "Two drafted vacations overlap. Remove one range first." };
+      }
+      if (!await loadTimeOff(true)) return { ok: false, error: "Could not check saved vacations. Check your connection and try Save again." };
+      let matches = 0;
+      for (const en of entries) {
+        const overlap = timeOffRowsRef.current.filter(r => r.person_id === en.personId && r.start_date <= en.end && en.start <= r.end_date);
+        if (!overlap.length) continue;
+        if (overlap.length !== 1 || overlap[0].start_date !== en.start || overlap[0].end_date !== en.end) {
+          return { ok: false, error: nameOf(en.personId) + " has an overlapping vacation. Check the saved dates and adjust the draft." };
+        }
+        matches++;
+      }
+      if (matches === entries.length) return { ok: true, alreadySaved: true };
+      if (matches) return { ok: false, error: "Some dates are already saved. Remove those ranges from this draft before saving the rest." };
       for (const en of entries) {
         // Prompt 43 review (12/4): the Add form's words (helpers.vacConflictText, without its full stop) - a day cover is not traded
         const conflictItems = vacationConflictItems(en.personId, en.start, en.end);
@@ -6569,18 +6695,21 @@ function CallSchedule() {
       if (!res.ok) {
         const t = await res.text().catch(() => "");
         console.warn("Paint vacations: time_off bulk insert failed", res.status, t.slice(0, 300));
-        showToast("Paint vacations: nothing was saved - " + vacationGuardWords(describeDbError(t)), "error"); // 10/30: the words without the database token
+        showToast("Paint vacations: save unconfirmed - " + vacationGuardWords(describeDbError(t)), "error"); // 10/30: the words without the database token
         return { ok: false, error: vacationGuardWords(describeDbError(t)) };
       }
       const overrideWords = paintOverride ? paintOverride.map(ov => nameOf(ov.person_id) + " " + vacationGuardOverrideText(ov)).join("; ") : "";
       logAudit("timeoff.paint", `Painted ${rows.length} vacation entr${rows.length === 1 ? "y" : "ies"} (bulk)` + (paintOverride ? " - scheduler override: " + overrideWords : ""), { entries: rows.map(r => ({ person_id: r.person_id, start: r.start_date, end: r.end_date })), ...(paintOverride ? { vacation_guard_override: paintOverride } : {}) });
       if (paintOverride) showToast("Saved " + overrideWords + " - your override is in the audit log.", "success");
+      invalidateTimeOffReads();
       loadTimeOff(); // canonicalize immediately (realtime would also catch it)
       return { ok: true };
     } catch (e) {
       console.warn("Paint vacations: commit threw", e);
-      showToast("Paint vacations: nothing was saved - check your connection and try again.", "error");
-      return { ok: false, error: String(e?.message || e) };
+      invalidateTimeOffReads();
+      const error = "Save unconfirmed. Save again to check which vacations are on file before retrying.";
+      showToast(error, "error");
+      return { ok: false, error };
     }
   };
 
@@ -6977,6 +7106,7 @@ function CallSchedule() {
         console.warn(`${table} restore upsert failed`, res.status, t);
         return { ok: false, error: `${table} restore failed: ${describeDbError(t)}`, counts };
       }
+      if (table === "time_off") invalidateTimeOffReads();
       counts[table + "_upserted"] = rows.length;
     }
     await loadTimeOff();
@@ -7385,7 +7515,7 @@ function CallSchedule() {
   // missing) a range may be reviewed 'home' unseen, so another surgeon's East range does not count toward a refusal
   // (eastReviewsLoaded false: the scheduler's line shows it "(East - reviews not loaded)", everyone else's leaves it out); the
   // database's trigger stays authoritative and its refusal is shown verbatim.
-  const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === "ok" });
+  const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows ? timeOffRowsRef.current.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === "ok" });
   // the gate every single vacation write runs before its request (toAdd, toEdit; the painter checks its whole draft itself): a
   // surgeon and the office coordinator are refused with the database's words (toast; the form keeps the refusal under it); the
   // scheduler gets a confirm instead and may proceed - the trigger lets silvis_is_sched() through - and his override is
@@ -7567,7 +7697,7 @@ function CallSchedule() {
   useEffect(() => { if (view === "openshifts") return; if (!claimBusy) setClaimSheet(null); if (!obNoticeBusy) setObNotice(null); }, [view, claimBusy, obNoticeBusy]);
   // The day editor and the claim sheet ON SCREEN - their state can outlive the view (a tap leaves a clean editor's day set; a
   // claim in flight keeps its sheet) and the toast rule reads these, as the DayEditor's mount does (11/2 re-check)
-  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (!loaded || daysReadOk);
+  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (loaded && daysReadOk);
   const claimSheetUp = view === "openshifts" && !!claimSheet;
   const obCancelRef = useRef(null);                    // the preview dialog's Cancel button - focused when the dialog opens
   const obEmailBtnRef = useRef(null);                  // the 'Email the group now' button - focus goes back to it when the dialog closes
@@ -7827,6 +7957,8 @@ function CallSchedule() {
     if (hasClaimCheck(s.day, s.role)) { closeClaimSheet(); return; }
     // P13R (c): the gate is eligibility() - read it again at confirm time (the rules or the schedule may have
     // moved since the sheet opened); a refusal here never reached the function, so no audit row.
+    if (!boardKeys.has(openSlotKey(s.day, s.role))) { showToast("This shift is no longer open. Refresh the board.", "error"); closeClaimSheet(); return; }
+    if (!rulesCtx) { showToast(reasonLabel("rules-unavailable"), "error"); closeClaimSheet(); return; }
     const gate = (boardElig[openSlotKey(s.day, s.role)] || []).find(o => o.id === mySurgeon);
     // Item E4 (Faraz 9/26): the claim-gate toast's reason through eastMaskedReasons ("not available" for an East one, the scheduler excepted)
     if (!gate || !gate.ok) { showToast("Not eligible any more: " + (gate ? reasonsText(gate.hard) : reasonLabel("unknown-surgeon")), "error"); closeClaimSheet(); return; }
@@ -8228,17 +8360,19 @@ function CallSchedule() {
     );
   };
   const renderVacationForm = (personChoices) => (
-    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end",marginBottom:12}}>
+    <div role="group" aria-label={vacSurgeon ? "Vacation for " + nameOf(vacSurgeon) : "Add vacation"} style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end",marginBottom:12}}>
       <div>
-        <label style={label}>Person</label>
-        <select value={vacSurgeon} onChange={e=>setVacSurgeon(e.target.value)} style={{...inp,width:130}} disabled={personChoices.length === 1}>
+        <label htmlFor="vac-person" style={label}>Person</label>
+        <select id="vac-person" value={vacSurgeon} onChange={e=>setVacSurgeon(e.target.value)} style={{...inp,width:130}} disabled={personChoices.length === 1}>
           <option value="">Select</option>
           {personChoices.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </div>
-      <div><label style={label}>Start</label><input type="date" value={vacStart} onChange={e=>setVacStart(e.target.value)} style={{...inp,width:145}}/></div>
-      <div><label style={label}>End</label><input type="date" value={vacEnd} onChange={e=>setVacEnd(e.target.value)} style={{...inp,width:145}}/></div>
-      <div style={{flex:"1 1 160px"}}><label style={label}>Note (optional, operational)</label><input data-testid="vac-note" value={vacNote} onChange={e=>setVacNote(e.target.value)} placeholder="e.g. conference - notes are visible to the whole group" title="Operational notes only (visible to the whole group and the shareable page) - no personal reasons" style={{...inp,width:"100%"}}/></div>
+      <div><label htmlFor="vac-start" style={label}>Start</label><input id="vac-start" type="date" value={vacStart} onChange={e=>setVacStart(e.target.value)} style={{...inp,width:145}}/></div>
+      <div><label htmlFor="vac-end" style={label}>End</label><input id="vac-end" type="date" value={vacEnd} onChange={e=>setVacEnd(e.target.value)} style={{...inp,width:145}}/></div>
+      <div style={{flex:"1 1 230px",minWidth:0}}><label htmlFor="vac-note" style={label}>Note (optional, operational)</label><input data-testid="vac-note" id="vac-note" aria-describedby="vac-note-help" value={vacNote} onChange={e=>setVacNote(e.target.value)} placeholder="e.g. conference - notes are visible to the whole group" title="Operational notes only (visible to the whole group and the shareable page) - no personal reasons" style={{...inp,width:"100%"}}/>
+        <div id="vac-note-help" style={{fontSize:12,lineHeight:1.45,color:T.muted,marginTop:4}}>Shared schedule note. Visible to the group and the shareable page. Leave personal reasons and contact details out. This may appear in Alerts and scheduler email.</div>
+      </div>
       <button data-testid="vac-add" onClick={addVac} disabled={vacAddBusy} data-busy={vacAddBusy ? "1" : undefined} style={{...css.btn(true),padding:"7px 16px",opacity:vacAddBusy?0.6:1}}>{vacAddBusy ? "Saving" : "Add vacation"}</button>
       {/* Prompt 27 (Faraz 9/30): the vacation guard's line and refusal box (renderVacGuard - the Edit rows show the same) */}
       {renderVacGuard("vac", vacGuardPreview, vacRefusalShown(vacGuardRefusal, vacSurgeon, vacStart, vacEnd, vacGuardPreview), () => setVacGuardRefusal(null))}
@@ -8349,6 +8483,18 @@ function CallSchedule() {
   const moreTabs = navTabs.filter(([k]) => !barTabs.some(([b]) => b === k));
   const viewInMore = moreTabs.some(([k]) => k === view);
   const bannerLift = tabBarShown ? TABBAR_H : 0; // the three fixed bottom banners stand on the bar
+  const requestRefresh = async () => {
+    const work = [];
+    if (pendingSaveRef.current || daySyncBusyRef.current || daySyncFailKindRef.current || daySyncFail) work.push("schedule changes");
+    if (blobSaveBusyRef.current || blobDirtyRef.current || blobFailKindRef.current || blobSyncFail) work.push("Setup changes");
+    if (editorDirtyRef.current) work.push("day editor draft");
+    if (offerSheet || paintSheet) work.push("painter drafts");
+    if (work.length && !(await askConfirm({
+      title: "Changes may be lost", message: "Check your " + work.join(", ") + ". Stay to finish saving or retry a failed save. Reloading can discard changes this device has not saved.",
+      cancelLabel: "Stay and retry", okLabel: "Reload anyway",
+    })).ok) return false;
+    return reloadForUpdate(); // also asks about Mine and Setup drafts before any reset
+  };
   const scrollTopNow = () => { try { window.scrollTo(0, 0); } catch (e) { console.warn("tab bar: could not scroll to the top", e); } };
   const focusMoreBtn = () => { if (moreBtnRef.current) { try { moreBtnRef.current.focus(); } catch (e) { console.warn("tab bar: could not focus More", e); } } };
   const closeMore = (refocus) => { setMoreOpen(false); if (refocus) focusMoreBtn(); };
@@ -8512,8 +8658,8 @@ function CallSchedule() {
           and Settings > Office notifications open the same diff from any view. */}
       {showPublishDialog && !isPublicMode && (
         <div data-testid="publish-dialog" onClick={closePublishDialog} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999,padding:20}}>
-          <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:12,padding:24,maxWidth:520,width:"100%",maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
-            <h3 style={{margin:"0 0 8px",fontSize:16,color:T.text}}>Publish schedule changes</h3>
+          <ReviewDialog label="Publish schedule changes" description="publish-open-notice" close={closePublishDialog} busy={officeNotifBusy} style={{background:"#fff",borderRadius:12,padding:24,maxWidth:520,width:"100%",maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
+            <h3 data-dialog-start="1" tabIndex={-1} style={{margin:"0 0 8px",fontSize:16,color:T.text}}>Publish schedule changes</h3>
             <p style={{fontSize:13,color:T.muted,margin:"0 0 12px",lineHeight:1.5}}>
               {publishChanges.length === 0 ? "Nothing has changed since the last publish." : `${publishChanges.length} change(s) since ${lastPublished?.at ? fmtAuditTime(lastPublished.at) : "the beginning"}:`}
             </p>
@@ -8534,14 +8680,22 @@ function CallSchedule() {
                 ))}
               </div>
             )}
-            <label style={label}>Period label (subject line)</label>
-            <input value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
-            <p style={{fontSize:11.5,color:T.muted,margin:"0 0 10px",lineHeight:1.5}}>The changes listed above are already saved for every viewer; this dialog only sends the office notice. Skipping it does not undo anything (use Undo or a snapshot restore for that). After an Accept &amp; Publish the group's open-shifts note (in-app + e-mail to those who accept schedule updates) goes out either way when the published range leaves a slot open.</p>
-            <div style={{display:"flex",justifyContent:"flex-end",gap:8}}>
-              <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip the notice</button>
-              <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send"}</button>
+            <label htmlFor="publish-subject" style={label}>Period label (subject line)</label>
+            <input id="publish-subject" value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
+            <p style={{fontSize:12,color:T.muted,margin:"0 0 8px",lineHeight:1.5}}>The changes listed above are already saved for every viewer. Skipping does not undo them. Use Undo or restore a snapshot to reverse them.</p>
+            <p style={{fontSize:12,color:T.text,margin:"0 0 8px",lineHeight:1.5}}>Send emails {officeContacts.filter(c => c.active).length} active office contact(s). After successful delivery, the group gets an in-app update and email according to preferences.</p>
+            <p id="publish-open-notice" data-testid="publish-open-notice" style={{fontSize:12,color:T.text,margin:"0 0 10px",lineHeight:1.5}}>
+              {!boardSlots.some(s => s.day >= todayStr && s.day <= lastPublishedDay)
+                ? "No open shifts in the published range. No separate open-shifts notice is due."
+                : pendingOpenShiftsNoticeRef.current
+                  ? "Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send."
+                  : "Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing."}
+            </p>
+            <div style={{display:"flex",justifyContent:"flex-end",flexWrap:"wrap",gap:8}}>
+              <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip office notice</button>
+              <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send office and group update"}</button>
             </div>
-          </div>
+          </ReviewDialog>
         </div>
       )}
       {/* C3 (12/6): the in-app confirm dialog (askConfirm) - above every other layer, the publish dialog and the toast included;
@@ -8565,7 +8719,7 @@ function CallSchedule() {
       {forceUpdate && !paintSheet && !offerSheet && (
         <div role="alert" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(updateAvailable ? 1 : 0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font}}>
           <span>This app version ({APP_VERSION}) is below the required minimum ({forceUpdate.min_version}). {forceUpdate.message}</span>
-          <button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
+          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
         </div>
       )}
       {/* Update-available banner (version.json). The three fixed bottom banners stack 44 px apart through css.bottomBanner
@@ -8576,7 +8730,7 @@ function CallSchedule() {
       {updateAvailable && !paintSheet && !offerSheet && (
         <div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font,boxShadow:"0 -2px 12px rgba(0,0,0,0.25)"}}>
           <span>New version available ({updateAvailable})</span>
-          <button onClick={reloadForUpdate} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
+          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
           <button aria-label="Dismiss" onClick={()=>{ updateDismissedRef.current = updateAvailable; setUpdateAvailable(null); }} style={{background:"none",border:"none",color:"#969897",cursor:"pointer",fontSize:14,padding:"2px 6px"}}>x</button>
         </div>
       )}
@@ -8850,7 +9004,7 @@ function CallSchedule() {
               <span style={{fontSize:14,fontWeight:700,color:"#282A29"}}>Alerts</span>
               <div style={{display:"flex",gap:6,alignItems:"center"}}>
                 {myNotifications.length > 0 && (
-                  <button onClick={clearAllNotifications} style={{background:"none",border:"1px solid #e8c0c0",color:"#904040",borderRadius:5,padding:"2px 8px",fontSize:10,cursor:"pointer",fontFamily:font}}>Clear all</button>
+                  <button disabled={notifsRead !== "ok"} onClick={clearAllNotifications} style={{background:"none",border:"1px solid #e8c0c0",color:"#904040",borderRadius:5,padding:"2px 8px",fontSize:10,cursor:"pointer",fontFamily:font}}>Clear all</button>
                 )}
                 <button ref={notifCloseRef} aria-label="Close notifications" onClick={closeAlerts} style={{background:"none",border:"none",fontSize:16,cursor:"pointer",color:"#919393",minWidth:36,minHeight:36,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>x</button>
               </div>
@@ -8868,18 +9022,25 @@ function CallSchedule() {
               const giveN = giveT ? tradeGroupOf(giveT).length : 0;
               const tradeT = giveT ? null : notifTradeProposal(n);   // a pending two-way trade this account is asked to answer
               const tradeN = tradeT ? tradeGroupOf(tradeT).length : 0;
+              const isNew = notifIsNew(n, notifOpenMark);
+              const AlertBody = targetTab ? "button" : "div";
               return (
-              <div data-testid="notif-row" data-type={n.type} onClick={()=>{if(targetTab && setView(targetTab)){setShowNotifs(false);markNotifsSeen();if(tabBarShown)scrollTopNow();}}}
-                style={{padding:"8px 10px",marginBottom:6,borderRadius:6,cursor:targetTab?"pointer":"default",background:n.created_at > notifLastSeen ? T.accentTint : "#f9f9f9",border:`1px solid ${n.created_at > notifLastSeen ? T.accent : "#ebeceb"}`}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <div data-testid="notif-row" data-type={n.type}
+                style={{padding:"8px 10px",marginBottom:6,borderRadius:6,background:isNew ? T.accentTint : "#f9f9f9",border:`1px solid ${isNew ? T.accent : "#ebeceb"}`}}>
+                <AlertBody type={targetTab ? "button" : undefined} onClick={targetTab ? ()=>{if(targetTab && setView(targetTab)){setShowNotifs(false);markNotifsSeen();if(tabBarShown)scrollTopNow();}} : undefined}
+                  style={{display:"block",width:"100%",border:0,background:"transparent",textAlign:"left",padding:0,fontFamily:font,cursor:targetTab?"pointer":"default",minHeight:targetTab?44:undefined}}>
+                <span style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:4,flexWrap:"wrap"}}>
+                  {isNew && <span data-testid="notif-new" style={{fontSize:11,fontWeight:800,color:T.accentText}}>New</span>}
                   <span style={{fontSize:12,fontWeight:600,color:"#282A29"}}>{displayText(n.title)}</span>
                   <span style={{fontSize:10,color:"#a6a7a7"}}>{new Date(n.created_at).toLocaleDateString()}</span>
-                </div>
+                </span>
                 {/* Item E3 (Faraz 9/25): an open_shifts row posted before 9/25 may name 'East feed busy' / 'East-derived week' in
                     a slot's reason - read through helpers.openSlotsMessageCurrent it says 'not available' (the row is not rewritten) */}
                 {giveT
-                  ? <p data-testid="notif-give-line" style={{fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)}</p>
-                  : <p style={{fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)}</p>}
+                  ? <span data-testid="notif-give-line" style={{display:"block",fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)}</span>
+                  : <span style={{display:"block",fontSize:12,color:"#676B6A",margin:"3px 0 0",lineHeight:1.4}}>{displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)}</span>}
+                {targetTab && <span style={{fontSize:10,color:T.accentText,marginTop:3,display:"inline-block"}}>Tap to view</span>}
+                </AlertBody>
                 {giveT && (
                   <div style={{display:"flex",gap:6,marginTop:6,flexWrap:"wrap"}}>
                     <button data-testid="notif-give-accept" disabled={!!tradeBusy} onClick={(e)=>{ e.stopPropagation(); acceptTrade(giveT); }} style={{...css.btn(true),padding:"6px 14px",fontSize:12,minHeight:36}}>{tradeBusy === giveT.id ? "Working" : giveN > 1 ? `Accept (${giveN} days)` : "Accept"}</button>
@@ -8892,7 +9053,6 @@ function CallSchedule() {
                     <button data-testid="notif-trade-decline" disabled={!!tradeBusy} onClick={(e)=>{ e.stopPropagation(); declineTrade(tradeT); }} style={{...css.btn(false),padding:"6px 14px",fontSize:12,minHeight:36}}>{tradeN > 1 ? `Decline (${tradeN} days)` : "Decline"}</button>
                   </div>
                 )}
-                {targetTab && <span style={{fontSize:10,color:T.accentText,marginTop:3,display:"inline-block"}}>Tap to view</span>}
               </div>
               );
               }}/>
@@ -9239,6 +9399,7 @@ function CallSchedule() {
                 <strong>Generated preview</strong>
                 <span>{fmtMD(previewGen.start)} - {fmtMD(previewGen.end)}, seed <span style={{fontFamily:mono}}>{String(previewGen.seed)}</span>, best of {previewGen.bestOf}: {Object.keys(previewGen.schedule || {}).length} day(s) drawn with a dashed outline. NOT saved.</span>
                 <span style={{flex:1}}/>
+                {isScheduler && <span>Saves for everyone. Review notifications next.</span>}
                 {isScheduler && <button data-testid="preview-accept" onClick={acceptPreview} disabled={genBusy} style={{...css.btn(true),padding:"4px 12px",fontSize:11}}>Accept &amp; Publish</button>}
                 <button data-testid="preview-discard" onClick={discardPreview} disabled={genBusy} style={css.danger}>Discard</button>
                 <button onClick={()=>setView("setup")} style={css.mini(false)}>Diagnostics</button>
@@ -9457,7 +9618,7 @@ function CallSchedule() {
         })()}
 
         {/* Day editor - shared by the calendar and the Open shifts board (Assign... / Outside cover open it on the slot's day; the write still goes through its Save). */}
-        {(view==="calendar" || view==="openshifts") && editorDay && (!loaded || daysReadOk) && (
+        {(view==="calendar" || view==="openshifts") && editorDay && (loaded && daysReadOk) && (
           <DayEditor key={editorDay} day={editorDay} entry={schedule[editorDay] || null}
             roster={surgeons} ctxInputs={ctxInputs} ctxError={rulesCtxState.error}
             canEdit={isScheduler && !isPublicMode} eastDetailsVisible={eastDetailsVisible} rulesImported={rulesImported} isPublicMode={isPublicMode}
@@ -9687,7 +9848,11 @@ function CallSchedule() {
           // by the Following view (Prompt 20 F3) - one renderer, so a follower sees exactly what the surgeon's Mine shows.
           const daysBlock = (who, own) => {
             const upcoming = upcomingDaysOf(who, 90);
-            const next = upcomingDaysOf(who, null)[0] || null;
+            // Use Calendar's duty clock, retaining the full row for badges, hours and the other holder.
+            const duties = upcomingDaysOf(who, null);
+            const duty = myNextCallLine(onCall, who, duties, null);
+            const next = duty?.kind === "now" && duties[0]?.day === onCall.shiftDay
+              ? duties[0] : duties.find(row => row.day === duty?.next?.day) || null;
             // Prompt 43 (Faraz 12/3): a day he COVERS (role "dayCover") reads "Day cover 7a-5p" and "for <primary>" - a row of its
             // own shape: it is no slot, so no Trade, no Give away and no offer tag (the scheduler sets and removes covers). A
             // primary or backup day that HAS a cover names it after the other holder ("backup: Philip" + "Acton covers 7a-5p").
@@ -9702,15 +9867,16 @@ function CallSchedule() {
             // 11/1 (item 4): a row's padlock and the hero's " - locked" are the scheduler's (as on the grid and in the day editor) -
             // trades ignore locks (tradeEligibility passes ignoreLocks), so to a surgeon, a follower or an APP's Following card the
             // mark only read as "you cannot trade this day"
+            const backupOnly = next?.role === "backup" && !next.swapCover;
             return <>
-              <div data-testid="next-call" data-next-day={next ? next.day : ""} data-next-role={next ? next.role : ""} style={{padding:"12px 14px",borderRadius:8,marginBottom:12,background:next ? (next.role !== "backup" || next.swapCover ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : "linear-gradient(135deg,#8a6a20,#b08a30)") : T.raised,color:next ? "#fff" : dkText}}>
+              <div data-testid="next-call" data-next-day={next ? next.day : ""} data-next-role={next ? next.role : ""} style={{padding:"12px 14px",borderRadius:8,marginBottom:12,background:backupOnly ? T.noticeBg : next ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : T.raised,border:backupOnly ? "1px solid " + T.noticeBorder : undefined,color:backupOnly ? T.noticeText : next ? T.onPrimary : dkText}}>
                 {!loaded ? <span style={{fontStyle:"italic"}}>Loading schedule</span> : !daysReadOk ? <span data-testid="next-call-unread" style={{fontStyle:"italic"}}>Schedule not loaded - the next call is not known until it loads.</span> : !next ? <span>No upcoming call on file for {nameOf(who)}.</span> : (
                   <>
-                    <div style={{fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",opacity:0.85}}>Next call - {countdown(next.day)}</div>
+                    <div style={{fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase"}}>Next call - {countdown(next.day)}</div>
                     <div data-testid="next-call-role" style={{fontSize:18,fontWeight:700,marginTop:2}}>{roleLabelOf(next)} - {dowShort(next.day)} {MO[parse(next.day).getMonth()]} {parse(next.day).getDate()}, {parse(next.day).getFullYear()}</div>
                     {next.role === "dayCover"
-                      ? <div data-testid="next-call-cover" style={{fontSize:12.5,marginTop:4,opacity:0.95}}>For {holderLabel(next.other, nameOf)}, who keeps the rest of the 07:00 to 07:00 shift{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>
-                      : <div style={{fontSize:12.5,marginTop:4,opacity:0.95}}>{next.role === "primary" ? "Backup" : "Primary"}: {holderLabel(next.other, nameOf)} - 07:00 to 07:00 next day{next.locked && isScheduler ? " - locked" : ""}{coverNoteOf(next) ? " - " + coverNoteOf(next) : ""}{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>}
+                      ? <div data-testid="next-call-cover" style={{fontSize:12.5,marginTop:4,color:backupOnly ? T.text : T.onPrimary}}>For {holderLabel(next.other, nameOf)}, who keeps the rest of the 07:00 to 07:00 shift{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>
+                      : <div style={{fontSize:12.5,marginTop:4,color:backupOnly ? T.text : T.onPrimary}}>{next.role === "primary" ? "Backup" : "Primary"}: {holderLabel(next.other, nameOf)} - 07:00 to 07:00 next day{next.locked && isScheduler ? " - locked" : ""}{coverNoteOf(next) ? " - " + coverNoteOf(next) : ""}{badgesFor(next.day, who).map(b => " - " + b.title).join("")}</div>}
                   </>
                 )}
               </div>
@@ -9994,22 +10160,22 @@ function CallSchedule() {
                 {!fromId ? <p style={muted}>Your account is not linked to a roster entry yet - the scheduler will link it.</p> : (
                   <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
                     {!rulesCtx && <div data-testid="trade-rules-unavailable" style={{...css.warnBox,flex:"1 1 100%"}}>Rules unavailable - the setup has not loaded, so nobody's eligibility can be checked. Members cannot propose or accept until it does; the scheduler is asked to confirm each step.</div>}
-                    <div><label style={label}>From</label>
+                    <div>{isScheduler ? <label htmlFor="trade-from" style={label}>From</label> : <span style={label}>From</span>}
                       {isScheduler ? (
-                        <select data-testid="trade-from" value={fromId} onChange={e=>{ setTradeFrom(e.target.value); setTradeDay(""); }} style={{...inp,width:120}}>
+                        <select id="trade-from" data-testid="trade-from" value={fromId} onChange={e=>{ setTradeFrom(e.target.value); setTradeDay(""); }} style={{...inp,width:120}}>
                           {poolSurgeons.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
                       ) : <div style={{paddingTop:4}}><Badge id={fromId}/></div>}
                     </div>
-                    <div className="trade-pick-wrap"><label style={label}>My day + role</label>
-                      <select data-testid="trade-mine-pick" className="trade-pick" value={dayOk && holder === fromId ? tradeDay + "|" + tradeRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeDay(v[0]); setTradeRole(v[1]); } }} style={{...inp,width:260,maxWidth:"100%"}}>
+                    <div className="trade-pick-wrap"><label htmlFor="trade-mine-pick" style={label}>My day + role</label>
+                      <select id="trade-mine-pick" data-testid="trade-mine-pick" className="trade-pick" value={dayOk && holder === fromId ? tradeDay + "|" + tradeRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeDay(v[0]); setTradeRole(v[1]); } }} style={{...inp,width:260,maxWidth:"100%"}}>
                         <option value="">{mine.length ? "Pick one of my upcoming days" : "No upcoming days on file"}</option>
                         {mine.map(x=><option key={x.day+x.role} value={x.day+"|"+x.role}>{slotLabel(x.day, x.role)}{unitOfDay(x.day) ? " - " + unitOfDay(x.day).name + " unit" : ""}</option>)}
                       </select>
                     </div>
-                    <div><label style={label}>or date</label><input data-testid="trade-day" type="date" value={tradeDay} onChange={e=>setTradeDay(e.target.value)} style={{...inp,width:145}}/></div>
-                    <div><label style={label}>Role</label>
-                      <select data-testid="trade-role" value={tradeRole} onChange={e=>setTradeRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
+                    <div><label htmlFor="trade-day" style={label}>My call date</label><input id="trade-day" data-testid="trade-day" type="date" value={tradeDay} onChange={e=>setTradeDay(e.target.value)} style={{...inp,width:145}}/></div>
+                    <div><label htmlFor="trade-role" style={label}>Role</label>
+                      <select id="trade-role" data-testid="trade-role" value={tradeRole} onChange={e=>setTradeRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
                     {dayOk && holder !== fromId && <div data-testid="trade-holder-warning" style={{...css.warnBox,flex:"1 1 100%"}}>{nameOf(fromId)} is not {tradeRole} on {fmtMD(tradeDay)} - that slot is {holderLabel(holder, nameOf)}.</div>}
                     {unit && <div data-testid="trade-unit" data-unit-kind={unit.kind} data-unit-days={unit.days.join(",")} style={{...css.warnBox,flex:"1 1 100%",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                       <span><strong>{fmtMD(tradeDay)} is part of the {unitText(unit)}.</strong> One primary and one backup stick through a unit, so it trades as a whole: one row per day, accepted or declined together.</span>
@@ -10036,8 +10202,8 @@ function CallSchedule() {
                         </div>
                       );
                     })()}
-                    <div className="trade-pick-wrap"><label style={label}>{give ? "Give to" : "Trade with"}</label>
-                      <select data-testid="trade-to" className="trade-pick" value={tradeTo} onChange={e=>{ setTradeTo(e.target.value); setTradeReturnDay(""); }} style={{...inp,width:230,maxWidth:"100%"}}>
+                    <div className="trade-pick-wrap"><label htmlFor="trade-to" style={label}>{give ? "Give to" : "Trade with"}</label>
+                      <select id="trade-to" data-testid="trade-to" className="trade-pick" value={tradeTo} onChange={e=>{ setTradeTo(e.target.value); setTradeReturnDay(""); }} style={{...inp,width:230,maxWidth:"100%"}}>
                         <option value="">Select</option>
                         {cands.map(({ s, e }) => {
                           const bad = e && !e.ok;
@@ -10050,15 +10216,15 @@ function CallSchedule() {
                     {toElig && !toElig.ok && <div data-testid="trade-to-reason" style={{...css.errBox,flex:"1 1 100%"}}>{nameOf(tradeTo)} can't take {givenLabel}: {tradeReasonText(toElig)}. {toElig.unknown ? "" : "Pick someone else or ask the scheduler."}</div>}
                     {toElig && toElig.ok && toNotes.length > 0 && <div data-testid="trade-to-note" style={{...css.warnBox,flex:"1 1 100%"}}>Allowed with a note: {toNotes.map(softTag).join(", ")}.</div>}
                     {!give && <>
-                    <div className="trade-pick-wrap"><label style={label}>Their day + role (return)</label>
-                      <select data-testid="trade-theirs-pick" className="trade-pick" value={suIsIso(tradeReturnDay) && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeReturnDay + "|" + tradeReturnRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeReturnDay(v[0]); setTradeReturnRole(v[1]); } else setTradeReturnDay(""); }} style={{...inp,width:260,maxWidth:"100%"}} disabled={!tradeTo}>
+                    <div className="trade-pick-wrap"><label htmlFor="trade-theirs-pick" style={label}>Their day + role (return)</label>
+                      <select id="trade-theirs-pick" data-testid="trade-theirs-pick" className="trade-pick" value={suIsIso(tradeReturnDay) && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeReturnDay + "|" + tradeReturnRole : ""} onChange={e=>{ const v = e.target.value.split("|"); if (v[0]) { setTradeReturnDay(v[0]); setTradeReturnRole(v[1]); } else setTradeReturnDay(""); }} style={{...inp,width:260,maxWidth:"100%"}} disabled={!tradeTo}>
                         <option value="">{isScheduler ? "None (one-way)" : (tradeTo ? "Pick one of their days" : "Pick a surgeon first")}</option>
                         {theirs.map(x=><option key={x.day+x.role} value={x.day+"|"+x.role}>{slotLabel(x.day, x.role)}{unitOfDay(x.day) ? " - " + unitOfDay(x.day).name + " unit" : ""}</option>)}
                       </select>
                     </div>
-                    <div><label style={label}>or date</label><input data-testid="trade-return-day" type="date" value={tradeReturnDay} onChange={e=>setTradeReturnDay(e.target.value)} style={{...inp,width:145}}/></div>
-                    <div><label style={label}>Return role</label>
-                      <select data-testid="trade-return-role" value={tradeReturnRole} onChange={e=>setTradeReturnRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
+                    <div><label htmlFor="trade-return-day" style={label}>Return call date</label><input id="trade-return-day" data-testid="trade-return-day" type="date" value={tradeReturnDay} onChange={e=>setTradeReturnDay(e.target.value)} style={{...inp,width:145}}/></div>
+                    <div><label htmlFor="trade-return-role" style={label}>Return role</label>
+                      <select id="trade-return-role" data-testid="trade-return-role" value={tradeReturnRole} onChange={e=>setTradeReturnRole(e.target.value)} style={{...inp,width:100}}><option value="primary">Primary</option><option value="backup">Backup</option></select></div>
                     {retUnit && <div data-testid="trade-return-unit" data-paired={retPaired ? "1" : "0"} style={{...css.warnBox,flex:"1 1 100%"}}>{nameOf(tradeTo)}'s {fmtMD(tradeReturnDay)} is part of the {unitText(retUnit)}{retPaired ? " - it comes back as a whole unit, day for day." : (isScheduler ? " - taking that day alone would split it (you will be asked to confirm)." : " - it can only come back as a whole unit matching the " + offerDays.length + "-day unit you give; pick another day.")}</div>}
                     {retElig && !retElig.ok && <div data-testid="trade-return-reason" style={{...css.errBox,flex:"1 1 100%"}}>{nameOf(fromId)} can't take {retPaired ? "the " + unitText(retUnit) : slotLabel(tradeReturnDay, tradeReturnRole)} in return: {tradeReasonText(retElig)}.</div>}
                     </>}
@@ -10367,9 +10533,9 @@ function CallSchedule() {
 
           <div style={css.card}>
             <div style={css.cardT}>Refresh app</div>
-            <p style={sectionNote}>If the app looks stuck or out of date, refresh it; no data is lost.</p>
+            <p style={sectionNote}>If the app looks stuck or out of date, save your changes before refreshing. Unsaved work can be lost.</p>
             {/* C3 group D (12/6): the in-app dialog, the same text; session: false - a reload writes nothing for any account */}
-            <button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.", okLabel: "Refresh now", session: false })).ok) return; if (typeof window.__silvisHardReset === "function") window.__silvisHardReset(); else window.location.reload(); }} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Refresh now</button>
+            <button data-testid="settings-refresh" onClick={async ()=>{ if (!(await askConfirm({ title: "Refresh app", message: "Refresh the app? This clears the local cache and reloads the latest version. Unsaved work can be lost.", okLabel: "Refresh now", session: false })).ok) return; await requestRefresh(); }} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Refresh now</button>
           </div>
 
           {isScheduler && groupHeading("settings-group", "scheduler", "Scheduler tools", false)}
@@ -10634,6 +10800,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const [armedPerson, setArmedPerson] = React.useState(surgeons.length === 1 ? surgeons[0].id : "");
   const [draftEntries, setDraftEntries] = React.useState([]); // [{personId, start, end}]
   const [pendingStart, setPendingStart] = React.useState(null);
+  const savingRef = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [commitError, setCommitError] = React.useState(null);
   const [savedNote, setSavedNote] = React.useState("");
@@ -10667,27 +10834,34 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const draftCoveringAll = (ds) => draftEntries.map((en, i) => ({ en, i })).filter(x => x.en.start <= ds && ds <= x.en.end);
   const draftCoveringArmed = (ds) => draftEntries.findIndex(en => en.personId === armedPerson && en.start <= ds && ds <= en.end);
   const tapDay = (ds) => {
+    if (savingRef.current || busy) return;
     setCommitError(null);
     if (!armedPerson) return;
     const covered = draftCoveringArmed(ds);
     if (covered >= 0) { setDraftEntries(p => p.filter((_, i) => i !== covered)); return; }
     if (!pendingStart) { setPendingStart(ds); return; }
     const [s, e] = pendingStart <= ds ? [pendingStart, ds] : [ds, pendingStart];
+    if (draftEntries.some(en => en.personId === armedPerson && en.start <= e && s <= en.end)) {
+      setPendingStart(null);
+      setCommitError({ msg: "This range would overlap a drafted vacation. Remove the earlier range first.", items: describeDraft() });
+      return;
+    }
     setDraftEntries(p => [...p, { personId: armedPerson, start: s, end: e }]);
     setPendingStart(null);
   };
   const describeDraft = () => draftEntries.map(en => `${personName(en.personId)} ${en.start}${en.end !== en.start ? " - " + en.end : ""}`);
   const doSave = async () => {
-    if (!dirtyCount || busy) return;
+    if (!dirtyCount || busy || savingRef.current) return;
+    savingRef.current = true;
     setBusy(true); setCommitError(null); setSavedNote("");
     const items = describeDraft();
     let r;
     try { r = await onCommit(draftEntries); }
     catch (e) { console.warn("Paint vacations: commit threw", e); r = { ok: false, error: String(e?.message || e) }; }
-    finally { setBusy(false); }
+    finally { savingRef.current = false; setBusy(false); }
     if (r && r.ok) {
       setDraftEntries([]); setPendingStart(null);
-      setSavedNote(`Saved ${items.length} entr${items.length === 1 ? "y" : "ies"}`);
+      setSavedNote(r.alreadySaved ? "Already saved - confirmed on file" : `Saved ${items.length} entr${items.length === 1 ? "y" : "ies"}`);
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000);
     } else {
@@ -10695,12 +10869,13 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
     }
   };
   const doDiscard = () => {
+    if (savingRef.current || busy) return;
     if (!dirtyCount) return;
     if (!confirm(`Discard ${dirtyCount} unsaved entr${dirtyCount === 1 ? "y" : "ies"}?`)) return;
     setDraftEntries([]); setPendingStart(null); setCommitError(null); setSavedNote("");
   };
   const doClose = () => {
-    if (busy) return;
+    if (busy || savingRef.current) return;
     if (dirtyCount && !confirm(`Discard ${dirtyCount} unsaved entr${dirtyCount === 1 ? "y" : "ies"} and close?`)) return;
     onClose();
   };
@@ -10711,7 +10886,8 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const T = THEME[dk ? "dark" : "light"], PR = PAINT_ROWS[dk ? "dark" : "light"];
   const bg = T.bg, panelBg = T.surface, border = T.border, text = T.text, muted = T.muted;
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
+    <ReviewDialog label="Paint vacations" close={doClose} busy={busy}>
+    <fieldset disabled={busy} aria-busy={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, minHeight: 0, position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
       <div style={{ background: panelBg, borderBottom: `1px solid ${border}`, padding: "10px 14px 10px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 10px)", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ fontSize: 15, fontWeight: 800, color: text }}>Paint vacations</div>
@@ -10780,7 +10956,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
       <div style={{ background: panelBg, borderTop: `1px solid ${border}`, padding: "10px 14px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 10px)", flexShrink: 0 }}>
         {commitError && (
           <div role="alert" style={{ ...css.errBox, marginBottom: 8, maxHeight: 130, overflowY: "auto" }}>
-            <div style={{ fontSize: 12, fontWeight: 800 }}>Nothing was saved - {commitError.items.length} entr{commitError.items.length === 1 ? "y is" : "ies are"} still unsaved:</div>
+            <div style={{ fontSize: 12, fontWeight: 800 }}>Draft kept for review ({commitError.items.length})</div>
             {commitError.items.map((it, i) => <div key={i} style={{ fontSize: 11, fontFamily: mono }}>- {it}</div>)}
             <div style={{ fontSize: 10.5, marginTop: 3 }}>({commitError.msg}) - your taps are kept; fix the issue and Save again.</div>
           </div>
@@ -10793,7 +10969,8 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
           <button onClick={doSave} disabled={!dirtyCount || busy} style={{ ...css.btn(true), minHeight: 44, minWidth: 110, opacity: dirtyCount && !busy ? 1 : 0.55 }}>{busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`}</button>
         </div>
       </div>
-    </div>
+    </fieldset>
+    </ReviewDialog>
   );
 }
 
@@ -10870,6 +11047,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   const [draft, setDraft] = React.useState({});           // day -> 'primary' | 'backup' | 'either' | null (null = clear a saved offer)
   const [npDraft, setNpDraft] = React.useState({});       // day -> true (mark No primary) | false (lift a saved one) - Prompt 28
   const [modeDraft, setModeDraft] = React.useState(null);  // 'exhaustive' | 'preferred' while it differs from the saved mode
+  const savingRef = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [commitError, setCommitError] = React.useState(null); // { msg, items }
   const [savedNote, setSavedNote] = React.useState("");
@@ -11011,6 +11189,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   // (greys and one-role blocks are skipped and named; nothing to clear is silent before any grey is named), pattern days
   // ask ONCE for the whole batch, No primary days a Primary / Either brush would lift ask ONCE more, then both drafts move.
   const paintDays = (list, brush, opts) => {
+    if (savingRef.current || busy) return;
     setCommitError(null);
     const single = !!(opts && opts.single);
     const skipped = [], asks = [], lifts = [], go = [], outs = {}, notes = [];
@@ -11062,6 +11241,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     setHint(hintParts.join(" - "));
   };
   const tapDay = (ds) => {
+    if (savingRef.current || busy) return;
     const r = rowByDay[ds];
     if (!r || !canTap(r)) return;
     if (!rangeMode) { paintDays([ds], armed, { single: true }); return; }
@@ -11073,7 +11253,8 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   };
   const pasteParsed = React.useMemo(() => suParseDateList(pasteText, pasteYear), [pasteText, pasteYear]);
   const addPaste = () => {
-    if (!pasteParsed.dates.length) return;
+    if (savingRef.current || busy) return;
+    if (pasteParsed.bad.length || !pasteParsed.dates.length) return;
     const brush = armed === "clear" ? "either" : armed;
     // the paste box may name days outside the shown month: evaluate each against its own month's picture
     const byMonth = {};
@@ -11092,7 +11273,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   // the same day share it ("Tue 1/12: clear, no primary"; review 10/1: the box's count then agrees with "N unsaved" and "Save (N)").
   const describeDraft = () => dirtyDays.slice().sort().map(ds => dayText(ds) + ": " + (ds in draft ? [draft[ds] ? brushWord(draft[ds]) : "clear"] : []).concat(ds in npDraft ? [npDraft[ds] ? "no primary" : "lift no primary"] : []).join(", ")).concat(modeDirty ? ["mode for " + periodLabel + ": " + modeDraft] : []);
   const doSave = async () => {
-    if (!dirtyCount || busy) return;
+    if (!dirtyCount || busy || savingRef.current) return;
     setBusy(true); setCommitError(null); setSavedNote("");
     const items = describeDraft();
     const diff = offersDraftDiff(savedByDay, draft);
@@ -11107,10 +11288,11 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     const changeDays = new Set(diff.insert.map(r => r.day).concat(diff.update.map(r => r.day), diff.delete, npDiff.add, npDiff.clear));
     // Nothing left to write (the draft was equalised by a reload from another device): drop it, no request, no audit.
     if (diff.count === 0 && npDiff.add.length + npDiff.clear.length === 0 && !mode) { setBusy(false); setDraft({}); setNpDraft({}); setModeDraft(null); setPendingStart(null); setSavedNote("Already saved - nothing to write"); if (savedTimerRef.current) clearTimeout(savedTimerRef.current); savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000); return; }
+    savingRef.current = true;
     let r;
     try { r = await onCommit({ personId: pid, diff, np: { add: npDiff.add, clear: npDiff.clear }, mode, period: period || null, items }); }
     catch (e) { console.warn("Paint offers: commit threw", e); r = { ok: false, error: String(e?.message || e) }; }
-    finally { setBusy(false); }
+    finally { savingRef.current = false; setBusy(false); }
     if (r && r.ok) {
       setDraft({}); setNpDraft({}); setModeDraft(null); setPendingStart(null); setPeriodOpenBox(false);
       setSavedNote(`Saved ${changeDays.size} change${changeDays.size === 1 ? "" : "s"}${mode ? " - " + (mode === "rules_only" ? "going by your rules" : "mode: " + (mode === "exhaustive" ? "only these days" : "preferred days")) : ""}`);
@@ -11121,24 +11303,26 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     }
   };
   const doRulesOnly = async () => {
-    if (!period || !periodOpen || busy) return;
+    if (!period || !periodOpen || busy || savingRef.current) return;
     if (dirtyDays.some(ds => draft[ds] && inPeriod(ds))) { setHint("You have drafted days inside " + periodLabel + " - discard them first to go by your rules."); return; }
     if (!confirm(`Go by your rules for ${periodLabel}?\n\nThe generator places you from your rules alone and you hear nothing more about this period:\n- ${rulesWords.join("\n- ")}\n\nYou can still paint days later (that takes you off the rules-only list).`)) return;
+    savingRef.current = true;
     setBusy(true); setCommitError(null); setSavedNote("");
     let r;
     try { r = await onCommit({ personId: pid, diff: { insert: [], update: [], delete: [], bad: [], count: 0 }, mode: "rules_only", period, items: ["mode for " + periodLabel + ": rules_only"] }); }
     catch (e) { console.warn("Paint offers: rules-only commit threw", e); r = { ok: false, error: String(e?.message || e) }; }
-    finally { setBusy(false); }
+    finally { savingRef.current = false; setBusy(false); }
     if (r && r.ok) { setModeDraft(null); setPeriodOpenBox(false); setSavedNote("Saved - going by your rules for " + periodLabel); if (savedTimerRef.current) clearTimeout(savedTimerRef.current); savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000); }
     else setCommitError({ msg: (r && r.error) || "unknown error", items: ["mode for " + periodLabel + ": rules_only"] });
   };
   const doDiscard = () => {
+    if (savingRef.current || busy) return;
     if (!dirtyCount) return;
     if (!confirm(`Discard ${dirtyCount} unsaved change${dirtyCount === 1 ? "" : "s"}?`)) return;
     setDraft({}); setNpDraft({}); setModeDraft(null); setPendingStart(null); setCommitError(null); setSavedNote(""); setHint(""); setPeriodOpenBox(false);
   };
   const doClose = () => {
-    if (busy) return; // never close mid-save - the commit would land invisibly
+    if (busy || savingRef.current) return; // never close mid-save - the commit would land invisibly
     if (dirtyCount && !confirm(`Discard ${dirtyCount} unsaved change${dirtyCount === 1 ? "" : "s"} and close?`)) return;
     onClose();
   };
@@ -11168,14 +11352,17 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
 
   if (!person) {
     return (
+      <ReviewDialog label="Paint offers" close={onClose} busy={busy}>
       <div data-testid="ofp-sheet" style={{ position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font, padding: 20, color: text }}>
         <p>Your account is not linked to a roster entry yet - the scheduler will link it. Nothing can be offered until then.</p>
         <button data-testid="ofp-close" onClick={onClose} style={{ ...css.btn(false), minHeight: 44, alignSelf: "flex-start" }}>Close</button>
       </div>
+      </ReviewDialog>
     );
   }
   return (
-    <div data-testid="ofp-sheet" data-person={pid} data-month={fmt(new Date(ym.y, ym.m, 1)).slice(0, 7)} style={{ position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
+    <ReviewDialog label={asScheduler ? "Paint offers for " + person.name : "Paint my offers"} close={doClose} busy={busy}>
+    <fieldset disabled={busy} aria-busy={busy} data-testid="ofp-sheet" data-person={pid} data-month={fmt(new Date(ym.y, ym.m, 1)).slice(0, 7)} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, minHeight: 0, position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
       {/* Header - safe-area padded for the installed PWA */}
       <div style={{ background: panelBg, borderBottom: `1px solid ${border}`, padding: "8px 12px 8px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -11295,8 +11482,8 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
             </div>
             <textarea data-testid="ofp-paste-text" value={pasteText} onChange={e => setPasteText(e.target.value)} placeholder="11/3, 11/5, 11/16-11/20" style={{ ...css.inp, width: "100%", minHeight: 48, fontFamily: mono, boxSizing: "border-box" }} />
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
-              <span data-testid="ofp-paste-preview" style={{ fontSize: 11, color: pasteParsed.bad.length ? T.paintText : muted }}>{pasteParsed.dates.length} date(s){pasteParsed.bad.length ? " - not understood: " + pasteParsed.bad.slice(0, 5).join(", ") : ""}</span>
-              <button data-testid="ofp-paste-add" onClick={addPaste} disabled={!pasteParsed.dates.length} style={{ ...css.btn(true), minHeight: 36, opacity: pasteParsed.dates.length ? 1 : 0.5 }}>Add {pasteParsed.dates.length} day(s) to the draft</button>
+              <span data-testid="ofp-paste-preview" style={{ overflowWrap: "anywhere", fontSize: 11, color: pasteParsed.bad.length ? T.paintText : muted }}>{pasteParsed.dates.length} date(s){pasteParsed.bad.length ? " - not understood: " + pasteParsed.bad.join(", ") : ""}</span>
+              <button data-testid="ofp-paste-add" onClick={addPaste} disabled={!!pasteParsed.bad.length || !pasteParsed.dates.length} style={{ ...css.btn(true), minHeight: 36, opacity: !pasteParsed.bad.length && pasteParsed.dates.length ? 1 : 0.5 }}>Add {pasteParsed.dates.length} day(s) to the draft</button>
             </div>
           </div>
         )}
@@ -11351,7 +11538,8 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
           <button data-testid="ofp-save" onClick={doSave} disabled={!dirtyCount || busy} style={{ ...css.btn(true), minHeight: 44, minWidth: 110, opacity: dirtyCount && !busy ? 1 : 0.55 }}>{busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`}</button>
         </div>
       </div>
-    </div>
+    </fieldset>
+    </ReviewDialog>
   );
 }
 
@@ -12133,6 +12321,7 @@ function AppDaysCard({ css, dk, profileId, byDay, types, holidayDays, myVacs, st
     setSaved(""); setError("");
     const y = Number(pasteYear !== null ? pasteYear : ym.y);
     const r = suParseDateList(pasteText, y >= 2000 && y <= 2100 ? y : ym.y);
+    if (r.bad.length) { setHint("Paste: fix these first - " + r.bad.join(", ")); return; }
     applyPlan(r.dates, "Paste", r.bad);
     if (r.dates.length && !r.bad.length) setPasteText("");
   };
@@ -12521,16 +12710,31 @@ function DayEditor(props) {
     if (!focusExternal || !externalRef.current) return;
     try { externalRef.current.focus(); externalRef.current.scrollIntoView({ block: "center" }); } catch (e) { console.warn("focusExternal: could not focus the external-cover input", e); }
   }, [focusExternal, day]);
-  const opened = React.useMemo(() => ({ ...emptyDayAssignment(), ...(entry || {}) }), [day]); // eslint-disable-line
-  const [draft, setDraft] = React.useState(opened);
+  // A25: viewers follow the current row, including its note, locks and cover.
+  // Editors keep the opening row and their own draft for the stale-save check.
+  const liveDay = React.useMemo(() => ({ ...emptyDayAssignment(), ...(entry || {}) }), [day, entry]);
+  const initialDay = React.useMemo(() => liveDay, [day]); // eslint-disable-line
+  const [editDraft, setDraft] = React.useState(initialDay);
+  const opened = canEdit ? initialDay : liveDay;
+  const draft = canEdit ? editDraft : liveDay;
   const [overrides, setOverrides] = React.useState([]);   // [{ id, role, reasons }]
   const [pending, setPending] = React.useState(null);     // { id, role, reasons } awaiting the Override confirm
   // S57 (review 12/5): the Override panel opens under the role pickers - on a phone below the fold, so a pick looked as if
   // it did nothing. When it opens it is scrolled into view ("nearest": no jump when it is already on screen).
   const pendingPanelRef = React.useRef(null);
+  const overridePickerRef = React.useRef(null);
   React.useEffect(() => {
-    if (!pending || !pendingPanelRef.current) return;
+    if (!pending) {
+      const back = overridePickerRef.current;
+      overridePickerRef.current = null;
+      if (back && back.isConnected) back.focus();
+      return;
+    }
+    if (!pendingPanelRef.current) return;
+    const role = pending.role === "dayCover" ? "daycover" : pending.role;
+    overridePickerRef.current = document.querySelector('[data-testid="editor-' + role + '"]');
     try { pendingPanelRef.current.scrollIntoView({ block: "nearest" }); } catch (e) { console.warn("Override panel: scrollIntoView failed", e); }
+    pendingPanelRef.current.querySelector('[data-testid="override-keep"]')?.focus();
   }, [pending]);
   const [hint, setHint] = React.useState("");
   const [info, setInfo] = React.useState("");   // M: the hand-written outside-surgeon note (an info line, never the red error hint)
@@ -12798,6 +13002,7 @@ function DayEditor(props) {
   React.useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") { e.preventDefault(); if (pending) setPending(null); else requestClose(); return; }
+      if (pending && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const tag = (e.target && e.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -13145,15 +13350,15 @@ function DayEditor(props) {
         {appEditorBlock()}
 
         {pending && (
-          <div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
-            <div style={{fontSize:13,fontWeight:800,color:"#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible {pending.role === "dayCover" ? "as the day cover" : "for " + pending.role} on {fmtMD(day)}</div>
-            <ul style={{margin:"0 0 8px",paddingLeft:18,fontSize:12,color: dk ? "#e0b0b0" : "#8a3030",lineHeight:1.5}}>
+          <div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog" aria-labelledby="override-title" aria-describedby="override-reasons override-note" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
+            <div id="override-title" style={{fontSize:13,fontWeight:800,color: dk ? T.text : "#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible {pending.role === "dayCover" ? "as the day cover" : "for " + pending.role} on {fmtMD(day)}</div>
+            <ul id="override-reasons" style={{margin:"0 0 8px",paddingLeft:18,fontSize:12,color: dk ? "#e0b0b0" : "#8a3030",lineHeight:1.5}}>
               {pending.reasons.map(r => <li key={r}><span style={{fontFamily:mono}}>{r}</span> - {reasonLabel(r, nameOf)}</li>)}
             </ul>
-            <div data-testid="override-note" style={{fontSize:11,color:sub,marginBottom:8}}>Overriding assigns anyway; the audit log records it with these reasons. The day's note gets no reasons (anyone can read it).</div>
-            <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-              <button type="button" onClick={() => setPending(null)} style={{...css.btn(false),padding:"5px 12px",fontSize:12}}>Keep as is</button>
-              <button type="button" data-testid="override-accept" onClick={confirmOverride} style={{...css.btn(true),padding:"5px 12px",fontSize:12,background:"linear-gradient(135deg,#a83232,#c04a4a)",borderColor:"#a83232"}}>Override and assign</button>
+            <div data-testid="override-note" id="override-note" style={{fontSize:11,color:sub,marginBottom:8}}>Overriding assigns anyway; the audit log records it with these reasons. The day's note gets no reasons (anyone can read it).</div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:8,justifyContent:"flex-end"}}>
+              <button type="button" data-testid="override-keep" onClick={() => setPending(null)} style={{...css.btn(false),minHeight:44,padding:"5px 12px",fontSize:12}}>Keep as is</button>
+              <button type="button" data-testid="override-accept" onClick={confirmOverride} style={{...css.btn(true),minHeight:44,padding:"5px 12px",fontSize:12,background:"linear-gradient(135deg,#a83232,#c04a4a)",borderColor:"#a83232"}}>Override and assign</button>
             </div>
           </div>
         )}
@@ -14733,7 +14938,7 @@ function AvailabilityCard({ css, rows, roster, nameOf, onAdd, onDelete, busy, to
     if (r && r.ok) setForm(f => ({ ...f, note: "" }));
   };
   const submitPaste = async () => {
-    if (!paste.person_id || !pasteRows.length) return;
+    if (parsed.bad.length || !paste.person_id || !pasteRows.length) return;
     if (contactNote(paste.note)) return;
     const r = await onAdd(pasteRows);
     if (r && r.ok) setPaste(p => ({ ...p, text: "" }));
@@ -14764,12 +14969,12 @@ function AvailabilityCard({ css, rows, roster, nameOf, onAdd, onDelete, busy, to
         <textarea data-testid="paste-text" value={paste.text} onChange={e => setPaste(p => ({ ...p, text: e.target.value }))} placeholder="10/6, 10/10, 10/11, 10/19-10/24 or 2026-12-01, 2026-12-03" style={{ ...inp, width: "100%", minHeight: 54, fontFamily: mono }} />
         <div data-testid="paste-preview" style={{ fontSize: 11.5, color: "#464948", marginTop: 6, lineHeight: 1.5 }}>
           {parsed.dates.length === 0 ? <span style={{ color: "#676B6A" }}>Nothing parsed yet.</span> : <>
-            <strong>{parsed.dates.length} date(s)</strong> in <strong>{ranges.length} range(s)</strong>: <span style={{ fontFamily: mono }}>{ranges.map(r => r.start === r.end ? fmtMD(r.start) : fmtMD(r.start) + "-" + fmtMD(r.end)).join(", ")}</span>
+            <strong>{parsed.dates.length} date(s)</strong> in <strong>{ranges.length} range(s)</strong>: <span style={{ fontFamily: mono }}>{ranges.map(r => r.start === r.end ? r.start : r.start + " to " + r.end).join(", ")}</span>
             {paste.person_id ? <span> - {pasteNew} new row(s), {pasteRows.length - pasteNew} already exist (skipped)</span> : <span> - pick a person</span>}
           </>}
-          {parsed.bad.length > 0 && <div style={{ color: "#a83232" }}>Not understood: {parsed.bad.join(", ")}</div>}
+          {parsed.bad.length > 0 && <div role="alert" style={{ overflowWrap: "anywhere", color: "#a83232" }}>Not understood: {parsed.bad.join(", ")}</div>}
         </div>
-        <button data-testid="paste-insert" onClick={submitPaste} disabled={busy || !paste.person_id || !pasteNew || contactNote(paste.note)} style={{ ...css.btn(true), padding: "5px 12px", marginTop: 6, opacity: (busy || !paste.person_id || !pasteNew) ? 0.5 : 1 }}>Insert {pasteNew} row(s)</button>
+        <button data-testid="paste-insert" onClick={submitPaste} disabled={busy || !!parsed.bad.length || !paste.person_id || !pasteNew || contactNote(paste.note)} style={{ ...css.btn(true), padding: "5px 12px", marginTop: 6, opacity: (busy || !!parsed.bad.length || !paste.person_id || !pasteNew) ? 0.5 : 1 }}>Insert {pasteNew} row(s)</button>
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
         <span style={{ fontSize: 11, color: "#676B6A" }}>Show:</span>
@@ -15744,6 +15949,7 @@ function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, accepting,
             {preview.eastListsMissing && <span data-testid="gen-preview-lists-warning" role="alert" style={{ fontSize: 12, fontWeight: 700, color: "#a83232", flexBasis: "100%" }}>WARNING: the East week lists are not in the East feed cache - only published and stated East weeks were derived. Refresh in Setup &gt; East feed, then re-run before accepting.</span>}
             <span style={{ flex: 1 }} />
             <button data-testid="gen-reroll" onClick={onReroll} disabled={busy} style={css.mini(false)}>Re-roll (new seed)</button>
+            <span>Saves for everyone. Review notifications next.</span>
             <button data-testid="gen-accept" onClick={onAccept} disabled={busy} style={{ ...css.btn(true), padding: "5px 14px" }}>Accept &amp; Publish</button>
             <button data-testid="gen-discard" onClick={onDiscard} disabled={busy} style={css.danger}>Discard</button>
           </div>
