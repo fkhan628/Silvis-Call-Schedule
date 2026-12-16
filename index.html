@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-azUKdCH4sV8L5tsdAffqwfLXeIWLnP53XtLJsy5NpzM=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-ec6MpPGo0DTF7p7wauuo3N46tHxOWPB085WpFR962nA=' 'sha256-NfrcVEsxCfTsNdMoE/mJ00jp0yeCGOUDY2xzmRd6YKE=' 'sha256-c3Xa8JF+ZozPHU1H6hAyufRUzYg9UeyLxNONfvNQIMs=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-XuELT42Ia0WO5ncxNVuD6UbNpA7yM4e26uAOgOauD0U=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-9COKxb5p93LOWT33wB2SSm02uS9YF8Lqm2pyt3joSnY=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-ec6MpPGo0DTF7p7wauuo3N46tHxOWPB085WpFR962nA=' 'sha256-NfrcVEsxCfTsNdMoE/mJ00jp0yeCGOUDY2xzmRd6YKE=' 'sha256-c3Xa8JF+ZozPHU1H6hAyufRUzYg9UeyLxNONfvNQIMs=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-hiDegTA1pwqsOKRaKKtKc5hR/qfyok2x9HiVdcV67wE=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -396,7 +396,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16g";
+    var APP_VERSION = "2026.12.16h";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -23157,6 +23157,17 @@ function CallSchedule() {
     pendingOpenShiftsNoticeRef.current = false;
     announceOpenShiftsAfterPublish(false);
   };
+  const publicationRefOf = async (baseline, label, changes) => {
+    try {
+      const subtle = typeof crypto !== "undefined" && crypto && crypto.subtle;
+      if (!subtle || typeof TextEncoder === "undefined") return null;
+      const digest = await subtle.digest("SHA-256", new TextEncoder().encode(String(baseline) + "\n" + String(label) + "\n" + JSON.stringify(changes)));
+      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) {
+      console.warn("publication_ref: the reviewed list could not be hashed - sent without one:", e);
+      return null;
+    }
+  };
   const triggerPublishNotify = async () => {
     if (publishSendingRef.current) return;
     const review = publishReviewRef.current;
@@ -23173,14 +23184,17 @@ function CallSchedule() {
       var _body$sent, _body$sent2;
       const lines = publishChanges.map(c => formatDayChange(c, nameOf));
       const was = review.was;
+      const officeChanges = publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean);
+      const publicationRef = await publicationRefOf(review.baseline, publishLabel || "", officeChanges);
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, {
         method: "POST",
         body: JSON.stringify({
           mode: "publish",
           period_label: publishLabel || "",
-          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean),
+          changes: officeChanges,
           change_lines: lines,
-          groups: describePublishDiff(publishChanges, nameOf)
+          groups: describePublishDiff(publishChanges, nameOf),
+          publication_ref: publicationRef
         })
       });
       const body = await res.json().catch(() => ({}));
@@ -23191,10 +23205,12 @@ function CallSchedule() {
       const sent = body === null || body === void 0 ? void 0 : body.sent,
         failed = body === null || body === void 0 ? void 0 : body.failed;
       const countsKnown = Number.isSafeInteger(sent) && sent >= 0 && Number.isSafeInteger(failed) && failed >= 0;
-      if (!countsKnown || sent === 0 || failed > 0) {
+      if (!countsKnown || sent === 0 || failed > 0 || (body === null || body === void 0 ? void 0 : body.complete) === false) {
         pendingOpenShiftsNoticeRef.current = false;
-        const status = countsKnown ? sent + " sent, " + failed + " failed" : sent === 0 && body.message === "No active office contacts" ? "no active office contacts, 0 sent" : "delivery unconfirmed";
-        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. Check delivery before resending.", "error");
+        const omitted = Number.isSafeInteger(body === null || body === void 0 ? void 0 : body.omitted) && body.omitted > 0 ? body.omitted : 0;
+        const status = countsKnown ? sent + " sent, " + failed + " failed" + (omitted ? " (" + omitted + " without an address)" : "") : sent === 0 && body.message === "No active office contacts" ? "no active office contacts, 0 sent" : "delivery unconfirmed";
+        const next = countsKnown && (body === null || body === void 0 ? void 0 : body.idempotent) === true ? omitted ? "Add the missing address in Settings, then Send again - it reaches only those who did not get it." : "Send again reaches only those who did not get it." : "Check delivery before resending.";
+        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. " + next, "error");
         return;
       }
       const ts = new Date().toISOString();
@@ -23215,7 +23231,9 @@ function CallSchedule() {
       });
       pendingOpenShiftsNoticeRef.current = false;
       const os = await announceOpenShiftsAfterPublish(true);
-      showToast(`Published. Sent ${(_body$sent2 = body.sent) !== null && _body$sent2 !== void 0 ? _body$sent2 : 0} office email(s).${os ? " " + os.text : ""}`, os && os.tone === "error" ? "error" : "success");
+      const replayed = Number.isSafeInteger(body.replayed) && body.replayed > 0 ? body.replayed : 0;
+      const more = (replayed ? ` ${replayed} of them had it from an earlier Send.` : "") + (body.snapshot_updated === false ? " The next weekly digest lists these changes again." : "");
+      showToast(`Published. Sent ${(_body$sent2 = body.sent) !== null && _body$sent2 !== void 0 ? _body$sent2 : 0} office email(s).${more}${os ? " " + os.text : ""}`, os && os.tone === "error" ? "error" : "success");
       setShowPublishDialog(false);
     } catch (e) {
       console.warn("Publish error:", e);
