@@ -6607,6 +6607,22 @@ function CallSchedule() {
   const [paintSheet, setPaintSheet] = useState(false);
   const commitTimeOffPaint = async (entries) => {
     try {
+      // A lost acknowledgement can leave the whole batch on file. Reconcile before every attempt.
+      if (entries.some((en, i) => entries.slice(0, i).some(r => r.personId === en.personId && r.start <= en.end && en.start <= r.end))) {
+        return { ok: false, error: "Two drafted vacations overlap. Remove one range first." };
+      }
+      if (!await loadTimeOff(true)) return { ok: false, error: "Could not check saved vacations. Check your connection and try Save again." };
+      let matches = 0;
+      for (const en of entries) {
+        const overlap = timeOffRowsRef.current.filter(r => r.person_id === en.personId && r.start_date <= en.end && en.start <= r.end_date);
+        if (!overlap.length) continue;
+        if (overlap.length !== 1 || overlap[0].start_date !== en.start || overlap[0].end_date !== en.end) {
+          return { ok: false, error: nameOf(en.personId) + " has an overlapping vacation. Check the saved dates and adjust the draft." };
+        }
+        matches++;
+      }
+      if (matches === entries.length) return { ok: true, alreadySaved: true };
+      if (matches) return { ok: false, error: "Some dates are already saved. Remove those ranges from this draft before saving the rest." };
       for (const en of entries) {
         // Prompt 43 review (12/4): the Add form's words (helpers.vacConflictText, without its full stop) - a day cover is not traded
         const conflictItems = vacationConflictItems(en.personId, en.start, en.end);
@@ -6637,7 +6653,7 @@ function CallSchedule() {
       if (!res.ok) {
         const t = await res.text().catch(() => "");
         console.warn("Paint vacations: time_off bulk insert failed", res.status, t.slice(0, 300));
-        showToast("Paint vacations: nothing was saved - " + vacationGuardWords(describeDbError(t)), "error"); // 10/30: the words without the database token
+        showToast("Paint vacations: save unconfirmed - " + vacationGuardWords(describeDbError(t)), "error"); // 10/30: the words without the database token
         return { ok: false, error: vacationGuardWords(describeDbError(t)) };
       }
       const overrideWords = paintOverride ? paintOverride.map(ov => nameOf(ov.person_id) + " " + vacationGuardOverrideText(ov)).join("; ") : "";
@@ -6648,8 +6664,10 @@ function CallSchedule() {
       return { ok: true };
     } catch (e) {
       console.warn("Paint vacations: commit threw", e);
-      showToast("Paint vacations: nothing was saved - check your connection and try again.", "error");
-      return { ok: false, error: String(e?.message || e) };
+      invalidateTimeOffReads();
+      const error = "Save unconfirmed. Save again to check which vacations are on file before retrying.";
+      showToast(error, "error");
+      return { ok: false, error };
     }
   };
 
@@ -7455,7 +7473,7 @@ function CallSchedule() {
   // missing) a range may be reviewed 'home' unseen, so another surgeon's East range does not count toward a refusal
   // (eastReviewsLoaded false: the scheduler's line shows it "(East - reviews not loaded)", everyone else's leaves it out); the
   // database's trigger stays authoritative and its refusal is shown verbatim.
-  const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === "ok" });
+  const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows ? timeOffRowsRef.current.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === "ok" });
   // the gate every single vacation write runs before its request (toAdd, toEdit; the painter checks its whole draft itself): a
   // surgeon and the office coordinator are refused with the database's words (toast; the form keeps the refusal under it); the
   // scheduler gets a confirm instead and may proceed - the trigger lets silvis_is_sched() through - and his override is
@@ -10708,6 +10726,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const [armedPerson, setArmedPerson] = React.useState(surgeons.length === 1 ? surgeons[0].id : "");
   const [draftEntries, setDraftEntries] = React.useState([]); // [{personId, start, end}]
   const [pendingStart, setPendingStart] = React.useState(null);
+  const savingRef = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [commitError, setCommitError] = React.useState(null);
   const [savedNote, setSavedNote] = React.useState("");
@@ -10741,27 +10760,34 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const draftCoveringAll = (ds) => draftEntries.map((en, i) => ({ en, i })).filter(x => x.en.start <= ds && ds <= x.en.end);
   const draftCoveringArmed = (ds) => draftEntries.findIndex(en => en.personId === armedPerson && en.start <= ds && ds <= en.end);
   const tapDay = (ds) => {
+    if (savingRef.current || busy) return;
     setCommitError(null);
     if (!armedPerson) return;
     const covered = draftCoveringArmed(ds);
     if (covered >= 0) { setDraftEntries(p => p.filter((_, i) => i !== covered)); return; }
     if (!pendingStart) { setPendingStart(ds); return; }
     const [s, e] = pendingStart <= ds ? [pendingStart, ds] : [ds, pendingStart];
+    if (draftEntries.some(en => en.personId === armedPerson && en.start <= e && s <= en.end)) {
+      setPendingStart(null);
+      setCommitError({ msg: "This range would overlap a drafted vacation. Remove the earlier range first.", items: describeDraft() });
+      return;
+    }
     setDraftEntries(p => [...p, { personId: armedPerson, start: s, end: e }]);
     setPendingStart(null);
   };
   const describeDraft = () => draftEntries.map(en => `${personName(en.personId)} ${en.start}${en.end !== en.start ? " - " + en.end : ""}`);
   const doSave = async () => {
-    if (!dirtyCount || busy) return;
+    if (!dirtyCount || busy || savingRef.current) return;
+    savingRef.current = true;
     setBusy(true); setCommitError(null); setSavedNote("");
     const items = describeDraft();
     let r;
     try { r = await onCommit(draftEntries); }
     catch (e) { console.warn("Paint vacations: commit threw", e); r = { ok: false, error: String(e?.message || e) }; }
-    finally { setBusy(false); }
+    finally { savingRef.current = false; setBusy(false); }
     if (r && r.ok) {
       setDraftEntries([]); setPendingStart(null);
-      setSavedNote(`Saved ${items.length} entr${items.length === 1 ? "y" : "ies"}`);
+      setSavedNote(r.alreadySaved ? "Already saved - confirmed on file" : `Saved ${items.length} entr${items.length === 1 ? "y" : "ies"}`);
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000);
     } else {
@@ -10769,12 +10795,13 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
     }
   };
   const doDiscard = () => {
+    if (savingRef.current || busy) return;
     if (!dirtyCount) return;
     if (!confirm(`Discard ${dirtyCount} unsaved entr${dirtyCount === 1 ? "y" : "ies"}?`)) return;
     setDraftEntries([]); setPendingStart(null); setCommitError(null); setSavedNote("");
   };
   const doClose = () => {
-    if (busy) return;
+    if (busy || savingRef.current) return;
     if (dirtyCount && !confirm(`Discard ${dirtyCount} unsaved entr${dirtyCount === 1 ? "y" : "ies"} and close?`)) return;
     onClose();
   };
@@ -10785,7 +10812,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const T = THEME[dk ? "dark" : "light"], PR = PAINT_ROWS[dk ? "dark" : "light"];
   const bg = T.bg, panelBg = T.surface, border = T.border, text = T.text, muted = T.muted;
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
+    <fieldset disabled={busy} aria-busy={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, minHeight: 0, position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
       <div style={{ background: panelBg, borderBottom: `1px solid ${border}`, padding: "10px 14px 10px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 10px)", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ fontSize: 15, fontWeight: 800, color: text }}>Paint vacations</div>
@@ -10854,7 +10881,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
       <div style={{ background: panelBg, borderTop: `1px solid ${border}`, padding: "10px 14px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 10px)", flexShrink: 0 }}>
         {commitError && (
           <div role="alert" style={{ ...css.errBox, marginBottom: 8, maxHeight: 130, overflowY: "auto" }}>
-            <div style={{ fontSize: 12, fontWeight: 800 }}>Nothing was saved - {commitError.items.length} entr{commitError.items.length === 1 ? "y is" : "ies are"} still unsaved:</div>
+            <div style={{ fontSize: 12, fontWeight: 800 }}>Draft kept for review ({commitError.items.length})</div>
             {commitError.items.map((it, i) => <div key={i} style={{ fontSize: 11, fontFamily: mono }}>- {it}</div>)}
             <div style={{ fontSize: 10.5, marginTop: 3 }}>({commitError.msg}) - your taps are kept; fix the issue and Save again.</div>
           </div>
@@ -10867,7 +10894,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
           <button onClick={doSave} disabled={!dirtyCount || busy} style={{ ...css.btn(true), minHeight: 44, minWidth: 110, opacity: dirtyCount && !busy ? 1 : 0.55 }}>{busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`}</button>
         </div>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -10944,6 +10971,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   const [draft, setDraft] = React.useState({});           // day -> 'primary' | 'backup' | 'either' | null (null = clear a saved offer)
   const [npDraft, setNpDraft] = React.useState({});       // day -> true (mark No primary) | false (lift a saved one) - Prompt 28
   const [modeDraft, setModeDraft] = React.useState(null);  // 'exhaustive' | 'preferred' while it differs from the saved mode
+  const savingRef = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [commitError, setCommitError] = React.useState(null); // { msg, items }
   const [savedNote, setSavedNote] = React.useState("");
@@ -11085,6 +11113,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   // (greys and one-role blocks are skipped and named; nothing to clear is silent before any grey is named), pattern days
   // ask ONCE for the whole batch, No primary days a Primary / Either brush would lift ask ONCE more, then both drafts move.
   const paintDays = (list, brush, opts) => {
+    if (savingRef.current || busy) return;
     setCommitError(null);
     const single = !!(opts && opts.single);
     const skipped = [], asks = [], lifts = [], go = [], outs = {}, notes = [];
@@ -11136,6 +11165,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     setHint(hintParts.join(" - "));
   };
   const tapDay = (ds) => {
+    if (savingRef.current || busy) return;
     const r = rowByDay[ds];
     if (!r || !canTap(r)) return;
     if (!rangeMode) { paintDays([ds], armed, { single: true }); return; }
@@ -11147,6 +11177,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   };
   const pasteParsed = React.useMemo(() => suParseDateList(pasteText, pasteYear), [pasteText, pasteYear]);
   const addPaste = () => {
+    if (savingRef.current || busy) return;
     if (!pasteParsed.dates.length) return;
     const brush = armed === "clear" ? "either" : armed;
     // the paste box may name days outside the shown month: evaluate each against its own month's picture
@@ -11166,7 +11197,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   // the same day share it ("Tue 1/12: clear, no primary"; review 10/1: the box's count then agrees with "N unsaved" and "Save (N)").
   const describeDraft = () => dirtyDays.slice().sort().map(ds => dayText(ds) + ": " + (ds in draft ? [draft[ds] ? brushWord(draft[ds]) : "clear"] : []).concat(ds in npDraft ? [npDraft[ds] ? "no primary" : "lift no primary"] : []).join(", ")).concat(modeDirty ? ["mode for " + periodLabel + ": " + modeDraft] : []);
   const doSave = async () => {
-    if (!dirtyCount || busy) return;
+    if (!dirtyCount || busy || savingRef.current) return;
     setBusy(true); setCommitError(null); setSavedNote("");
     const items = describeDraft();
     const diff = offersDraftDiff(savedByDay, draft);
@@ -11181,10 +11212,11 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     const changeDays = new Set(diff.insert.map(r => r.day).concat(diff.update.map(r => r.day), diff.delete, npDiff.add, npDiff.clear));
     // Nothing left to write (the draft was equalised by a reload from another device): drop it, no request, no audit.
     if (diff.count === 0 && npDiff.add.length + npDiff.clear.length === 0 && !mode) { setBusy(false); setDraft({}); setNpDraft({}); setModeDraft(null); setPendingStart(null); setSavedNote("Already saved - nothing to write"); if (savedTimerRef.current) clearTimeout(savedTimerRef.current); savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000); return; }
+    savingRef.current = true;
     let r;
     try { r = await onCommit({ personId: pid, diff, np: { add: npDiff.add, clear: npDiff.clear }, mode, period: period || null, items }); }
     catch (e) { console.warn("Paint offers: commit threw", e); r = { ok: false, error: String(e?.message || e) }; }
-    finally { setBusy(false); }
+    finally { savingRef.current = false; setBusy(false); }
     if (r && r.ok) {
       setDraft({}); setNpDraft({}); setModeDraft(null); setPendingStart(null); setPeriodOpenBox(false);
       setSavedNote(`Saved ${changeDays.size} change${changeDays.size === 1 ? "" : "s"}${mode ? " - " + (mode === "rules_only" ? "going by your rules" : "mode: " + (mode === "exhaustive" ? "only these days" : "preferred days")) : ""}`);
@@ -11195,24 +11227,26 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     }
   };
   const doRulesOnly = async () => {
-    if (!period || !periodOpen || busy) return;
+    if (!period || !periodOpen || busy || savingRef.current) return;
     if (dirtyDays.some(ds => draft[ds] && inPeriod(ds))) { setHint("You have drafted days inside " + periodLabel + " - discard them first to go by your rules."); return; }
     if (!confirm(`Go by your rules for ${periodLabel}?\n\nThe generator places you from your rules alone and you hear nothing more about this period:\n- ${rulesWords.join("\n- ")}\n\nYou can still paint days later (that takes you off the rules-only list).`)) return;
+    savingRef.current = true;
     setBusy(true); setCommitError(null); setSavedNote("");
     let r;
     try { r = await onCommit({ personId: pid, diff: { insert: [], update: [], delete: [], bad: [], count: 0 }, mode: "rules_only", period, items: ["mode for " + periodLabel + ": rules_only"] }); }
     catch (e) { console.warn("Paint offers: rules-only commit threw", e); r = { ok: false, error: String(e?.message || e) }; }
-    finally { setBusy(false); }
+    finally { savingRef.current = false; setBusy(false); }
     if (r && r.ok) { setModeDraft(null); setPeriodOpenBox(false); setSavedNote("Saved - going by your rules for " + periodLabel); if (savedTimerRef.current) clearTimeout(savedTimerRef.current); savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000); }
     else setCommitError({ msg: (r && r.error) || "unknown error", items: ["mode for " + periodLabel + ": rules_only"] });
   };
   const doDiscard = () => {
+    if (savingRef.current || busy) return;
     if (!dirtyCount) return;
     if (!confirm(`Discard ${dirtyCount} unsaved change${dirtyCount === 1 ? "" : "s"}?`)) return;
     setDraft({}); setNpDraft({}); setModeDraft(null); setPendingStart(null); setCommitError(null); setSavedNote(""); setHint(""); setPeriodOpenBox(false);
   };
   const doClose = () => {
-    if (busy) return; // never close mid-save - the commit would land invisibly
+    if (busy || savingRef.current) return; // never close mid-save - the commit would land invisibly
     if (dirtyCount && !confirm(`Discard ${dirtyCount} unsaved change${dirtyCount === 1 ? "" : "s"} and close?`)) return;
     onClose();
   };
@@ -11249,7 +11283,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
     );
   }
   return (
-    <div data-testid="ofp-sheet" data-person={pid} data-month={fmt(new Date(ym.y, ym.m, 1)).slice(0, 7)} style={{ position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
+    <fieldset disabled={busy} aria-busy={busy} data-testid="ofp-sheet" data-person={pid} data-month={fmt(new Date(ym.y, ym.m, 1)).slice(0, 7)} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, minHeight: 0, position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
       {/* Header - safe-area padded for the installed PWA */}
       <div style={{ background: panelBg, borderBottom: `1px solid ${border}`, padding: "8px 12px 8px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -11425,7 +11459,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
           <button data-testid="ofp-save" onClick={doSave} disabled={!dirtyCount || busy} style={{ ...css.btn(true), minHeight: 44, minWidth: 110, opacity: dirtyCount && !busy ? 1 : 0.55 }}>{busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`}</button>
         </div>
       </div>
-    </div>
+    </fieldset>
   );
 }
 

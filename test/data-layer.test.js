@@ -897,6 +897,61 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         assert.strictEqual(sorted(current.current), sorted(expected));
       }
     });
+    await acheck("A8: freeze both painters through the reply, including paste, ranges, modes and No primary", async () => {
+      const vac = SRC15.slice(SRC15.indexOf("function MonthPainterSheet("), SRC15.indexOf("// Per-device panel state."));
+      const off = SRC15.slice(SRC15.indexOf("function OfferPainterSheet("), SRC15.indexOf("// Reusable collapsible section."));
+      const one = "2027-02-08", two = "2027-02-09";
+      let draft = [{ personId: "s1", start: one, end: one }], pending = null, finish, commits = 0, painted = 0, err;
+      const noop = () => {}, savingRef = { current: false };
+      const ui = () => vm.runInNewContext(vac.slice(vac.indexOf("const draftCoveringAll"), vac.indexOf("const doDiscard")) + "\n({ tapDay, doSave })", {
+        draftEntries: draft, armedPerson: "s1", busy: false, dirtyCount: draft.length, pendingStart: pending, savingRef,
+        setDraftEntries: f => draft = typeof f === "function" ? f(draft) : f, setPendingStart: d => pending = d,
+        personName: s => s, setCommitError: e => err = e, setBusy: noop, setSavedNote: noop, savedTimerRef: { current: null },
+        onCommit: () => { commits++; return new Promise(ok => finish = ok); }
+      });
+      const old = ui(), run = old.doSave();
+      old.tapDay(two);
+      assert.strictEqual(pending, null, "a second range cannot start during Save");
+      await old.doSave();
+      assert.strictEqual(commits, 1);
+      finish({ ok: false, error: "refused" }); await run;
+      assert.strictEqual(draft.length, 1);
+      ui().tapDay("2027-02-07"); ui().tapDay(two);
+      assert.strictEqual(draft.length, 1, "a range cannot surround an earlier range");
+      assert.match(err.msg, /overlap/);
+      const tap = vm.runInNewContext(off.slice(off.indexOf("const tapDay"), off.indexOf("const pasteParsed")) + "\ntapDay", {
+        savingRef: { current: true }, busy: false, rowByDay: { [two]: {} }, canTap: () => true, rangeMode: false,
+        armed: "noprimary", paintDays: () => painted++
+      });
+      tap(two);
+      assert.strictEqual(painted, 0);
+      for (const sheet of [vac, off]) {
+        const start = sheet.indexOf("<fieldset disabled={busy}");
+        assert.ok(start >= 0 && start < sheet.indexOf("onClick={() => tapDay(ds)}") && sheet.lastIndexOf("</fieldset>") > sheet.indexOf("onClick={doSave}"));
+      }
+    });
+    await acheck("A18: a lost vacation acknowledgement never blindly resubmits the bulk insert", async () => {
+      const saved = [], timeOffRowsRef = { current: [] }, notes = [];
+      let reads = 0, posts = 0, offline = false;
+      const commit = vm.runInNewContext(SRC15.slice(SRC15.indexOf("const commitTimeOffPaint ="), SRC15.indexOf("// --- Offer painter (Prompt 14 part 3a)")) + "\ncommitTimeOffPaint", {
+        timeOffRowsRef, invalidateTimeOffReads() {}, loadTimeOff: async () => { reads++; if (offline) return false; timeOffRowsRef.current = saved.slice(); return true; },
+        vacationConflictItems: () => [], vacGuardFor: () => ({ ok: true }), dbAuthHeaders: () => ({}), SUPABASE_URL: "offline",
+        userProfile: { person_id: "s1" }, showToast: msg => notes.push(msg), logAudit() {}, nameOf: p => p,
+        fetch: async (_, opts) => { posts++; saved.push(...JSON.parse(opts.body)); throw Error("lost reply"); }
+      });
+      const input = [{ personId: "s1", start: "2027-02-08", end: "2027-02-09" }];
+      assert.strictEqual((await commit(input)).ok, false);
+      assert.strictEqual(saved.length, 1);
+      offline = true;
+      assert.strictEqual((await commit(input)).ok, false);
+      assert.strictEqual(posts, 1, "failed fresh read cannot authorize a retry");
+      offline = false;
+      assert.strictEqual((await commit(input)).ok, true);
+      assert.ok(reads >= 2 && !notes.some(m => /nothing was saved/i.test(m)));
+      assert.strictEqual((await commit([...input, { ...input[0], start: "2027-02-07" }])).ok, false);
+      assert.strictEqual((await commit([{ ...input[0], start: "2027-02-07" }])).ok, false);
+      assert.strictEqual(posts, 1);
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -6326,7 +6381,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // finding 1: the period box speaks to the OPEN period; a frozen fallback is read-only for a non-scheduler
       assert.ok(src.includes("const periodOpen = !!period && (isScheduler || offerPeriodOpen(period, today));"), "periodOpen must be derived from offerPeriodOpen (the scheduler is never frozen)");
       assert.ok(src.includes("const mode = !periodOpen ? null : modeDirty ? modeDraft :"), "a frozen period never takes a mode from Save");
-      assert.ok(src.includes("if (!period || !periodOpen || busy) return;"), "'Go by my rules' must refuse a frozen period");
+      // pin moved deliberately 12/15 (Astra A8): check the synchronous save flag too (it read busy only); kept intent: refuse missing and frozen periods.
+      assert.ok(src.includes("if (!period || !periodOpen || busy || savingRef.current) return;"), "'Go by my rules' must refuse a frozen period");
       assert.ok(src.includes('data-testid="ofp-period-closed"') && src.includes("closed{periodClose ? \" \" + fmtMD(periodClose) : \"\"} - ask the scheduler for a late change."), "a frozen period must render read-only with the closed date and 'ask the scheduler'");
       assert.ok(src.includes("{period && periodOpen && <button data-testid=\"ofp-period-toggle\""), "the Change button (and so the toggle) must exist only on an open period");
       // findings 4 / 9: Clear never queues a past / frozen day, but may take back a saved offer under a later obligation
@@ -12480,7 +12536,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // eastVacReviewState 'ok'), and the preview memo depends on that state too; kept intent: one call into the pure helper over
       // the loaded rows, the East map, the roster, the rules and the edited row.
       // pin moved deliberately 12/7 (gap 5): surgeonRules rides along (the windows); kept intent: eastReviewsLoaded = the review rows are loaded
-      assert.ok(src.includes("const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === \"ok\" });"), "vacGuardFor (eastReviewsLoaded = the review rows are loaded)");
+      // pin moved deliberately 12/15 (Astra A8): use the fresh painter read (it read timeOffRows from render); kept intent: count earlier draft rows and use reviewed East absences.
+      assert.ok(src.includes("const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows ? timeOffRowsRef.current.concat(extraRows) : timeOffRows, eastAway: vacEastAway, roster: surgeons, surgeonRules, groupRules, excludeId, eastReviewsLoaded: eastVacReviewState === \"ok\" });"), "vacGuardFor (eastReviewsLoaded = the review rows are loaded)");
       assert.ok(src.indexOf("const vacEastAway = useMemo(") > src.indexOf("const eastVacPeople = useMemo("), "vacEastAway is declared after eastVacPeople (a const read before its line is a TDZ crash)");
       assert.ok(src.includes("const vacGuardPreview = useMemo(() => (vacSurgeon && suIsIso(vacStart) && suIsIso(vacEnd) && vacEnd >= vacStart) ? vacGuardFor(vacSurgeon, vacStart, vacEnd, null) : null,\n    [vacSurgeon, vacStart, vacEnd, timeOffRows, vacEastAway, surgeons, surgeonRules, groupRules, eastVacReviewState]);"), "the preview memo and its deps (gap 5, 12/7: surgeonRules - the windows)");
       assert.ok(src.indexOf("const vacGuardPreview = useMemo(") < src.indexOf("const renderVacationForm = (personChoices) => ("), "the preview is declared before the form renders it");
@@ -17410,7 +17467,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes("vacations={vacationMapWithExtra(vacations, vacListExtra)}"), "the vacation painter's existing-off shading");
       assert.ok(src.includes("const buildSharePage = () => generateShareHTML(schedule, surgeons, { months: toolMonthList(), holidays, vacations, generatedAt") && src.includes("const html = buildPrintableCalendarHTML({ startYear: calYear, startMonth: calMonth, numMonths: toolMonths, schedule, roster: surgeons, holidays, vacations, today"), "share and print: time_off only (item 4)");
       assert.ok(!/setTimeOffRows\([^)]*derived/i.test(src) && !/setVacations\([^)]*derived/i.test(src) && !/timeOffRows\.concat\([^)]*derived/i.test(src), "the derived rows never reach timeOffRows / vacations");
-      assert.ok(src.includes("const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows, eastAway: vacEastAway,"), "critic A5: the guard keeps vacEastAway (JS, with the state)");
+      // pin moved deliberately 12/15 (Astra A8): use the fresh painter read (it read timeOffRows from render); kept intent: count earlier draft rows and use reviewed East absences.
+      assert.ok(src.includes("const vacGuardFor = (personId, start, end, excludeId, extraRows) => vacationGuard({ personId, start, end, timeOffRows: extraRows ? timeOffRowsRef.current.concat(extraRows) : timeOffRows, eastAway: vacEastAway,"), "critic A5: the guard keeps vacEastAway (JS, with the state)");
     });
     check("P31A3 pins: renderVacationList's derived lines - read-only (no Edit / Remove: no time_off id), 'set by the scheduler' for everyone but the scheduler (decision 12), the East marker + 'decide in Setup > East feed' for him; a failed read is said in place for the others", () => {
       const rl = src.slice(src.indexOf("const renderVacationList = (personIds, allowEdit) => {"), src.indexOf("const renderVacationForm = (personChoices) => ("));
