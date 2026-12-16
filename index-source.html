@@ -1855,6 +1855,7 @@ function CallSchedule() {
     } finally { setPayBusy(false); }
   };
   const deletePayLog = async (prev) => {
+    if (!daysShown) { showToast("Wait for the schedule before deleting a call-in.", "error"); return false; }
     if (!prev || !payMayWrite(prev.person_id)) return false;
     if (!window.confirm("Delete the call-in on " + fmtMD(String(prev.day).slice(0, 10)) + " (" + Number(prev.hours) + " h)?")) return false;
     setPayBusy(true);
@@ -8010,6 +8011,10 @@ function CallSchedule() {
   const label = { fontSize:10, color:"#676B6A", fontWeight:600, textTransform:"uppercase", letterSpacing:0.5, display:"block", marginBottom:2 };
   const muted = { fontSize:12, color:"#676B6A" };
   const sectionNote = { fontSize:12, color:"#676B6A", margin:"0 0 10px", lineHeight:1.5 };
+  const payScheduleWait = !daysShown && <div role="status" style={sectionNote}>
+    {loaded ? "Schedule not loaded. Pay figures need the schedule." : "Loading schedule for pay..."}{" "}
+    {loaded && <button type="button" onClick={retryDaysLoad} disabled={daysRetrying} style={css.btn(false)}>{daysRetrying ? "Retrying..." : "Retry"}</button>}
+  </div>;
   // Settings / Setup declutter (9/27): a quiet group heading (small caps, muted, a hairline to its right) - never a
   // collapsible, so every card below it stays mounted on entry; the Collapsible chevron for the three Settings toggles
   // that stay IN MEMORY (openSettingsCards - never persisted: the smoke's role pages share one localStorage, and a
@@ -9727,7 +9732,7 @@ function CallSchedule() {
             {/* Call pay (Faraz 9/27): a linked surgeon's own pay (not rendered when he is switched off the call stipend -
                 payMyCardHidden); the scheduler's for the person picked above (one line for a switched-off surgeon). Never for
                 the office coordinator (Totals > Pay only), a viewer, a follower or ?public=1 (payVisible). */}
-            {payVisible && !isCoordinator && !payMyCardHidden && (pid === mySurgeon || isScheduler) && pid && <PayCard key={pid} css={css} dk={dk} personId={pid} nameOf={nameOf} isSelf={pid === mySurgeon} schedule={schedule} holidays={holidays} settingsRow={paySettingsRow} logs={payLogRows} state={payState} today={todayStr} year={payYear} onYear={setPayYear} canEdit={isScheduler || pid === mySurgeon} busy={payBusy} onAdd={addPayLog} onUpdate={updatePayLog} onDelete={deletePayLog} onRefresh={() => loadPay(payYear, true)}/>}
+            {payVisible && !isCoordinator && !payMyCardHidden && (pid === mySurgeon || isScheduler) && pid && <PayCard key={pid} css={css} dk={dk} personId={pid} nameOf={nameOf} isSelf={pid === mySurgeon} schedule={schedule} holidays={holidays} settingsRow={paySettingsRow} logs={payLogRows} state={payState} today={todayStr} year={payYear} onYear={setPayYear} canEdit={isScheduler || pid === mySurgeon} busy={payBusy} onAdd={addPayLog} onUpdate={updatePayLog} onDelete={deletePayLog} daysShown={daysShown} payScheduleWait={payScheduleWait} onRefresh={() => loadPay(payYear, true)}/>}
             {/* Prompt 31 Part B: "My call - Silvis + Davenport" - the signed-in East-code surgeon's own page only. Published rows
                 only (the schedule map and the east_feed cache rows - never the Generate preview, a forecast or an override),
                 counted by call-totals.js (the Davenport app's counter, ported verbatim) to this device's date. */}
@@ -9990,7 +9995,7 @@ function CallSchedule() {
 
         {/* ================ TOTALS (Prompt 6 Slice F) - counts only, never $ ================ */}
         {view==="totals" && !isPublicMode && (
-          <TotalsCard css={css} dk={dk} roster={surgeons} schedule={schedule} ctx={rulesCtx} surgeonRules={surgeonRules} preview={previewGen} today={todayStr} nameOf={nameOf} Badge={Badge} showToast={showToast} ytdFloors={TOTALS_YTD_FLOORS} payVisible={payVisible} payTotalsRole={payTotalsRole} payData={{ settingsRow: paySettingsRow, logs: payLogRows, state: payState }} holidays={holidays} payYear={payYear} onPayYear={setPayYear} onPayRefresh={() => loadPay(payYear, true)} daysUnread={loaded && !daysReadOk} loaded={loaded} eastDetailsVisible={eastDetailsVisible}/>
+          <TotalsCard css={css} dk={dk} roster={surgeons} schedule={schedule} ctx={rulesCtx} surgeonRules={surgeonRules} preview={previewGen} today={todayStr} nameOf={nameOf} Badge={Badge} showToast={showToast} ytdFloors={TOTALS_YTD_FLOORS} payVisible={payVisible} payTotalsRole={payTotalsRole} payData={{ daysShown, payScheduleWait, settingsRow: paySettingsRow, logs: payLogRows, state: payState }} holidays={holidays} payYear={payYear} onPayYear={setPayYear} onPayRefresh={() => loadPay(payYear, true)} daysUnread={loaded && !daysReadOk} loaded={loaded} eastDetailsVisible={eastDetailsVisible}/>
         )}
 
         {/* ================ SETTINGS ================ */}
@@ -13387,7 +13392,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
       {tableMode && <details data-testid="totals-how" style={{ fontSize: 11.5, color: T.muted, margin: "-4px 0 8px", lineHeight: 1.5 }}><summary className="cardtoggle" style={{ cursor: "pointer", color: T.accentText, fontWeight: 600, padding: "4px 0" }}>How these are counted</summary>One 24-hour day = one shift (holiday days included); a day with a day cover counts half for the primary and half for the cover (a month can read 6.5 - the runs and the holiday units still count it as a day); in Holidays maj/min a unit counts once. Max consec. is the longest run touching the period, in real days (a holiday unit is one day only for a surgeon who opted in); the number in brackets is the limit - P: primary days against the hard limit, any: either role against the soft limit.</details>}
       {!ctx && <div style={{ ...css.warnBox, marginBottom: 8 }}>Rules context unavailable - caps, targets{eastDetailsVisible ? ", holiday units and East days" : " and holiday units"} show as '-' until the setup loads.</div>}
       {modeEff === "pay" ? (
-        <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} office={payTotalsRole === "office"}/>
+        <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} daysShown={payData && payData.daysShown} payScheduleWait={payData && payData.payScheduleWait} office={payTotalsRole === "office"}/>
       ) : modeEff !== "fairness" ? (
         <div className="table-wrap" style={css.tableWrap}>
           <table data-testid="totals-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
@@ -13521,11 +13526,12 @@ function payRatesNote(view, T, forCard) {
     : "Some rates are not set yet - amounts that need them show '-'." + (forCard ? " The scheduler enters them in Setup > Pay rates." : "");
   return <div data-testid={view === "failed" ? "pay-rates-failed" : "pay-rates-unset"} style={{ fontSize: 12, color: view === "failed" ? T.open : T.accentText, marginBottom: 8 }}>{text}</div>;
 }
-function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settingsRow, logs, state, today, year, onYear, canEdit, busy, onAdd, onUpdate, onDelete, onRefresh }) {
+function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settingsRow, logs, state, today, year, onYear, canEdit, busy, onAdd, onUpdate, onDelete, onRefresh, daysShown, payScheduleWait }) {
   const T = THEME[dk ? "dark" : "light"];
   const [month0, setMonth0] = React.useState(() => parse(today).getMonth());
   const [draft, setDraft] = React.useState({ day: "", hours: "", note: "" });
   const [editing, setEditing] = React.useState(null);   // the log row being edited, or null
+  if (!daysShown) return <div style={css.card} data-testid="pay-card" data-state="schedule"><div style={css.cardT}>{isSelf ? "My pay" : "Pay - " + nameOf(personId)}</div>{payScheduleWait}</div>;
   const settings = paySettingsFromRow(settingsRow);
   const logsState = state && state.logs, setState = state && state.settings;
   const unavailable = logsState === "unavailable" || setState === "unavailable";
@@ -13721,7 +13727,7 @@ function PayRatesCard({ css, dk, row, state, busy, onSave, showToast, onRefresh,
     </div>
   );
 }
-function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs, state, today, year, month0, Badge, showToast, onRefresh, office }) {
+function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs, state, today, year, month0, Badge, showToast, onRefresh, office, daysShown, payScheduleWait }) {
   const T = THEME[dk ? "dark" : "light"];
   // payViewState: totals (and the pay CSV) only when the call-ins held ARE this year's - never another year's rows as none
   const vs = payViewState(state, year);
@@ -13735,12 +13741,14 @@ function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs
     const rv0 = payRatesView(state, settingsRow) === "failed" ? "failed" : "loading";
     return <div data-testid="pay-totals" data-state={"settings-" + rv0} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>{payRatesNote(rv0, T, false)}{refreshBtn}</div>;
   }
+  if (!daysShown) return <div data-testid="pay-totals" data-state="schedule">{payScheduleWait}</div>;
   const settings = paySettingsFromRow(settingsRow);
   const ratesView = payRatesView(state, settingsRow);
   const rows = payTotalsRows(roster || [], year, month0, { schedule: schedule || {}, holidays, logs: logs || [], settings, today });
   const offRows = payStipendOffRows(roster || [], settings);   // switched off the call stipend: left out of the table and the CSV
   const exportPay = () => {
     if (!payStipendKnown(state)) return;   // never a CSV before the stipend switches are known (the button is disabled too)
+    if (!daysShown || state.loadedYear !== Number(year)) return;
     try {
       const c = payCsv(rows, year, month0);
       const real = downloadTextFile(c.text, c.name, "text/csv");
