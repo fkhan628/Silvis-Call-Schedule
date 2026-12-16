@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-Gor0op6wEd6Vvx2pbG2u0VmZTt7hLoHlfy7Wzcq0HN4=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Xy+7PhV8m2GUVUW+C8xiBN6y8tJ/zB2fsOioMai/XeY=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-axOWNLnHkOWlXYz+FNcF/dJe/dZS0u1fYOTtyehnEfw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-Kdqhye0Zv+karElmCowKpAKynJYLDBNld2Ek6fY5dgs=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-OTHaypNa4I/Htih4j7HgHaqxQM7F7MNNV/wjK2cyQQs=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-hO5ci/kIdAbps1T0Jt90QfrkQrJIFNE0dHob8EfNV6U=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -32,7 +32,7 @@
   <title>Silvis Call Schedule</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: #F6F8FB; overflow-x: hidden; }
+    body { background: #F7F8F8; overflow-x: hidden; }
     #root { min-height: 100vh; }
     /* Print-friendly styles */
     @media print {
@@ -85,14 +85,14 @@
        inline so dark mode's selectors keep working. */
     .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
     .cal-hdr { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; text-align: center; padding: 4px 0; }
-    .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #DCE3EC; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
+    .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #E1E3E2; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
     .cal-cell:focus-visible { outline: 2px solid #FF5F05; outline-offset: 1px; }
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
     .cal-pill { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; padding: 0 5px; font-weight: 600; border: 1px solid transparent; }
     .cal-code { display: none; }
-    .cal-role { font-size: 9px; font-weight: 800; color: #8a94a0; width: 8px; flex-shrink: 0; }
+    .cal-role { font-size: 9px; font-weight: 800; color: #919393; width: 8px; flex-shrink: 0; }
     .cal-lock { flex-shrink: 0; }
-    .cal-skel { display: inline-block; width: 58%; height: 9px; border-radius: 4px; background: #e4e8ee; opacity: 0.9; }
+    .cal-skel { display: inline-block; width: 58%; height: 9px; border-radius: 4px; background: #e7e8e8; opacity: 0.9; }
     .cal-mobile-note { display: none; }
     .cal-badges { position: absolute; top: 3px; right: 4px; display: flex; gap: 2px; align-items: center; }
     /* Prompt 32 step 4: the over-soft-limit badge reads "over 7"; on a phone (below) ">7" */
@@ -130,7 +130,7 @@
     /* Prompt 43 (Faraz 12/3): the DAY COVER line "D <name> 7a-5p", between P and B - the cover's pill and the hours of the day
        part. The "D" is not a .cal-role, so it stays on a phone (there the line order alone would read it as the backup), where
        the pill gives way to the code and the hours take a line of their own under it, as an APP shift's do. */
-    .cal-cover-tag { font-size: 9px; font-weight: 800; color: #8a94a0; width: 8px; flex-shrink: 0; }
+    .cal-cover-tag { font-size: 9px; font-weight: 800; color: #919393; width: 8px; flex-shrink: 0; }
     .cal-cover-hours { font-size: 10px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
     .week-rows td, .week-rows th { vertical-align: top; }
     /* Generate preview (Prompt 6 Slice E): a previewed day is drawn with a
@@ -140,8 +140,8 @@
     .cal-preview-tag { position: absolute; bottom: 2px; left: 4px; font-size: 8px; font-weight: 800; letter-spacing: 0.6px; color: #7a4fbf; }
     .cal-cell.cal-preview { padding-bottom: 13px; }
     .setup-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .setup-table th { text-align: left; padding: 6px 8px; color: #5B6B82; font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
-    .setup-table td { padding: 5px 8px; border-top: 1px solid #e8ecf0; vertical-align: top; }
+    .setup-table th { text-align: left; padding: 6px 8px; color: #676B6A; font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .setup-table td { padding: 5px 8px; border-top: 1px solid #ebeceb; vertical-align: top; }
     .setup-table input[type="text"], .setup-table input[type="number"], .setup-table input[type="date"], .setup-table select { font-size: 12px; padding: 3px 6px; }
     /* Setup > Rules (Prompt 24): one rule per row - its controls, its "Remove rule" button on the right (layout only;
        colours stay inline). On a phone the button sits above the controls so they get the full width. */
@@ -244,7 +244,7 @@
          a right-edge shade + caption say so, because the action column
          (Delete / Remove / Save / coverage) sits past the edge. */
       .table-wrap { background: linear-gradient(90deg, #ffffff 30%, rgba(255,255,255,0)), linear-gradient(90deg, rgba(255,255,255,0), #ffffff 70%) 100% 0, radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.22), rgba(0,0,0,0)), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.22), rgba(0,0,0,0)) 100% 0; background-repeat: no-repeat; background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%; background-attachment: local, local, scroll, scroll; }
-      .table-wrap::after { content: "swipe sideways for more columns"; display: block; font-size: 10px; color: #5B6B82; padding: 3px 8px; font-style: italic; }
+      .table-wrap::after { content: "swipe sideways for more columns"; display: block; font-size: 10px; color: #676B6A; padding: 3px 8px; font-style: italic; }
       .setup-table input[type="text"] { max-width: 150px !important; }
       input[type="checkbox"] { width: 20px; height: 20px; }
       .trade-pick { width: 100% !important; }
@@ -303,7 +303,7 @@
       try { window.top.location.replace(window.location.href); } catch (e) { /* refused: the notice below takes the page */ }
       document.addEventListener("DOMContentLoaded", function() {
         var box = document.createElement("div");
-        box.style.cssText = "font: 16px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1a2a3a; background: #ffffff; padding: 24px; min-height: 100vh; box-sizing: border-box;";
+        box.style.cssText = "font: 16px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #262928; background: #ffffff; padding: 24px; min-height: 100vh; box-sizing: border-box;";
         var line = document.createElement("p");
         line.style.cssText = "margin: 0 0 12px;";
         line.textContent = "The Silvis call schedule can't open inside another page.";
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.08c";
+    var APP_VERSION = "2026.12.15a";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -14777,20 +14777,30 @@ if (typeof module !== "undefined") {
  
  
  
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
 
 const font = "'Outfit', sans-serif";
 const mono = "'JetBrains Mono', monospace";
 
 const THEME = {
   light: {
-    bg: "#F6F8FB", surface: "#FFFFFF", raised: "#EEF2F7", text: "#1F2A3A", muted: "#5B6B82", border: "#DCE3EC",
-    inputBg: "#FFFFFF", inputBorder: "#C9D3E0",
-    navy: "#13294B", onNavy: "#FFFFFF", navyMuted: "#B8C6DC", navTab: "#DCE5F2", title: "#13294B", badge: "#13294B",
-    primaryStart: "#13294B", primaryEnd: "#1F3A6B", onPrimary: "#FFFFFF",
+    bg: "#F7F8F8", surface: "#FFFFFF", raised: "#F1F2F1", text: "#282A29", muted: "#676B6A", border: "#E1E3E2",
+    inputBg: "#FFFFFF", inputBorder: "#D0D2D2",
+    navy: "#242927", onNavy: "#FFFFFF", navyMuted: "#C2C6C5", navTab: "#E3E5E4", title: "#242927", badge: "#242927",
+    primaryStart: "#242927", primaryEnd: "#363E3B", onPrimary: "#FFFFFF",
      
      
-    accent: "#FF5F05", onAccent: "#13294B", accentText: "#C2410C", accentTint: "#FFECE2",
-    open: "#B91C1C", weekend: "#EEF2F7", holiday: "#FDF6DC", skeleton: "#E4E8EE",
+    accent: "#FF5F05", onAccent: "#242927", accentText: "#C2410C", accentTint: "#FFECE2",
+    open: "#B91C1C", weekend: "#F1F2F1", holiday: "#FDF6DC", skeleton: "#E7E8E8",
      
      
     onOpen: "#FFFFFF",
@@ -14803,7 +14813,7 @@ const THEME = {
      
     backupText: "#7A5A20", warnText: "#7A5A20",
      
-    barTrack: "#EEF1F4", barStart: "#13294B", barEnd: "#1F3A6B",
+    barTrack: "#F0F1F0", barStart: "#242927", barEnd: "#363E3B",
      
      
     noticeText: "#7A5A20", noticeBg: "#FBF1D8", noticeBorder: "#E8D090",
@@ -14814,7 +14824,7 @@ const THEME = {
     appText: "#86506A", appTint: "#F6EAF0",
      
      
-    vacBar: "#D3DAE3", vacText: "#2F3C4F",
+    vacBar: "#D8DAD9", vacText: "#393C3B",
      
      
      
@@ -14822,7 +14832,7 @@ const THEME = {
      
      
      
-    mineRing: "#1F2A3A", mineRim: "#1F2A3A",
+    mineRing: "#282A29", mineRim: "#282A29",
      
      
      
@@ -14837,20 +14847,20 @@ const THEME = {
     paintOpen: "#B91C1C",
   },
   dark: {
-    bg: "#0B1A33", surface: "#13294B", raised: "#0F2140", text: "#E6ECF5", muted: "#9FB0C8", border: "#24406B",
-    inputBg: "#0F2140", inputBorder: "#24406B",
-    navy: "#13294B", onNavy: "#E6ECF5", navyMuted: "#9FB0C8", navTab: "#C9D6E8", title: "#C9D6E8", badge: "#2E5090",
-    primaryStart: "#1F3A6B", primaryEnd: "#2E5090", onPrimary: "#FFFFFF",
-    accent: "#FF8A4C", onAccent: "#0B1A33", accentText: "#FF8A4C", accentTint: "#3A2418",
-    open: "#F06060", weekend: "#0F2140", holiday: "#3A3418", skeleton: "#243250",
-    onOpen: "#0B1A33",
+    bg: "#181C1A", surface: "#242927", raised: "#1E2322", text: "#EAECEB", muted: "#ACAFAE", border: "#3B4240",
+    inputBg: "#1E2322", inputBorder: "#3B4240",
+    navy: "#242927", onNavy: "#EAECEB", navyMuted: "#ACAFAE", navTab: "#D3D5D4", title: "#D3D5D4", badge: "#4B5552",
+    primaryStart: "#363E3B", primaryEnd: "#4B5552", onPrimary: "#FFFFFF",
+    accent: "#FF8A4C", onAccent: "#181C1A", accentText: "#FF8A4C", accentTint: "#3A2418",
+    open: "#F06060", weekend: "#1E2322", holiday: "#3A3418", skeleton: "#303432",
+    onOpen: "#181C1A",
     success: "#40C060",
     backupText: "#D4A84A", warnText: "#D4A84A",
-    barTrack: "#0F2140", barStart: "#4A78D0", barEnd: "#5B8DEF",
+    barTrack: "#1E2322", barStart: "#727F7A", barEnd: "#869490",
     noticeText: "#F2D08A", noticeBg: "#2E2612", noticeBorder: "#7A5A20",
     appText: "#DDAFC2", appTint: "#3A2232",
-    vacBar: "#2A3A5C", vacText: "#D2DCEA",
-    mineRing: "#E6ECF5", mineRim: "#0B1A33",
+    vacBar: "#373C3B", vacText: "#D9DCDB",
+    mineRing: "#EAECEB", mineRim: "#181C1A",
     paintText: "#FF8A4C",
     paintOpen: "#FF8A8A",
   },
@@ -14865,8 +14875,8 @@ const LIGHT = THEME.light;
  
  
 const PAINT_ROWS = {
-  light: { blocked: "#F1F3F6", pending: "#DEEDF8", draft: "#EAF3FB", vacDraft: "#E6F2EA", vacWeekend: "#F6F8FA" },
-  dark:  { blocked: "#0F1B33", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#0F2140" },
+  light: { blocked: "#F2F3F3", pending: "#DEEDF8", draft: "#EAF3FB", vacDraft: "#E6F2EA", vacWeekend: "#F7F8F8" },
+  dark:  { blocked: "#191D1C", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#1E2322" },
 };
 
  
@@ -14986,11 +14996,11 @@ const css = {
  
  
 const OFFER_BRUSH = {
-  primary: { gradient: "linear-gradient(135deg,#13294B,#1F3A6B)", border: "#13294B", text: "#13294B", tint: "#E8EEF8", label: "Primary", short: "P", dkBorder: "#6F93D6", dkGradient: "linear-gradient(135deg,#1F3A6B,#2E5090)" },
+  primary: { gradient: "linear-gradient(135deg,#242927,#363E3B)", border: "#242927", text: "#242927", tint: "#ECEEED", label: "Primary", short: "P", dkBorder: "#8C9693", dkGradient: "linear-gradient(135deg,#363E3B,#4B5552)" },
   backup:  { gradient: "linear-gradient(135deg,#8A6A20,#917127)", border: "#8A6A20", text: "#7A5A20", tint: "#FBF1D8", label: "Backup", short: "B", dkBorder: "#D4A84A" },
   either:  { gradient: "linear-gradient(135deg,#0F766E,#11847A)", border: "#0F766E", text: "#0F766E", tint: "#E3F4F1", label: "Either", short: "P+B", dkBorder: "#2EB8AA" },
   noprimary: { gradient: "linear-gradient(135deg,#5B2E8C,#7A4BB0)", border: "#5B2E8C", text: "#5B2E8C", tint: "#F1EAFA", label: "No primary", short: "NP", dkBorder: "#A982DB" },
-  clear:   { gradient: "linear-gradient(135deg,#5B6B82,#677785)", border: "#7A8A98", text: "#5B6B82", tint: "#EEF2F7", label: "Clear", short: "-", dkBorder: "#7A8A98" },
+  clear:   { gradient: "linear-gradient(135deg,#676B6A,#737574)", border: "#868887", text: "#676B6A", tint: "#F1F2F1", label: "Clear", short: "-", dkBorder: "#868887" },
 };
 
  
@@ -15012,6 +15022,8 @@ function eastVacMarkStyle(state, dark, personColor) {
   if (state === "away") return Object.assign(base, { borderStyle: "solid", borderColor: personColor || (dark ? THEME.dark.text : THEME.light.text), background: "transparent" });
   return Object.assign(base, { borderStyle: "dashed", borderColor: C.unreviewed, background: "transparent" });
 }
+ 
+ 
  
  
  
@@ -23842,7 +23854,7 @@ function CallSchedule() {
     const s = sMap[id];
     if (!s) return React.createElement("span", {
       style: {
-        color: "#a0a8b0",
+        color: "#a6a7a7",
         fontSize: 10
       }
     }, "-");
@@ -24914,7 +24926,7 @@ function CallSchedule() {
   const inp = _objectSpread(_objectSpread({}, css.inp), dkInp);
   const label = {
     fontSize: 10,
-    color: "#5B6B82",
+    color: "#676B6A",
     fontWeight: 600,
     textTransform: "uppercase",
     letterSpacing: 0.5,
@@ -24923,11 +24935,11 @@ function CallSchedule() {
   };
   const muted = {
     fontSize: 12,
-    color: "#5B6B82"
+    color: "#676B6A"
   };
   const sectionNote = {
     fontSize: 12,
-    color: "#5B6B82",
+    color: "#676B6A",
     margin: "0 0 10px",
     lineHeight: 1.5
   };
@@ -25163,7 +25175,7 @@ function CallSchedule() {
       alignItems: "center",
       gap: 8,
       padding: "4px 10px",
-      background: dk ? "#13294B" : "#f8f9fb",
+      background: dk ? "#242927" : "#f9f9f9",
       borderRadius: 6,
       border: `1px solid ${dkCardBorder}`,
       flexWrap: "wrap"
@@ -25199,7 +25211,7 @@ function CallSchedule() {
       style: muted
     }, g.upcoming, " upcoming"), showPastVacations && g.past > 0 && React.createElement("span", {
       style: _objectSpread(_objectSpread({}, muted), {}, {
-        color: "#a0a8b0"
+        color: "#a6a7a7"
       })
     }, "+", g.past, " past")), g.rows.map(r => r.derived ? React.createElement("div", {
       key: "dv-" + r.pid + r.vs + r.ve,
@@ -25231,7 +25243,7 @@ function CallSchedule() {
     }, eastDetailsVisible ? "East vacation (" + (r.state || "unreviewed") + ") - decide in Setup > East feed" : "set by the scheduler"), r.past && React.createElement("span", {
       style: {
         fontSize: 10,
-        color: "#a0a8b0"
+        color: "#a6a7a7"
       }
     }, "past")) : React.createElement("div", {
       key: r.id || r.pid + r.vs,
@@ -25290,7 +25302,7 @@ function CallSchedule() {
     }, r.note), r.past && React.createElement("span", {
       style: {
         fontSize: 10,
-        color: "#a0a8b0"
+        color: "#a6a7a7"
       }
     }, "past"), allowEdit && r.id && (isScheduler || (isCoordinator || r.pid === mySurgeon) && r.vs > todayStr) && React.createElement("span", {
       style: {
@@ -25485,7 +25497,7 @@ function CallSchedule() {
   const tenseFor = st => st === "accepted" || st === "applied" ? "takes" : st === "declined" || st === "cancelled" ? "would have taken" : "would take";
   const rowBox = {
     padding: "8px 12px",
-    background: dk ? "#13294B" : "#f8f9fb",
+    background: dk ? "#242927" : "#f9f9f9",
     borderRadius: 6,
     border: `1px solid ${dkCardBorder}`
   };
@@ -25558,7 +25570,7 @@ function CallSchedule() {
       "data-testid": "trade-meta",
       style: {
         fontSize: 10,
-        color: "#9aa4ae",
+        color: "#a1a3a2",
         fontFamily: mono,
         marginTop: 2
       }
@@ -25939,7 +25951,7 @@ function CallSchedule() {
       display: "flex",
       alignItems: "center",
       gap: 10,
-      background: toast.tone === "success" ? "#1a7a4a" : toast.tone === "error" ? "#a83232" : "#1F2A3A",
+      background: toast.tone === "success" ? "#1a7a4a" : toast.tone === "error" ? "#a83232" : "#282A29",
       color: "#fff",
       borderRadius: 9,
       padding: "10px 18px",
@@ -26364,7 +26376,7 @@ function CallSchedule() {
       left: 0,
       right: 0,
       zIndex: 9200,
-      background: "#1F2A3A",
+      background: "#282A29",
       color: "#fff",
       display: "flex",
       alignItems: "center",
@@ -26400,47 +26412,47 @@ function CallSchedule() {
     style: {
       background: "none",
       border: "none",
-      color: "#8a9aa8",
+      color: "#969897",
       cursor: "pointer",
       fontSize: 14,
       padding: "2px 6px"
     }
   }, "x")), darkMode && React.createElement("style", null, `
-        /* Dark theme (Prompt 12 item O.2): deep navy page #0B1A33, surface #13294B, text #E6ECF5, muted #9FB0C8,
-           accent #FF8A4C. React serialises inline colours as rgb(), so the selectors below match the LIGHT
+        /* Dark theme (Prompt 12 item O.2; Storm since 12/15): dark Storm page #181C1A, surface #242927, text #EAECEB,
+           muted #ACAFAE, accent #FF8A4C. React serialises inline colours as rgb(), so the selectors below match the LIGHT
            token literals in that form and re-paint them; the dk* variables / T tokens handle the rest. */
-        body { background: #0B1A33 !important; color: #E6ECF5 !important; }
-        div[style*="background: rgb(255, 255, 255)"] { background: #13294B !important; border-color: #24406B !important; }
-        div[style*="background: linear-gradient"] { border-color: #24406B !important; }
-        select, input[type="date"], input[type="number"], input[type="text"], input[type="password"], input[type="email"] { background: #0F2140 !important; border-color: #24406B !important; color: #E6ECF5 !important; }
+        body { background: #181C1A !important; color: #EAECEB !important; }
+        div[style*="background: rgb(255, 255, 255)"] { background: #242927 !important; border-color: #3B4240 !important; }
+        div[style*="background: linear-gradient"] { border-color: #3B4240 !important; }
+        select, input[type="date"], input[type="number"], input[type="text"], input[type="password"], input[type="email"] { background: #1E2322 !important; border-color: #3B4240 !important; color: #EAECEB !important; }
         /* roster pills rendered as buttons ([data-pill], their own tint + text colour) and the nav tabs / Alerts bell on the
-           navy bar (inline colours already theme-safe: active white, inactive #DCE5F2) keep their inline colour; :where()
+           navy bar (inline colours already theme-safe: active white, inactive #E3E5E4) keep their inline colour; :where()
            keeps this rule at zero specificity so the gradient / orange-text button rules below still win */
-        button:where(:not([data-pill]):not([data-tab]):not([aria-label="Notifications"])) { color: #C9D6E8 !important; }
+        button:where(:not([data-pill]):not([data-tab]):not([aria-label="Notifications"])) { color: #D3D5D4 !important; }
         /* the light raised button (css.btn(false)) takes the dark raised surface */
-        button[style*="background: rgb(238, 242, 247)"] { background: #0F2140 !important; border-color: #24406B !important; }
+        button[style*="background: rgb(241, 242, 241)"] { background: #1E2322 !important; border-color: #3B4240 !important; }
         button[style*="background: linear-gradient"] { color: #fff !important; }
         /* the navy primary gradient and an active navy mini / filter button lift to a lighter navy on the dark surface. A
-           dark-aware button whose background IS the dark surface (T.surface is #13294B too - the painters' day rows, My APP
+           dark-aware button whose background IS the dark surface (T.surface is #242927 too - the painters' day rows, My APP
            days' day cells and its disabled month arrow) carries data-surface and keeps its own background, border and text
-           (fix/painter-dark-mode, 10/3: the rule lifted those to #2E5090 - free days looked selected, the outlines vanished);
+           (fix/painter-dark-mode, 10/3: the rule lifted those to #4B5552 - free days looked selected, the outlines vanished);
            :where() keeps the rule's specificity, so every other button meets it exactly as before */
-        button[style*="linear-gradient(135deg, rgb(19, 41, 75)"] { background: linear-gradient(135deg,#1F3A6B,#2E5090) !important; border-color: #2E5090 !important; }
-        button[style*="background: rgb(19, 41, 75)"]:where(:not([data-surface])) { background: #2E5090 !important; border-color: #2E5090 !important; color: #fff !important; }
-        table { color: #C9D6E8 !important; }
-        th { color: #9FB0C8 !important; }
-        td { color: #C9D6E8 !important; }
+        button[style*="linear-gradient(135deg, rgb(36, 41, 39)"] { background: linear-gradient(135deg,#363E3B,#4B5552) !important; border-color: #4B5552 !important; }
+        button[style*="background: rgb(36, 41, 39)"]:where(:not([data-surface])) { background: #4B5552 !important; border-color: #4B5552 !important; color: #fff !important; }
+        table { color: #D3D5D4 !important; }
+        th { color: #ACAFAE !important; }
+        td { color: #D3D5D4 !important; }
         /* light token literals: body text, muted text, navy titles, orange text, OPEN red, page-tint backgrounds */
-        div[style*="color: rgb(31, 42, 58)"], span[style*="color: rgb(31, 42, 58)"], p[style*="color: rgb(31, 42, 58)"], h2[style*="color: rgb(31, 42, 58)"], h3[style*="color: rgb(31, 42, 58)"], label[style*="color: rgb(31, 42, 58)"] { color: #E6ECF5 !important; }
-        div[style*="color: rgb(91, 107, 130)"], span[style*="color: rgb(91, 107, 130)"], p[style*="color: rgb(91, 107, 130)"], label[style*="color: rgb(91, 107, 130)"] { color: #9FB0C8 !important; }
-        /* (a pill span carrying its own tint - data-pill, the painter's Primary pill: navy on #E8EEF8 - keeps its navy text) */
-        div[style*="color: rgb(19, 41, 75)"], span[style*="color: rgb(19, 41, 75)"]:where(:not([data-pill])), strong[style*="color: rgb(19, 41, 75)"], h3[style*="color: rgb(19, 41, 75)"] { color: #C9D6E8 !important; }
+        div[style*="color: rgb(40, 42, 41)"], span[style*="color: rgb(40, 42, 41)"], p[style*="color: rgb(40, 42, 41)"], h2[style*="color: rgb(40, 42, 41)"], h3[style*="color: rgb(40, 42, 41)"], label[style*="color: rgb(40, 42, 41)"] { color: #EAECEB !important; }
+        div[style*="color: rgb(103, 107, 106)"], span[style*="color: rgb(103, 107, 106)"], p[style*="color: rgb(103, 107, 106)"], label[style*="color: rgb(103, 107, 106)"] { color: #ACAFAE !important; }
+        /* (a pill span carrying its own tint - data-pill, the painter's Primary pill: navy on #ECEEED - keeps its navy text) */
+        div[style*="color: rgb(36, 41, 39)"], span[style*="color: rgb(36, 41, 39)"]:where(:not([data-pill])), strong[style*="color: rgb(36, 41, 39)"], h3[style*="color: rgb(36, 41, 39)"] { color: #D3D5D4 !important; }
         span[style*="color: rgb(194, 65, 12)"], button[style*="color: rgb(194, 65, 12)"], div[style*="color: rgb(194, 65, 12)"] { color: #FF8A4C !important; }
         /* T.accentText / T.accent already resolve to the dark orange; the generic button rule above must not grey them */
         button[style*="color: rgb(255, 138, 76)"] { color: #FF8A4C !important; }
         span[style*="color: rgb(185, 28, 28)"], div[style*="color: rgb(185, 28, 28)"] { color: #F06060 !important; }
-        div[style*="background: rgb(246, 248, 251)"], div[style*="background: rgb(238, 242, 247)"], div[style*="background: rgb(248, 249, 251)"] { background: #0F2140 !important; border-color: #24406B !important; }
-        div[style*="border: 1px dashed"] { border-color: #3a4a6e !important; }
+        div[style*="background: rgb(247, 248, 248)"], div[style*="background: rgb(241, 242, 241)"], div[style*="background: rgb(249, 249, 249)"] { background: #1E2322 !important; border-color: #3B4240 !important; }
+        div[style*="border: 1px dashed"] { border-color: #474c4a !important; }
         span[style*="color: rgb(26, 128, 64)"] { color: #40c060 !important; }
         span[style*="color: rgb(192, 64, 64)"] { color: #f06060 !important; }
         /* vis-004: flagged table cells keep their warning colour under the td override above
@@ -26451,7 +26463,7 @@ function CallSchedule() {
         /* Prompt 13 fix round: the .table-wrap swipe-hint covers are painted in the light card white (#ffffff)
            in the <head> rule; under dark mode they repaint in the dark card colour so the first column stays
            readable at 390 px (positions / sizes / attachment come from the light rule - only the images change) */
-        .table-wrap { background-image: linear-gradient(90deg, #16213e 30%, rgba(22,33,62,0)), linear-gradient(90deg, rgba(22,33,62,0), #16213e 70%), radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)) !important; }
+        .table-wrap { background-image: linear-gradient(90deg, #202422 30%, rgba(32,36,34,0)), linear-gradient(90deg, rgba(32,36,34,0), #202422 70%), radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)) !important; }
       `), authLoading ? React.createElement("div", {
     style: {
       display: "flex",
@@ -26484,7 +26496,7 @@ function CallSchedule() {
   }, "SSC")), React.createElement("p", {
     style: {
       fontSize: 13,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Loading"))) : biometricPending && !isPublicMode ? authBox(React.createElement("div", {
     style: {
@@ -26518,7 +26530,7 @@ function CallSchedule() {
   }, "Welcome back"), React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 16px"
     }
   }, biometric.getStoredUser() || "Use biometric to unlock"), authError && React.createElement("div", {
@@ -26590,7 +26602,7 @@ function CallSchedule() {
   }, "Silvis Call Schedule"), React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, authMode === "login" ? "Sign in to your account" : authMode === "reset" ? "Reset your password" : authMode === "linkconflict" ? "Already signed in on this device" : "Set a new password")), authMode === "newpassword" ? React.createElement("div", {
@@ -26713,7 +26725,7 @@ function CallSchedule() {
   }, "Back to sign in")) : React.createElement(React.Fragment, null, React.createElement("p", {
     style: {
       fontSize: 13,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, "Enter the email address your invite was sent to. We'll send you a link to reset your password."), React.createElement("input", {
@@ -27146,7 +27158,7 @@ function CallSchedule() {
       overflowY: "auto",
       overscrollBehavior: "contain",
       background: "#fff",
-      border: "1px solid #dce2e8",
+      border: "1px solid #e0e1e1",
       borderBottom: "none",
       borderRadius: "14px 14px 0 0",
       boxShadow: "0 -8px 24px rgba(0,0,0,0.18)",
@@ -27161,7 +27173,7 @@ function CallSchedule() {
       maxHeight: 400,
       overflowY: "auto",
       background: "#fff",
-      border: "1px solid #dce2e8",
+      border: "1px solid #e0e1e1",
       borderRadius: 10,
       boxShadow: "0 4px 20px rgba(0,0,0,0.12)",
       zIndex: 100,
@@ -27178,7 +27190,7 @@ function CallSchedule() {
     style: {
       fontSize: 14,
       fontWeight: 700,
-      color: "#1F2A3A"
+      color: "#282A29"
     }
   }, "Alerts"), React.createElement("div", {
     style: {
@@ -27207,7 +27219,7 @@ function CallSchedule() {
       border: "none",
       fontSize: 16,
       cursor: "pointer",
-      color: "#8a94a0",
+      color: "#919393",
       minWidth: 36,
       minHeight: 36,
       display: "inline-flex",
@@ -27218,7 +27230,7 @@ function CallSchedule() {
     "data-testid": "notif-empty",
     "data-read": notifsRead,
     style: {
-      color: "#8a94a0",
+      color: "#919393",
       fontSize: 13,
       textAlign: "center",
       padding: 20
@@ -27265,8 +27277,8 @@ function CallSchedule() {
           marginBottom: 6,
           borderRadius: 6,
           cursor: targetTab ? "pointer" : "default",
-          background: n.created_at > notifLastSeen ? T.accentTint : "#f8f9fb",
-          border: `1px solid ${n.created_at > notifLastSeen ? T.accent : "#e8ecf0"}`
+          background: n.created_at > notifLastSeen ? T.accentTint : "#f9f9f9",
+          border: `1px solid ${n.created_at > notifLastSeen ? T.accent : "#ebeceb"}`
         }
       }, React.createElement("div", {
         style: {
@@ -27278,25 +27290,25 @@ function CallSchedule() {
         style: {
           fontSize: 12,
           fontWeight: 600,
-          color: "#1F2A3A"
+          color: "#282A29"
         }
       }, displayText(n.title)), React.createElement("span", {
         style: {
           fontSize: 10,
-          color: "#a0a8b0"
+          color: "#a6a7a7"
         }
       }, new Date(n.created_at).toLocaleDateString())), giveT ? React.createElement("p", {
         "data-testid": "notif-give-line",
         style: {
           fontSize: 12,
-          color: "#5B6B82",
+          color: "#676B6A",
           margin: "3px 0 0",
           lineHeight: 1.4
         }
       }, tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)) : React.createElement("p", {
         style: {
           fontSize: 12,
-          color: "#5B6B82",
+          color: "#676B6A",
           margin: "3px 0 0",
           lineHeight: 1.4
         }
@@ -27377,10 +27389,10 @@ function CallSchedule() {
     "data-testid": "unlinked-banner",
     style: _objectSpread(_objectSpread({}, css.card), {}, {
       padding: "10px 14px",
-      background: profileLoadFailed ? "#fce8e8" : "#eef3f8",
-      border: `1px solid ${profileLoadFailed ? "#e8c0c0" : "#c0d4e8"}`,
+      background: profileLoadFailed ? "#fce8e8" : "#f2f2f2",
+      border: `1px solid ${profileLoadFailed ? "#e8c0c0" : "#cfd2d1"}`,
       fontSize: 12.5,
-      color: profileLoadFailed ? "#8a3030" : "#2c4a68",
+      color: profileLoadFailed ? "#8a3030" : "#444947",
       lineHeight: 1.5
     })
   }, profileLoadFailed ? "Couldn't load your account profile - some features are hidden until it loads. Reload the app; if this persists, tell the scheduler." : "Your account is not linked to a roster entry yet - the scheduler will link it. Until then you can view the schedule."), view === "setup" && !isPublicMode && isScheduler && React.createElement(React.Fragment, null, groupHeading("setup-group", "cycle", "Every cycle", true), React.createElement(Collapsible, {
@@ -27391,7 +27403,7 @@ function CallSchedule() {
       style: {
         fontWeight: 400,
         fontSize: 11,
-        color: "#5B6B82"
+        color: "#676B6A"
       }
     }, "- ", setupIssues.length ? setupIssues.length + " warning(s)" : "none"))
   }, setupIssues.length === 0 ? React.createElement("p", {
@@ -27480,7 +27492,7 @@ function CallSchedule() {
       alignItems: "center",
       gap: 6,
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginBottom: 8,
       cursor: "pointer"
     }
@@ -27568,7 +27580,7 @@ function CallSchedule() {
       style: {
         fontWeight: 400,
         fontSize: 11,
-        color: "#5B6B82"
+        color: "#676B6A"
       }
     }, "- ", availabilityRows.length, " row(s)"))
   }, React.createElement(AvailabilityCard, {
@@ -27733,9 +27745,9 @@ function CallSchedule() {
       alignItems: "center",
       gap: 10,
       padding: "8px 12px",
-      background: c.active ? "#fff" : "#f4f6f8",
+      background: c.active ? "#fff" : "#f5f6f6",
       borderRadius: 6,
-      border: "1px solid #DCE3EC",
+      border: "1px solid #E1E3E2",
       opacity: c.active ? 1 : 0.6
     }
   }, React.createElement("div", {
@@ -27747,7 +27759,7 @@ function CallSchedule() {
     style: {
       fontSize: 13,
       fontWeight: 600,
-      color: "#1F2A3A"
+      color: "#282A29"
     }
   }, c.name, c.role ? React.createElement("span", {
     style: _objectSpread(_objectSpread({}, muted), {}, {
@@ -27756,7 +27768,7 @@ function CallSchedule() {
   }, c.role) : null), React.createElement("div", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       fontFamily: mono,
       overflow: "hidden",
       textOverflow: "ellipsis"
@@ -27772,7 +27784,7 @@ function CallSchedule() {
   }, React.createElement("span", {
     style: {
       fontSize: 10,
-      color: c.active ? "#1a8040" : "#a0a8b0",
+      color: c.active ? "#1a8040" : "#a6a7a7",
       fontWeight: 600
     }
   }, c.active ? "Active" : "Off"), React.createElement("input", {
@@ -27931,10 +27943,10 @@ function CallSchedule() {
           className: "cal-pill cal-ext",
           title: ext + " (external cover, outside the roster)",
           style: {
-            color: dk ? "#a0a8b0" : "#677684",
+            color: dk ? "#a6a7a7" : "#727574",
             fontStyle: "italic",
-            background: dk ? "#1e2a44" : "#eef1f4",
-            borderColor: dk ? "#24406B" : "#d8dee6"
+            background: dk ? "#282c2a" : "#f0f1f0",
+            borderColor: dk ? "#3B4240" : "#dcdedd"
           }
         }, React.createElement("span", {
           className: "cal-name"
@@ -28003,7 +28015,7 @@ function CallSchedule() {
       color: T.open,
       fontWeight: 800
     } : e.kind === "external" ? {
-      color: dk ? "#a0a8b0" : "#677684",
+      color: dk ? "#a6a7a7" : "#727574",
       fontStyle: "italic"
     } : {
       color: textColorOf(e.id),
@@ -28011,8 +28023,8 @@ function CallSchedule() {
     };
     const chipStyle = (on, c) => ({
       background: on ? c.tg : "transparent",
-      color: on ? c.tx : dk ? "#9FB0C8" : "#677684",
-      border: "1px solid " + (on ? c.bd : dk ? "#24406B" : "#c8d0d8"),
+      color: on ? c.tx : dk ? "#ACAFAE" : "#727574",
+      border: "1px solid " + (on ? c.bd : dk ? "#3B4240" : "#cecfcf"),
       borderRadius: 6,
       padding: "3px 8px",
       fontSize: 11,
@@ -28055,7 +28067,7 @@ function CallSchedule() {
       style: {
         fontSize: 12.5,
         color: dkText,
-        background: dk ? "#13294B" : "#f8f9fb",
+        background: dk ? "#242927" : "#f9f9f9",
         border: "1px solid " + dkCardBorder,
         borderRadius: 6,
         padding: "6px 10px",
@@ -28200,7 +28212,7 @@ function CallSchedule() {
           title: !daysShown ? loaded ? "Schedule not loaded" : "Loading schedule" : n ? toBoard ? "See the open shifts (first " + fmtMD(first) + ") on the Open shifts board" : "Open " + fmtMD(first) + " in the day editor" : "none in the next 60 days",
           style: _objectSpread(_objectSpread({}, css.mini(false)), {}, {
             color: !daysShown ? dkSubtext : n ? color : "#1a8040",
-            borderColor: !daysShown ? "#c8d0d8" : n ? color : "#a0d8b0",
+            borderColor: !daysShown ? "#cecfcf" : n ? color : "#a0d8b0",
             fontFamily: font,
             cursor: daysShown && n ? "pointer" : "default"
           })
@@ -28223,7 +28235,7 @@ function CallSchedule() {
           color: dkSubtext,
           padding: "6px 8px",
           borderRadius: 6,
-          background: dk ? "#0F2140" : "#f4f6f8",
+          background: dk ? "#1E2322" : "#f5f6f6",
           border: "1px solid " + dkCardBorder
         }
       }, React.createElement("span", {
@@ -28519,7 +28531,7 @@ function CallSchedule() {
         className: "cal-hdr",
         style: {
           color: wk ? dk ? T.muted : T.title : dkSubtext,
-          background: wk ? dk ? "#0F2140" : "#eef3f8" : "transparent",
+          background: wk ? dk ? "#1E2322" : "#f2f2f2" : "transparent",
           borderRadius: radius
         }
       }, h);
@@ -29636,7 +29648,7 @@ function CallSchedule() {
       onClick: e => e.stopPropagation(),
       onKeyDown: claimSheetKeyDown,
       style: {
-        background: dk ? "#16213e" : "#ffffff",
+        background: dk ? "#202422" : "#ffffff",
         color: dkText,
         borderRadius: 12,
         padding: "16px 18px",
@@ -29736,7 +29748,7 @@ function CallSchedule() {
       onClick: e => e.stopPropagation(),
       onKeyDown: claimSheetKeyDown,
       style: {
-        background: dk ? "#16213e" : "#ffffff",
+        background: dk ? "#202422" : "#ffffff",
         color: dkText,
         borderRadius: 12,
         padding: "16px 18px",
@@ -29763,7 +29775,7 @@ function CallSchedule() {
     }, "Everyone gets an in-app note; the e-mail goes to every linked surgeon who accepts schedule updates in Settings. Each slot listed gets a new \"last announced\" time on the board."), React.createElement("div", {
       "data-testid": "ob-email-preview",
       style: {
-        border: "1px solid " + (dk ? "#2a3a5e" : "#e0e4ea"),
+        border: "1px solid " + (dk ? "#373d3b" : "#e3e4e4"),
         borderRadius: 8,
         padding: "10px 12px",
         fontSize: 12,
@@ -30491,7 +30503,7 @@ function CallSchedule() {
       alignItems: "center",
       gap: 6,
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginBottom: 8,
       cursor: "pointer"
     }
@@ -30844,7 +30856,7 @@ function CallSchedule() {
         value: s.id,
         "data-eligible": e ? e.unknown ? "unknown" : String(!bad) : "unknown",
         style: bad ? {
-          color: "#a0a8b0"
+          color: "#a6a7a7"
         } : undefined
       }, s.name, bad ? " - " + (e.unknown ? "rules not loaded" : reasonLabel(eastMaskedReasons(e.hard, eastDetailsVisible)[0], nameOf)) : "");
     }))), toElig && !toElig.ok && React.createElement("div", {
@@ -31009,7 +31021,7 @@ function CallSchedule() {
   }, React.createElement("span", {
     style: {
       fontSize: 13,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Theme"), React.createElement("button", {
     "data-testid": "theme-light",
@@ -31053,7 +31065,7 @@ function CallSchedule() {
   }, React.createElement("span", {
     style: {
       fontSize: 13,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Week starts on"), React.createElement("button", {
     "data-testid": "week-start-sun",
@@ -31131,7 +31143,7 @@ function CallSchedule() {
     return React.createElement("div", {
       "data-testid": "push-card",
       style: {
-        background: dk ? "#1a2a3e" : "#f8f9fb",
+        background: dk ? "#272a29" : "#f9f9f9",
         border: `1px solid ${dkCardBorder}`,
         borderRadius: 8,
         padding: "12px 14px",
@@ -31190,7 +31202,7 @@ function CallSchedule() {
       style: {
         marginTop: 8,
         padding: "6px 10px",
-        background: dk ? "#0f1e30" : "#eef3f8",
+        background: dk ? "#1b1e1d" : "#f2f2f2",
         border: `1px solid ${dkCardBorder}`,
         borderRadius: 6,
         fontSize: 11,
@@ -31270,7 +31282,7 @@ function CallSchedule() {
     }, "Only your own tests reach this account's phones - phone notifications follow a roster link or the surgeons you follow.")));
   })(), React.createElement("div", {
     style: {
-      background: dk ? "#1a2a3e" : "#f8f9fb",
+      background: dk ? "#272a29" : "#f9f9f9",
       border: `1px solid ${dkCardBorder}`,
       borderRadius: 8,
       padding: "12px 14px",
@@ -31479,7 +31491,7 @@ function CallSchedule() {
     }, "Saving")));
   })()), React.createElement("div", {
     style: {
-      background: dk ? "#1a2a3e" : "#f8f9fb",
+      background: dk ? "#272a29" : "#f9f9f9",
       border: `1px solid ${dkCardBorder}`,
       borderRadius: 8,
       padding: "12px 14px"
@@ -31590,7 +31602,7 @@ function CallSchedule() {
   }, "Biometric login"), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, biometricEnrolled ? "Face ID / Touch ID is enabled" : "Use Face ID or Touch ID to unlock the app")), biometricEnrolled ? React.createElement("button", {
@@ -31656,8 +31668,8 @@ function CallSchedule() {
     })
   }, "Re-check")), biometricReason && React.createElement("div", {
     style: {
-      background: dk ? "#0f1e30" : "#f4f6f8",
-      border: `1px solid ${dk ? "#24406B" : "#DCE3EC"}`,
+      background: dk ? "#1b1e1d" : "#f5f6f6",
+      border: `1px solid ${dk ? "#3B4240" : "#E1E3E2"}`,
       borderRadius: 6,
       padding: "6px 10px",
       fontSize: 11,
@@ -31712,7 +31724,7 @@ function CallSchedule() {
       style: {
         fontSize: 11,
         fontWeight: 600,
-        color: "#5B6B82",
+        color: "#676B6A",
         marginBottom: 4
       }
     }, "My calendar:"), React.createElement("div", {
@@ -31754,7 +31766,7 @@ function CallSchedule() {
       style: {
         fontSize: 11,
         fontWeight: 600,
-        color: "#5B6B82",
+        color: "#676B6A",
         marginBottom: 4
       }
     }, nameOf(fid), "'s calendar (you follow ", nameOf(fid), "):"), React.createElement("div", {
@@ -31793,7 +31805,7 @@ function CallSchedule() {
     style: {
       fontSize: 11,
       fontWeight: 600,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginBottom: 4
     }
   }, "Full schedule:"), React.createElement("div", {
@@ -31835,7 +31847,7 @@ function CallSchedule() {
       style: {
         fontSize: 11,
         fontWeight: 600,
-        color: "#5B6B82",
+        color: "#676B6A",
         marginBottom: 4
       }
     }, s.name, " ", "\u2013", " combined Silvis + Davenport (where ", s.name, " is, every day):"), React.createElement("div", {
@@ -31869,7 +31881,7 @@ function CallSchedule() {
       "data-testid": "combined-sync-note",
       style: {
         fontSize: 11,
-        color: "#5B6B82",
+        color: "#676B6A",
         marginTop: 4,
         lineHeight: 1.5
       }
@@ -31878,7 +31890,7 @@ function CallSchedule() {
     style: {
       fontSize: 11,
       fontWeight: 600,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginBottom: 4
     }
   }, "Per surgeon (matched on code):"), React.createElement("div", {
@@ -31931,7 +31943,7 @@ function CallSchedule() {
       style: {
         fontWeight: 400,
         fontSize: 11,
-        color: "#5B6B82"
+        color: "#676B6A"
       }
     }, isCoordinator ? "- your entries (vacations, offers)" : "- who changed what")),
     right: React.createElement("button", {
@@ -31942,9 +31954,9 @@ function CallSchedule() {
       title: "Refresh",
       style: {
         background: "none",
-        border: "1px solid #d0d8e0",
+        border: "1px solid #d6d7d7",
         borderRadius: 6,
-        color: "#5B6B82",
+        color: "#676B6A",
         cursor: "pointer",
         fontSize: 11,
         padding: "2px 8px",
@@ -31954,7 +31966,7 @@ function CallSchedule() {
   }, auditLoading ? React.createElement("div", {
     style: {
       fontSize: 12,
-      color: "#8a94a0",
+      color: "#919393",
       padding: "6px 0"
     }
   }, "Loading") : auditEntries.length === 0 ? React.createElement("div", {
@@ -31962,7 +31974,7 @@ function CallSchedule() {
     "data-read": auditState,
     style: {
       fontSize: 12,
-      color: "#8a94a0",
+      color: "#919393",
       padding: "6px 0"
     }
   }, auditState === "ok" ? "No activity recorded yet." : auditState === "failed" ? "Couldn't load the activity log - press Refresh to try again." : "Activity log not loaded yet - press Refresh.") : React.createElement("div", {
@@ -31988,7 +32000,7 @@ function CallSchedule() {
           gap: 8,
           alignItems: "flex-start",
           padding: "7px 2px",
-          borderBottom: "1px solid " + (dk ? "#243240" : "#eef1f4")
+          borderBottom: "1px solid " + (dk ? "#2F3130" : "#f0f1f0")
         }
       }, React.createElement("span", {
         style: {
@@ -31998,9 +32010,9 @@ function CallSchedule() {
           letterSpacing: 0.4,
           padding: "2px 7px",
           borderRadius: 5,
-          background: c ? c.tg : dk ? "#243240" : "#eef1f4",
-          color: c ? c.tx : "#5B6B82",
-          border: `1px solid ${c ? c.bd : dk ? "#2a3a48" : "#DCE3EC"}`,
+          background: c ? c.tg : dk ? "#2F3130" : "#f0f1f0",
+          color: c ? c.tx : "#676B6A",
+          border: `1px solid ${c ? c.bd : dk ? "#363938" : "#E1E3E2"}`,
           minWidth: 38,
           textAlign: "center"
         }
@@ -32013,13 +32025,13 @@ function CallSchedule() {
         "data-testid": "audit-summary",
         style: {
           fontSize: 12.5,
-          color: dk ? "#c8d2dc" : "#3a4a58",
+          color: dk ? "#cfd1d0" : "#464948",
           lineHeight: 1.35
         }
       }, displayText(at.summary, at.action)), React.createElement("div", {
         style: {
           fontSize: 10,
-          color: "#9aa4ae",
+          color: "#a1a3a2",
           marginTop: 1,
           fontFamily: mono
         }
@@ -32033,7 +32045,7 @@ function CallSchedule() {
       style: {
         fontWeight: 400,
         fontSize: 11,
-        color: "#5B6B82"
+        color: "#676B6A"
       }
     }, "- who's on which build")),
     right: React.createElement("button", {
@@ -32044,9 +32056,9 @@ function CallSchedule() {
       title: "Refresh",
       style: {
         background: "none",
-        border: "1px solid #d0d8e0",
+        border: "1px solid #d6d7d7",
         borderRadius: 6,
-        color: "#5B6B82",
+        color: "#676B6A",
         cursor: "pointer",
         fontSize: 11,
         padding: "2px 8px",
@@ -32079,7 +32091,7 @@ function CallSchedule() {
   }, "Couldn't check who has an account - \"Never signed up\" labels are unavailable this load."), clientVersions === null && !clientVersionsErr ? React.createElement("div", {
     style: {
       fontSize: 12,
-      color: "#8a94a0",
+      color: "#919393",
       padding: "6px 0"
     }
   }, "Loading") : clientVersions !== null && React.createElement("div", {
@@ -32120,12 +32132,12 @@ function CallSchedule() {
           style: {
             fontSize: 11,
             fontFamily: mono,
-            color: dk ? "#c8d2dc" : "#3a4a58"
+            color: dk ? "#cfd1d0" : "#464948"
           }
         }, row.app_version), React.createElement("span", {
           style: {
             fontSize: 11,
-            color: "#8a94a0"
+            color: "#919393"
           }
         }, row.seen_at ? fmtAuditTime(row.seen_at) : "", uaLabel(row.user_agent) ? ` - ${uaLabel(row.user_agent)}` : ""));
       } else if (profilesKnown && !hasProfile) {
@@ -32147,16 +32159,16 @@ function CallSchedule() {
             fontWeight: 700,
             padding: "2px 7px",
             borderRadius: 5,
-            background: dk ? "#243240" : "#eef1f4",
-            color: "#5B6B82",
-            border: "1px solid " + (dk ? "#2a3a48" : "#DCE3EC")
+            background: dk ? "#2F3130" : "#f0f1f0",
+            color: "#676B6A",
+            border: "1px solid " + (dk ? "#363938" : "#E1E3E2")
           }
         }, "Signed up - no heartbeat yet");
       } else {
         status = React.createElement("span", {
           style: {
             fontSize: 11,
-            color: "#8a94a0"
+            color: "#919393"
           }
         }, "no heartbeat recorded");
       }
@@ -32165,7 +32177,7 @@ function CallSchedule() {
         "data-cv-row": key,
         style: {
           padding: "7px 2px",
-          borderBottom: "1px solid " + (dk ? "#243240" : "#eef1f4")
+          borderBottom: "1px solid " + (dk ? "#2F3130" : "#f0f1f0")
         }
       }, React.createElement("div", {
         style: {
@@ -32179,7 +32191,7 @@ function CallSchedule() {
           flexShrink: 0,
           fontSize: 12,
           fontWeight: 600,
-          color: dk ? "#c8d2dc" : "#1F2A3A",
+          color: dk ? "#cfd1d0" : "#282A29",
           minWidth: 60
         }
       }, name), React.createElement("span", {
@@ -32187,7 +32199,7 @@ function CallSchedule() {
         style: {
           flexShrink: 0,
           fontSize: 10,
-          color: "#9aa4ae",
+          color: "#a1a3a2",
           fontFamily: mono,
           minWidth: id ? 22 : 0,
           display: id ? undefined : "none"
@@ -32694,7 +32706,7 @@ function CallSchedule() {
 const thS = {
   textAlign: "left",
   padding: "7px 8px",
-  color: "#5B6B82",
+  color: "#676B6A",
   fontWeight: 600,
   fontSize: 10,
   textTransform: "uppercase",
@@ -32703,7 +32715,7 @@ const thS = {
 const tdS = {
   padding: "7px 8px",
   fontFamily: "'JetBrains Mono',monospace",
-  color: "#4a5a68",
+  color: "#565858",
   fontSize: 13
 };
 function MonthPainterSheet({
@@ -34549,7 +34561,7 @@ function Collapsible({
   }, React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       transition: "transform .15s",
       transform: open ? "rotate(90deg)" : "rotate(0deg)",
       display: "inline-block",
@@ -35455,11 +35467,11 @@ function Padlock({
     width: "7",
     height: "5",
     rx: "1",
-    fill: "#5B6B82"
+    fill: "#676B6A"
   }), React.createElement("path", {
     d: "M3 4.7V3a2 2 0 0 1 4 0v1.7",
     fill: "none",
-    stroke: "#5B6B82",
+    stroke: "#676B6A",
     strokeWidth: "1.3"
   }));
 }
@@ -37582,14 +37594,14 @@ function DayEditor(props) {
   }, [pending, dirty, onCancel, onNav]);
   const dt = parse(day);
   const title = DAY_HDR[dt.getDay()] + " " + MO[dt.getMonth()] + " " + dt.getDate() + ", " + dt.getFullYear();
-  const panelBg = dk ? "#13294B" : "#ffffff";
-  const text = dk ? "#E6ECF5" : "#1F2A3A";
-  const sub = dk ? "#9FB0C8" : "#5B6B82";
-  const border = dk ? "#24406B" : "#DCE3EC";
+  const panelBg = dk ? "#242927" : "#ffffff";
+  const text = dk ? "#EAECEB" : "#282A29";
+  const sub = dk ? "#ACAFAE" : "#676B6A";
+  const border = dk ? "#3B4240" : "#E1E3E2";
   const inp = _objectSpread(_objectSpread({}, css.inp), dk ? {
-    background: "#0F2140",
-    border: "1px solid #24406B",
-    color: "#E6ECF5"
+    background: "#1E2322",
+    border: "1px solid #3B4240",
+    color: "#EAECEB"
   } : {});
   const label = {
     fontSize: 10,
@@ -37751,7 +37763,7 @@ function DayEditor(props) {
         borderRadius: 8,
         padding: "10px 12px",
         marginBottom: 10,
-        background: dk ? "#1a2540" : "#fafbfc"
+        background: dk ? "#232726" : "#fbfbfb"
       }
     }, React.createElement("div", {
       style: {
@@ -37817,7 +37829,7 @@ function DayEditor(props) {
       value: o.id,
       "data-eligible": o.ok ? "true" : "false",
       style: o.ok ? {} : {
-        color: "#a0a8b0"
+        color: "#a6a7a7"
       }
     }, optionLabel(o, role))), list.some(o => o.external) && React.createElement("optgroup", {
       label: "Outside surgeons",
@@ -37827,7 +37839,7 @@ function DayEditor(props) {
       value: o.id,
       "data-eligible": o.ok ? "true" : "false",
       style: o.ok ? {} : {
-        color: "#a0a8b0"
+        color: "#a6a7a7"
       }
     }, optionLabel(o, role))))), React.createElement("label", {
       style: {
@@ -37992,7 +38004,7 @@ function DayEditor(props) {
         borderRadius: 8,
         padding: "10px 12px",
         marginBottom: 10,
-        background: dk ? "#1a2540" : "#fafbfc"
+        background: dk ? "#232726" : "#fbfbfb"
       }
     }, React.createElement("div", {
       style: {
@@ -38053,7 +38065,7 @@ function DayEditor(props) {
       value: o.id,
       "data-eligible": o.ok ? "true" : "false",
       style: o.ok ? {} : {
-        color: "#a0a8b0"
+        color: "#a6a7a7"
       }
     }, optionLabel(o, "primary")))), React.createElement("label", {
       style: {
@@ -38320,7 +38332,7 @@ function DayEditor(props) {
         borderRadius: 8,
         padding: "10px 12px",
         marginBottom: 10,
-        background: dk ? "#1a2540" : "#fafbfc"
+        background: dk ? "#232726" : "#fbfbfb"
       }
     }, lines.map(ln => {
       const holders = appList.filter(e => e.type === ln.id);
@@ -39131,7 +39143,7 @@ function TotalsCard({
   const th = {
     textAlign: "right",
     padding: "7px 8px",
-    color: "#5B6B82",
+    color: "#676B6A",
     fontWeight: 600,
     fontSize: 10,
     textTransform: "uppercase",
@@ -39146,22 +39158,22 @@ function TotalsCard({
     fontFamily: mono,
     fontSize: 12.5,
     textAlign: "right",
-    color: dk ? "#E6ECF5" : "#1F2A3A",
+    color: dk ? "#EAECEB" : "#282A29",
     whiteSpace: "nowrap"
   };
   const tdL = _objectSpread(_objectSpread({}, td), {}, {
     textAlign: "left",
     fontFamily: font
   });
-  const border = dk ? "#24406B" : "#e8ecf0";
-  const devColor = r => r.target === null ? "#8a94a0" : r.t.primary > r.target ? "#c04040" : r.t.primary < r.target ? T.primaryEnd : "#1a8040";
+  const border = dk ? "#3B4240" : "#ebeceb";
+  const devColor = r => r.target === null ? "#919393" : r.t.primary > r.target ? "#c04040" : r.t.primary < r.target ? T.primaryEnd : "#1a8040";
   const devFlag = r => r.target === null ? undefined : r.t.primary > r.target ? "over" : r.t.primary < r.target ? "under" : "ok";
-  const devColorB = r => r.targetB === null ? "#8a94a0" : r.t.backup > r.targetB ? "#c04040" : r.t.backup < r.targetB ? T.primaryEnd : "#1a8040";
+  const devColorB = r => r.targetB === null ? "#919393" : r.t.backup > r.targetB ? "#c04040" : r.t.backup < r.targetB ? T.primaryEnd : "#1a8040";
   const devFlagB = r => r.targetB === null ? undefined : r.t.backup > r.targetB ? "over" : r.t.backup < r.targetB ? "under" : "ok";
   const devFlagW = r => r.weightedShare === null || r.weighted === null ? undefined : r.weighted > r.weightedShare ? "over" : r.weighted < r.weightedShare ? "under" : "ok";
   const devColorW = r => {
     const f = devFlagW(r);
-    return f === "over" ? "#c04040" : f === "under" ? T.primaryEnd : f === "ok" ? "#1a8040" : "#8a94a0";
+    return f === "over" ? "#c04040" : f === "under" ? T.primaryEnd : f === "ok" ? "#1a8040" : "#919393";
   };
   const overCap = r => r.cap !== null && r.capUse > r.cap * nMonths;
   const overConsec = r => r.maxRule !== null && r.t.maxConsecutive > r.maxRule;
@@ -39246,7 +39258,7 @@ function TotalsCard({
     "data-testid": "totals-period",
     style: {
       fontSize: 12.5,
-      color: dk ? "#c0c0d8" : "#3a4a58",
+      color: dk ? "#c0c0d8" : "#464948",
       marginBottom: 8
     }
   }, React.createElement("strong", null, periodText), " - ", range.from, " to ", range.to, ".", tableMode ? " " + (sw ? "Weighted = primary x " + sw.primary + " + backup x " + sw.backup + " (Silvis days only)." : "Weighted: unavailable until the rules engine loads.") : "", !loaded ? " Loading schedule..." : "", daysUnread ? React.createElement("strong", {
@@ -39372,7 +39384,7 @@ function TotalsCard({
   })), sources.length > 1 && React.createElement("td", {
     style: _objectSpread(_objectSpread({}, tdL), {}, {
       fontSize: 11,
-      color: r.src === "preview" ? "#7a4fbf" : "#5B6B82"
+      color: r.src === "preview" ? "#7a4fbf" : "#676B6A"
     })
   }, r.srcLabel), React.createElement("td", {
     "data-col": "primary",
@@ -39451,7 +39463,7 @@ function TotalsCard({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px",
       lineHeight: 1.5
     }
@@ -39582,7 +39594,7 @@ function TotalsCard({
       style: {
         fontFamily: mono,
         fontSize: 12,
-        color: dk ? "#E6ECF5" : "#1F2A3A",
+        color: dk ? "#EAECEB" : "#282A29",
         flex: "1 1 100%",
         minWidth: 0
       }
@@ -39621,13 +39633,13 @@ function TotalsCard({
     style: {
       fontSize: 12,
       fontWeight: 700,
-      color: dk ? "#c0c0d8" : "#3a4a58",
+      color: dk ? "#c0c0d8" : "#464948",
       marginBottom: 2
     }
   }, "Outside surgeons"), React.createElement("div", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginBottom: 6
     }
   }, "Written in by hand (internal locums): their days come off the pool's open slots and count toward nobody's share or cap."), React.createElement("div", {
@@ -39668,13 +39680,13 @@ function TotalsCard({
   }), !r.active && React.createElement("span", {
     style: {
       fontSize: 10,
-      color: "#9aa4ae",
+      color: "#a1a3a2",
       marginLeft: 6
     }
   }, "inactive")), sources.length > 1 && React.createElement("td", {
     style: _objectSpread(_objectSpread({}, tdL), {}, {
       fontSize: 11,
-      color: o.src.key === "preview" ? "#7a4fbf" : "#5B6B82"
+      color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A"
     })
   }, o.src.label), React.createElement("td", {
     style: td
@@ -39687,13 +39699,13 @@ function TotalsCard({
   }, r.total)))))))), anyImplied && React.createElement("div", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginTop: 8
     }
   }, "* implied water-filled share (the level over ALL the month's pool primary slots and, separately, its pool backup slots, open + held, clipped at each member's cap) from the last Generate preview's diagnostics - no explicit monthlyTarget in Setup."), showEast && React.createElement("div", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginTop: 4
     }
   }, "East days: days on Davenport call (published weeks, derived weeks and overrides) inside the period; a cap that counts them reads Silvis + East."));
@@ -39717,7 +39729,7 @@ function SuField({
   }, React.createElement("span", {
     style: {
       fontSize: 10,
-      color: "#5B6B82",
+      color: "#676B6A",
       fontWeight: 600,
       textTransform: "uppercase",
       letterSpacing: 0.5
@@ -39725,7 +39737,7 @@ function SuField({
   }, label), children, hint ? React.createElement("span", {
     style: {
       fontSize: 10,
-      color: "#9aa4ae"
+      color: "#a1a3a2"
     }
   }, hint) : null);
 }
@@ -41099,7 +41111,7 @@ function RosterEditor({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -41107,7 +41119,7 @@ function RosterEditor({
     "data-testid": "roster-dates-help",
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -41131,7 +41143,7 @@ function RosterEditor({
     style: {
       fontSize: 11,
       fontWeight: 600,
-      color: r.type === "external" ? "#8a5a10" : "#5B6B82"
+      color: r.type === "external" ? "#8a5a10" : "#676B6A"
     }
   }, r.type === "external" ? "outside" : "pool"), React.createElement("td", null, React.createElement("input", {
     type: "text",
@@ -41200,7 +41212,7 @@ function RosterEditor({
     })
   }) : React.createElement("span", {
     style: {
-      color: "#b0b8c0",
+      color: "#b6b7b7",
       fontSize: 11
     }
   }, "-")), React.createElement("td", null, React.createElement("button", {
@@ -41240,7 +41252,7 @@ function RosterEditor({
   }, "Revert"), React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, dirty ? "Unsaved changes" : "Saved in the shared setup (autosave).")));
 }
@@ -41300,14 +41312,14 @@ function UsersCard({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
   }, "Accounts come from Supabase Auth (invite from the dashboard; the database creates the profile row). Link each one to a roster id and give it a role. The address column is read from user_profiles (authenticated-read) and is never copied anywhere else. ", admins <= 1 ? "There is one admin - it cannot be demoted until another exists." : admins + " admins."), loading && React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Loading accounts"), error && React.createElement("div", {
     "data-testid": "users-error",
@@ -41316,14 +41328,14 @@ function UsersCard({
     "data-testid": "users-follows-pending",
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
   }, "Follows is read-only until the database update that adds it (revision o) is applied - the accounts loaded without the column."), !loading && !error && (!profiles || profiles.length === 0) && React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       fontStyle: "italic"
     }
   }, "No accounts loaded yet."), !loading && profiles && profiles.length > 0 && React.createElement("div", {
@@ -41347,7 +41359,7 @@ function UsersCard({
     }
   }, p.email || React.createElement("span", {
     style: {
-      color: "#9aa4ae"
+      color: "#a1a3a2"
     }
   }, "(none on file)"), myId === p.id ? React.createElement("span", {
     style: {
@@ -41427,13 +41439,13 @@ function UsersCard({
     "data-testid": "user-nofollow-" + p.id,
     title: "Follows applies to viewer and coordinator accounts only",
     style: {
-      color: "#5B6B82",
+      color: "#676B6A",
       fontSize: 11
     }
   }, "-")), React.createElement("td", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       fontFamily: mono
     }
   }, p.created_at ? String(p.created_at).slice(0, 10) : "")))))));
@@ -43412,7 +43424,7 @@ function AvailabilityCard({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -43424,7 +43436,7 @@ function AvailabilityCard({
       alignItems: "flex-end",
       marginBottom: 8,
       padding: "8px 10px",
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8
     }
   }, React.createElement(SuField, {
@@ -43518,7 +43530,7 @@ function AvailabilityCard({
   }, "The note looks like contact data - this table is public.")), React.createElement("div", {
     style: {
       padding: "8px 10px",
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8,
       marginBottom: 10
     }
@@ -43620,13 +43632,13 @@ function AvailabilityCard({
     "data-testid": "paste-preview",
     style: {
       fontSize: 11.5,
-      color: "#3a4a58",
+      color: "#464948",
       marginTop: 6,
       lineHeight: 1.5
     }
   }, parsed.dates.length === 0 ? React.createElement("span", {
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Nothing parsed yet.") : React.createElement(React.Fragment, null, React.createElement("strong", null, parsed.dates.length, " date(s)"), " in ", React.createElement("strong", null, ranges.length, " range(s)"), ": ", React.createElement("span", {
     style: {
@@ -43656,7 +43668,7 @@ function AvailabilityCard({
   }, React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Show:"), React.createElement("button", {
     onClick: () => setFilter(""),
@@ -43678,7 +43690,7 @@ function AvailabilityCard({
   }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Person"), React.createElement("th", null, "Kind"), React.createElement("th", null, "Role"), React.createElement("th", null, "Dates"), React.createElement("th", null, "Note"), React.createElement("th", null, "Source"), React.createElement("th", null))), React.createElement("tbody", null, shown.length === 0 && React.createElement("tr", null, React.createElement("td", {
     colSpan: 7,
     style: {
-      color: "#5B6B82",
+      color: "#676B6A",
       fontStyle: "italic"
     }
   }, "No rows.")), shown.map(r => React.createElement("tr", {
@@ -43699,7 +43711,7 @@ function AvailabilityCard({
     }
   }, String(r.start_date).slice(0, 10), r.end_date !== r.start_date ? " to " + String(r.end_date).slice(0, 10) : ""), React.createElement("td", {
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, r.note || ""), React.createElement("td", {
     style: {
@@ -43827,7 +43839,7 @@ function HolidaysCard({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -43844,7 +43856,7 @@ function HolidaysCard({
   }, React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Held since 9/14/2026 (units, major/minor):"), (roster || []).map(s => {
     const c = counts[s.id] || {
@@ -43857,8 +43869,8 @@ function HolidaysCard({
       style: {
         fontSize: 11,
         fontFamily: mono,
-        background: "#f4f6f8",
-        border: "1px solid #DCE3EC",
+        background: "#f5f6f6",
+        border: "1px solid #E1E3E2",
         borderRadius: 5,
         padding: "2px 7px"
       }
@@ -43866,7 +43878,7 @@ function HolidaysCard({
   })), years.map(y => React.createElement("div", {
     key: y,
     style: {
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8,
       padding: "8px 10px",
       marginBottom: 8
@@ -44005,7 +44017,7 @@ function HolidaysCard({
   }), (units[y] || []).length === 0 && React.createElement("tr", null, React.createElement("td", {
     colSpan: 5,
     style: {
-      color: "#5B6B82",
+      color: "#676B6A",
       fontStyle: "italic"
     }
   }, "No units for ", y, "."))))))), React.createElement("div", {
@@ -44046,13 +44058,13 @@ function HolidaysCard({
   }, "Revert"), React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, dirty ? "Unsaved changes" : "Saved in the shared setup (autosave).")), React.createElement("p", {
     "data-testid": "holidays-prefill-hint",
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "6px 0 0"
     }
   }, groupRules && groupRules.holidays && groupRules.holidays.mondayMinorAbsorbsWeekend === true ? "New years are pre-filled from the group rule (minor Monday holidays absorb the weekend before); edit any unit's days." : "New years are pre-filled with single-day holidays (the Monday-minor group rule is off in the shared setup); edit any unit's days."), isScheduler && React.createElement(HolidayPlanPanel, {
@@ -44614,8 +44626,8 @@ function EastVacationList({
   const stateText = reviewState === "ok" ? null : reviewState === "missing" ? "The east_vacation_reviews table is not on the database yet (migration 2026-09-23) - every range reads as unreviewed (treated as away) and decisions cannot be saved." : reviewState === "skipped" ? "Reviews not loaded - the session token is missing or expired; every range reads as unreviewed until the session refreshes." : reviewState === "failed" ? "Couldn't load the reviews - every range reads as unreviewed until they load." : "Loading the reviews.";
   const STATES = ["unreviewed", "away", "home"];
   const stateWord = st => st === "home" ? "home - available at Silvis" : st === "away" ? "away - a Silvis vacation" : "unreviewed - treated as away";
-  const rowBg = dk ? "#13294B" : "#f8f9fb",
-    rowBorder = dk ? "#24406B" : "#e8ecf0";
+  const rowBg = dk ? "#242927" : "#f9f9f9",
+    rowBorder = dk ? "#3B4240" : "#ebeceb";
   const list = people || [];
   const past = list.reduce((n, p) => n + p.ranges.filter(r => r.end < today).length, 0);
   return React.createElement("div", {
@@ -44635,7 +44647,7 @@ function EastVacationList({
   }), list.length === 0 && React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, "No surgeon has an East code with a Davenport vacation on file (refresh the East feed)."), list.map(p => {
@@ -44650,7 +44662,7 @@ function EastVacationList({
     }, !compact && React.createElement("div", {
       style: {
         fontSize: 12,
-        color: "#1F2A3A",
+        color: "#282A29",
         marginBottom: 4
       }
     }, React.createElement("strong", null, nameOf(p.id)), " (", p.code, ") - ", p.ranges.length, " Davenport vacation range(s) on file, ", React.createElement("span", {
@@ -44662,7 +44674,7 @@ function EastVacationList({
     }, undecided, " unreviewed")), rows.length === 0 && React.createElement("p", {
       style: {
         fontSize: 12,
-        color: "#5B6B82",
+        color: "#676B6A",
         margin: 0,
         fontStyle: "italic"
       }
@@ -44696,20 +44708,20 @@ function EastVacationList({
         }
       }, React.createElement("span", {
         "data-testid": "eastvac-row-mark",
-        style: _objectSpread(_objectSpread({}, eastVacMarkStyle(r.state, dk, dk ? "#E6ECF5" : "#1F2A3A")), {}, {
+        style: _objectSpread(_objectSpread({}, eastVacMarkStyle(r.state, dk, dk ? "#EAECEB" : "#282A29")), {}, {
           flexShrink: 0
         })
       }), React.createElement("span", {
         style: {
           fontFamily: mono,
           fontSize: 12,
-          color: "#1F2A3A",
+          color: "#282A29",
           minWidth: 118
         }
       }, fmtMD(r.start), "-", fmtMD(r.end)), React.createElement("span", {
         style: {
           fontSize: 11,
-          color: "#5B6B82",
+          color: "#676B6A",
           minWidth: 52
         }
       }, days, " day", days === 1 ? "" : "s", r.end < today ? " - past" : ""), editable ? React.createElement("span", {
@@ -44742,12 +44754,12 @@ function EastVacationList({
         style: {
           fontSize: 11,
           fontWeight: 700,
-          color: r.state === "home" ? "#1a8040" : r.state === "away" ? "#1F2A3A" : "#8a5a10"
+          color: r.state === "home" ? "#1a8040" : r.state === "away" ? "#282A29" : "#8a5a10"
         }
       }, stateWord(r.state)), r.review && r.review.decided_at && React.createElement("span", {
         style: {
           fontSize: 10,
-          color: "#9aa4ae",
+          color: "#a1a3a2",
           fontFamily: mono
         }
       }, "decided ", suFmtTs(r.review.decided_at), r.review.decided_by ? " by " + nameOf(r.review.decided_by) : ""));
@@ -44758,7 +44770,7 @@ function EastVacationList({
       alignItems: "center",
       gap: 6,
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       marginTop: 6,
       cursor: "pointer"
     }
@@ -44781,7 +44793,7 @@ function EastVacationList({
   }, "Published days inside unreviewed / away ranges (", conflicts.length, ")"), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px"
     }
   }, "The vacation trigger's refusal, mirrored for these derived ranges: a published day the person holds inside one (or a published primary the day before it). A report only - the lock stays; decide ", React.createElement("em", null, "home"), " or trade the shift."), React.createElement("div", {
@@ -44812,7 +44824,7 @@ function EastVacWarnBox({
   testid
 }) {
   const list = Array.isArray(warnings) ? warnings : [];
-  const border = list.length ? "#e0b4b4" : dk ? "#24406B" : "#e8ecf0";
+  const border = list.length ? "#e0b4b4" : dk ? "#3B4240" : "#ebeceb";
   return React.createElement("div", {
     "data-testid": testid || "eastvac-warnings",
     "data-count": list.length,
@@ -44833,7 +44845,7 @@ function EastVacWarnBox({
   }, "East vacations under the vacation minimum or over published days (", list.length, ")")), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px"
     }
   }, "A Davenport range is never refused here. Listed: an upcoming away / unreviewed range that leaves fewer than the vacation minimum around on a day (with the person off), or one he holds a published day inside (or primary the day before). A warning only - nothing is blocked, dropped or unlocked; decide ", React.createElement("em", null, "home"), ", trade the day, or let it stand."), React.createElement("div", {
@@ -44941,7 +44953,7 @@ function EastFeedCard({
     "data-source": w.source
   }, w.weekMonday, " ", nameOf(w.surgeonId), " Silvis ", w.silvisRole, " ", React.createElement("span", {
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "(", eastSourceLabel(w.source), ")"), derivedNote(w));
   const meta = ctxInputs && ctxInputs.eastMeta || {};
@@ -44997,7 +45009,7 @@ function EastFeedCard({
     "data-server": ln.server ? "1" : "0"
   }, React.createElement("span", {
     style: {
-      color: ln.ok ? "#1F2A3A" : "#c04040",
+      color: ln.ok ? "#282A29" : "#c04040",
       fontWeight: ln.ok ? 400 : 700
     }
   }, ln.text));
@@ -45007,7 +45019,7 @@ function EastFeedCard({
     "data-testid": "east-status",
     style: {
       fontSize: 12.5,
-      color: "#1F2A3A",
+      color: "#282A29",
       lineHeight: 1.6,
       marginBottom: 8
     }
@@ -45038,12 +45050,12 @@ function EastFeedCard({
     }
   }, refreshStatus.latest ? statusLine(refreshStatus.latest, "east-refresh-latest") : React.createElement("div", {
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, auditState === "failed" ? "The refresh record could not be read." : auditState === "ok" ? "No refresh on record yet." : auditState === "skipped" ? "The refresh record was not read - the session token is missing or expired." : "Reading the refresh record..."), refreshStatus.latest && !refreshStatus.latest.server && (refreshStatus.lastServer ? statusLine(refreshStatus.lastServer, "east-refresh-server") : React.createElement("div", {
     "data-testid": "east-refresh-server",
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "No server refresh in the 10 newest refresh records (the daily job runs at 10:30 UTC)."))), React.createElement("div", {
     style: {
@@ -45064,11 +45076,11 @@ function EastFeedCard({
   }, refreshing ? "Fetching" : "Refresh from Davenport (read-only)"), React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "Reads the Davenport project's published weeks with its public key, caches them here, then rebuilds eligibility. A failed fetch keeps the cache and says so - it never reads as \"no East call\".")), React.createElement("div", {
     style: {
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8,
       padding: "8px 10px",
       marginBottom: 10
@@ -45080,13 +45092,13 @@ function EastFeedCard({
   }, "Forecast (while Davenport is unpublished)"), (forecastRows || []).length === 0 ? React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, "No forecast rows.") : React.createElement("div", {
     style: {
       fontSize: 12,
-      color: "#3a4a58",
+      color: "#464948",
       lineHeight: 1.6
     }
   }, "generated ", suFmtTs(fcGenerated), ", ", fcRuns !== undefined ? fcRuns + " runs" : "runs unknown", ", ", (forecastRows || []).length, " week(s)", fcInsideCov > 0 ? React.createElement("span", {
@@ -45108,7 +45120,7 @@ function EastFeedCard({
   }, fcDays.map(d => d + " " + Math.round(forecast[d] * 100) + "%").join(", "))), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "4px 0 0"
     }
   }, "How to refresh: run ", React.createElement("span", {
@@ -45117,7 +45129,7 @@ function EastFeedCard({
     }
   }, "node scripts/east-forecast.js --sql"), " on the dev machine and paste the printed upserts into the Supabase SQL editor (the script itself never writes). Refreshing the feed caches Davenport's published weeks and deletes the forecast rows for the published weeks inside its refresh window (the Monday 4 weeks back through 30 weeks on); a forecast row for a cached week past that window is ignored by the rules and deleted once the window reaches it. The forecast only ever fills weeks Davenport has not published.")), React.createElement("div", {
     style: {
-      border: "1px solid " + ((conflicts || []).length ? "#e0b4b4" : "#e8ecf0"),
+      border: "1px solid " + ((conflicts || []).length ? "#e0b4b4" : "#ebeceb"),
       borderRadius: 8,
       padding: "8px 10px",
       marginBottom: 10
@@ -45130,7 +45142,7 @@ function EastFeedCard({
   }, "Conflicts with the published schedule (", (conflicts || []).length, ")"), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px"
     }
   }, "Days where the East data makes the assigned surgeon ineligible - on East call while Silvis primary, or a derived East week the schedule no longer matches. Locked days are listed too; open the day to trade or reassign."), React.createElement("div", {
@@ -45153,7 +45165,7 @@ function EastFeedCard({
   }, c.day), " ", c.role, " ", nameOf(c.id), ": ", (c.reasons || []).map(r => reasonLabel(r, nameOf)).join(", "))))), React.createElement("div", {
     "data-testid": "eastvac-card",
     style: {
-      border: "1px solid " + ((eastVac || []).some(p => p.unreviewedUpcoming > 0) ? "#e8d090" : "#e8ecf0"),
+      border: "1px solid " + ((eastVac || []).some(p => p.unreviewedUpcoming > 0) ? "#e8d090" : "#ebeceb"),
       borderRadius: 8,
       padding: "8px 10px",
       marginBottom: 10
@@ -45165,7 +45177,7 @@ function EastFeedCard({
   }, "East vacations (Davenport time off, reviewed here)"), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 6px"
     }
   }, "Refreshing the feed also reads the person's Davenport vacations (kind vacation only, matched by roster code). Each range is ", React.createElement("strong", null, "unreviewed"), " until he decides: ", React.createElement("strong", null, "away"), " = also off at Silvis (a derived vacation - both roles blocked, primary the day before, no time_off row written); ", React.createElement("strong", null, "home"), " = available at Silvis (no East call, no OR block: the Tue/Thu rule is lifted and he is preferred as primary). Unreviewed counts as away. A range Davenport changes or removes resets to unreviewed on the next refresh and the toast says so. The person can decide from his own Time off view too. The one-tap \"paint these days as offers\" step arrives with Prompt 14's painter."), React.createElement(EastVacationList, {
@@ -45190,7 +45202,7 @@ function EastFeedCard({
     testid: "eastvac-warnings"
   })), React.createElement("div", {
     style: {
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8,
       padding: "8px 10px",
       marginBottom: 10
@@ -45208,7 +45220,7 @@ function EastFeedCard({
   }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, "Day"), React.createElement("th", null, "Surgeon"), React.createElement("th", null, "Busy"), React.createElement("th", null, "Note"), React.createElement("th", null))), React.createElement("tbody", null, (overrideRows || []).length === 0 && React.createElement("tr", null, React.createElement("td", {
     colSpan: 5,
     style: {
-      color: "#5B6B82",
+      color: "#676B6A",
       fontStyle: "italic"
     }
   }, "No overrides.")), (overrideRows || []).map(r => React.createElement("tr", {
@@ -45286,7 +45298,7 @@ function EastFeedCard({
   }, React.createElement("div", {
     style: {
       flex: "1 1 260px",
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8,
       padding: "8px 10px"
     }
@@ -45298,7 +45310,7 @@ function EastFeedCard({
     "data-testid": "east-derived-legend",
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px"
     }
   }, typeof EAST_DERIVED_LEGEND === "string" ? EAST_DERIVED_LEGEND : ""), React.createElement("div", {
@@ -45309,7 +45321,7 @@ function EastFeedCard({
       fontSize: 12,
       lineHeight: 1.5,
       marginBottom: 6,
-      color: listsStatus.state === "read" ? "#1F2A3A" : "#c04040",
+      color: listsStatus.state === "read" ? "#282A29" : "#c04040",
       fontWeight: listsStatus.state === "read" ? 400 : 700
     }
   }, typeof eastListsStatusText === "function" ? eastListsStatusText(listsStatus, suFmtTs) : ""), derivedWarnings.length > 0 && React.createElement("div", {
@@ -45328,7 +45340,7 @@ function EastFeedCard({
   }, nameOf(w.surgeonId), ": ", eastDerivedWarningText(w)))), derived.length === 0 ? React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, "None derived.") : React.createElement("div", {
@@ -45340,7 +45352,7 @@ function EastFeedCard({
     }
   }, derivedUpcoming.length === 0 ? React.createElement("div", {
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "No upcoming derived week.") : derivedUpcoming.map(derivedRow), derivedPast.length > 0 && React.createElement("details", {
     "data-testid": "east-derived-past",
@@ -45350,12 +45362,12 @@ function EastFeedCard({
   }, React.createElement("summary", {
     style: {
       cursor: "pointer",
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, derivedPast.length, " earlier week(s)"), derivedPast.map(derivedRow)))), React.createElement("div", {
     style: {
       flex: "1 1 260px",
-      border: "1px solid #e8ecf0",
+      border: "1px solid #ebeceb",
       borderRadius: 8,
       padding: "8px 10px"
     }
@@ -45366,7 +45378,7 @@ function EastFeedCard({
   }, "East busy days in ", monthKey, " (published + overrides)"), busyIds.length === 0 ? React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, "No surgeon has an East busy-days rule.") : busyIds.map(id => {
@@ -45385,7 +45397,7 @@ function EastFeedCard({
       }
     }, days.map(d => fmtMD(d)).join(", ")) : React.createElement("span", {
       style: {
-        color: "#5B6B82"
+        color: "#676B6A"
       }
     }, "none"));
   }), busyIds.map(id => {
@@ -45397,7 +45409,7 @@ function EastFeedCard({
       style: {
         fontSize: 12,
         marginTop: 6,
-        color: "#1F2A3A"
+        color: "#282A29"
       }
     }, React.createElement("strong", null, nameOf(id)), " - Standing: ", React.createElement("span", {
       style: {
@@ -45426,7 +45438,7 @@ function GenDiagnostics({
   const hasShares = !!(IT && IT.months && Object.keys(IT.months).some(m => IT.months[m] && IT.months[m].members));
   const scoreKeys = dg.score ? Object.keys(dg.score) : [];
   const box = {
-    border: "1px solid #e8ecf0",
+    border: "1px solid #ebeceb",
     borderRadius: 8,
     padding: "8px 10px",
     marginBottom: 8
@@ -45454,7 +45466,7 @@ function GenDiagnostics({
   }, "None - nobody this run gives a primary ends that month past his soft monthly limit.") : React.createElement(React.Fragment, null, React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px",
       lineHeight: 1.5
     }
@@ -45490,7 +45502,7 @@ function GenDiagnostics({
         title: JSON.stringify(v)
       }, React.createElement("span", {
         style: {
-          color: "#5B6B82"
+          color: "#676B6A"
         }
       }, k), " ", ks.length, " key", ks.length === 1 ? "" : "s", ": ", ks.slice(0, 4).map(x => x + "=" + v[x]).join(", "), ks.length > 4 ? ", ..." : "");
     }
@@ -45498,19 +45510,19 @@ function GenDiagnostics({
       key: k
     }, React.createElement("span", {
       style: {
-        color: "#5B6B82"
+        color: "#676B6A"
       }
     }, k), " ", typeof v === "number" ? Number.isInteger(v) ? v : v.toFixed(2) : String(v));
   }), React.createElement("span", null, React.createElement("span", {
     style: {
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "candidates"), " ", dg.candidatesTried, "/", dg.bestOf, dg.truncated ? " (time budget hit)" : ""), React.createElement("span", {
     "data-testid": "gen-mode",
     title: "generate: unlocked held slots inside the range are regenerated (Accept names them first); fill-open-only: every held slot is fixed and only OPEN slots are filled. Fixed slots = the slots the run held still (the locked ones in the default mode)"
   }, React.createElement("span", {
     style: {
-      color: "#7a8a98"
+      color: "#868887"
     }
   }, "mode"), " ", dg.mode || "generate", ", fixed slots ", dg.fixedSlots === undefined || dg.fixedSlots === null ? "-" : dg.fixedSlots))), React.createElement("div", {
     style: box
@@ -45565,7 +45577,7 @@ function GenDiagnostics({
       key: id + "range",
       "data-tally-range": id,
       style: {
-        background: "#f4f6f8",
+        background: "#f5f6f6",
         fontWeight: 700
       }
     }, React.createElement("td", null, nameOf(id)), React.createElement("td", null, "range"), React.createElement("td", null, r.primary), React.createElement("td", null, r.backup), React.createElement("td", null, r.total), React.createElement("td", null, r.weekendDays), React.createElement("td", null, r.majorHolidays), React.createElement("td", null, r.minorHolidays), React.createElement("td", null, r.maxConsecutive), React.createElement("td", null, r.maxConsecutiveAnyRole), React.createElement("td", {
@@ -45586,7 +45598,7 @@ function GenDiagnostics({
   }, "Implied shares (water-filled primary share, weighted backup share: target vs what the rules allow)"), React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 6px",
       lineHeight: 1.5
     }
@@ -45715,7 +45727,7 @@ function GenDiagnostics({
       reason: k
     }), " ", React.createElement("span", {
       style: {
-        color: "#9aa4ae",
+        color: "#a1a3a2",
         fontFamily: mono,
         fontSize: 10
       }
@@ -45748,7 +45760,7 @@ function GenDiagnostics({
   }, "None - nobody who painted days is placed on a day he did not paint.") : React.createElement(React.Fragment, null, React.createElement("p", {
     style: {
       fontSize: 11,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 4px",
       lineHeight: 1.5
     }
@@ -45768,7 +45780,7 @@ function GenDiagnostics({
   }, "Holiday units in range (", (dg.holidayUnits || []).length, ")"), (dg.holidayUnits || []).length === 0 ? React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: 0
     }
   }, "None.") : (dg.holidayUnits || []).map((u, i) => React.createElement("div", {
@@ -45848,7 +45860,7 @@ function prdLabelFor(start, end) {
     b = PRD_MON[+end.slice(5, 7) - 1] + " " + end.slice(0, 4);
   return a === b ? a : a + " - " + b;
 }
-const PRD_MUTED = "#5B6B82";
+const PRD_MUTED = "#676B6A";
 function PeriodsSection({
   css,
   periods,
@@ -46001,7 +46013,7 @@ function PeriodsSection({
     style: {
       marginBottom: 14,
       paddingBottom: 12,
-      borderBottom: "1px dashed #c8d8e8"
+      borderBottom: "1px dashed #d4d6d6"
     }
   }, React.createElement("div", {
     style: {
@@ -46018,7 +46030,7 @@ function PeriodsSection({
   }, "Periods"), React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, all.length === 0 ? "No period on file yet." : `${shown.length} current / upcoming${hidden ? `, ${hidden} earlier hidden` : ""}`), React.createElement("span", {
     style: {
@@ -46036,7 +46048,7 @@ function PeriodsSection({
   }, "New period")), React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -46050,11 +46062,11 @@ function PeriodsSection({
   }, "Create the next period (from ", fmtMD(lead.next.from), ") - choices for it should close by ", fmtMD(lead.next.closeBy), inWords(lead.next.daysToClose), " so the schedule can be built ", closeW, " weeks ahead."), draft && React.createElement("div", {
     "data-testid": "prd-form",
     style: {
-      border: "1px solid #c8d8e8",
+      border: "1px solid #d4d6d6",
       borderRadius: 8,
       padding: "10px 12px",
       marginBottom: 10,
-      background: "#f8fbff"
+      background: "#fafbfb"
     }
   }, React.createElement("div", {
     style: {
@@ -46067,7 +46079,7 @@ function PeriodsSection({
   }, React.createElement("span", {
     style: {
       fontSize: 10,
-      color: "#5B6B82",
+      color: "#676B6A",
       fontWeight: 600,
       textTransform: "uppercase",
       letterSpacing: 0.5
@@ -46081,7 +46093,7 @@ function PeriodsSection({
   }, n, " months")), React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, "from groupRules.offerPeriods (close ", Number(rules.closeWeeksBeforeStart) || OP_PERIOD_DEFAULTS.closeWeeksBeforeStart, " weeks and publish ", Number(rules.publishWeeksBeforeStart) || OP_PERIOD_DEFAULTS.publishWeeksBeforeStart, " weeks before the start); every date below stays editable")), React.createElement("div", {
     style: {
@@ -46167,7 +46179,7 @@ function PeriodsSection({
   }, formError)), shown.length === 0 && !draft && React.createElement("div", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       fontStyle: "italic",
       marginBottom: 8
     }
@@ -46188,7 +46200,7 @@ function PeriodsSection({
       "data-start": day(p.start_day),
       "data-end": day(p.end_day),
       style: {
-        border: "1px solid #DCE3EC",
+        border: "1px solid #E1E3E2",
         borderRadius: 8,
         padding: "8px 10px",
         marginBottom: 8
@@ -46221,9 +46233,9 @@ function PeriodsSection({
         textTransform: "uppercase",
         padding: "2px 8px",
         borderRadius: 10,
-        color: status === "upcoming" ? open ? "#1a6030" : "#7a5a20" : status === "closed" ? "#a83232" : "#3a4a58",
-        background: status === "upcoming" ? open ? "#e8f8e8" : "#fbf1d8" : status === "closed" ? "#fdeaea" : "#eef2f7",
-        border: "1px solid #DCE3EC"
+        color: status === "upcoming" ? open ? "#1a6030" : "#7a5a20" : status === "closed" ? "#a83232" : "#464948",
+        background: status === "upcoming" ? open ? "#e8f8e8" : "#fbf1d8" : status === "closed" ? "#fdeaea" : "#f1f2f1",
+        border: "1px solid #E1E3E2"
       }
     }, status === "upcoming" && !open ? "upcoming - frozen" : status), React.createElement("span", {
       style: {
@@ -46376,7 +46388,7 @@ function GeneratePanel({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -46522,7 +46534,7 @@ function GeneratePanel({
     "data-testid": "gen-preview-meta",
     style: {
       fontSize: 12,
-      color: "#3a4a58"
+      color: "#464948"
     }
   }, fmtMD(preview.start), " - ", fmtMD(preview.end), " (", Object.keys(preview.schedule || {}).length, " days), seed ", React.createElement("span", {
     style: {
@@ -46596,7 +46608,7 @@ function SeedImportCard({
   }, React.createElement("p", {
     style: {
       fontSize: 12,
-      color: "#5B6B82",
+      color: "#676B6A",
       margin: "0 0 8px",
       lineHeight: 1.5
     }
@@ -46646,11 +46658,11 @@ function SeedImportCard({
   }, React.createElement("strong", null, "Refused / failed:"), " ", state.error), d && React.createElement("div", {
     "data-testid": "seed-dryrun",
     style: {
-      border: "1px solid #c8d8e8",
+      border: "1px solid #d4d6d6",
       borderRadius: 8,
       padding: "10px 12px",
       marginBottom: 8,
-      background: "#f8fbff"
+      background: "#fafbfb"
     }
   }, React.createElement("div", {
     style: _objectSpread(_objectSpread({}, css.subT), {}, {
@@ -46676,7 +46688,7 @@ function SeedImportCard({
       fontSize: 12,
       marginBottom: 6,
       padding: "6px 8px",
-      border: "1px dashed #c8d8e8",
+      border: "1px dashed #d4d6d6",
       borderRadius: 6,
       background: "#fff"
     }
@@ -46700,7 +46712,7 @@ function SeedImportCard({
       fontSize: 11,
       fontFamily: mono,
       background: "#fff",
-      border: "1px solid #DCE3EC",
+      border: "1px solid #E1E3E2",
       borderRadius: 6,
       padding: 8,
       maxHeight: 220,
@@ -46761,7 +46773,7 @@ function SeedImportCard({
   }, state.applying ? "Applying" : periodBlocked ? "Apply refused (offer periods - use the CLI)" : datesDropped.length ? "Apply refused (call dates)" : d.totalChanges === 0 ? "Nothing to apply" : "Apply (snapshot first)"), React.createElement("span", {
     style: {
       fontSize: 11,
-      color: "#5B6B82"
+      color: "#676B6A"
     }
   }, periodBlocked || datesDropped.length ? "Dry run only - see the note above." : d.totalChanges === 0 ? "The live tables already match the plan." : "A snapshot is captured first; if that fails nothing is written."))), state.result && React.createElement("div", {
     "data-testid": "seed-result",
@@ -46805,7 +46817,7 @@ class ErrorBoundary extends React.Component {
           justifyContent: "center",
           padding: 20,
           fontFamily: typeof font !== "undefined" ? font : "system-ui, sans-serif",
-          background: "#F6F8FB",
+          background: "#F7F8F8",
           boxSizing: "border-box"
         }
       }, React.createElement("div", {
@@ -46813,7 +46825,7 @@ class ErrorBoundary extends React.Component {
           maxWidth: 460,
           width: "100%",
           background: "#fff",
-          border: "1px solid #DCE3EC",
+          border: "1px solid #E1E3E2",
           borderRadius: 12,
           padding: 24,
           boxShadow: "0 2px 12px rgba(0,0,0,0.06)",
@@ -46823,13 +46835,13 @@ class ErrorBoundary extends React.Component {
         style: {
           fontSize: 18,
           fontWeight: 700,
-          color: "#1F2A3A",
+          color: "#282A29",
           marginBottom: 6
         }
       }, "Something went wrong"), React.createElement("div", {
         style: {
           fontSize: 13,
-          color: "#5B6B82",
+          color: "#676B6A",
           lineHeight: 1.5,
           marginBottom: 16
         }
