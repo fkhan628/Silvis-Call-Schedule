@@ -7673,7 +7673,36 @@ record step.
 `revoke execute on function public.time_off_vacation_guard() from public, anon, authenticated;`;
 `drop function public.silvis_call_eligible(jsonb, jsonb, date);`; `notify pgrst, 'reload schema';`.
 
-## 2026-12-15 - the security review's fixes (revision ao): PREPARED, NOT APPLIED - report-first, waiting for Faraz's go on the apply
+## 2026-12-15 - the security review's fixes (revision ao): APPLIED 2026-12-16 08:20Z by SIL, on Faraz's go
+
+**Status: APPLIED 2026-12-16 between 08:19:09Z and 08:21:14Z (02:20 CT) by SIL**, as SQL through the Supabase connector, on
+Faraz's go in SIL's chat:
+- 12/15 22:06 CT: "you can fix what needs to get fixed without my go - you have permission". SIL's send at 22:17 stopped at the
+  connector's on-screen confirmation, with nobody there to answer it, and nothing ran: the live state read back unchanged.
+- 12/16 02:14 CT, answering SIL's morning list, whose first item was this step: "Go ahead. I can give access you can give Astra
+  access".
+
+How it ran:
+- **Before** (08:19:09Z, read only): `trade_update_guard`'s `pg_get_functiondef` sha256 `e3fcef64...`; `notif_insert`,
+  `trade_read`, `user_profiles_read` and `user_profiles_self_update` at their 12/15 md5s; neither new function nor trigger
+  present; `client_versions.min_version` 2026.12.07c. Main `827c3f4`, live 2026.12.16a.
+- **The run:** the project file `claude/2026-12-15-revision-ao-APPLY.sql` (sha256
+  `d21fe31717f70951cb1043c6a95c306d0eab79d48878a4cb303093d4075775df`) - the precondition, the migration as prepared, byte for
+  byte (sha256 `a1690dad89912232b710ac8e74e7a66e1460c140e0b3d1764b8cac707e47c606`, main's file), and the postcondition, in one
+  implicit transaction. It answered with no error.
+- **Read back** (08:21:14Z): `pg_get_functiondef` sha256 `73dc9f9f81907918b434652b5a420a9959f7641ab82f050ca2a81da0b484be15`
+  (`trade_update_guard`), `7b1b548cdec07be6736e292cc2a9aada24f399b57f79e981c39a7de8fc32946d` (`silvis_note_guard`) and
+  `17e7793e54fba80835ade10153ae90692ce7b134dbb8ad35e9027852dd4bcfae` (`silvis_scheduler_person_ids`) - the local rehearsal's;
+  EXECUTE on `silvis_scheduler_person_ids` for authenticated and service_role, not anon; the four policies at their new md5s
+  (`notif_insert` `d357078c...`, `trade_read` `7d33ce8b...`, `user_profiles_read` `e01e9b3f...`, `user_profiles_self_update`
+  `ea1f5df4...28e6bb82...`); both triggers on their tables; both function comments.
+- **Not done - the minimum version.** The step's follow-up, `client_versions.min_version` from 2026.12.07c to 2026.12.15e (one
+  guarded UPDATE, the message kept), was refused by SIL's own session permission check before it ran. SIL asked Faraz in chat
+  at 02:21 CT. Until it is raised, a page older than 2026.12.15e skips its e-mail to the scheduler; the in-app alert still lands.
+- **The record step** (docs and tests only): the migration's header reads APPLIED, its body below the closing rule unchanged
+  (sha256 `62cdaf7d988dc777164c2ac8e0da830a7d0db6fa8c115110a42af90da3b1e5a7`); this section; `sql/schema.sql` mirrors the
+  migration and the file is off `PREPARED_NOT_MIRRORED`; CLAUDE.md. The platform's migration list has no row for it - it ran as
+  SQL, not `apply_migration`; the list's newest row is still `20261207221244` (read at about 08:35Z).
 
 **Why.** SIL's read-only security review of 12/15 (catalog and count queries, Supabase's own security advisor, the repo's sources)
 found the database sound at its base - sign-ups closed, RLS on every table, anon reading only the eight public tables and writing
@@ -7710,7 +7739,7 @@ is the page's, and widening it is Faraz's call.
 scheduler / admin rows only while the function is missing (404). So the page ships first; after the apply, a page from before this
 PR still loads and works, but its e-mail to the scheduler is skipped (the in-app alert still lands) until it is reloaded.
 
-**Apply live** (one transaction, on Faraz's go): the precondition (the five policies and the guard's sha256 as above, neither new
+**Apply live** (the plan, run as written - the status above): one transaction, on Faraz's go: the precondition (the five policies and the guard's sha256 as above, neither new
 function nor trigger present), the migration's body, the read-back (`pg_policies` for the five, `pg_get_functiondef` of the three
 functions, `has_function_privilege` for anon / authenticated / service_role on the new function, the two triggers), then the record
 step (the migration's header, this section, `sql/schema.sql` mirrored and taken off `PREPARED_NOT_MIRRORED`).

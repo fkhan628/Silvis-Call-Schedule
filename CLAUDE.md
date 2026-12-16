@@ -195,6 +195,14 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   is "unavailable". So for the APP tables (`app_call_days`, and `app_time_off` from revision ac): authenticated-read only,
   written only through `save_app_days()` / `save_app_vacations()`, read through `config.js` `appDaysDb` - a missing table,
   function or column (404, 42703) is "unavailable".
+  Since revision ao (the 12/15 security review; applied 2026-12-16 08:20Z by SIL on Faraz's go - `docs/SCHEMA-REVIEW.md`
+  "2026-12-15 - the security review's fixes (revision ao)"): a signed-in member reads only his own `user_profiles` row (the
+  scheduler / admin every row; a member's page gets the scheduler's roster ids from `silvis_scheduler_person_ids()` - no e-mail,
+  no name), a surgeon reads only the trades he is a party to (the scheduler all), each role adds only the Alerts rows the page
+  writes for it, a member's trade update keeps the trade's names and text, no member renames himself (the admin names accounts),
+  and the database refuses a `time_off` / `availability` note carrying one of the page's 19 personal words (`silvis_note_guard`,
+  NOTE_PERSONAL). `min_version` stays 2026.12.07c for now: a page older than 2026.12.15e skips its e-mail to the scheduler until
+  it is reloaded (the in-app alert still lands).
   An RLS-blocked read returns HTTP 200 + `[]` — **silent**. Reads must distinguish failure from empty (`db.query` throws on
   non-2xx; keep that). **The service-role key is server-side only — never in client code or a URL.** RLS changes apply to
   the live DB instantly — always report-first with blast radius.
