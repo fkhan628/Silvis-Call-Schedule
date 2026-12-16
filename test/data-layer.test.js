@@ -4403,12 +4403,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.strictEqual(upd("Not saving - data failed to load"), ""); assert.strictEqual(upd("Save failed - retrying"), "Save failed - retrying"); assert.strictEqual(upd("Saved"), "Saved");
   });
   check("review 9/28: every route into the day editor refuses while unread - goToDay (Setup holidays / East conflicts, Time off, the trades list), the cell tap, the DayEditor mount and saveDayEdit", () => {
-    assert.ok(src.includes('const refuseUnreadDay = () => { if (!loaded || daysReadOkRef.current) return false; showToast(DAYS_UNREAD_DAY_MSG, "error"); return true; };'), "one predicate + message");
+    // pin moved deliberately 12/15 (Astra A25): a day also waits while the first load runs (it read "if (!loaded ||
+    // daysReadOkRef.current) return false; showToast(DAYS_UNREAD_DAY_MSG, ..."); kept intent: one predicate + message
+    assert.ok(src.includes('const refuseUnreadDay = () => { if (loaded && daysReadOkRef.current) return false; showToast(loaded ? DAYS_UNREAD_DAY_MSG : "The schedule is still loading. Wait for it before opening a day.", "error"); return true; };'), "one predicate + message");
     const g = src.slice(src.indexOf("  const goToDay = (day) => {"), src.indexOf("\n  };\n", src.indexOf("  const goToDay = (day) => {")));
     assert.ok(g.indexOf("if (refuseUnreadDay()) return;") > 0 && g.indexOf("if (refuseUnreadDay()) return;") < g.indexOf("setEditorDay(day);"), "goToDay refuses before it opens the editor");
     const sd = src.slice(src.indexOf("const saveDayEdit = "), src.indexOf("const before = schedule[day] || emptyDayAssignment();", src.indexOf("const saveDayEdit = ")));
     assert.ok(sd.includes("if (refuseUnreadDay()) return false;"), "saveDayEdit refuses before it touches the map");
-    assert.ok(src.includes('{(view==="calendar" || view==="openshifts") && editorDay && (!loaded || daysReadOk) && ('), "the DayEditor is not mounted over an unread schedule");
+    // pin moved deliberately 12/15 (Astra A25): mounted only once loaded and read (it read "(!loaded || daysReadOk)")
+    assert.ok(src.includes('{(view==="calendar" || view==="openshifts") && editorDay && (loaded && daysReadOk) && ('), "the DayEditor is not mounted over an unread schedule");
     assert.ok(src.includes("onEditDay={goToDay} showToast={showToast} rulesImported={rulesImported} daysUnread={loaded && !daysReadOk}/>"), "HolidaysCard learns daysUnread");
     const hc = src.slice(src.indexOf("function HolidaysCard("), src.indexOf("function EastVacationList("));
     assert.ok(hc.includes('data-testid="hol-coverage" data-unread="1">Schedule not loaded</td>') && hc.includes('data-testid="hol-edit-day" onClick={() => onEditDay(d)} disabled={!!daysUnread}') && hc.includes('{daysUnread ? "?/?" :'), "holiday coverage / counts say not loaded; Edit disabled");
@@ -16150,11 +16153,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // 11/2 re-check: the toast rule reads the claim sheet ON SCREEN - a claim in flight keeps claimSheet off the board, where no
       // sheet shows, and the toast must still go to the top over More / Alerts
       assert.strictEqual(cntP(PSRC, '  const claimSheetUp = view === "openshifts" && !!claimSheet;'), 1, "claimSheetUp, once");
-      assert.strictEqual(cntP(PSRC, '  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (!loaded || daysReadOk);'), 1, "editorUp, once");
-      assert.ok(PSRC.includes('{(view==="calendar" || view==="openshifts") && editorDay && (!loaded || daysReadOk) && ('), "editorUp is the DayEditor's own mount condition");
+      // pin moved deliberately 12/15 (Astra A25): editorUp, its mount condition and eu read "(loaded && daysReadOk)" (they read
+      // "(!loaded || daysReadOk)"); kept intent: editorUp is the DayEditor's own mount condition
+      assert.strictEqual(cntP(PSRC, '  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (loaded && daysReadOk);'), 1, "editorUp, once");
+      assert.ok(PSRC.includes('{(view==="calendar" || view==="openshifts") && editorDay && (loaded && daysReadOk) && ('), "editorUp is the DayEditor's own mount condition");
       assert.ok(PSRC.includes("(moreOpen || showNotifs) && !editorUp && !claimSheetUp ? css.topToast : css.aboveTabBar(24)") && !PSRC.includes("!claimSheet ? css.topToast") && !PSRC.includes("!editorDay && !claimSheetUp"), "the toast rule reads editorUp / claimSheetUp");
-      const eu = new Function("view", "editorDay", "loaded", "daysReadOk", 'return (view === "calendar" || view === "openshifts") && !!editorDay && (!loaded || daysReadOk);');
-      assert.deepStrictEqual([eu("calendar", "2026-11-04", true, true), eu("openshifts", "2026-11-04", true, true), eu("timeoff", "2026-11-04", true, true), eu("settings", "2026-11-04", true, true), eu("calendar", null, true, true), eu("calendar", "2026-11-04", true, false)], [true, true, false, false, false, false], "the editor is on screen only on its two views, with the schedule read");
+      const eu = new Function("view", "editorDay", "loaded", "daysReadOk", 'return (view === "calendar" || view === "openshifts") && !!editorDay && (loaded && daysReadOk);');
+      assert.deepStrictEqual([eu("calendar", "2026-11-04", true, true), eu("openshifts", "2026-11-04", true, true), eu("timeoff", "2026-11-04", true, true), eu("settings", "2026-11-04", true, true), eu("calendar", null, true, true), eu("calendar", "2026-11-04", true, false), eu("calendar", "2026-11-04", false, false)], [true, true, false, false, false, false, false], "the editor is on screen only on its two views, with the schedule read");
       const up = new Function("view", "claimSheet", 'return view === "openshifts" && !!claimSheet;');
       assert.deepStrictEqual([up("openshifts", { day: "x" }), up("timeoff", { day: "x" }), up("calendar", { day: "x" }), up("openshifts", null)], [true, false, false, false], "on screen only on the board");
       const r340 = sliceP("    @media (max-width: 340px) {\n      .cal-title > :first-child", "\n    }\n"); // (the tab bar's own 340 px line comes first)

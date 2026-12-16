@@ -836,11 +836,11 @@ function CallSchedule() {
     setSaveStatus(s => s === LOAD_FAILED_STATUS ? "" : s);
   };
   // Review 9/28: every route into the day editor (a cell tap, goToDay from Setup / Time off / the trades list, the
-  // board's Assign...) and saveDayEdit refuse while a finished load holds no read of schedule_days - the editor would
+  // board's Assign...) and saveDayEdit refuse until a first schedule read is shown - the editor would
   // read the empty map as OPEN, and a save there survives the recovery merge as a "local change" (base {}) and is
   // CAS-written over the real row. One message, one predicate.
   const DAYS_UNREAD_DAY_MSG = "The schedule has not loaded - retry first (the banner above); days cannot be opened until it loads.";
-  const refuseUnreadDay = () => { if (!loaded || daysReadOkRef.current) return false; showToast(DAYS_UNREAD_DAY_MSG, "error"); return true; };
+  const refuseUnreadDay = () => { if (loaded && daysReadOkRef.current) return false; showToast(loaded ? DAYS_UNREAD_DAY_MSG : "The schedule is still loading. Wait for it before opening a day.", "error"); return true; };
   // Review 9/27 Do first 4: runGenerate's own refusal over an unread schedule (see there).
   const GEN_DAYS_UNREAD_MSG = "Not run: the schedule has not loaded, so this run would treat every day as open and ignore the locks on file. Retry the load (the banner above), then generate. Nothing was run.";
   // Review of Do first 4 (10/1): the same refusal while the load is still running (header "Connecting") - there is no
@@ -7637,7 +7637,7 @@ function CallSchedule() {
   useEffect(() => { if (view === "openshifts") return; if (!claimBusy) setClaimSheet(null); if (!obNoticeBusy) setObNotice(null); }, [view, claimBusy, obNoticeBusy]);
   // The day editor and the claim sheet ON SCREEN - their state can outlive the view (a tap leaves a clean editor's day set; a
   // claim in flight keeps its sheet) and the toast rule reads these, as the DayEditor's mount does (11/2 re-check)
-  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (!loaded || daysReadOk);
+  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (loaded && daysReadOk);
   const claimSheetUp = view === "openshifts" && !!claimSheet;
   const obCancelRef = useRef(null);                    // the preview dialog's Cancel button - focused when the dialog opens
   const obEmailBtnRef = useRef(null);                  // the 'Email the group now' button - focus goes back to it when the dialog closes
@@ -9527,7 +9527,7 @@ function CallSchedule() {
         })()}
 
         {/* Day editor - shared by the calendar and the Open shifts board (Assign... / Outside cover open it on the slot's day; the write still goes through its Save). */}
-        {(view==="calendar" || view==="openshifts") && editorDay && (!loaded || daysReadOk) && (
+        {(view==="calendar" || view==="openshifts") && editorDay && (loaded && daysReadOk) && (
           <DayEditor key={editorDay} day={editorDay} entry={schedule[editorDay] || null}
             roster={surgeons} ctxInputs={ctxInputs} ctxError={rulesCtxState.error}
             canEdit={isScheduler && !isPublicMode} eastDetailsVisible={eastDetailsVisible} rulesImported={rulesImported} isPublicMode={isPublicMode}
@@ -12591,8 +12591,13 @@ function DayEditor(props) {
     if (!focusExternal || !externalRef.current) return;
     try { externalRef.current.focus(); externalRef.current.scrollIntoView({ block: "center" }); } catch (e) { console.warn("focusExternal: could not focus the external-cover input", e); }
   }, [focusExternal, day]);
-  const opened = React.useMemo(() => ({ ...emptyDayAssignment(), ...(entry || {}) }), [day]); // eslint-disable-line
-  const [draft, setDraft] = React.useState(opened);
+  // A25: viewers follow the current row, including its note, locks and cover.
+  // Editors keep the opening row and their own draft for the stale-save check.
+  const liveDay = React.useMemo(() => ({ ...emptyDayAssignment(), ...(entry || {}) }), [day, entry]);
+  const initialDay = React.useMemo(() => liveDay, [day]); // eslint-disable-line
+  const [editDraft, setDraft] = React.useState(initialDay);
+  const opened = canEdit ? initialDay : liveDay;
+  const draft = canEdit ? editDraft : liveDay;
   const [overrides, setOverrides] = React.useState([]);   // [{ id, role, reasons }]
   const [pending, setPending] = React.useState(null);     // { id, role, reasons } awaiting the Override confirm
   // S57 (review 12/5): the Override panel opens under the role pickers - on a phone below the fold, so a pick looked as if
