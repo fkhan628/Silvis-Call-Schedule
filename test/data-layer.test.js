@@ -5810,7 +5810,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes(".cal-cell { display: flex; flex-direction: column;"), "the cell is a column");
     assert.ok(src.includes(".cal-vac.cal-vac-l { margin-left: -5px; border-top-left-radius: 0; border-bottom-left-radius: 0; }") && src.includes(".cal-vac.cal-vac-r { margin-right: -5px; border-top-right-radius: 0; border-bottom-right-radius: 0; }"), "a joined side reaches the cell's edge, square");
     assert.ok(src.includes(".cal-vac-who { white-space: nowrap; }"), "one person's entry never breaks");
-    assert.ok(src.includes(".cal-cell.cal-preview { padding-bottom: 13px; }"), "a preview cell clears its PREVIEW tag's line box (8px x 1.3 from bottom 2px)");
+    // pin moved deliberately 12/15 (Astra C3): allocate a real row (it read 13px bottom padding); kept intent: PREVIEW cannot overlap the final shift or vacation bar.
+    assert.ok(src.includes(".cal-preview-tag { position: static; display: block; flex: none; margin-top: 3px;") && src.includes('title="Generated preview - not saved">PRE<wbr/>VIEW</span>'), "tag has its own wrapping line");
     // behaviour: the page's own calVac / calVacKey and the cell's vacHere..vacJoin lines, run on a Sunday-first and a Monday-first grid
     const c0 = src.indexOf("  const calVac = (d) => {"), c1 = src.indexOf("\n", src.indexOf("  const calVacKey = (d) =>", c0));
     const j0 = src.indexOf("                const vacHere = calVac(d);"), j1 = src.indexOf("\n", src.indexOf("                const vacJoin = { l: ", j0));
@@ -15749,6 +15750,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const card = sliceP("function AppDaysCard(", "\n}\n");
     const lumP = (hex) => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     const ratioP = (a, b) => { const x = lumP(a), y = lumP(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    check("C3: preview label owns a line, high contrast and finger-sized controls even in dark mode", () => {
+      assert.ok(PSRC.includes(".cal-preview-tag { position: static;") && PSRC.includes("PRE<wbr/>VIEW"));
+      assert.ok(PSRC.includes(".preview-actions button { min-height: 44px;") && PSRC.includes('className="preview-actions"'));
+      for (const [selector, ink] of [[".cal-preview-tag", "#4a2a80"], [".preview-actions .preview-diagnostics", "#4a2a80"], [".preview-actions [data-testid=preview-discard]", "#904040"]]) {
+        const css = sliceP(selector + " {", "}");
+        assert.ok(css.includes("color: " + ink) && css.includes("background: #f4eefb") && ratioP(ink, "#f4eefb") >= 4.5, selector);
+      }
+      assert.ok(PSRC.includes("outline: 2px dashed #7a4fbf") && PSRC.includes("repeating-linear-gradient(135deg"));
+    });
     check("C2: calendar contrast survives filters, adjacent months and holidays", () => {
       for (const T of [L, D]) {
         for (const bg of [T.bg, T.surface, T.raised, T.holiday, T.weekend]) assert.ok(ratioP(T.muted, bg) >= 4.5);
