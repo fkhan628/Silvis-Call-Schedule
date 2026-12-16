@@ -4506,6 +4506,21 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(ph1 > 0 && wide > wideFrom && wide < wideTo && hid > wideFrom && hid < wideTo && wideTo < ph1, "a wide screen: the wrappers lay out as before, no toggle, no caret - outside every @media (after .ob-role-short, before the landscape block)");
     for (const r of [".ocn-until, .ocn-share-long { display: none; }", ".ocn-share { margin-top: -4px; margin-bottom: -4px; }", ".cal-navbtn { min-height: 44px; min-width: 44px !important; }", ".cal-title { display: flex; position: relative; flex: 1 1 0;", ".cal-picks { display: none; }", ".cal-picks.cal-picks-open { display: flex;", ".cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px;", ".cal-onlyopen { min-height: 44px;"]) assert.ok(style.indexOf(r, ph1) > ph1, "the grid's phone block: " + r);
   });
+  check("C6: recover only the missing width, then sacrifice gaps before wrapping whole weeks", () => {
+    assert.ok(src.includes('<div className="cal-fit" style={css.calInsets}>'));
+    assert.ok(src.includes("margin: 0 -33px; padding: 0 var(--cal-right) 0 var(--cal-left); container: weeks / inline-size;"));
+    assert.ok(src.includes("margin-inline: clamp(0px, 50% - 160px, 33px);"));
+    for (const [width, gap] of [[320,2],[319,1],[314,1],[313,0],[308,0],[390,2]]) {
+      const margin = Math.max(0, Math.min(33, width / 2 - 160));
+      assert.ok((width - margin * 2 - 6 * gap) / 7 >= 44);
+    }
+    assert.ok(src.includes('@container weeks (width < 320px) { .cal-grid { column-gap: 1px; } }'));
+    assert.ok(src.includes('@container weeks (width < 314px) { .cal-grid { column-gap: 0; } }'));
+    assert.ok(src.includes('@container weeks (width < 308px)') && src.includes('repeat(auto-fit, minmax(60px, 1fr))'));
+    assert.ok(src.includes('data-new-week={col === 0 ? "1" : undefined}') && src.includes('data-weekday={DAY_HDR[dow]}'));
+    assert.ok(src.includes('content: attr(data-weekday)') && src.includes('.cal-cell[data-new-week] { grid-column-start: 1; }'));
+    assert.ok(src.includes('.cal-grid .cal-cell:focus-visible { outline-offset: -3px;'));
+  });
   check("empty-schedule note and legend say OPEN is today onward", () => {
     assert.ok(src.includes("No schedule days in the database yet - every day from today shows OPEN."), "empty-schedule note");
     // TH: the legend's OPEN is the theme's red token (T.open = #B91C1C light / #F06060 dark), same wording.
@@ -8400,14 +8415,17 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(A5count(A5SRC, '<meta name="theme-color" content="#FF5F05">'), 1, "the theme-color meta");
       assert.ok(A5SRC.includes('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'), "black-translucent: the page draws under the status bar, which is why the header pads by the top inset");
     });
-    check("A5 pins: the three fixed bottom banners (session-expired above minimum-version above update-available) position through css.bottomBanner spread AFTER their padding shorthand; no literal 44px offset or bottom:0 is left on them; the toast lifts by the bottom inset", () => {
+    // pin moved deliberately 12/16 (Astra C4): measure one stack (it read three fixed offsets); kept intent: order, role, safe inset, tab lift and placement.
+    check("A5 pins: session, minimum and update use one lifted stack", () => {
       // pin moved deliberately 11/1 (item 6): the stack stands on the phone tab bar (bannerLift - 0 off a phone: the A5 placement)
-      assert.ok(A5line('data-testid="session-expired"').includes('style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner((forceUpdate ? 1 : 0) + (updateAvailable ? 1 : 0), bannerLift),fontSize:12.5'), "the session-expired banner");
+      assert.ok(A5line('data-testid="session-expired"').includes('style={{flexShrink:0,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5'), "the session-expired banner");
       const fu = A5SRC.slice(A5SRC.indexOf("{forceUpdate && !paintSheet && !offerSheet && ("), A5SRC.indexOf("This app version ({APP_VERSION}) is below the required minimum"));
-      assert.ok(fu.includes('<div role="alert" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(updateAvailable ? 1 : 0, bannerLift),fontSize:12.5'), "the minimum-version banner");
+      assert.ok(fu.includes('<div role="alert" style={{flexShrink:0,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5'), "the minimum-version banner");
       const ua = A5SRC.slice(A5SRC.indexOf("{updateAvailable && !paintSheet && !offerSheet && ("), A5SRC.indexOf("New version available ({updateAvailable})"));
-      assert.ok(ua.includes('<div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5'), "the update-available banner");
-      assert.strictEqual(A5count(A5SRC, "css.bottomBanner("), 3, "exactly the three banners");
+      assert.ok(ua.includes('<div role="status" aria-live="polite" style={{flexShrink:0,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5'), "the update-available banner");
+      assert.strictEqual(A5count(A5SRC, "css.bottomBanner("), 2, "one position for the three banners");
+      assert.ok(A5SRC.includes('.notice-stack:not(.lifted) > div:last-child { padding-bottom: var(--notice-pad) !important; }'));
+      assert.ok(A5SRC.indexOf('data-testid="session-expired"') < A5SRC.indexOf("This app version ({APP_VERSION})") && A5SRC.indexOf("This app version ({APP_VERSION})") < A5SRC.indexOf("New version available ({updateAvailable})"));
       for (const gone of ["bottom:updateAvailable?44:0", "bottom:(forceUpdate?44:0)+(updateAvailable?44:0)", "bottom:0,zIndex:9998"]) assert.strictEqual(A5count(A5SRC, gone), 0, "literal offset left: " + gone);
       // Review 9/27 Do first 8 - pin moved deliberately: the positioned box is data-testid "toast-box" now; "toast" is the
       // message span inside it (the smoke reads that text alone, without the repeat count or the close control).
@@ -8466,7 +8484,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
     check("N6: what sits on the bar is lifted onto it (banners, toast between the A5 position and toastLift, the sheets), the page's scroll padding, print", () => {
       assert.strictEqual(n6c("const bannerLift = tabBarShown ? TABBAR_H : 0;"), 1);
-      assert.strictEqual(n6c(", bannerLift),fontSize:12.5"), 3);
+      // pin moved deliberately 12/16 (Astra C4): one lift (it read three); kept intent: stand above the tab bar.
+      assert.strictEqual(n6c('...css.bottomBanner(0, bannerLift),paddingBottom:0,"--notice-pad":css.bottomBanner(0).paddingBottom'), 1);
       const line = N6SRC.split("\n").find(l => l.includes('data-testid="toast-box"')) || "";
       // review 11/1: while a phone sheet (More, Alerts) stands on the bar the toast sits at the top (css.topToast), never over the sheet's rows
       // pin moved deliberately 11/2 (re-check): the rule reads the day editor and the claim sheet ON SCREEN (editorUp /
@@ -8474,7 +8493,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const a = line.indexOf("{ bottom: `calc(24px + ${SAFE_AREA.bottom})` }),"), b = line.indexOf("...(tabBarShown ? ((moreOpen || showNotifs) && !editorUp && !claimSheetUp ? css.topToast : css.aboveTabBar(24)) : {}),"), c = line.indexOf("...(toastLift ? { bottom: toastLift } : {}),");
       assert.deepStrictEqual(st6.css.topToast, { top: "calc(12px + env(safe-area-inset-top, 0px))", bottom: "auto" }, "the top placement, from app-styles (no new inset reader in index-source.html)");
       assert.ok(a > 0 && b > a && c > b);
-      assert.ok(N6SRC.includes('document.documentElement.style.scrollPaddingBottom = tabBarShown ? TABBAR_CLEAR : "";'));
+      // pin moved deliberately 12/16 (Astra C4): include the measured stack (it read only TABBAR_CLEAR); kept intent: reserve the bar when present.
+      assert.ok(N6SRC.includes('watchNoticeStack(noticeStackRef.current, noticeSpaceRef.current, document.documentElement, tabBarShown ? TABBAR_CLEAR : "")'));
       const pr = N6SRC.slice(N6SRC.indexOf("@media print {"), N6SRC.indexOf("@page"));
       assert.ok(pr.includes(".tabbar, .tabbar-spacer, .more-sheet, .sheet-backdrop, .notif-panel { display: none !important; }"));
     });
@@ -9491,9 +9511,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // (c) the fixed banners paint UNDER every dialog and sheet: z 9200 < painter sheets 9300 < day editor / claim sheet 9500.
     check("B9c pins: the three fixed bottom banners are zIndex 9200, below the painter sheets (9300), the day editor and the claim sheet (9500) - a banner never covers a sticky Save row or the claim buttons; the toast stays on top (9999)", () => {
       const banners = ['data-testid="session-expired"', "This app version ({APP_VERSION}) is below the required minimum", "New version available ({updateAvailable})"];
-      banners.forEach(b => { const at = B9SRC.indexOf(b); assert.ok(at > 0, b); const around = B9SRC.slice(B9SRC.lastIndexOf("\n", B9SRC.lastIndexOf("\n", at) - 1), B9SRC.indexOf("\n", at)); assert.ok(/zIndex:9200/.test(around), b + " -> " + around.slice(0, 200)); }); // the anchor's line and the one before it
+      // pin moved deliberately 12/16 (Astra C4): test the shared stacking context (it read z-index on each row); kept intent: every notice below dialogs.
+      const start = B9SRC.indexOf('data-testid="notice-stack"'), stack = B9SRC.slice(start, B9SRC.indexOf("{darkMode && <style>", start));
+      assert.ok(start > 0 && stack.includes("zIndex:9200"));
+      banners.forEach(b => assert.ok(stack.includes(b), b + " inside the stack"));
       assert.strictEqual(B9count("zIndex:9998"), 0, "no banner left at 9998");
-      assert.strictEqual(B9count("zIndex:9200"), 3, "exactly the three banners");
+      // pin moved deliberately 12/16 (Astra C4): one stack (it read three layers); kept intent: exactly three notices.
+      assert.strictEqual(B9count("zIndex:9200"), 1, "the one stack");
+      assert.strictEqual((stack.match(/<div role="(?:alert|status)"/g) || []).length, 3, "exactly the three banners");
       assert.ok(B9SRC.split("\n").find(l => l.includes('data-testid="day-editor" onClick')).includes("zIndex:9500"), "day editor 9500");
       assert.ok(B9SRC.split("\n").find(l => l.includes('data-testid="claim-sheet"')).includes("zIndex:9500"), "claim sheet 9500");
       assert.strictEqual(B9count('data-testid="ofp-sheet" style={{ position: "fixed", inset: 0, zIndex: 9300'), 1, "painter sheet 9300");
@@ -9760,7 +9785,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const at = B9SRC.indexOf('data-testid="session-expired"');
       const above = B9SRC.slice(B9SRC.lastIndexOf("{/*", at), at);
       assert.ok(/stays\s+under an open dialog on purpose/.test(above), above.slice(0, 500));
-      assert.ok(/zIndex:9200/.test(B9SRC.slice(at, B9SRC.indexOf("\n", at))), "still 9200");
+      // pin moved deliberately 12/16 (Astra C4): the parent now owns z-index, keeping Sign in under dialogs.
+      const parent = B9SRC.lastIndexOf('data-testid="notice-stack"', at);
+      assert.ok(parent > 0 && /zIndex:9200/.test(B9SRC.slice(parent, B9SRC.indexOf(">", parent))), "still 9200");
     });
     check("B9a fix: the smoke drives Generate through the assembled worker path - a Worker is created for the run (page.on('worker')), the busy line reads 'in a background worker' and no 'Generate worker failed' warning is logged in the whole run; the harness serves every file from a cache read once at start-up, so a git restore under a running smoke cannot swap the page it serves", () => {
       const smoke = fs.readFileSync(path.join(ROOT, "test", "ui", "smoke.mjs"), "utf8");
@@ -11385,13 +11412,20 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       box.offerTagOf = () => ({ kind: "other-role", text: "offered B only", title: "t", bg: "#e", fg: "#f" });
       const row = byId(daysBlock("s2", true), "mine-day")[0];
       const acts = byId(row, "mine-acts")[0];
-      const ids = kids(acts).map(c => (c.props && (c.props["data-testid"] || (c.props["data-badge"] ? "badge-" + c.props["data-badge"] : null))) || null);
+      // pin moved deliberately 12/16 (Astra C7): buttons travel as a pair. Preserve the original order and owner.
+      const pair = kids(acts).at(-1);
+      assert.strictEqual(pair.props.className, "mine-pair");
+      assert.deepStrictEqual(kids(pair).map(b => b.props["data-testid"]), ["mine-trade","mine-give"]);
+      const ids = kids(acts).flatMap(c => c === pair ? kids(c) : [c]).map(c => (c.props && (c.props["data-testid"] || (c.props["data-badge"] ? "badge-" + c.props["data-badge"] : null))) || null);
       assert.deepStrictEqual(ids, ["badge-H", "badge-F", "mine-offer-tag", "mine-trade", "mine-give"], "mine-acts: the badges, the offer tag, Trade, Give away - in that order");
       assert.deepStrictEqual(kids(row).map(c => c.props["data-testid"] || "?"), ["mine-date", "mine-role", "mine-holder", "mine-acts"], "the row's items: the date, the role, the holder, mine-acts");
       assert.strictEqual(all(row, x => x.props && x.props["data-badge"]).length, 2, "each badge once");
       assert.strictEqual(acts.props.style.flexWrap, "wrap", "mine-acts wraps (H + F + EV + a tag on a 360 px phone never push the page sideways)");
       const fol = byId(daysBlock("s2", false), "mine-day")[0];
       assert.deepStrictEqual(kids(fol).map(c => c.props["data-testid"] || (c.props["data-badge"] ? "badge-" + c.props["data-badge"] : "?")), ["mine-date", "mine-role", "mine-holder", "badge-H", "badge-F"], "the Following row: the badges right after the holder");
+    });
+    check("C7: protect the role and partner when actions and long notes wrap", () => {
+      for (const rule of ['.mine-pair button { min-height: 44px; min-width: 44px;', '.mine-pair { display: flex; gap: 8px; flex-wrap: wrap;', 'white-space: normal !important; overflow-wrap: anywhere;', '.mine-holder[title] { flex-basis: 100%; }', '[data-testid="mine-role"] { flex-shrink: 0; }']) assert.ok(src.includes(rule), rule);
     });
     check("DF9 list: mine-upcoming carries the class mine-upcoming and NO inline maxHeight / overflowY (an inline one would beat the phone rule); every upcoming day is a row - 60 days, 60 rows (no cap: the smoke compares the count with the served rows)", () => {
       const { daysBlock, box } = liftDaysBlock();
@@ -11424,7 +11458,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(ul[1].at && ul[1].at.q === "@media (max-height: 500px)" && ul[1].body === "max-height: none; overflow-y: visible;", "no 420 px box inside a window under 500 px tall (a phone in landscape): " + JSON.stringify(ul[1]));
       const phoneBlocks = media.filter(m => m.q === "@media (max-width: 600px)");
       assert.strictEqual(phoneBlocks.length, 2, "two phone blocks (the general one, then the grid's)");
-      assert.ok(ul[2].at === phoneBlocks[1] && ul[2].body === "max-height: none; overflow-y: visible;", "the phone rule drops the scroller: " + JSON.stringify(ul[2]));
+      // pin moved deliberately 12/16 (Astra C7): keep the uncapped phone list and size the partner line to its width.
+      assert.ok(ul[2].at === phoneBlocks[1] && ul[2].body === "max-height: none; overflow-y: visible; container: duties / inline-size;", "the phone rule drops the scroller: " + JSON.stringify(ul[2]));
       // second review fixes (10/2) - pin moved deliberately: on a phone the holder never shrinks below its words (1 0 auto,
       // max-width 100%) - with 1 1 0 the Following view's badges right after it clipped the colleague's name at 360-390 px
       assert.ok(holder.length === 2 && holder[0].at === null && holder[0].body === "flex: 0 1 auto;" && holder[1].at === phoneBlocks[1] && holder[1].body === "flex: 1 0 auto; max-width: 100%;", "the holder: its text width on a wide screen (the Following view's badges follow the name); on a phone the rest of the line but never less than its words, a whole row at most: " + JSON.stringify(holder));
@@ -15749,6 +15784,27 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const card = sliceP("function AppDaysCard(", "\n}\n");
     const lumP = (hex) => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     const ratioP = (a, b) => { const x = lumP(a), y = lumP(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    check("C4: bottom notices reserve measured space, update on wrapping and stay above the phone bar", () => {
+      const stack = sliceP('data-testid="notice-stack"', "{darkMode && <style>");
+      assert.strictEqual(cntP(stack, 'position:"fixed"'), 1);
+      assert.ok(stack.includes('overflowY:"auto"') && stack.includes('flexDirection:"column"'));
+      assert.strictEqual(cntP(stack, 'minHeight:44'), 4);
+      for (const bg of ["#7a2a2a", "#282A29"]) assert.ok(ratioP("#ffffff", bg) >= 4.5);
+      const height = vm.runInNewContext(sliceP("function watchNoticeStack(", "function reviewDialogKeys(") + "\nwatchNoticeStack", {
+        ResizeObserver: class { constructor(fn) { this.fn = fn; } observe(node) { node.resize = this.fn; } disconnect() {} }
+      });
+      const node = { getBoundingClientRect: () => ({ height: node.h }), h: 144 }, space = { style: {} }, page = { style: {} };
+      const clean = height(node, space, page, "56px");
+      assert.strictEqual(space.style.height, "144px");
+      node.h = 208.4; node.resize();
+      assert.strictEqual(space.style.height, "209px");
+      assert.ok(page.style.scrollPaddingBottom.includes("56px") && page.style.scrollPaddingBottom.includes("209px"));
+      node.h = 0; node.resize();
+      assert.strictEqual(page.style.scrollPaddingBottom, "56px");
+      assert.strictEqual(space.style.height, "0px");
+      clean();
+      assert.strictEqual(page.style.scrollPaddingBottom, "");
+    });
     check("C1: backup alone uses solid notice ink, including the countdown and other holder", () => {
       const hero = sliceP('data-testid="next-call"', 'alignItems:"baseline"');
       assert.ok(PSRC.includes('const backupOnly = next?.role === "backup" && !next.swapCover;'));
@@ -16078,7 +16134,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // pin moved deliberately 12/7 (U17): the reload asks Setup's question too, and an OK switches Setup's beforeunload off as well
       assert.ok(guard.includes('  const reloadForUpdate = () => { if (!leaveMineOk("reload") || !leaveSetupOk("reload")) return false; APP_DAYS_UNLOAD.confirmed = true; SETUP_UNSAVED.unloadOk = true; if (window.__silvisHardReset) window.__silvisHardReset(); else window.location.reload(); return true; };'));
       // pin moved deliberately 12/15 (Astra U12): add the pending check before reloadForUpdate (it read the direct handler); kept intent: both banners share the draft checks.
-      const bannerBtn = (label) => '<button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>' + label + "</button>";
+      // pin moved deliberately 12/16 (Astra C4): outline the actions (it read green); kept intent: both buttons run the U12 check.
+      const bannerBtn = (label) => '<button onClick={requestRefresh} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>' + label + "</button>";
       assert.ok(PSRC.includes(bannerBtn("Reload now")) && PSRC.includes(bannerBtn("Tap to reload")), "Reload now and Tap to reload both call requestRefresh");
       assert.strictEqual(cntP(PSRC, "onClick={requestRefresh}"), 2);
       // pin moved deliberately 12/15 (Astra U12): use one shared reset (it read two hard resets); kept intent: no other hard-reset call.

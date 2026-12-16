@@ -4293,6 +4293,25 @@ try {
               });
               const goMonth = async (label, want) => { await sp.click(`button[aria-label='${label}']`); await sp.waitForFunction((w) => document.querySelector("[data-testid=cal-month]").textContent.trim() === w, want, { timeout: 5000 }); };
               const n320 = await title320(), f5 = await firstScreen();
+              const fit = await sp.$eval(".cal-fit", box => {
+                const cells = [...box.querySelectorAll(".cal-cell")];
+                const rows = [];
+                try {
+                  for (const inset of [0, 3, 6, 10]) {
+                    box.style.setProperty("--cal-left", inset + "px");
+                    box.style.setProperty("--cal-right", inset + "px");
+                    const rects = cells.map(c => c.getBoundingClientRect());
+                    const n = rects.filter(r => r.top === rects[0].top).length;
+                    const ok = rects.every((r,i) => r.width >= 44 && r.height >= 44 && r.left >= inset && r.right <= 320 - inset &&
+                      (i % 7 !== 0 || r.left === rects[0].left));
+                    rows.push({ inset, n, ok, labelled: getComputedStyle(cells[0], "::before").content.includes(cells[0].dataset.weekday) });
+                  }
+                } finally {
+                  for (const side of ["left","right"]) box.style.setProperty("--cal-" + side, "env(safe-area-inset-" + side + ", 0px)");
+                }
+                return rows;
+              });
+              if (!fit.every(r => r.ok && (r.inset > 6 ? r.n < 7 && r.labelled : r.n === 7))) fail("C6: calendar targets at 320: " + JSON.stringify(fit));
               await goMonth("Previous month", "October 2026"); await goMonth("Previous month", "September 2026");
               const s320 = await title320();
               const whole = (t) => !!t && /^[A-Z][a-z]+ \d{4}$/.test(t.text) && t.sw <= t.cw && t.spare >= 2;
@@ -8778,7 +8797,7 @@ try {
           if (p.lockOutside) bad.push(`${p.day}: a padlock outside the date span`);
           else if (p.spread === null || p.spread > 6) bad.push(`${p.day}: the date / role / holder are not one line (centre spread ${p.spread} px)`);
           else if (!t || !gv || t.text !== "Trade" || !t.inActs || !gv.inActs) bad.push(`${p.day}: 'Trade' + 'Give away' not together in mine-acts ${JSON.stringify(p.btns)}`);
-          else if (t.h < 36 || gv.h < 36) bad.push(`${p.day}: a row button under 36 px (Trade ${t.h}, Give away ${gv.h})`);
+          else if (t.h < 44 || gv.h < 44) bad.push(`${p.day}: a row button under 44 px (Trade ${t.h}, Give away ${gv.h})`);
           else if (Math.abs(t.top - gv.top) > 2 || p.actsTop < p.dateBottom) bad.push(`${p.day}: 'Trade' + 'Give away' are not one line under the date (tops ${t.top} / ${gv.top}, mine-acts ${p.actsTop}, date bottom ${p.dateBottom})`);
           // review of Do first 9 (10/2): the badges / offer tag sit in mine-acts (line two), so the holder's name is never clipped
           else if (p.chipsOutside) bad.push(`${p.day}: ${p.chipsOutside} badge / offer tag(s) outside mine-acts (beside the holder on line one)`);
@@ -14172,7 +14191,8 @@ try {
         try {
           await bCdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, topMax: 47, bottom: 34, bottomMax: 34, left: 0, leftMax: 0, right: 0, rightMax: 0 } });
           await sess.waitForTimeout(200);
-          const bb = await sess.$eval("[data-testid=session-expired]", el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { padBottom: cs.paddingBottom, bottom: cs.bottom, gap: Math.round(window.innerHeight - r.bottom) }; });
+          // pin moved deliberately 12/16 (Astra C4): measure the parent anchor (it read the individual row bottom); kept intent: no gap and 43px inset padding.
+          const bb = await sess.$eval("[data-testid=session-expired]", el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { padBottom: cs.paddingBottom, bottom: getComputedStyle(el.parentElement).bottom, gap: Math.round(window.innerHeight - r.bottom) }; });
           if (bb.padBottom !== "43px" || bb.bottom !== "0px" || bb.gap !== 0) fail("A5 safe area: the session-expired banner (the lowest one) should sit at bottom 0 and pad 34 + 9 = 43px under a 34px inset: " + JSON.stringify(bb));
           else ok(`A5 safe area: the session-expired banner sits at the bottom edge and pads ${bb.padBottom} (34px inset + 9px)`);
         } catch (e) { fail("A5 safe area (banner): " + errLine(e)); }
@@ -16156,7 +16176,8 @@ try {
         if (!save || !editor || !banner) return { missing: { save: !save, editor: !editor, banner: !banner } };
         const r = save.getBoundingClientRect(), b = banner.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { hitIsSave: hit === save || save.contains(hit), hitTag: hit ? (hit.getAttribute("data-testid") || hit.tagName + (hit.getAttribute("role") ? "[" + hit.getAttribute("role") + "]" : "")) : "nothing", overlap: r.bottom > b.top && r.top < b.bottom, bannerZ: getComputedStyle(banner).zIndex, editorZ: getComputedStyle(editor).zIndex, save: { top: Math.round(r.top), bottom: Math.round(r.bottom) }, banner: { top: Math.round(b.top), bottom: Math.round(b.bottom) } };
+        // pin moved deliberately 12/16 (Astra C4): read the shared stacking context, still hit-test the actual row.
+        return { hitIsSave: hit === save || save.contains(hit), hitTag: hit ? (hit.getAttribute("data-testid") || hit.tagName + (hit.getAttribute("role") ? "[" + hit.getAttribute("role") + "]" : "")) : "nothing", overlap: r.bottom > b.top && r.top < b.bottom, bannerZ: getComputedStyle(banner.closest("[data-testid=notice-stack]")).zIndex, editorZ: getComputedStyle(editor).zIndex, save: { top: Math.round(r.top), bottom: Math.round(r.bottom) }, banner: { top: Math.round(b.top), bottom: Math.round(b.bottom) } };
       });
       if (zc.missing) fail("B9c: " + JSON.stringify(zc.missing));
       else if (!zc.hitIsSave || !(Number(zc.bannerZ) < Number(zc.editorZ))) fail(`B9c: at 390 px the minimum-version banner (z ${zc.bannerZ}, ${zc.banner.top}-${zc.banner.bottom}px) must sit under the day editor (z ${zc.editorZ}); the point at the centre of Save (${zc.save.top}-${zc.save.bottom}px) hit '${zc.hitTag}'`);
