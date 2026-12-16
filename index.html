@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-K8X36XCwck/mU9L2/PmBh8L06wDkLlbN5lEIUfL0CFQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-hO5ci/kIdAbps1T0Jt90QfrkQrJIFNE0dHob8EfNV6U=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-TJaZqpx7tURoENk/dTSNiCWDifeYE13kFAIXbLSVdrQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-P8zyX+pvExAxF86guviXDcpc+BZchfsP9EWj+fT7JyU=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15b";
+    var APP_VERSION = "2026.12.15c";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -16027,6 +16027,14 @@ function CallSchedule() {
   const authUserRef = useRef(null);
   const userProfileRef = useRef(null);
   const sessionEpochRef = useRef(0);
+  const [backupReads, setBackupReads] = useState({});
+  const backupReadEpoch = () => authUserRef.current ? sessionEpochRef.current : null;
+  const markBackupRead = (key, epoch) => {
+    if (epoch === null || epoch !== backupReadEpoch()) return;
+    setBackupReads(prev => prev[key] === epoch ? prev : _objectSpread(_objectSpread({}, prev), {}, {
+      [key]: epoch
+    }));
+  };
   useEffect(() => {
     authUserRef.current = authUser;
   }, [authUser]);
@@ -17417,6 +17425,7 @@ function CallSchedule() {
   });
   const loadTimeOff = async quiet => {
     const seq = ++timeOffReadSeqRef.current.started;
+    const readEpoch = backupReadEpoch();
     try {
       const rows = await db.queryAll("time_off", {
         order: "start_date.asc,id.asc"
@@ -17424,6 +17433,7 @@ function CallSchedule() {
       if (seq < timeOffReadSeqRef.current.adopted) return true;
       timeOffReadSeqRef.current.adopted = seq;
       adoptTimeOffRows(Array.isArray(rows) ? rows : []);
+      markBackupRead("vacations", readEpoch);
       return true;
     } catch (e) {
       console.warn("time_off load failed", e);
@@ -17434,6 +17444,7 @@ function CallSchedule() {
   };
   const loadAvailability = async quiet => {
     const seq = ++availabilityReadSeqRef.current.started;
+    const readEpoch = backupReadEpoch();
     try {
       const rows = await db.queryAll("availability", {
         order: "start_date.asc,id.asc"
@@ -17443,6 +17454,7 @@ function CallSchedule() {
       const list = Array.isArray(rows) ? rows : [];
       setAvailabilityRows(list);
       setAvailabilityReadOk(true);
+      markBackupRead("availability", readEpoch);
       if (list.length > 0) everHadRealDataRef.current = true;
       return true;
     } catch (e) {
@@ -18504,6 +18516,7 @@ function CallSchedule() {
       };
       const legB = async () => {
         try {
+          const readEpoch = backupReadEpoch();
           const loadedDays = await loadScheduleDays();
           if (loadedAtRef.current && !switchedUserRef.current) {
             mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty"));
@@ -18511,6 +18524,7 @@ function CallSchedule() {
           } else adoptLoadedDays(loadedDays);
           daysReadThisRun = true;
           markDaysRead();
+          markBackupRead("schedule", readEpoch);
         } catch (e) {
           console.error("Supabase load error (schedule_days):", e);
           loadFailedRef.current = true;
@@ -18594,10 +18608,12 @@ function CallSchedule() {
     };
     const refreshDays = async () => {
       try {
+        const readEpoch = backupReadEpoch();
         const fresh = await loadScheduleDays();
         const adopted = mergeLoadedDays(fresh);
         if (adopted !== false) loadFailedRef.current = false;
         if (adopted !== false) markDaysRead();
+        if (adopted !== false) markBackupRead("schedule", readEpoch);
       } catch (e) {
         console.warn("Background schedule refresh failed:", e);
       }
@@ -23688,7 +23704,21 @@ function CallSchedule() {
     setTimeout(() => setSaveStatus(""), 3000);
     afterPayloadApplied(r, "Import");
   };
+  const backupWaitReason = () => {
+    const epoch = backupReadEpoch(),
+      missing = [];
+    if (!daysShown || backupReads.schedule !== epoch) missing.push("schedule");
+    if (backupReads.vacations !== epoch) missing.push("vacations");
+    if (backupReads.availability !== epoch) missing.push("availability");
+    return missing.length ? "Backup unavailable. Still waiting for " + missing.join(", ") + ". Check your connection and reload." : "";
+  };
+  const backupWait = backupWaitReason();
   const exportBackup = () => {
+    const reason = backupWaitReason();
+    if (reason) {
+      showToast(reason, "error");
+      return;
+    }
     try {
       const backup = {
         _app: "Silvis Call Schedule",
@@ -32283,6 +32313,8 @@ function CallSchedule() {
   }, React.createElement("button", {
     "data-testid": "export-backup",
     onClick: exportBackup,
+    disabled: !!backupWait,
+    "aria-describedby": backupWait ? "backup-wait" : undefined,
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
       padding: "8px 16px",
       fontSize: 13,
@@ -32308,7 +32340,11 @@ function CallSchedule() {
       fontSize: 13,
       borderRadius: 7
     })
-  }, "Import backup (JSON)")), React.createElement("div", {
+  }, "Import backup (JSON)")), backupWait && React.createElement("p", {
+    id: "backup-wait",
+    role: "status",
+    style: sectionNote
+  }, backupWait), React.createElement("div", {
     style: {
       borderTop: "1px solid #f0d8d8",
       marginTop: 16,
