@@ -41,6 +41,7 @@
       button, select, input { display: none !important; }
       [style*="position: absolute"] { display: none !important; } /* hide notification panel */
       .tabbar, .tabbar-spacer, .more-sheet, .sheet-backdrop, .notif-panel { display: none !important; } /* 11/1 item 6: the phone tab bar, its spacer and sheets, the phone Alerts sheet (fixed - the rule above misses them) */
+      .notice-stack, .notice-space { display: none !important; }
       div[style*="maxWidth"] { max-width: 100% !important; padding: 0 !important; }
       @page { margin: 0.5cm; size: landscape; }
     }
@@ -58,11 +59,16 @@
       select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"],
       input[type="date"], input[type="time"], input[type="search"], input[type="tel"], input[type="url"] { font-size: 16px !important; min-height: 38px; }
     }
+    button.cardtoggle { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+    button.cardtoggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .card-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .card-heading > .cardtoggle { flex: 1 1 120px; }
+    .card-heading > button, [data-testid="theme-choice"] button, button[data-testid^="week-start-"] { min-height: 44px; min-width: 44px; }
     /* Mobile improvements */
     @media (max-width: 600px) {
       button { min-height: 36px; }
       /* A card's open/close title row (Collapsible and the Settings toggles) is a phone tap target too. */
-      .cardtoggle { min-height: 36px; }
+      .cardtoggle { min-height: 44px; }
       /* An inline More / Less / Details toggle: 36 px wide too, and its negative vertical margins keep the 36 px height
          from stretching the sentence's line box. */
       .moretoggle { min-width: 36px; margin-top: -11px; margin-bottom: -11px; }
@@ -85,6 +91,19 @@
        inline so dark mode's selectors keep working. */
     .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
     .cal-hdr { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; text-align: center; padding: 4px 0; }
+    .notice-stack { max-height: 45vh; max-height: 45dvh; overflow-wrap: anywhere; }
+    .notice-stack:not(.lifted) > div:last-child { padding-bottom: var(--notice-pad) !important; }
+    .notice-stack button { color: #fff !important; }
+    .publish-frame { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px;
+      padding: calc(10px + var(--pub-top)) calc(10px + var(--cal-right)) calc(10px + var(--pub-bottom)) calc(10px + var(--cal-left)); }
+    .publish-frame > [role="dialog"] { display: flex; flex-direction: column; max-height: 100%; min-width: 0; overflow-wrap: anywhere; }
+    .publish-review { overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+    .publish-review input { font-size: 16px; min-height: 44px; }
+    .publish-actions { display: flex; flex: none; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 8px 16px 12px; }
+    .publish-actions button { min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; }
+    /* With very little height the actions follow the text in the same scroller. */
+    .publish-frame[data-short="1"] > [role="dialog"] { display: block; overflow-y: auto; }
+    .publish-frame[data-short="1"] .publish-review { overflow: visible; }
     .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #E1E3E2; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
     .cal-cell:focus-visible { outline: 2px solid #FF5F05; outline-offset: 1px; }
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
@@ -103,6 +122,8 @@
        display: contents - their children sit in the row exactly as before - and the phone's title toggle and caret are not
        drawn; the phone block below makes prev / the title / next / Today one row of 44 px targets whose title opens the pickers. */
     .cal-title, .cal-picks { display: contents; }
+    .cal-codes, .cal-filter-actions { display: contents; }
+    .cal-chip, .cal-chip-all, .cal-onlyopen { min-width: 44px; min-height: 44px; }
     .cal-title-btn, .cal-caret { display: none; }
     /* 10/21 (Faraz: "put the people on vacation in the bottom of each day ... similar to how the Davenport calendar looks"):
        the vacation bar - one grey bar at the bottom of the day, the names inside (codes on a phone), joined to the next
@@ -153,6 +174,20 @@
     /* My schedule / Following's 90-day list (review 9/27 Do first 9, 10/1): a 420 px scroller on a wide screen; the phone
        block below drops it (the page scrolls) and gives a row's Trade + Give away (mine-acts) a line of their own. */
     .mine-upcoming { max-height: 420px; overflow-y: auto; }
+    .mine-pair { display: contents; }
+    .totals-scroll { max-width: 100%; }
+    .totals-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .totals-scroll tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--totals-surface); border-right: 1px solid var(--totals-rule); }
+    /* break-word, never anywhere (SIL 12/16): anywhere lets the auto table layout shrink this column to one letter -
+       "Burchet / t" at 1180 px, every name split at 390 px. A name wraps at its spaces; one word breaks only past 108 px. */
+    .totals-scroll td:first-child > span { max-width: 108px; white-space: normal !important; overflow-wrap: break-word; }
+    .totals-scroll tbody td { border-top: 1px solid var(--totals-rule); }
+    .totals-hint { display: none; }
+    .totals-scroll[data-overflow="1"] + .totals-hint { display: block; padding: 4px 0; font-size: 12px; }
+    @media print {
+      .totals-scroll tr > :first-child { position: static; border-right: 0; }
+      .totals-hint { display: none !important; }
+    }
     /* ... and none on a short screen either (review of Do first 9, 10/2): a phone in landscape (wider than 600 px, about
        375-430 px tall) would get a 420 px box inside a shorter window */
     @media (max-height: 500px) {
@@ -173,6 +208,19 @@
        harness asserts no pill is clipped), the padlock shrinks to 7px. */
     @media (max-width: 600px) {
       .cal-grid { gap: 2px; }
+      /* Only the grid borrows from the 14px page and 19px card gutters.
+         Leave 33px per side wherever seven 44px days and six gaps fit. */
+      .cal-fit { margin: 0 -33px; padding: 0 var(--cal-right) 0 var(--cal-left); container: weeks / inline-size; }
+      .cal-grid { margin-inline: clamp(0px, 50% - 160px, 33px); }
+      .cal-grid .cal-cell:focus-visible { outline-offset: -3px; outline-style: solid; opacity: 1 !important; }
+      @container weeks (width < 320px) { .cal-grid { column-gap: 1px; } }
+      @container weeks (width < 314px) { .cal-grid { column-gap: 0; } }
+      @container weeks (width < 308px) {
+        .cal-grid { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 2px; }
+        .cal-hdr { display: none; }
+        .cal-cell[data-new-week] { grid-column-start: 1; }
+        .cal-cell::before { content: attr(data-weekday); font-weight: 700; }
+      }
       .cal-cell { min-height: 66px; padding: 3px 2px 2px; font-size: 10px; border-radius: 4px; }
       .cal-vac { margin-bottom: -2px; padding: 1px 2px; font-size: 8.5px; border-radius: 4px; }
       .cal-vac.cal-vac-l { margin-left: -2px; }
@@ -188,6 +236,12 @@
       .cal-hol { display: none; }
       .cal-mobile-note { display: inline; }
       .cal-badges { top: 2px; right: 2px; }
+      @container weeks (width < 386px) {
+        .cal-cell > div:first-child { padding-right: 0 !important; }
+        .cal-badges { position: static; flex-wrap: wrap; }
+        .cal-line { flex-wrap: wrap; }
+        .cal-line .cal-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+      }
       .cal-os-long { display: none; }
       .cal-os-short { display: inline; }
       .ob-role-long { display: none; }
@@ -202,8 +256,7 @@
       .ocn-until, .ocn-share-long { display: none; }
       .ocn-share { margin-top: -4px; margin-bottom: -4px; }
       /* ... the month controls one row of 44 px targets - prev, the title (cal-month-toggle over it opens the month select and
-         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today - and the six code chips
-         + only OPEN one row (equal chips, 28 px at least: about 276 px, one row at 360 px) */
+         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today. */
       .cal-navrow, .cal-chips { flex: 1 1 100%; }
       .cal-navbtn { min-height: 44px; min-width: 44px !important; }
       .cal-navarrow { font-size: 18px !important; line-height: 1; }
@@ -215,8 +268,14 @@
       .cal-picks.cal-picks-open { display: flex; flex: 1 1 100%; gap: 6px; align-items: center; }
       .cal-picks-open > select { flex: 1 1 auto; min-height: 44px; }
       .cal-picks-open > input { min-height: 44px; font-size: 16px !important; }
-      .cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px; padding-left: 2px !important; padding-right: 2px !important; }
-      .cal-chip-all { min-height: 44px; }
+      .cal-chips { container: filters / inline-size; min-width: 0; }
+      .cal-codes { display: grid; gap: 5px; grid-template-columns: repeat(3, minmax(44px, 1fr)); flex: 1 1 289px; min-width: 0; }
+      @container filters (min-width: 289px) {
+        .cal-codes { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
+      }
+      .cal-filter-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+      .cal-chip { min-width: 44px; min-height: 44px; overflow-wrap: anywhere; padding-left: 2px !important; padding-right: 2px !important; }
+      .cal-chip-all { min-width: 44px; min-height: 44px; }
       .cal-onlyopen { min-height: 44px; margin-left: 0 !important; white-space: nowrap; }
       .cal-app { font-size: 9px; }
       /* spec H review (10/3): the APP line fits the 66 px cell (no top margin, a 9.5 px line) - the name line never grows its
@@ -263,9 +322,18 @@
          Following view the badges sat right after it and left it 11-68 px at 360-390 px ("bac...", the colleague's
          name lost), and at 320 px every row clipped; now badges that do not fit wrap under the name, and a name that
          does not fit beside the date and role takes a line of its own (max-width 100%: a whole row at most). */
-      .mine-upcoming { max-height: none; overflow-y: visible; }
+      .mine-upcoming { max-height: none; overflow-y: visible; container: duties / inline-size; }
       .mine-acts { flex-basis: 100%; justify-content: flex-end; }
       .mine-holder { flex: 1 0 auto; max-width: 100%; }
+      .mine-upcoming [data-testid="mine-day"] { column-gap: 6px !important; }
+      .mine-upcoming [data-testid="mine-role"] { flex-shrink: 0; }
+      .mine-holder[title], .mine-upcoming [data-testid="mine-cover-note"],
+      .mine-upcoming [data-testid="mine-swap-cover"] { white-space: normal !important; overflow-wrap: anywhere; max-width: 100%; }
+      .mine-pair { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+      .mine-pair button { min-height: 44px; min-width: 44px; }
+      @container duties (width < 280px) {
+        .mine-holder[title] { flex-basis: 100%; }
+      }
       .mine-hol-name { display: none; }
       .mine-hol-letter { display: inline; }
     }
@@ -325,7 +393,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15f";
+    var APP_VERSION = "2026.12.16c";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -509,6 +577,51 @@
        =================================================================== */
     const { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } = React;
 
+function fitPublishReview(frame) {
+  if (!frame) return;
+  const vv = window.visualViewport;
+  const target = vv || window;
+  const resize = () => {
+    const fit = vv && vv.scale === 1;
+    frame.style.height = fit ? Math.floor(vv.height) + "px" : "";
+    frame.style.top = fit ? vv.offsetTop + "px" : "";
+    frame.dataset.short = (fit ? vv.height : window.innerHeight) < 340 ? "1" : "0";
+  };
+  resize();
+  target.addEventListener("resize", resize);
+  if (vv) vv.addEventListener("scroll", resize);
+  return () => {
+    target.removeEventListener("resize", resize);
+    if (vv) vv.removeEventListener("scroll", resize);
+  };
+}
+function watchNoticeStack(node, space, page, bar) {
+  if (!node || !space) return;
+  const viewport = typeof window !== "undefined" && window.visualViewport;
+  const measure = () => {
+    // Mobile keyboards can shrink only the visual viewport. Leave pinch zoom alone.
+    if (viewport) {
+      const normal = viewport.scale === 1;
+      node.style.maxHeight = normal ? Math.floor(viewport.height * 0.45) + "px" : "";
+      const obscured = normal ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+      node.style.transform = obscured ? "translateY(-" + obscured + "px)" : "";
+    }
+    const height = Math.ceil(node.getBoundingClientRect().height);
+    space.style.height = height + "px";
+    page.style.scrollPaddingBottom = height ? "calc(" + (bar || "0px") + " + " + height + "px)" : bar;
+  };
+  measure();
+  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+  if (observer) observer.observe(node);
+  else window.addEventListener("resize", measure);
+  if (viewport) for (const name of ["resize", "scroll"]) viewport.addEventListener(name, measure);
+  return () => {
+    if (viewport) for (const name of ["resize", "scroll"]) viewport.removeEventListener(name, measure);
+    if (observer) observer.disconnect();
+    else window.removeEventListener("resize", measure);
+    page.style.scrollPaddingBottom = "";
+  };
+}
 function reviewDialogKeys(root, state) {
   const opener = document.activeElement;
   const focusStart = () => (root.querySelector("[data-dialog-start],button:enabled") || root).focus();
@@ -1051,6 +1164,8 @@ function CallSchedule() {
   const [newOfficeRole, setNewOfficeRole] = useState("");
   const [officeNotifBusy, setOfficeNotifBusy] = useState(false);
   const [showPublishDialog, setShowPublishDialog] = useState(false);
+  const publishFrame = useRef(null);
+  useLayoutEffect(() => fitPublishReview(publishFrame.current), [showPublishDialog]);
   const [publishLabel, setPublishLabel] = useState("");
   const [publishChanges, setPublishChanges] = useState([]); // diffScheduleDays output (primary / backup / day cover only)
   const publishReviewRef = useRef(null);
@@ -8530,9 +8645,9 @@ function CallSchedule() {
     return () => cancelAnimationFrame(id);
   }, [tabBarShown, moreOpen, showNotifs]);
   // focus() and scrollIntoView stop above the bar (the trade card's first empty field, a Setup card): the page's scroll padding.
-  useEffect(() => {
-    try { document.documentElement.style.scrollPaddingBottom = tabBarShown ? TABBAR_CLEAR : ""; } catch (e) { console.warn("tab bar: could not set the page's scroll padding", e); }
-  }, [tabBarShown]);
+  const noticeStackRef = useRef(null), noticeSpaceRef = useRef(null);
+  useLayoutEffect(() => watchNoticeStack(noticeStackRef.current, noticeSpaceRef.current, document.documentElement, tabBarShown ? TABBAR_CLEAR : ""),
+    [tabBarShown, sessionExpired, authUser, forceUpdate, updateAvailable, paintSheet, offerSheet]);
   // The bar's and the More sheet's looks (theme tokens; the layout is css.tabBar). Active: the onNavy label, bold, an accent mark.
   const tabBtn = (on) => ({ flex:"1 1 0", minWidth:0, position:"relative", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:3, padding:"6px 2px 5px", background:"none", border:"none", color:on ? T.onNavy : T.navTab, fontSize:10.5, fontWeight:on ? 700 : 600, lineHeight:1.15, fontFamily:font, cursor:"pointer" });
   const tabMark = { position:"absolute", top:0, left:"50%", transform:"translateX(-50%)", width:28, height:3, borderRadius:"0 0 3px 3px", background:T.accent };
@@ -8657,8 +8772,10 @@ function CallSchedule() {
       {/* Publish dialog - rendered at the top level so Setup > Generate (Accept & Publish)
           and Settings > Office notifications open the same diff from any view. */}
       {showPublishDialog && !isPublicMode && (
-        <div data-testid="publish-dialog" onClick={closePublishDialog} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999,padding:20}}>
-          <ReviewDialog label="Publish schedule changes" description="publish-open-notice" close={closePublishDialog} busy={officeNotifBusy} style={{background:"#fff",borderRadius:12,padding:24,maxWidth:520,width:"100%",maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
+        <div data-testid="publish-dialog" onClick={closePublishDialog} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:9999}}>
+          <div ref={publishFrame} className="publish-frame" style={{...css.calInsets,...css.publishInsets}}>
+          <ReviewDialog label="Publish schedule changes" description="publish-open-notice" close={closePublishDialog} busy={officeNotifBusy} style={{background:"#fff",borderRadius:12,maxWidth:520,width:"100%",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
+            <div className="publish-review" role="region" aria-label="Review changes" tabIndex={0}>
             <h3 data-dialog-start="1" tabIndex={-1} style={{margin:"0 0 8px",fontSize:16,color:T.text}}>Publish schedule changes</h3>
             <p style={{fontSize:13,color:T.muted,margin:"0 0 12px",lineHeight:1.5}}>
               {publishChanges.length === 0 ? "Nothing has changed since the last publish." : `${publishChanges.length} change(s) since ${lastPublished?.at ? fmtAuditTime(lastPublished.at) : "the beginning"}:`}
@@ -8671,7 +8788,7 @@ function CallSchedule() {
               </div>
             )}
             {publishChanges.length > 0 && (
-              <div style={{maxHeight:260,overflowY:"auto",border:"1px solid " + T.border,borderRadius:6,padding:"8px 10px",marginBottom:12}}>
+              <div style={{border:"1px solid " + T.border,borderRadius:6,padding:"8px 10px",marginBottom:12}}>
                 {describePublishDiff(publishChanges, nameOf).map(g => (
                   <div key={g.key} style={{marginBottom:8}}>
                     <div style={{fontSize:11,fontWeight:700,color:T.title,textTransform:"uppercase",letterSpacing:0.6,marginBottom:3}}>{g.label}</div>
@@ -8691,16 +8808,20 @@ function CallSchedule() {
                   ? "Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send."
                   : "Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing."}
             </p>
-            <div style={{display:"flex",justifyContent:"flex-end",flexWrap:"wrap",gap:8}}>
+            </div>
+            <div className="publish-actions">
               <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip office notice</button>
               <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send office and group update"}</button>
             </div>
           </ReviewDialog>
+          </div>
         </div>
       )}
       {/* C3 (12/6): the in-app confirm dialog (askConfirm) - above every other layer, the publish dialog and the toast included;
           keyed by the ask, so each ask starts with an empty field */}
       {confirmAsk && <ConfirmDialog key={confirmAsk.id} ask={confirmAsk} onDone={finishConfirm} T={T} dk={dk} />}
+      <div ref={noticeStackRef} data-testid="notice-stack" className={bannerLift ? "notice-stack lifted" : "notice-stack"}
+        style={{position:"fixed",left:0,right:0,zIndex:9200,display:"flex",flexDirection:"column",overflowY:"auto",...css.bottomBanner(0, bannerLift),paddingBottom:0,"--notice-pad":css.bottomBanner(0).paddingBottom}}>
       {/* Session-expired banner (Prompt 16 A3): ONE persistent line while auth.sessionExpired; its button opens the
           sign-in card in place (openSignInAgain) - no reload, no biometric.unenroll(), no data dropped. Sits above the
           two version banners when they show. Prompt 16 B9 (c): like the version banners it is zIndex 9200 and stays
@@ -8709,31 +8830,28 @@ function CallSchedule() {
           the person finishes or cancels the dialog first (a save meanwhile fails loudly per A3) and taps Sign in
           the moment it closes. */}
       {sessionExpired && !!authUser && !isPublicMode && !paintSheet && !offerSheet && (
-        <div role="alert" data-testid="session-expired" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner((forceUpdate ? 1 : 0) + (updateAvailable ? 1 : 0), bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font}}>
+        <div role="alert" data-testid="session-expired" style={{flexShrink:0,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:font}}>
           <span>Your session expired - sign in again</span>
-          <button data-testid="session-expired-signin" onClick={openSignInAgain} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Sign in</button>
+          <button data-testid="session-expired-signin" onClick={openSignInAgain} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Sign in</button>
         </div>
       )}
       {/* Minimum-version gate (client_versions row 'main') - persistent, reload is user-initiated. Both banners' reload buttons
           ask first while My APP days holds unsaved taps (spec F review: reloadForUpdate - an iPhone never shows beforeunload) */}
       {forceUpdate && !paintSheet && !offerSheet && (
-        <div role="alert" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(updateAvailable ? 1 : 0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font}}>
+        <div role="alert" style={{flexShrink:0,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:font}}>
           <span>This app version ({APP_VERSION}) is below the required minimum ({forceUpdate.min_version}). {forceUpdate.message}</span>
-          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
+          <button onClick={requestRefresh} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Reload now</button>
         </div>
       )}
-      {/* Update-available banner (version.json). The three fixed bottom banners stack 44 px apart through css.bottomBanner
-          (Prompt 16 A5): the lowest one pads by the iOS home-indicator inset, the ones above it are lifted by it. All three
-          sit at z 9200 (Prompt 16 B9 c) - UNDER the painter sheets (9300), the day editor and the claim sheet (9500) - so
-          a banner never covers a dialog's sticky Save row or the claim buttons on a phone; the toast stays above (9999). 11/1 item 6:
-          while the phone tab bar shows (z 9100) the stack stands ON it (bannerLift), so no banner covers a tab. */}
+      {/* Update last, nearest the safe area or tab bar. Measured rows stay below the dialog layers. */}
       {updateAvailable && !paintSheet && !offerSheet && (
-        <div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5,fontWeight:600,fontFamily:font,boxShadow:"0 -2px 12px rgba(0,0,0,0.25)"}}>
+        <div role="status" aria-live="polite" style={{flexShrink:0,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:font,boxShadow:"0 -2px 12px rgba(0,0,0,0.25)"}}>
           <span>New version available ({updateAvailable})</span>
-          <button onClick={requestRefresh} style={{background:"#2a8a5a",border:"none",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
-          <button aria-label="Dismiss" onClick={()=>{ updateDismissedRef.current = updateAvailable; setUpdateAvailable(null); }} style={{background:"none",border:"none",color:"#969897",cursor:"pointer",fontSize:14,padding:"2px 6px"}}>x</button>
+          <button onClick={requestRefresh} style={{minHeight:44,background:"#7a2a2a",border:"1px solid #fff",color:"#fff",borderRadius:6,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:font}}>Tap to reload</button>
+          <button aria-label="Dismiss" onClick={()=>{ updateDismissedRef.current = updateAvailable; setUpdateAvailable(null); }} style={{background:"none",border:"none",color:"#fff",minWidth:44,minHeight:44,cursor:"pointer",fontSize:14,padding:"2px 6px"}}>x</button>
         </div>
       )}
+      </div>
       {darkMode && <style>{`
         /* Dark theme (Prompt 12 item O.2; Storm since 12/15): dark Storm page #181C1A, surface #242927, text #EAECEB,
            muted #ACAFAE, accent #FF8A4C. React serialises inline colours as rgb(), so the selectors below match the LIGHT
@@ -9383,13 +9501,17 @@ function CallSchedule() {
                 </div>
               </div>
               <div className="cal-chips" style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>
+                <div className="cal-codes">
                 {activeSurgeons.map(s => { const on = calSurgeonFilters.includes(s.id); return (
                   <button key={s.id} data-filter={s.code} className="cal-chip" aria-pressed={on} title={"Show " + s.name + (on ? " (on)" : "")} onClick={()=>toggleCalFilter(s.id)} style={chipStyle(on, colorOf(s.id))}>{s.code}</button>
                 ); })}
+                </div>
+                <div className="cal-filter-actions">
                 {calSurgeonFilters.length > 0 && <button className="cal-chip-all" onClick={()=>setCalSurgeonFilters([])} style={{...css.btn(false),padding:"3px 8px",fontSize:11}}>All</button>}
                 <label className="cal-onlyopen" style={{display:"flex",alignItems:"center",gap:4,fontSize:11,color:dkSubtext,cursor:"pointer",marginLeft:4}}>
                   <input type="checkbox" data-testid="cal-only-open" checked={calOnlyOpen} onChange={e=>setCalOnlyOpen(e.target.checked)}/> only OPEN
                 </label>
+                </div>
               </div>
             </div>
             {!loaded && <p style={muted}>Loading schedule</p>}
@@ -9409,6 +9531,7 @@ function CallSchedule() {
             {!rulesImported && loaded && <p style={{...muted,marginBottom:8}}>Rules not imported yet: holiday units{eastDetailsVisible ? " (and the day editor's East status)" : ""} appear once Setup imports the seed (Slice E).</p>}
 
             {/* The grid */}
+            <div className="cal-fit" style={css.calInsets}>
             <div className="cal-grid" data-testid="cal-grid" data-week-start={weekStartsOn}>
               {weekdayLabels(weekStartsOn).map((h, i) => {
                 // Weekend-unit tint on Fri, Sat and Sun wherever they fall; the tinted run is rounded at
@@ -9474,6 +9597,7 @@ function CallSchedule() {
                 // A day the filters leave out (dim) keeps 0.28.
                 return (
                   <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-cover={cov ? cov.id : ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
+                    data-new-week={col === 0 ? "1" : undefined} data-weekday={DAY_HDR[dow]}
                     onClick={()=>openCellDay(d)} onKeyDown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCellDay(d); } }}
                     title={titleBits.join(" | ")}
                     style={{background:bg, border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder, ...bracket, opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"}}>
@@ -9514,6 +9638,7 @@ function CallSchedule() {
                   </div>
                 );
               })}
+            </div>
             </div>
 
             {/* Legend */}
@@ -9896,8 +10021,8 @@ function CallSchedule() {
                 // (<= 600px, the <style> block) drops max-height / overflow-y, so the page scrolls, never a box inside it; no
                 // cap on the rows. A row: the padlock sits INSIDE the date span (it used to wrap onto a line of its own at
                 // 390 px), the holder takes what is left of the line (see below), and on the own view Trade + Give
-                // away sit together in mine-acts - on a phone a line of their own, right-aligned (each >= 36 px by the
-                // phone button rule). The inner own guards keep the pinned button lines. Review of Do first 9 (10/2): on
+                // away sit together in mine-acts - a 44 px pair on phones, right-aligned under the date.
+                // The inner own guards keep the pinned button lines. Review of Do first 9 (10/2): on
                 // the own view the badges and the offer tag sit in mine-acts too, ahead of Trade - beside the date and
                 // role they left the holder 11-64 px at 390 px ("bac...", the colleague's name lost; the title is
                 // unreachable on a touch screen); on a wide screen they still sit at the row's end, next to Trade (they
@@ -9929,8 +10054,10 @@ function CallSchedule() {
                       {own && <span data-testid="mine-acts" className="mine-acts" style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",marginLeft:"auto"}}>
                         {badgeEls(x)}
                         {own && (() => { const t = offerTagOf(x.day, x.role); return t ? <span data-testid="mine-offer-tag" data-offer={t.kind} title={t.title} style={{fontSize:9,fontWeight:800,padding:"0 5px",borderRadius:4,background:t.bg,color:t.fg,whiteSpace:"nowrap"}}>{t.text}</span> : null; })()}
+                        <span className="mine-pair">
                         {own && <button data-testid="mine-trade" onClick={()=>proposeTradeForDay(x.day, x.role)} title="Propose a trade for this day" style={{...css.mini(false),color:"#6030a0",borderColor:"#c0a8e0"}}>Trade</button>}
                         {own && <button data-testid="mine-give" onClick={()=>proposeGiveForDay(x.day, x.role, who)} style={{...css.mini(false),color:T.text,borderColor:T.border}}>Give away</button>}
+                        </span>
                       </span>}
                     </div>
                   ))}
@@ -10278,10 +10405,11 @@ function CallSchedule() {
           </div>
 
           <div style={css.card}>
-            <div className="cardtoggle" data-testid="notif-settings-toggle" aria-expanded={!!openSettingsCards.notifSettings} onClick={()=>toggleSettingsCard("notifSettings")} style={settingsToggleRow(openSettingsCards.notifSettings)}>
+            <button type="button" className="cardtoggle" id="toggle-notifSettings" aria-controls="panel-notifSettings" data-testid="notif-settings-toggle" aria-expanded={!!openSettingsCards.notifSettings} onClick={()=>toggleSettingsCard("notifSettings")} style={settingsToggleRow(openSettingsCards.notifSettings)}>
               {settingsChevron(openSettingsCards.notifSettings)}
               <span>Notification settings</span>
-            </div>
+            </button>
+            <div role="group" id="panel-notifSettings" aria-labelledby="toggle-notifSettings" hidden={!openSettingsCards.notifSettings}>
             {openSettingsCards.notifSettings && <>
               {/* Prompt 30 (Faraz 10/2: "Davenport's look, Silvis's own push"): Phone notifications - every signed-in role.
                   Davenport's card (a badge, one line, Enable / Diagnose / Reset subscription / Send test, a monospace message
@@ -10407,6 +10535,7 @@ function CallSchedule() {
                 </div>
               </div>
             </>}
+            </div>
           </div>
 
           <div style={css.card}>
@@ -10645,10 +10774,11 @@ function CallSchedule() {
 
           {isScheduler && (
             <div style={css.card}>
-              <div className="cardtoggle" onClick={()=>toggleSettingsCard("officeNotif")} style={settingsToggleRow(openSettingsCards.officeNotif)}>
+              <button type="button" className="cardtoggle" id="toggle-officeNotif" aria-controls="panel-officeNotif" aria-expanded={!!openSettingsCards.officeNotif} onClick={()=>toggleSettingsCard("officeNotif")} style={settingsToggleRow(openSettingsCards.officeNotif)}>
                 {settingsChevron(openSettingsCards.officeNotif)}
                 <span>Office notifications</span>
-              </div>
+              </button>
+              <div role="group" id="panel-officeNotif" aria-labelledby="toggle-officeNotif" hidden={!openSettingsCards.officeNotif}>
               {openSettingsCards.officeNotif && <>
                 <p style={sectionNote}>
                   <strong>Publish</strong> e-mails the changes since the last publish to the {officeContacts.filter(c=>c.active).length} active office contact(s) and posts a notice in the app.
@@ -10660,6 +10790,7 @@ function CallSchedule() {
                   <button onClick={triggerDigestTest} disabled={officeNotifBusy || officeContacts.filter(c=>c.active).length===0} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:(officeNotifBusy || officeContacts.filter(c=>c.active).length===0)?0.5:1}}>Test the weekly digest now</button>
                 </div>
               </>}
+              </div>
             </div>
           )}
 
@@ -10681,10 +10812,11 @@ function CallSchedule() {
           </div>}
 
           {isScheduler && <div style={css.card}>
-            <div className="cardtoggle" onClick={()=>toggleSettingsCard("restoreSnap")} style={settingsToggleRow(openSettingsCards.restoreSnap)}>
+            <button type="button" className="cardtoggle" id="toggle-restoreSnap" aria-controls="panel-restoreSnap" aria-expanded={!!openSettingsCards.restoreSnap} onClick={()=>toggleSettingsCard("restoreSnap")} style={settingsToggleRow(openSettingsCards.restoreSnap)}>
               {settingsChevron(openSettingsCards.restoreSnap)}
               <span>Restore from snapshot</span>
-            </div>
+            </button>
+            <div role="group" id="panel-restoreSnap" aria-labelledby="toggle-restoreSnap" hidden={!openSettingsCards.restoreSnap}>
             {openSettingsCards.restoreSnap && <>
               <p style={sectionNote}>Restoring replaces the schedule and setup for everyone with the chosen copy; the current state is snapshotted first, so a restore can be undone.{moreToggle("snapMore")}</p>
               {openSettingsCards.snapMore && <p style={moreNote}>Snapshots are saved automatically before destructive actions and periodically. A restore also re-adds the copy's vacation and availability rows.</p>}
@@ -10704,6 +10836,7 @@ function CallSchedule() {
               ))}
               <button onClick={loadSnapshots} disabled={snapshotsLoading} style={{background:"none",border:"none",color:T.accentText,fontSize:11,cursor:"pointer",fontFamily:font,padding:"8px 0 0",fontWeight:600}}>Refresh list</button>
             </>}
+            </div>
           </div>}
         </>}
       </div>
@@ -10781,6 +10914,7 @@ function CallSchedule() {
       )}
       {/* --- end of the phone tab bar --- */}
       </>}
+      <div ref={noticeSpaceRef} className="notice-space" aria-hidden="true"/>
     </div>
   );
 }
@@ -11570,16 +11704,20 @@ function Collapsible({ title, ck, defaultOpen = false, summary = null, children,
   return (
     <CollapsibleCksContext.Provider value={cks}>
     <div data-testid={"card-" + ck} data-open={open ? "1" : "0"} style={style ? { ...css.card, ...style } : css.card}>
-      <div data-testid={"card-toggle-" + ck} className="cardtoggle" onClick={toggle} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", userSelect: "none" }}>
+      <div className="card-heading">
+        <button type="button" data-testid={"card-toggle-" + ck} className="cardtoggle" id={"toggle-" + ck} aria-expanded={open} aria-controls={"panel-" + ck} onClick={toggle}>
         {/* chevron: the light muted token's literal (module scope has no T); the dark sheet repaints a span's
             rgb(91, 107, 130) to #9FB0C8 (THEME.dark.muted), so it matches the Settings toggles' T.muted chevron in both themes */}
-        <span style={{ fontSize: 11, color: "#676B6A", transition: "transform .15s", transform: open ? "rotate(90deg)" : "rotate(0deg)", display: "inline-block", width: 10, flexShrink: 0 }}>&#9654;</span>
-        <div style={{ ...css.cardT, marginBottom: 0, flex: 1 }}>{title}</div>
+        <span aria-hidden="true" style={{ fontSize: 11, color: "#676B6A", transition: "transform .15s", transform: open ? "rotate(90deg)" : "rotate(0deg)", display: "inline-block", width: 10, flexShrink: 0 }}>&#9654;</span>
+        <span style={{ ...css.cardT, marginBottom: 0, flex: 1 }}>{title}</span>
+        </button>
         {right}
       </div>
       {/* summary: a one-line status under the title while closed, aligned with the title text (chevron 10 + gap 8) */}
       {!open && summary != null && <div data-testid={"card-summary-" + ck} style={{ marginTop: 4, paddingLeft: 18 }}>{summary}</div>}
+      <div role="group" id={"panel-" + ck} aria-labelledby={"toggle-" + ck} hidden={!open}>
       {open && <CardGuard ck={ck} css={css}><div style={{ marginTop: 12 }}>{children}</div></CardGuard>}
+      </div>
     </div>
     </CollapsibleCksContext.Provider>
   );
@@ -13485,6 +13623,19 @@ const TOTALS_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 // The year-to-date floor per year (the published schedule starts 2026-09-14): the Totals card's YTD range and the
 // Item C trade suggestions' running yearly tally both read it.
 const TOTALS_YTD_FLOORS = { "2026": "2026-09-14" };
+function watchTotalsWidth(region) {
+  if (!region) return;
+  const measure = () => { region.dataset.overflow = region.scrollWidth > region.clientWidth ? "1" : "0"; };
+  measure();
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(measure);
+    observer.observe(region);
+    observer.observe(region.firstElementChild);
+    return () => observer.disconnect();
+  }
+  window.addEventListener("resize", measure);
+  return () => window.removeEventListener("resize", measure);
+}
 function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, today, nameOf, Badge, showToast, ytdFloors, payVisible, payTotalsRole, payData, holidays, payYear, onPayYear, onPayRefresh, loaded, daysUnread, eastDetailsVisible }) {
   const T = THEME[dk ? "dark" : "light"];
   const now = parse(today);
@@ -13499,6 +13650,8 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
   useEffect(() => { if (modeEff === "pay" && typeof onPayYear === "function" && year !== payYear) onPayYear(year); }, [modeEff, year, payYear]); // eslint-disable-line
   const rangeMode = modeEff === "fairness" || modeEff === "pay" ? "month" : modeEff;
   const tableMode = modeEff !== "pay" && modeEff !== "fairness"; // 10/30: the counting notes belong to the three table modes
+  const totalsScroll = useRef(null);
+  useEffect(() => watchTotalsWidth(totalsScroll.current), [tableMode, modeEff, month0, year, withPreview, eastDetailsVisible, roster, schedule, preview]);
   const range = ttRangeFor(rangeMode, year, month0, { floors: ytdFloors || {} });
   const opts = {
     holidayByDay: ctx ? ctx.holidayByDay : {},
@@ -13648,9 +13801,13 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
       showToast(real ? "Downloaded " + name : "Opened the CSV in a new view (this browser blocks downloads) - save it from there.", real ? "success" : "info");
     } catch (e) { console.warn("totals CSV export failed:", e); showToast("Couldn't export the CSV: " + (e && e.message ? e.message : String(e)), "error"); }
   };
-  const th = { textAlign: "right", padding: "7px 8px", color: "#676B6A", fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" };
+  const th = { textAlign: "right", padding: "7px 4px", color: T.muted, fontWeight: 600, fontSize: 11, lineHeight: 1.25, whiteSpace: "normal" };
+  const extTh = { textAlign: "right", padding: "7px 8px", color: "#676B6A", fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" };
+  const extThL = { ...extTh, textAlign: "left" };
+  const extTd = { padding: "6px 8px", fontFamily: mono, fontSize: 12.5, textAlign: "right", color: dk ? "#EAECEB" : "#282A29", whiteSpace: "nowrap" };
+  const extTdL = { ...extTd, textAlign: "left", fontFamily: font };
   const thL = { ...th, textAlign: "left" };
-  const td = { padding: "6px 8px", fontFamily: mono, fontSize: 12.5, textAlign: "right", color: dk ? "#EAECEB" : "#282A29", whiteSpace: "nowrap" };
+  const td = { padding: "6px 4px", fontFamily: mono, fontSize: 12.5, textAlign: "right", color: T.text, whiteSpace: "nowrap" };
   const tdL = { ...td, textAlign: "left", fontFamily: font };
   const border = dk ? "#3B4240" : "#ebeceb";
   // J: the primary deviation compares PRIMARY days with the primary target, the backup deviation backup days with
@@ -13679,7 +13836,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
         {hasPreview && <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "#7a4fbf", cursor: "pointer" }}><input type="checkbox" data-testid="totals-with-preview" checked={withPreview} onChange={e => setWithPreview(e.target.checked)}/> add rows with the Generate preview applied</label>}
         {modeEff !== "pay" && <button data-testid="totals-csv" onClick={exportCsv} disabled={!!daysUnread} title={daysUnread ? "The schedule has not loaded - nothing to export yet" : undefined} style={{ ...css.btn(false), padding: "5px 12px", fontSize: 11, marginLeft: "auto", opacity: daysUnread ? 0.5 : 1 }}>Export CSV</button>}
       </div>
-      <div data-testid="totals-period" style={{ fontSize: 12.5, color: dk ? "#c0c0d8" : "#464948", marginBottom: 8 }}>
+      <div id="totals-period" data-testid="totals-period" style={{ fontSize: 12.5, color: dk ? "#c0c0d8" : "#464948", marginBottom: 8 }}>
         <strong>{periodText}</strong> - {range.from} to {range.to}.{tableMode ? " " + (sw ? "Weighted = primary x " + sw.primary + " + backup x " + sw.backup + " (Silvis days only)." : "Weighted: unavailable until the rules engine loads.") : ""}{!loaded ? " Loading schedule..." : ""}{daysUnread ? <strong data-testid="totals-days-unread" style={{color:T.open}}> Schedule not loaded - these counts are not the schedule's until it loads.</strong> : null}
       </div>
       {/* 10/30: the counting method behind a closed native disclosure (it was a 7-line paragraph on a phone, in every mode) */}
@@ -13688,8 +13845,10 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
       {modeEff === "pay" ? (
         <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} daysShown={payData && payData.daysShown} payScheduleWait={payData && payData.payScheduleWait} office={payTotalsRole === "office"}/>
       ) : modeEff !== "fairness" ? (
-        <div className="table-wrap" style={css.tableWrap}>
-          <table data-testid="totals-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
+        <>
+        <div ref={totalsScroll} className="totals-scroll" data-testid="totals-scroll" tabIndex={0} role="region" aria-label="Surgeon totals" aria-describedby="totals-period"
+          style={{ ...css.tableWrap, "--totals-surface": T.surface, "--totals-rule": border }}>
+          <table data-testid="totals-table" style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
             <thead>
               <tr>
                 <th style={thL}>Surgeon</th>{sources.length > 1 && <th style={thL}>Source</th>}
@@ -13700,8 +13859,8 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
             </thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.id + r.src} data-testid={"totals-row-" + r.id} data-source={r.src} data-primary={r.t.primary} data-backup={r.t.backup} data-total={r.t.total} data-weekend={r.t.weekendDays} data-major={r.t.majorHolidays} data-minor={r.t.minorHolidays} data-maxconsec={r.t.maxConsecutive} data-maxconsecany={r.t.maxConsecutiveAnyRole} data-east={showEast ? r.east : undefined} data-weighted={r.weighted === null ? undefined : r.weighted} data-over-soft={r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined} style={{ borderTop: "1px solid " + border, opacity: r.src === "preview" ? 0.85 : 1, fontStyle: r.src === "preview" ? "italic" : "normal" }}>
-                  <td style={tdL}><Badge id={r.id}/></td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: r.src === "preview" ? "#7a4fbf" : "#676B6A" }}>{r.srcLabel}</td>}
+                <tr key={r.id + r.src} data-testid={"totals-row-" + r.id} data-source={r.src} data-primary={r.t.primary} data-backup={r.t.backup} data-total={r.t.total} data-weekend={r.t.weekendDays} data-major={r.t.majorHolidays} data-minor={r.t.minorHolidays} data-maxconsec={r.t.maxConsecutive} data-maxconsecany={r.t.maxConsecutiveAnyRole} data-east={showEast ? r.east : undefined} data-weighted={r.weighted === null ? undefined : r.weighted} data-over-soft={r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined} style={{ fontStyle: r.src === "preview" ? "italic" : "normal" }}>
+                  <td style={tdL}><Badge id={r.id}/></td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: r.src === "preview" ? (dk ? T.text : "#7a4fbf") : T.muted }}>{r.srcLabel}</td>}
                   <td data-col="primary" data-half={r.t.halfDays ? r.t.halfDays : undefined} style={td} title={ttHalfDaysTitle(r.t) || undefined}>{r.t.primary}</td><td data-col="backup" data-half={r.t.backupHalfDays ? r.t.backupHalfDays : undefined} style={td} title={ttBackupHalfDaysTitle(r.t) || undefined}>{r.t.backup}</td><td style={{ ...td, fontWeight: 700 }}>{r.t.total}</td><td data-col="weighted" style={td} title={sw ? r.t.primary + " x " + sw.primary + " + " + r.t.backup + " x " + sw.backup : undefined}>{r.weighted === null ? "-" : r.weighted}</td><td data-col="weekend" style={td}>{r.t.weekendDays}</td>
                   <td style={td} title={r.t.holidayUnits.join(", ") || "none"}>{r.t.majorHolidays} / {r.t.minorHolidays}</td>
                   <td data-col="maxconsec" data-flag={overConsec(r) ? "over" : undefined} style={{ ...td, color: overConsec(r) ? "#c04040" : td.color }}>{r.t.maxConsecutive}{r.maxRule !== null ? " (" + r.maxRule + ")" : ""}</td>
@@ -13710,15 +13869,17 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
                   <td data-col="cap" data-flag={overCap(r) ? "over" : undefined} style={{ ...td, color: overCap(r) ? "#c04040" : td.color }} title={r.cap === null ? undefined : (countsEast(r.id) ? (eastDetailsVisible ? "Counted against the cap: " + r.t.primary + " primary + " + r.eastP + " East primary-week day(s) = " + r.capUse : "Counted against the cap: " + r.capUse + " day(s) - the primary days plus the other days this cap counts; backup never counts") : "Counted against the cap: " + r.capUse + " primary day(s); backup never counts")}>{capText(r)}{r.overSoftText && <span data-testid="totals-over-soft" title={r.overSoftText.title} style={{ color: T.accentText, fontWeight: 700 }}>{" (" + r.overSoftText.text + ")"}</span>}</td>
                   {anyTarget && <>
                   <td data-col="target" style={td}>{targetText(r)}</td>
-                  <td data-col="deviation" data-flag={devFlag(r)} style={{ ...td, color: devColor(r), fontWeight: 600 }}>{r.deviation}</td>
+                  <td data-col="deviation" data-flag={devFlag(r)} style={{ ...td, color: r.target === null ? T.muted : devColor(r), fontWeight: 600 }}>{r.deviation}</td>
                   <td data-col="targetb" style={td}>{targetBText(r)}</td>
-                  <td data-col="deviationb" data-flag={devFlagB(r)} style={{ ...td, color: devColorB(r), fontWeight: 600 }}>{r.deviationB}</td>
+                  <td data-col="deviationb" data-flag={devFlagB(r)} style={{ ...td, color: r.targetB === null ? T.muted : devColorB(r), fontWeight: 600 }}>{r.deviationB}</td>
                   </>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <div className="totals-hint" style={{color:T.muted}}>Swipe or use the arrow keys for more columns.</div>
+        </>
       ) : (
         <div data-testid="fairness-view">
           {/* 10/30: the first line says how to read the bars; the method (it ended in developer history) sits behind a closed disclosure */}
@@ -13758,12 +13919,12 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
           <div style={{ fontSize: 11, color: "#676B6A", marginBottom: 6 }}>Written in by hand (internal locums): their days come off the pool's open slots and count toward nobody's share or cap.</div>
           <div className="table-wrap" style={css.tableWrap}>
             <table data-testid="totals-external-table" style={{ borderCollapse: "collapse", minWidth: 360 }}>
-              <thead><tr><th style={thL}>Surgeon</th>{sources.length > 1 && <th style={thL}>Source</th>}<th style={th}>Primary</th><th style={th}>Backup</th><th style={th}>Total</th></tr></thead>
+              <thead><tr><th style={extThL}>Surgeon</th>{sources.length > 1 && <th style={extThL}>Source</th>}<th style={extTh}>Primary</th><th style={extTh}>Backup</th><th style={extTh}>Total</th></tr></thead>
               <tbody>
                 {outside.map(o => o.rows.map(r => (
                   <tr key={r.id + o.src.key} data-testid={"totals-ext-row-" + r.id} data-source={o.src.key} data-primary={r.primary} data-backup={r.backup} data-total={r.total} style={{ borderTop: "1px solid " + border, opacity: o.src.key === "preview" ? 0.85 : 1, fontStyle: o.src.key === "preview" ? "italic" : "normal" }}>
-                    <td style={tdL}><Badge id={r.id}/>{!r.active && <span style={{ fontSize: 10, color: "#a1a3a2", marginLeft: 6 }}>inactive</span>}</td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A" }}>{o.src.label}</td>}
-                    <td style={td}>{r.primary}</td><td style={td}>{r.backup}</td><td style={{ ...td, fontWeight: 700 }}>{r.total}</td>
+                    <td style={extTdL}><Badge id={r.id}/>{!r.active && <span style={{ fontSize: 10, color: "#a1a3a2", marginLeft: 6 }}>inactive</span>}</td>{sources.length > 1 && <td style={{ ...extTdL, fontSize: 11, color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A" }}>{o.src.label}</td>}
+                    <td style={extTd}>{r.primary}</td><td style={extTd}>{r.backup}</td><td style={{ ...extTd, fontWeight: 700 }}>{r.total}</td>
                   </tr>
                 )))}
               </tbody>
