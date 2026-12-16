@@ -748,8 +748,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const wait = () => { let done; const p = new Promise(resolve => { done = resolve; }); return { p, done }; };
       const make = () => {
         const events = [], snap = wait(), confirm = wait(), sync = wait(), script = wait();
-        const pv = { schedule: {}, diagnostics: {}, ranAt: "x", base: {}, start: "2027-02-15", end: "2027-02-16", respectLocks: true };
+        const pv = { schedule: {}, diagnostics: {}, ranAt: "x", base: {}, start: "2027-02-15", end: "2027-02-16", respectLocks: true, vacationKey: "[]" };
         const c = {
+          timeOffRowsRef: { current: [] }, loadTimeOff: async () => true,
+          suAddDays: H.suAddDays,
           isScheduler: true, previewGen: pv, previewGenRef: { current: pv }, previewActionRef: { current: null },
           setGenBusy: b => events.push(b ? "busy" : "free"), setPreviewGen: v => { c.previewGenRef.current = v; },
           setSaveStatus() {}, scheduleRef: { current: {} }, showToast: m => events.push(m), nameOf: id => id,
@@ -768,6 +770,33 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const actions = vm.runInNewContext(guards + code + "\n({ acceptPreview, discardPreview, rerollGenerate })", c);
         return { c, pv, events, snap, confirm, sync, script, ...actions };
       };
+      // A3: no day row changes. The office adds a vacation while the preview is open.
+      await acheck("A3: a final vacation read and the current eligibility gate protect new placements", async () => {
+        const day = "2027-02-15", rows = [{ person_id: "s1", start_date: day, end_date: day }];
+        const rules = require(path.join(ROOT, "rules.js"));
+        // "listed" (SIL on review, 12/15): the same vacation the run saw, on a slot the run itself listed as a lock violation (a
+        // derived week's lock the day before his vacation stands by rule) - the generator's decision, not a new conflict
+        for (const mode of ["late", "unread", "conflict", "held", "clear", "removed", "listed"]) {
+          const a = make(), live = ["late", "conflict", "held", "listed"].includes(mode) ? rows : [];
+          const prior = ["conflict", "held", "removed", "listed"].includes(mode) ? rows : [];
+          a.pv.schedule = { [day]: { primary: "s1", backup: "s2" } };
+          if (mode === "held") a.c.scheduleRef.current = { [day]: { primary: "s1" } };
+          if (mode === "listed") a.pv.diagnostics = { lockViolations: [{ day, role: "primary", id: "s1", lock: "east-derived", reasons: ["time-off:" + day] }] };
+          a.pv.vacationKey = JSON.stringify(prior.map(r => [r.person_id, r.start_date, r.end_date]));
+          a.c.suMergePreview = () => a.pv.schedule;
+          a.c.previewInputsRef = { current: { roster: ["s1","s2","s3","s4"].map(id => ({ id, active: true })) } };
+          a.c.safeBuildContext = input => ({ ctx: rules.buildContext(input) });
+          a.c.eligibility = rules.eligibility;
+          a.c.eastDetailsVisible = true;
+          a.c.eastMaskedReasons = (list, visible) => visible ? list : [];
+          a.c.loadTimeOff = async () => { a.c.timeOffRowsRef.current = live; return mode !== "unread"; };
+          a.snap.done({ ok: true }); a.sync.done({ ok: false, conflict: true });
+          await a.acceptPreview();
+          const canSave = mode === "clear" || mode === "held" || mode === "listed";
+          assert.strictEqual(a.events.includes("sync"), canSave, mode);
+          if (!canSave) assert.strictEqual(a.c.previewGenRef.current, a.pv);
+        }
+      });
       const race = make();
       const first = race.acceptPreview();
       race.discardPreview(); race.rerollGenerate(); race.acceptPreview();
@@ -3646,6 +3675,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(appCode.includes('const reasonsText = (list) => eastMaskedReasons(list, eastDetailsVisible).map(c => reasonLabel(c, nameOf)).join("; ");'), "reasonsText: every reason, masked through the helper, then labelled");
     assert.ok(appCode.includes('const tradeReasonText = (r) => (r && r.hard && r.hard.length) ? reasonsText(r.hard) + (r.day ? " (" + fmtMD(r.day) + ")" : "") : "";'), "tradeReasonText (the trade-to / trade-return boxes, the Blocked / Can't accept toasts, the scheduler's confirms) reads reasonsText");
     assert.ok(appCode.includes('showToast("Not eligible any more: " + (gate ? reasonsText(gate.hard) : reasonLabel("unknown-surgeon")), "error");'), "the claim-gate toast (every reason, 11/2)");
+    assert.ok(appCode.includes("eastMaskedReasons(vacationGate.hard, eastDetailsVisible).some("), "A3: the preview's vacation check exposes no raw reason");
     // pin moved deliberately 10/14: Prompt 31 Part A (A3, decision 7) - nothing reads the gloss on the board any more, so its row
     // no longer carries it
     assert.ok(appCode.includes("soft: r.soft || [] };") && !appCode.includes("eastVacation: r.eastVacation"), "boardElig no longer carries the eastVacation gloss");
@@ -3655,7 +3685,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(appCode.includes('reasonLabel(eastMaskedReasons(e.hard, eastDetailsVisible)[0], nameOf)) : ""}</option>;'), "the trade card's greyed counter-party option (its reason, in words since R1 S45 12/5)");
     assert.ok(appCode.includes("const toNotes = toElig && toElig.ok && toElig.soft ? eastMaskedReasons(toElig.soft, eastDetailsVisible) : [];") && appCode.includes("Allowed with a note: {toNotes.map(softTag).join(\", \")}."), "the trade card's 'Allowed with a note'");
     // pin moved deliberately 11/2: tradeReasonText, the claim gate and the Take title read reasonsText (ONE call site) - 7 became 5
-    assert.strictEqual((appCode.match(/eastMaskedReasons\(/g) || []).length, 5, "five call sites in the App (reasonsText - for tradeReasonText, the claim gate and the Take title -, the chip, the claim sheet, the option, the note) - a new one needs its pin here");
+    // pin moved deliberately 12/15 (Astra A3): the preview's vacation check reads eligibility through the helper - 5 became 6
+    assert.strictEqual((appCode.match(/eastMaskedReasons\(/g) || []).length, 6, "six call sites in the App (reasonsText - for tradeReasonText, the claim gate and the Take title -, the chip, the claim sheet, the option, the note, the preview vacation check) - a new one needs its pin here");
     // nothing on those surfaces reads a reason around the helper: no hard[0] left in the App, every reasonLabel( there takes
     // the helper's answer, a constant or x.reason of a masked list (the chip's soft, the sheet's claimSheet.soft), every softTag the notes
     assert.strictEqual((appCode.match(/hard\[0\]/g) || []).length, 0, "a raw hard[0] read in the App (outside the helper)");
@@ -3673,9 +3704,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // once in the boardElig row; gate.hard the claim gate; me.hard the Take title; me.soft the claim sheet (masked at open);
     // o.soft the chip; claimSheet.soft x2 the sheet (already masked); toElig.soft x2 toNotes; e.hard the greyed option. A
     // new read of a reason list goes through eastMaskedReasons and is added here, or this fails.
+    // pin moved deliberately 12/15 (Astra A3): vacationGate.hard x1 - the preview's vacation check, read through the helper
     const reasonReads = {};
     (appCode.match(/[A-Za-z_$][\w$]*(?:\.[\w$]+)*\.(?:hard|soft)\b/g) || []).forEach(k => { reasonReads[k] = (reasonReads[k] || 0) + 1; });
-    assert.deepStrictEqual(reasonReads, { "r.hard": 6, "r.soft": 2, "gate.hard": 1, "me.hard": 1, "me.soft": 1, "o.soft": 1, "claimSheet.soft": 2, "toElig.soft": 2, "e.hard": 1 }, "the App's .hard / .soft reads changed - a new one must read through eastMaskedReasons (then list it here): " + JSON.stringify(reasonReads));
+    assert.deepStrictEqual(reasonReads, { "r.hard": 6, "r.soft": 2, "gate.hard": 1, "vacationGate.hard": 1, "me.hard": 1, "me.soft": 1, "o.soft": 1, "claimSheet.soft": 2, "toElig.soft": 2, "e.hard": 1 }, "the App's .hard / .soft reads changed - a new one must read through eastMaskedReasons (then list it here): " + JSON.stringify(reasonReads));
     // the flag is declared before every reader (a const read before its line is a TDZ crash), the ref mirrors it
     const flagAt = src.indexOf("const eastDetailsVisible = isScheduler && !isPublicMode;");
     assert.ok(flagAt > 0 && flagAt < src.indexOf("  const loadEastTables = async (quiet, overridesOnly) => {") /* Do first 5: pin moved deliberately (overridesOnly) */ && flagAt < src.indexOf("const tradeReasonText = ") && src.indexOf("const isScheduler") < flagAt, "eastDetailsVisible declared with the role flags, before the loaders and tradeReasonText");
@@ -4911,7 +4943,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes('useState({ start: "", end: "", bestOf: 200, seed: "", respectLocks: true, fillOpenOnly: true })'), "default ON since Prompt 41 (11/30) - a full regenerate is the explicit untick");
     // Prompt 16 B9 (a): the one options object (runOpts) goes to the worker run and to the inline fallback alike.
     assert.ok(src.includes("const runOpts = { seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, timeBudgetMs: 25000 };") && src.includes("generate(built.ctx, start, end, runOpts)") && src.includes("generateInWorker(inputs, start, end, runOpts)"), "generate() receives fillOpenOnly (T's option) on both paths");
-    assert.ok(src.includes("fillOpenOnly: o.fillOpenOnly === true, ranAt:"), "the preview records the mode");
+    // pin moved deliberately 12/15 (Astra A3): the preview also records its vacation revision (it read "fillOpenOnly:
+    // o.fillOpenOnly === true, ranAt:"); kept intent: the preview records the mode
+    assert.ok(src.includes("fillOpenOnly: o.fillOpenOnly === true, vacationKey: previewVacationKey(inputs.timeOffRows, start, end), ranAt:"), "the preview records the mode and A3 vacation revision");
     assert.ok(src.includes("fillOpenOnly: previewGen.fillOpenOnly === true, respectLocks: previewGen.respectLocks"), "re-roll keeps the mode");
     assert.ok(src.includes('{preview.fillOpenOnly ? ", fill open slots only" : ""}'), "the meta line names the mode");
     assert.ok(src.includes('placeholder="random - the toast shows the seed"'), "seed placeholder");
@@ -17322,10 +17356,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(!/Edit|Remove|rmVac|setEditVac/.test(dl), "no Edit / Remove on a derived line");
       assert.ok(rl.includes('{!eastDetailsVisible && derivedVacState === "failed" && <p data-testid="vac-derived-failed"'), "a failed derived read is said under the list (never the look of 'no vacations')");
     });
-    check("P31A3 pins: the board / claim / trade reasons - eastMaskedReasons(list, eastDetailsVisible) no longer masks an East vacation's time-off / day-before-vacation (decision 7: 'on vacation' for everyone); five call sites since 11/2 (reasonsText), none passes the gloss", () => {
+    check("P31A3 pins: the board / claim / trade reasons - eastMaskedReasons(list, eastDetailsVisible) no longer masks an East vacation's time-off / day-before-vacation (decision 7: 'on vacation' for everyone); six call sites including the A3 preview vacation check, none passes the gloss", () => {
       assert.ok(src.includes("function eastMaskedReasons(list, eastDetailsVisible) {"), "two arguments");
       assert.ok(!/eastMaskedReasons\([^)]*\.eastVacation\)/.test(src), "no call passes the eastVacation gloss");
-      assert.strictEqual((appA.match(/eastMaskedReasons\(/g) || []).length, 5); // pin moved deliberately 11/2: reasonsText is the one call for tradeReasonText, the claim gate and the Take title (7 -> 5)
+      assert.strictEqual((appA.match(/eastMaskedReasons\(/g) || []).length, 6); // A3 adds one masked eligibility read for the preview, in addition to the five display paths.
     });
     check("P31A3 pins: every East / Davenport word non-schedulers saw goes under eastDetailsVisible (decision 11) - the Mine / Following E / O / F / EV badges and their legend, the two East vacation cards (titles and all), the offer painter's East block words", () => {
       const bf = src.slice(src.indexOf("const badgesFor = (d, who) => {"), src.indexOf("const countdown = (d) =>"));

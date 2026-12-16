@@ -640,6 +640,7 @@ function CallSchedule() {
   // vacations: { person_id: [[start, end, id, note], ...] } from time_off (vacations only).
   const [vacations, setVacations] = useState({});
   const [timeOffRows, setTimeOffRows] = useState([]); // raw rows (export / restore)
+  const timeOffRowsRef = useRef([]);
   const [availabilityRows, setAvailabilityRows] = useState([]); // dated availability statements
   // Ship review 10/2 (Prompt 28): true once an availability read was adopted this session. A failed read leaves the list
   // at its initial [] (never a sign of "no rows"), so the painter cannot show the person's No primary days until then.
@@ -2290,6 +2291,7 @@ function CallSchedule() {
   // no approval, no kinds. Writes go through the helpers below and nowhere else.
   // ====================================================================
   const adoptTimeOffRows = (rows) => {
+    timeOffRowsRef.current = rows;
     setTimeOffRows(rows);
     setVacations(buildTimeOffMaps(rows));
     if (rows.length > 0) everHadRealDataRef.current = true;
@@ -4053,6 +4055,8 @@ function CallSchedule() {
     // exhaustive surgeon's 'not-offered' is live in the day editor and the generator; the board gate and the trade
     // path read a claim / an acceptance as an offer made on the spot (the eligibility claim flag - rules doc 2c).
   }, [surgeons, surgeonRules, groupRules, holidays, timeOffRows, availabilityRows, schedule, eastFeedRows, eastForecastRows, eastOverrideRows, eastIdByCode, eastVacationReviewRows, offerRows, periodRows]);
+  const previewInputsRef = useRef(ctxInputs);
+  previewInputsRef.current = ctxInputs;
   const rulesCtxState = useMemo(() => safeBuildContext(ctxInputs), [ctxInputs]);
   const rulesCtx = rulesCtxState.ctx;
   // Prompt 12 C.4 (9/22): the East conflict report over the WHOLE schedule map
@@ -4820,6 +4824,37 @@ function CallSchedule() {
     const live = previewGenRef.current;
     return live === pv || !!(live && pv && live.schedule === pv.schedule && live.ranAt === pv.ranAt);
   };
+  // A3: only the dates and people can change a vacation decision. Include
+  // the day after the range for the day-before-vacation rule.
+  const previewVacationKey = (rows, start, end) => {
+    const through = suAddDays(end, 1);
+    return JSON.stringify(rows.filter(r => r.start_date <= through && (r.end_date || r.start_date) >= start)
+      .map(r => [r.person_id, r.start_date, r.end_date || r.start_date]).sort());
+  };
+  const previewVacationProblem = (pv, cur, next) => {
+    const rows = timeOffRowsRef.current;
+    if (previewVacationKey(rows, pv.start, pv.end) !== pv.vacationKey) return "Vacations changed since this preview was generated.";
+    // SIL on review (12/15): a slot the run itself listed as a lock violation (a derived week's lock that stands the day before
+    // his vacation, rules.js rdDerivedUnitsAndVacations) is the generator's decision over these same vacation rows - shown
+    // in the preview's Lock violations - not a new conflict
+    const listed = new Set(((pv.diagnostics || {}).lockViolations || []).map(v => v.day + "|" + v.role + "|" + v.id));
+    let ctx;
+    for (const day of Object.keys(pv.schedule || {})) {
+      for (const role of ["primary", "backup"]) {
+        const id = next[day]?.[role];
+        if (!id || id === cur[day]?.[role] || listed.has(day + "|" + role + "|" + id)) continue;
+        if (!ctx) {
+          ctx = safeBuildContext({ ...previewInputsRef.current, schedule: cur, timeOffRows: rows, rangeStart: pv.start, rangeEnd: pv.end }).ctx;
+          if (!ctx) return "Could not recheck vacation rules.";
+        }
+        const vacationGate = eligibility(ctx, day, role, id, { ignoreLocks: true });
+        if (eastMaskedReasons(vacationGate.hard, eastDetailsVisible).some(reason => reason.startsWith("time-off:") || reason === "day-before-vacation")) {
+          return "A vacation blocks the new " + role + " on " + day + ".";
+        }
+      }
+    }
+    return "";
+  };
   const beginPreviewAction = (action, pv) => {
     if (previewActionRef.current || !samePreview(pv)) return false;
     previewActionRef.current = action;
@@ -4881,7 +4916,7 @@ function CallSchedule() {
       const ms = Date.now() - t0;
       const dg = res.diagnostics || {};
       if (dg.warnings && dg.warnings.length) console.warn("generate warnings:", dg.warnings);
-      setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing, start, end, seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, ranAt: new Date().toISOString(), ms, offersStale });
+      setPreviewGen({ schedule: res.schedule || {}, diagnostics: dg, base, eastListsMissing, start, end, seed, bestOf, respectLocks: o.respectLocks !== false, fillOpenOnly: o.fillOpenOnly === true, vacationKey: previewVacationKey(inputs.timeOffRows, start, end), ranAt: new Date().toISOString(), ms, offersStale });
       setGenOpts(p => ({ ...p, start, end, bestOf }));
       const sd = parse(start); setCalMonth(sd.getMonth()); setCalYear(sd.getFullYear());
       const open = (dg.uncovered || []).length;
@@ -4992,6 +5027,16 @@ function CallSchedule() {
       setSaveStatus("");
       return;
     }
+    // The office can add a vacation without moving any day version. Read
+    // after the snapshot, then recheck both inputs before entering the queue.
+    setSaveStatus("Checking vacations");
+    const vacationsRead = await loadTimeOff(true);
+    if (!samePreview(pv)) { setSaveStatus(""); return; }
+    if (!vacationsRead) {
+      setSaveStatus("");
+      showToast("Could not refresh vacations. No schedule day was written. Check your connection and try again.", "error");
+      return;
+    }
     // Re-derive from the CURRENT map: a row that landed on the preview's days while the snapshot was in flight makes it stale
     // like any other - nothing more is written (review S3: comparing counts let a different set of slots through under one
     // REPLACE). A row outside them leaves the merge as it was.
@@ -5012,6 +5057,14 @@ function CallSchedule() {
       : `${written} - this preview is out of date: ${stale.length} day(s) changed ${when}: ${stale.slice(0, 6).map(c => suStaleDayText(c, nameOf)).join("; ")}${stale.length > 6 ? "; and " + (stale.length - 6) + " more" : ""}. ${reroll}, or Discard it.`;
   };
   const acceptMerged = async (pv, cur, next, snap) => {
+    let problem;
+    try { problem = previewVacationProblem(pv, cur, next); }
+    catch (e) { console.warn("Preview vacation check failed", e); problem = "Could not check vacations."; }
+    if (problem) {
+      setSaveStatus("");
+      showToast(problem + " No schedule day was written. Re-roll or discard this preview.", "error");
+      return;
+    }
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     const covers = suDayCoverFate(cur, next, Object.keys(pv.schedule || {})); // Prompt 43: the day covers on the generated days - kept with their primary, or removed with it
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
