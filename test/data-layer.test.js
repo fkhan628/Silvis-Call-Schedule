@@ -862,6 +862,41 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes('daysShown && scheduleCheck.failed && (') && src.includes('timeZone: "America/Chicago"'));
       assert.match(src, /data-testid="days-refresh-retry" onClick=\{retryDaysLoad\}/);
     });
+    await acheck("A5: an older poll cannot undo a successful add, edit or removal while the reread is pending", async () => {
+      for (const verb of ["toAdd", "toEdit", "toRemove"]) {
+        const row = { id: "x", person_id: "s1", start_date: "2027-02-15", end_date: "2027-02-15" };
+        const data = { ...row, end_date: "2027-02-16" }, other = { ...row, id: "y", person_id: "s2" };
+        const old = verb === "toAdd" ? [] : [row];
+        const current = { current: [...old, other] }, waiting = [];
+        const start = SRC15.indexOf("  const " + verb + " = async");
+        const body = SRC15.slice(start, SRC15.indexOf("\n  };", start));
+        const statement = body.match(/^\s*(?:adoptTimeOffRows|commitTimeOffChange)\(.*\);/m);
+        assert.ok(statement, verb);
+        const ctx = {
+          timeOffRows: old, timeOffRowsRef: current, rowId: row.id, data, rows: [data],
+          useRef: v => ({ current: v }), adoptTimeOffRows: list => { current.current = list; },
+          backupReadEpoch: () => 1, markBackupRead() {}, console: { warn() {} },
+          db: { queryAll: () => new Promise((ok, fail) => waiting.push({ ok, fail })) },
+        };
+        const api = vm.runInNewContext(LOADERS15 + "\n({ read: loadTimeOff, seq: timeOffReadSeqRef, commit: () => {" + statement[0] + "} })", ctx);
+        const pending = api.read(true);
+        api.commit();
+        waiting[0].ok(old);
+        await pending;
+        const expected = verb === "toRemove" ? [other] : [data, other];
+        const sorted = list => JSON.stringify([...list].sort((a, b) => a.id.localeCompare(b.id)));
+        assert.strictEqual(sorted(current.current), sorted(expected), verb);
+        assert.strictEqual(api.seq.current.adopted, 0, "invalidating an old read does not qualify the first load");
+        assert.strictEqual(waiting.length, 2, "canonical read requested");
+        waiting[1].fail(Error("down"));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(sorted(current.current), sorted(expected));
+        const fresh = api.read(true);
+        waiting[2].ok(expected); await fresh;
+        assert.ok(api.seq.current.adopted > 0);
+        assert.strictEqual(sorted(current.current), sorted(expected));
+      }
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -3027,7 +3062,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   check("RLS-7: toEdit and updateOfficeContact treat a 2xx with zero rows as 'not changed' (no local adopt, no audit row, no fabricated row)", () => {
     const te = src.indexOf("const toEdit = async (personId, rowId, newStart, newEnd) => {");
     const tb = src.slice(te, src.indexOf("// SCHEDULE STORAGE:", te));
-    const guard = tb.indexOf("rows.length !== 1"), adopt = tb.indexOf("adoptTimeOffRows("), audit = tb.indexOf('logAudit("timeoff.edit"');
+    // pin moved deliberately 12/15 (Astra A5): the updated row is merged through commitTimeOffChange (it read
+    // "adoptTimeOffRows("); kept intent: nothing is adopted before the zero-row guard, the audit row after it
+    const guard = tb.indexOf("rows.length !== 1"), adopt = tb.indexOf("commitTimeOffChange(rows[0])"), audit = tb.indexOf('logAudit("timeoff.edit"');
     assert.ok(te > 0 && guard > 0 && adopt > guard && audit > adopt, `guard=${guard} adopt=${adopt} audit=${audit}`);
     assert.strictEqual(tb.includes("{ ...old, start_date: newStart"), false, "no fabricated 'updated' row when the PATCH matched nothing");
     assert.ok(tb.includes("loadTimeOff(true)"), "the list is reloaded so the stale row disappears");

@@ -2314,6 +2314,7 @@ function CallSchedule() {
     const readEpoch = backupReadEpoch();
     try {
       const rows = await db.queryAll("time_off", { order: "start_date.asc,id.asc" });
+      if (seq <= (timeOffReadSeqRef.current.invalidThrough || 0)) return false;
       if (seq < timeOffReadSeqRef.current.adopted) return true;
       timeOffReadSeqRef.current.adopted = seq;
       adoptTimeOffRows(Array.isArray(rows) ? rows : []);
@@ -2345,6 +2346,19 @@ function CallSchedule() {
       if (typeof quiet === "function") quiet(msg); else if (!quiet) showToast(msg, "error");
       return false;
     }
+  };
+  // A5: invalidate every read already in flight at the time of a successful
+  // write. This is independent of adopted, which requires a real full read.
+  const invalidateTimeOffReads = () => {
+    timeOffReadSeqRef.current.invalidThrough = timeOffReadSeqRef.current.started;
+  };
+  const commitTimeOffChange = (saved, removedId) => {
+    invalidateTimeOffReads();
+    const latest = new Map(timeOffRowsRef.current.map(row => [row.id, row]));
+    if (saved) latest.set(saved.id, saved); // a Realtime echo may have arrived first
+    else latest.delete(removedId);
+    adoptTimeOffRows(Array.from(latest.values()));
+    loadTimeOff(true); // keep the merged rows on screen if this reread fails
   };
   // Prompt 14 part 3a: offers and periods. readAuthOnlyTable returns null (not []) without a fresh session token,
   // so a stale session never adopts an RLS-empty answer over the current lists; a failed read keeps the rows.
@@ -2594,7 +2608,7 @@ function CallSchedule() {
         showToast("Couldn't save the vacation: " + vacationGuardWords(why), "error"); // 10/30: the words without the database token
         return { ok: false, error: why };
       }
-      adoptTimeOffRows([...timeOffRows, data]);
+      commitTimeOffChange(data);
       logAudit("timeoff.add", `Added vacation for ${nameOf(personId)}: ${start}${start !== end ? " -> " + end : ""}` + (override ? " - scheduler override, " + vacationGuardOverrideText(override) : ""), { person_id: personId, start, end, note: (note || "").trim() || null, ...(override ? { vacation_guard_override: override } : {}) });
       // In-app note for the scheduler(s) + the composed email text (send-notification
       // renders data.message and rejects a payload without it).
@@ -2636,7 +2650,7 @@ function CallSchedule() {
     if (!isScheduler && row && String(row.start_date).slice(0, 10) <= todayStr) { showToast("That vacation has started or passed - it stays on record. Ask the scheduler if it needs to go.", "error"); return { ok: false }; }
     const r = await deleteTimeOffRow(rowId);
     if (!r.ok) return r;
-    adoptTimeOffRows(timeOffRows.filter(x => x.id !== rowId));
+    commitTimeOffChange(null, rowId);
     // Always audited - the DELETE succeeded even when the local list was stale
     // and no longer held the row (then the ids stand in for the dates).
     if (row) logAudit("timeoff.remove", `Removed vacation for ${nameOf(personId)}: ${row.start_date}${row.start_date !== row.end_date ? " -> " + row.end_date : ""}`, { person_id: personId, row_id: rowId, start: row.start_date, end: row.end_date });
@@ -2681,7 +2695,7 @@ function CallSchedule() {
       // patchTradeStatus). A 2xx non-JSON body counts as zero rows.
       let rows = []; try { rows = JSON.parse(text); } catch (e) { console.warn("time_off update: 2xx with a non-JSON body (treated as no row updated)", text.slice(0, 160), e); rows = []; }
       if (!Array.isArray(rows) || rows.length !== 1) { console.warn("time_off update matched no row", rowId); showToast("That vacation was not changed - it may have been removed, or your account may no longer be allowed to edit it (list reloaded).", "error"); loadTimeOff(true); return { ok: false }; }
-      adoptTimeOffRows(timeOffRows.map(r => r.id === rowId ? rows[0] : r));
+      commitTimeOffChange(rows[0]);
       logAudit("timeoff.edit", `Changed vacation for ${nameOf(personId)}: ${old ? old.start_date + "->" + old.end_date : "?"} to ${newStart}->${newEnd}` + (override ? " - scheduler override, " + vacationGuardOverrideText(override) : ""), { person_id: personId, row_id: rowId, before: old ? { start: old.start_date, end: old.end_date } : null, start: newStart, end: newEnd, ...(override ? { vacation_guard_override: override } : {}) });
       return { ok: true, override };
     } catch (e) { console.warn("time_off edit ex", e); showToast("Couldn't save that change - check your connection and try again.", "error"); return { ok: false }; }
@@ -5464,6 +5478,7 @@ function CallSchedule() {
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/time_off`, { method: "POST", headers: { ...dbAuthHeaders(), Prefer: "return=minimal" }, body: JSON.stringify({ person_id: r.person_id, start_date: r.start_date, end_date: r.end_date, note: r.note || null, created_by: r.created_by || "seed" }) });
         if (!res.ok) { const t = await res.text().catch(() => ""); counts.time_off_failed.push(`${nameOf(r.person_id)} ${r.start_date}..${r.end_date}: ${describeDbError(t)}`); continue; }
+        invalidateTimeOffReads();
         counts.time_off_inserted++;
       } catch (e) { counts.time_off_failed.push(`${nameOf(r.person_id)} ${r.start_date}..${r.end_date}: ${errText(e)}`); }
     }
@@ -6628,6 +6643,7 @@ function CallSchedule() {
       const overrideWords = paintOverride ? paintOverride.map(ov => nameOf(ov.person_id) + " " + vacationGuardOverrideText(ov)).join("; ") : "";
       logAudit("timeoff.paint", `Painted ${rows.length} vacation entr${rows.length === 1 ? "y" : "ies"} (bulk)` + (paintOverride ? " - scheduler override: " + overrideWords : ""), { entries: rows.map(r => ({ person_id: r.person_id, start: r.start_date, end: r.end_date })), ...(paintOverride ? { vacation_guard_override: paintOverride } : {}) });
       if (paintOverride) showToast("Saved " + overrideWords + " - your override is in the audit log.", "success");
+      invalidateTimeOffReads();
       loadTimeOff(); // canonicalize immediately (realtime would also catch it)
       return { ok: true };
     } catch (e) {
@@ -7030,6 +7046,7 @@ function CallSchedule() {
         console.warn(`${table} restore upsert failed`, res.status, t);
         return { ok: false, error: `${table} restore failed: ${describeDbError(t)}`, counts };
       }
+      if (table === "time_off") invalidateTimeOffReads();
       counts[table + "_upserted"] = rows.length;
     }
     await loadTimeOff();
