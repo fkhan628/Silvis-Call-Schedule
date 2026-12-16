@@ -785,8 +785,15 @@ function buildContext(input) {
   }
 
   if (input.eastFeedCoverage && input.eastFeedCoverage.from && input.eastFeedCoverage.to) {
+    // A9 (Astra's 12/15 review; Faraz's go 12/16): the published Mondays (east-feed.js coverageOf's set) decide - a week
+    // Davenport skipped between two published ones is NOT published (forecast, week lists, east-unknown as for any
+    // unpublished week). An input without the set (an older caller) keeps the bounds' reading. A malformed entry or a
+    // date that is not a Monday never matches a day.
+    var cm = Array.isArray(input.eastFeedCoverage.mondays) ? input.eastFeedCoverage.mondays.filter(function (m) {
+      return typeof m === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m) && rdInfo(m).wdi === 0;
+    }) : null;
     ctx.eastCoverage = { from: input.eastFeedCoverage.from, to: input.eastFeedCoverage.to,
-      fromN: rdInfo(input.eastFeedCoverage.from).n, toN: rdInfo(input.eastFeedCoverage.to).n };
+      fromN: rdInfo(input.eastFeedCoverage.from).n, toN: rdInfo(input.eastFeedCoverage.to).n, mondays: cm ? new Set(cm) : null };
   }
 
   // Holiday units: arbitrary sorted day lists, looked up by day across every year key.
@@ -1546,8 +1553,19 @@ function standingEastDays(ctx, surgeonId, from, to) {
 // Inside the PUBLISHED East coverage (ctx.eastCoverage = coverageOf of the cached
 // Davenport weeks)? Prompt 12 C (9/22): published rows win - the forecast is never
 // consulted for such a day, only the busy set derived from the published rows.
+// A9 (12/16): the day's own week must be published (ctx.eastCoverage.mondays); the
+// bounds decide only for an input without the set.
 function rdInPublishedCoverage(ctx, info) {
-  return !!ctx.eastCoverage && info.n >= ctx.eastCoverage.fromN && info.n <= ctx.eastCoverage.toN;
+  var c = ctx.eastCoverage;
+  if (!c) return false;
+  if (c.mondays) return c.mondays.has(info.monday);
+  return info.n >= c.fromN && info.n <= c.toN;
+}
+// eastPublishedOn(ctx, day) -> is the day's own East week published (A9, 12/16)? The public reading the generator's
+// snapshot and the page's day summary share with eligibility (rdInPublishedCoverage); false without a context, a coverage
+// or a well-formed day.
+function eastPublishedOn(ctx, day) {
+  return !!ctx && !!ctx.eastCoverage && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && rdInPublishedCoverage(ctx, rdInfo(day));
 }
 // Is the East answer for this day KNOWN (no 'east-unknown' soft)? Busy, inside the
 // published coverage, an explicit override (either value), or a forecast entry
@@ -3210,6 +3228,7 @@ if (typeof module !== "undefined") {
     standingEastDays: standingEastDays,
     weekendCapCounts: weekendCapCounts,
     eastBusyOn: function (ctx, id, d) { var P = ctx && ctx.per ? ctx.per[id] : null; return !!P && rdEastBusyOn(ctx, P, d); },
+    eastPublishedOn: eastPublishedOn, // A9 (12/16): is the day's own East week published? (the generator's snapshot, the day summary)
     offerState: offerState,
     offeredOn: offeredOn,
     outsideOffersOn: outsideOffersOn, // painting fix B (10/18): the ONE reading of B10's per-month scope (preferred mode)

@@ -252,6 +252,7 @@ function genRulesApi() {
       shiftWeightsOf: shiftWeightsOf, // Prompt 32 step 2: the ONE reader of groupRules.shiftAccounting.weights
       backupTargetFor: backupTargetFor, // Prompt 37: the ONE reading of an explicit backup target's proration
       backupFreeOnEastDay: backupFreeOnEastDay, // Prompt 37: a backup on his own East call day carries no shape soft
+      eastPublishedOn: eastPublishedOn, // A9 (12/16): rules.js's reading of a published East week
       overSoftLimitDays: overSoftLimitDays // Prompt 32 step 4: the ONE reading of the over-soft-limit primary days
     };
   }
@@ -2227,7 +2228,7 @@ function genDiagnostics(G, best, meta) {
         if (prob >= 0.2) eastForecast.push({ id: id, day: d, weekday: genWeekday(d), probability: prob, busyByThreshold: prob >= ctx.forecastThreshold, assigned: role });
       }
       if (role && !P.eastBusy.has(d) && !standingSet.has(d) && typeof prob !== "number") {
-        var covered = ctx.eastCoverage && d >= ctx.eastCoverage.from && d <= ctx.eastCoverage.to;
+        var covered = genRulesApi().eastPublishedOn(ctx, d); // A9 (12/16): the day's own week published, not just inside the bounds
         var blocks = role === "primary" ? P.blocksPrimary : P.blocksBackup;
         if (!covered && blocks) eastUnknownDays.push({ id: id, day: d, role: role });
       }
@@ -2235,7 +2236,7 @@ function genDiagnostics(G, best, meta) {
     snapshot.busyDaysInRange[id] = busy; snapshot.forecastDaysInRange[id] = fc; snapshot.derivedDaysInRange[id] = derived;
     if (P.countsEastDays) {
       G.months.forEach(function (month) {
-        var cov = ctx.eastCoverage && genMonthDays(month).every(function (d) { return d >= ctx.eastCoverage.from && d <= ctx.eastCoverage.to; });
+        var cov = ctx.eastCoverage && genMonthDays(month).every(function (d) { return genRulesApi().eastPublishedOn(ctx, d); }); // A9: every week of the month published
         if (!cov) warnings.push(id + " cap counts East days but the East feed does not cover all of " + month + ": only his Silvis primaries and the derived East primary-week days were counted for that month");
       });
     }

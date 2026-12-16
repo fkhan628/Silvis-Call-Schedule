@@ -526,12 +526,34 @@ function eastListsStatusText(st, fmtTs) {
 // The legend over the derived weeks in Setup > East feed (the three sources, in the order they decide).
 const EAST_DERIVED_LEGEND = "A published Davenport week decides first; for a week Davenport has not published, the two week lists of the Davenport (DSG) app; then the stated weeks in Setup > Rules, for a week the lists do not name.";
 
-// coverageOf(weeks) -> { from: firstMonday, to: lastSunday } | null
-// PUBLISHED coverage only: forecast rows do not count as East coverage.
+// coverageOf(weeks) -> { from: firstMonday, to: lastSunday, mondays: [the published Mondays, sorted, once each] } | null
+// PUBLISHED coverage only: forecast rows do not count as East coverage. A9 (Astra's 12/15 review; Faraz's go 12/16): a week
+// is published only when its own Monday is in `mondays` - from..to are the bounds, for display, never evidence that a week
+// between them was published. A week Davenport has not published between two it has (a gap) reads as NOT published: the
+// forecast and the week lists apply there, and no refresh deletes its forecast. Every reader of the coverage takes the
+// set when it is there (rules.js rdInPublishedCoverage, forecastOutsideCoverage below, helpers.js planHolidays, the
+// generator's East snapshot, the page's day summary and East card) and the bounds only from an older caller without it.
+// Mirrored function for function in edge-functions/east-feed-refresh (the @eastRefresh block).
 function coverageOf(weeks) {
   const ms = (weeks || []).filter(w => w && efIsDateStr(w.weekMonday) && !efIsForecastRow(w)).map(w => w.weekMonday).sort();
   if (!ms.length) return null;
-  return { from: ms[0], to: efFmt(efAddD(efParse(ms[ms.length - 1]), 6)) };
+  return { from: ms[0], to: efFmt(efAddD(efParse(ms[ms.length - 1]), 6)), mondays: ms.filter((m, i) => i === 0 || m !== ms[i - 1]) };
+}
+// coverageGaps(coverage) -> the Mondays between the first and the last published Monday that are not published (A9:
+// Davenport skipped them), sorted; [] without a coverage or a set. Display and the audit detail only.
+function coverageGaps(coverage) {
+  if (!coverage || !Array.isArray(coverage.mondays) || !efIsDateStr(coverage.from)) return [];
+  const set = new Set(coverage.mondays), out = [], last = coverage.mondays[coverage.mondays.length - 1];
+  if (!efIsDateStr(last) || efMonday(coverage.from) !== coverage.from) return [];
+  for (let d = coverage.from, k = 0; d < last && k < 520; d = efFmt(efAddD(efParse(d), 7)), k++) if (!set.has(d)) out.push(d);
+  return out;
+}
+// coverageHasDay(coverage, day) -> is the day inside a PUBLISHED week? The set when the coverage carries one (A9), the
+// bounds otherwise; false without a coverage or for a malformed day.
+function coverageHasDay(coverage, day) {
+  if (!coverage || !efIsDateStr(day)) return false;
+  if (Array.isArray(coverage.mondays)) return coverage.mondays.indexOf(efMonday(day)) >= 0;
+  return efIsDateStr(coverage.from) && efIsDateStr(coverage.to) && day >= coverage.from && day <= coverage.to;
 }
 
 // ---- Prompt 31 Part B item 7 (10/13): the refresh windows ----
@@ -628,15 +650,15 @@ function forecastFromFeedRows(rows) {
 //   inside ctx.eastCoverage anyway; pruning here keeps every consumer of
 //   ctxInputs.eastForecast (badges, coverage strip, day editor, preview
 //   script) consistent with the engine. coverage null -> the validated map.
+//   A9 (12/16): "inside" is coverageHasDay - a day of a published week; a forecast day in a week Davenport skipped
+//   between two published ones stays (the bounds alone would have dropped it).
 function forecastOutsideCoverage(forecast, coverage) {
   const out = {};
-  const from = coverage && efIsDateStr(coverage.from) ? coverage.from : null;
-  const to = coverage && efIsDateStr(coverage.to) ? coverage.to : null;
   Object.keys(forecast || {}).forEach(ds => {
     if (!efIsDateStr(ds)) return;
     const p = Number(forecast[ds]);
     if (Number.isNaN(p)) return;
-    if (from && to && ds >= from && ds <= to) return;
+    if (coverageHasDay(coverage, ds)) return;
     out[ds] = p;
   });
   return out;
@@ -911,7 +933,7 @@ function eastGuardText(p) {
 if (typeof module !== "undefined") {
   module.exports = {
     EAST_PROJECT, eastGetJson, eastResolveFakId, fetchEastWeeks,
-    deriveKhanBusyDays, deriveFierceWeeks, coverageOf, applyOverrides,
+    deriveKhanBusyDays, deriveFierceWeeks, coverageOf, coverageGaps, coverageHasDay, applyOverrides,
     forecastToBusy, toEastFeedRows, efIsForecastRow, forecastFromFeedRows,
     forecastOutsideCoverage, overridesByPerson,
     eastMergeRanges, vacationsFromTimeOff, attachVacationsToWeeks, keepCachedVacations, planVacationCache, eastVacations,

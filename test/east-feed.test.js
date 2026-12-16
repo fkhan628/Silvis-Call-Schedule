@@ -129,7 +129,9 @@ const stated = { eastPrimary: ["2026-11-09"], eastBackup: ["2026-10-12", "2026-1
   eq(sorted(mix.busy), sorted(pub.busy), "forecast rows add no published busy days");
   eq(mix.reasons, pub.reasons);
   eq(ef.deriveKhanBusyDays([forecastRow], FAK).busy.size, 0, "a forecast week alone derives NOTHING (the caller must go through forecastFromFeedRows)");
-  eq(ef.coverageOf(mixed), { from: "2026-10-12", to: "2026-12-27" }, "forecast rows are not published coverage");
+  // pin moved deliberately 12/16 (A9 - the published weeks are a set, not a range): coverageOf names its Mondays too (it
+  // read { from, to }); kept intent: forecast rows are not published coverage - 12/07 (the forecast row) is not among them
+  eq(ef.coverageOf(mixed), { from: "2026-10-12", to: "2026-12-27", mondays: ["2026-10-12", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-23", "2026-12-14", "2026-12-21"] }, "forecast rows are not published coverage");
   eq(ef.coverageOf([forecastRow]), null, "a forecast-only cache reports no coverage");
   eq(ef.toEastFeedRows(mixed).map(r => r.week_monday).indexOf("2026-12-07"), -1, "forecast rows are never written to east_feed");
   const f = ef.forecastFromFeedRows(mixed);
@@ -165,10 +167,29 @@ eq(ef.deriveFierceWeeks([], { statedWeeks: stated, deriveFrom: "2026-11-02" }).m
 eq(ef.deriveFierceWeeks([], { statedWeeks: stated })[0], { weekMonday: "2026-10-12", silvisRole: "primary", source: "stated" });
 
 // ---- coverageOf ------------------------------------------------------------
-eq(ef.coverageOf(weeks), { from: "2026-10-12", to: "2026-12-27" });
+// pins moved deliberately 12/16 (A9): coverageOf names the published Mondays (it read { from, to }); kept intent: the
+// bounds are the first Monday and the last week's Sunday, null for no published week
+eq(ef.coverageOf(weeks), { from: "2026-10-12", to: "2026-12-27", mondays: ["2026-10-12", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-23", "2026-12-14", "2026-12-21"] });
 eq(ef.coverageOf([]), null);
 eq(ef.coverageOf(null), null);
-eq(ef.coverageOf([{ weekMonday: "2026-12-28", data: {} }]), { from: "2026-12-28", to: "2027-01-03" }, "year boundary");
+eq(ef.coverageOf([{ weekMonday: "2026-12-28", data: {} }]), { from: "2026-12-28", to: "2027-01-03", mondays: ["2026-12-28"] }, "year boundary");
+// ---- A9 (Astra's 12/15 review; Faraz's go 12/16): a week Davenport skipped between two published ones is NOT published ----
+{
+  const two = [{ weekMonday: "2027-02-15", data: {} }, { weekMonday: "2027-02-01", data: {} }, { weekMonday: "2027-02-01", data: { dup: true } }];
+  const cov = ef.coverageOf(two);
+  eq(cov, { from: "2027-02-01", to: "2027-02-21", mondays: ["2027-02-01", "2027-02-15"] }, "A9: a duplicate Monday is named once, the set sorted");
+  eq(ef.coverageGaps(cov), ["2027-02-08"], "A9: the skipped week between two published ones");
+  eq(ef.coverageGaps(ef.coverageOf(weeks)), ["2026-10-19", "2026-11-16", "2026-11-30", "2026-12-07"], "A9: every skipped Monday inside the bounds, sorted");
+  eq(ef.coverageGaps({ from: "2027-02-01", to: "2027-02-21" }), [], "A9: an older coverage without the set names no gap");
+  eq(ef.coverageGaps(null), []);
+  ok(ef.coverageHasDay(cov, "2027-02-01") && ef.coverageHasDay(cov, "2027-02-07") && ef.coverageHasDay(cov, "2027-02-21"), "A9: the days of a published week, Monday through Sunday");
+  ok(!ef.coverageHasDay(cov, "2027-02-08") && !ef.coverageHasDay(cov, "2027-02-10") && !ef.coverageHasDay(cov, "2027-02-14"), "A9: the skipped week's days are not covered");
+  ok(!ef.coverageHasDay(cov, "2027-01-31") && !ef.coverageHasDay(cov, "2027-02-22") && !ef.coverageHasDay(cov, "junk") && !ef.coverageHasDay(null, "2027-02-01"), "A9: outside the bounds, a malformed day, no coverage");
+  ok(ef.coverageHasDay({ from: "2027-02-01", to: "2027-02-21" }, "2027-02-10"), "A9: an older coverage without the set keeps the bounds' reading");
+  const fc = { "2027-02-02": 0.4, "2027-02-10": 0.9, "2027-02-16": 0.3, "2027-02-23": 0.8 };
+  eq(ef.forecastOutsideCoverage(fc, cov), { "2027-02-10": 0.9, "2027-02-23": 0.8 }, "A9: the skipped week's forecast stays (Astra's page proof: Feb 1 and Feb 15 published, Feb 8 absent, 0.90 on Feb 10)");
+  eq(ef.forecastOutsideCoverage(fc, { from: cov.from, to: cov.to }), { "2027-02-23": 0.8 }, "A9: the bounds alone (an older caller) still drop it - the reading the set replaces");
+}
 
 // ---- applyOverrides --------------------------------------------------------
 {

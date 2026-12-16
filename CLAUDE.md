@@ -280,6 +280,12 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   review - never "no vacations"), and the review resets go through ONE SQL function, `east_vacation_reset_stale` (the 9/23
   client loop while it is missing); since revision aa (applied 2026-10-22 04:50:53Z) it keeps every review of an East person the
   cache holds no range of ending on or after its first day, with one `eastvac.reset.kept` audit row.
+  **Published is a week's own Monday (A9, Astra's 12/15 review; Faraz's go 12/16):** `coverageOf` returns the published
+  Mondays beside the bounds and the rules read the set (`rdInPublishedCoverage`, `rules.eastPublishedOn`), so a week
+  Davenport skips between two published ones reads as unpublished (its forecast, `east-unknown`, the week lists) and keeps
+  its forecast rows: the in-app Refresh prunes `week_monday=in.(<the published Mondays>)`, as `east-feed-refresh` v4 does
+  (prepared 2026-12-16, NOT deployed - `edge-functions/README.md` section 3, "2026-12-16 - the gap weeks"; until then the daily
+  v3 run prunes between the bounds). Setup > East feed and the refresh name a skipped week (`coverageGaps`, `missingMondays`).
 - **The East week lists (Prompt 34, Faraz 11/11; rules doc §8 item 29, build guide §26):** for the weeks Davenport has not
   published, Fierce's weeks come from the Davenport app's two lists of Mondays (`backupMondays` = East primary = Silvis
   backup, `fierceBackup` = East backup = Silvis primary). Both refreshes take them from the Davenport setup row they already

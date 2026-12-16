@@ -336,6 +336,21 @@ eq(dow(THANKSGIVING_27[0]) + "-" + dow(THANKSGIVING_27[3]), "Thu-Sun", "fixture:
 // E9: the generator holds one primary and one backup through Sat 7/3 - Mon 7/5 and lists Fri 7/2 as a reduced weekend unit.
 proveUnit("E9: generator 2027-07-01 -> 2027-07-11: July 4th Sat-Mon held by one primary + one backup; Fri 7/2 is a reduced weekend unit", "2027-07-01", "2027-07-11", JULY_27, "2027-07-02", "July 4th");
 
+// A9 (12/16, Astra's 12/15 review; Faraz's go 12/16): the generator's East snapshot reads the engine's own reading of a
+// published week (rules.js eastPublishedOn, through genRulesApi). Khan holds a locked primary on Wed 2027-02-10 and Wed
+// 2027-02-17; Davenport published the weeks of 2/1 and 2/15 and skipped 2/8: the skipped week's day is East-unknown, the
+// published week's is not; with the bounds alone (an older caller) neither is listed - the old reading.
+step("A9: generator 2027-02-08 -> 2027-02-21: diagnostics.eastUnknownDays lists Khan's locked primary in the week Davenport skipped, not the one in a published week; a bounds-only coverage lists neither");
+{
+  const held = (id) => ({ primary: id, backup: null, primaryLocked: true, backupLocked: false, source: "manual", externalCover: null, note: null });
+  const sched = { "2027-02-10": held("s1"), "2027-02-17": held("s1") };
+  const run = (cov) => GEN.generate(makeCtx({ schedule: clone(sched), eastFeedCoverage: cov }), "2027-02-08", "2027-02-21", { seed: 3, bestOf: 1, timeBudgetMs: 400 }).diagnostics;
+  const khanUnknown = (D) => D.eastUnknownDays.filter((u) => u.id === "s1").map((u) => u.day + " " + u.role);
+  const gapList = khanUnknown(run({ from: "2027-02-01", to: "2027-02-21", mondays: ["2027-02-01", "2027-02-15"] }));
+  ok(gapList.indexOf("2027-02-10 primary") >= 0 && gapList.every((u) => u >= "2027-02-08" && u < "2027-02-15"), "the skipped week's held primary is East-unknown (and any day he holds there); no day of a published week is: " + JSON.stringify(gapList));
+  eq(khanUnknown(run({ from: "2027-02-01", to: "2027-02-21" })), [], "a bounds-only coverage: both inside the bounds - neither listed (the old reading)");
+}
+
 const total = Date.now() - t0;
 // Same override as test/generator-regression.js for a loaded machine; the default stays 4000 ms.
 const LIMIT_MS = process.env.SILVIS_GEN_BUDGET_MS ? Math.floor(+process.env.SILVIS_GEN_BUDGET_MS) : 4000;

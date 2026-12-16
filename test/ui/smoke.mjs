@@ -537,6 +537,7 @@ let forcedOffer400 = false;     // Prompt 14 part 3a: the browser's own "400" li
 let abortEastFeedPost = false;  // fix round 2 (safe-1 / wire-2): the east_feed upsert POST is aborted at the network level
 let eastExtraAnswer = null;     // Prompt 31 Part B item 7: { after, weeks } - routeEast answers `weeks` to a schedule_weeks GET whose week_monday=lte. is later than `after` (only the refresh's extra leg asks that far); null = [EAST_WEEK] to every GET, as before
 let abortEastExtraPost = null;  // Prompt 31 Part B item 7: a week_monday - the east_feed POST whose body carries it (the extra leg's upsert) dies at the network level
+let eastMainAnswer = null;      // A9 (12/16): the weeks routeEast answers to every other schedule_weeks GET in place of [EAST_WEEK] (the gap-weeks step); null = [EAST_WEEK]
 let delayScheduleWriteMs = 0;   // RF2 b: hold every schedule_days POST / PATCH open for N ms so a CAS sync run is provably in flight
 let abortDayWrite = null;       // review 9/27 Do first 2: { day, method } - that schedule_days write dies at the network level (route.abort, a rejected fetch: offline / DNS / timeout)
 let abortDayWriteLines = 0;     // one browser 'Failed to load resource' line per aborted write (armed by the route as it aborts)
@@ -1251,7 +1252,7 @@ const routeEast = async (route) => {
     // Prompt 31 Part B item 7: only the refresh's extra leg asks this far ahead (lte = Monday of today + 1095 days)
     const lte = (url.searchParams.getAll("week_monday").find(v => v.startsWith("lte.")) || "").slice(4);
     if (eastExtraAnswer && lte > eastExtraAnswer.after) return json(eastExtraAnswer.weeks);
-    return json([EAST_WEEK]);
+    return json(eastMainAnswer || [EAST_WEEK]);
   }
   if (url.pathname.startsWith("/rest/v1/call_schedule_data")) return json([{ id: "main", data: Object.assign({}, EAST_BLOB, eastBlobListsNow() || {}) }]);   // Prompt 34: + the two week lists (none when eastBlobLists is null; "auto" = the served cache's flagged weeks)
   // Prompt 15: the Davenport time_off read (kind vacation, FAK = s6 there) answers the same three ranges the
@@ -11190,20 +11191,25 @@ try {
         else if (!/East feed refreshed: 1 published week\(s\) cached/.test(txt2)) fail("East refresh: success toast missing after the upsert");
         else ok("East refresh: POST /rest/v1/east_feed (merge-duplicates) with the 1 mocked Davenport week (2026-10-05, dayCall s6, fetched_at) + audit east.refresh + success toast");
         // Prompt 12 C.2 (9/22): after the upsert the refresh DELETEs the east_forecast
-        // rows whose week_monday lies inside the new published coverage (the mocked
-        // week 2026-10-05 -> 2026-10-05..2026-10-11; the harness answers ONE fake row),
-        // counts them with return=representation, and says so in the audit row + toast.
+        // rows of the published weeks it fetched (the mocked week 2026-10-05; the harness
+        // answers ONE fake row), counts them with return=representation, and says so in
+        // the audit row + toast. Moved deliberately 12/16 (A9, the gap weeks): the DELETE
+        // names the published Mondays - week_monday=in.(2026-10-05) - so a week Davenport
+        // skipped between two published ones keeps its forecast (it read the bounds,
+        // week_monday=gte.2026-10-05&week_monday=lte.2026-10-11, and the summary "1 forecast
+        // row(s) inside the published coverage deleted"); kept intent: the refresh prunes
+        // the forecast of the weeks it published, after the upsert, and counts the rows.
         const fcDel = writesSince(before2, "/rest/v1/east_forecast").find(w => w.method === "DELETE");
         const refreshAudit2 = auditSince(before2, "east.refresh");
         const fcDeleted = refreshAudit2 && refreshAudit2.detail ? refreshAudit2.detail.forecastRowsDeleted : undefined;
         if (!fcDel) fail("East refresh (C.2): no DELETE on /rest/v1/east_forecast after the upsert - stale forecast rows inside the published coverage are never pruned");
-        else if (fcDel.path !== "/rest/v1/east_forecast?week_monday=gte.2026-10-05&week_monday=lte.2026-10-11") fail("East refresh (C.2): the forecast DELETE window is not the new published coverage: " + fcDel.path);
+        else if (decodeURIComponent(fcDel.path) !== "/rest/v1/east_forecast?week_monday=in.(2026-10-05)") fail("East refresh (C.2, A9): the forecast DELETE does not name the published Monday: " + fcDel.path);
         else if (!/return=representation/.test(fcDel.prefer || "")) fail("East refresh (C.2): the forecast DELETE lacks Prefer: return=representation (nothing to count): " + fcDel.prefer);
         else if (fcDel.path.indexOf("east_forecast") < 0 || writesSince(before2).findIndex(w => w === fcDel) < writesSince(before2).findIndex(w => w === post2)) fail("East refresh (C.2): the forecast DELETE ran before the east_feed upsert");
         else if (fcDeleted !== 1) fail("East refresh (C.2): audit east.refresh detail.forecastRowsDeleted should be 1 (the harness answered one row - the app must COUNT the representation), got " + JSON.stringify(fcDeleted) + " in " + JSON.stringify(refreshAudit2 && refreshAudit2.detail));
-        else if (!/1 forecast row\(s\) inside the published coverage deleted/.test((refreshAudit2 && refreshAudit2.detail && refreshAudit2.detail.summary) || "")) fail("East refresh (C.2): the audit summary does not name the deleted count: " + JSON.stringify(refreshAudit2 && refreshAudit2.detail && refreshAudit2.detail.summary));
+        else if (!/1 forecast row\(s\) of the 1 published week\(s\) deleted/.test((refreshAudit2 && refreshAudit2.detail && refreshAudit2.detail.summary) || "")) fail("East refresh (C.2): the audit summary does not name the deleted count: " + JSON.stringify(refreshAudit2 && refreshAudit2.detail && refreshAudit2.detail.summary));
         else if (!/1 forecast row\(s\)/.test(txt2)) fail("East refresh (C.2): the success toast does not say how many forecast rows were deleted: " + txt2.slice(0, 200));
-        else ok("East refresh (C.2): DELETE /rest/v1/east_forecast?week_monday=gte.2026-10-05&week_monday=lte.2026-10-11 (return=representation) after the upsert; audit detail forecastRowsDeleted 1 (counted from the representation); audit summary + toast name the count");
+        else ok("East refresh (C.2): DELETE /rest/v1/east_forecast?week_monday=in.(2026-10-05) (return=representation) after the upsert; audit detail forecastRowsDeleted 1 (counted from the representation); audit summary + toast name the count");
         // Prompt 15 (fix round): the mocked Davenport time_off answered the same three ranges the cache overlay carries and
         // both review rows (away / home) match them exactly -> the refresh resets NOTHING: no east_vacation_reviews DELETE,
         // no eastvac.review audit, no 'reset' word in the toast (the moved / removed case is driven further down).
@@ -11952,6 +11958,41 @@ try {
         ok("screenshot test/ui/out/p31a-office-timeoff.png");
       } catch (e) { fail("P31A A3 (office) harness exception: " + errLine(e)); }
       await sa.close();
+      // A9 (12/16, Astra's 12/15 review; Faraz's go 12/16): Davenport publishes the mocked week and the week two weeks after
+      // it, skipping the one between. The refresh deletes the forecast of the two published weeks by their own Mondays -
+      // never the skipped week's - names the skipped week in its audit row (missingMondays, the coverage's Mondays) and its
+      // summary, and its toast says the forecast and the week lists apply there; a gap is a note, never one of the run's
+      // errors. Every POST and DELETE is the harness's - nothing reaches the live database. (It runs after the last-refresh
+      // line's check above: that line reads the 10 newest east.refresh rows, and one more in-app run before it would push
+      // the harness's server row out of them.)
+      {
+        const EFA = require(path.join(ROOT, "east-feed.js"));
+        const m0 = EAST_WEEK.week_monday, skipped = EFA.efFmt(EFA.efAddD(EFA.efParse(m0), 7)), m2 = EFA.efFmt(EFA.efAddD(EFA.efParse(m0), 14));
+        try {
+          await clickTab(page, "setup");
+          await openCard("setup_east");
+          await page.waitForSelector("[data-testid=east-refresh]", { timeout: 8000 });
+          eastMainAnswer = [EAST_WEEK, Object.assign({}, EAST_WEEK, { week_monday: m2 })];
+          const b9 = writes.length;
+          await page.click("[data-testid=east-refresh]");
+          await waitFor(() => !!auditSince(b9, "east.refresh"), 20000);
+          await page.waitForTimeout(400);
+          const del9 = writesSince(b9, "/rest/v1/east_forecast").filter(w => w.method === "DELETE");
+          const au9 = auditSince(b9, "east.refresh"), d9 = (au9 && au9.detail) || {};
+          const txt9 = await bodyText();
+          if (del9.length !== 1 || decodeURIComponent(del9[0].path) !== `/rest/v1/east_forecast?week_monday=in.(${m0},${m2})`) fail("A9 gap weeks: expected ONE forecast DELETE naming the two published Mondays, saw " + JSON.stringify(del9.map(w => decodeURIComponent(w.path))));
+          else if (JSON.stringify(d9.missingMondays) !== JSON.stringify([skipped]) || !d9.coverage || JSON.stringify(d9.coverage.mondays) !== JSON.stringify([m0, m2])) fail("A9 gap weeks: the audit row should name the skipped week and the published Mondays: " + JSON.stringify({ missingMondays: d9.missingMondays, coverage: d9.coverage }));
+          else if (!(d9.summary || "").includes(`; 1 week(s) between them not published (${skipped}) - their forecast kept`)) fail("A9 gap weeks: the audit summary does not name the skipped week: " + String(d9.summary).slice(0, 300));
+          else if ((d9.errors || []).some(e => String(e).includes(skipped))) fail("A9 gap weeks: the skipped week was recorded as an error (a gap is a note): " + JSON.stringify(d9.errors));
+          else if (!txt9.includes(`Davenport has not published 1 week between its published ones (${skipped}): the forecast and the week lists apply there.`)) fail("A9 gap weeks: the toast does not name the skipped week: " + txt9.slice(0, 400));
+          else ok(`A9 gap weeks: Davenport published ${m0} and ${m2}, skipped ${skipped} - ONE forecast DELETE week_monday=in.(${m0},${m2}); audit missingMondays [${skipped}], coverage Mondays [${m0}, ${m2}], the summary's note; the toast names the week; not an error`);
+        } catch (e) {
+          fail("A9 gap weeks: harness exception: " + errLine(e));
+        } finally {
+          eastMainAnswer = null;
+          await page.waitForTimeout(300);
+        }
+      }
     }
 
     // ---- Generate: the default range STARTS at the first open slot on or after today (Central) - Faraz 9/22

@@ -1524,6 +1524,64 @@ period that starts after 2026-12-31 (none is on file).
 Rollback: deploy the v13 backup from step 1 (the same flags), download it back, hash it - section 7 says where this deploy's
 backup is.
 
+### 2026-12-16 - the gap weeks (east-feed-refresh v4; Astra's A9)
+
+*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a9-gap-weeks` - Astra's A9 in the
+12/15 review, on Faraz's go of 12/16 (09:03 CT, "Okay for all of those" - SIL's plan: A9 whole, the app, the rules and this
+function in one change, first planned for January, after the holiday freeze of 12/22 - 1/3). Faraz moved it up the same morning
+("Can we do a9 now?", 10:22 CT; "Merge", 10:24 CT): the client went to main on that go; the merge and the deploy are each a
+report-first step on Faraz's go, and this deploy waits for its own.*
+
+Why: Davenport can publish a week, skip the next and publish the one after. The published coverage was the bounds - the first
+published Monday to the last published week's Sunday - so the rules read a skipped week as published (no published row: "no East
+call", the forecast ignored), and both refreshes deleted the skipped week's forecast rows with every other Monday between the
+bounds. A busy forecast for that week went unseen twice over, and the week read as clear when nobody knew.
+
+The change, in `east-feed-refresh` only (v3 -> v4): `coverageOf` in the `@eastRefresh` mirror returns the published Mondays
+beside the bounds (`mondays`: sorted, once each) and `coverageGaps` names the Mondays between the first and the last that are not
+published - east-feed.js's, function for function (`test/edge-functions.test.js` pins them behaviour-equal under six time zones).
+Step 5's prune deletes the forecast rows of the published weeks by their own Mondays (`east_forecast?week_monday=in.(...)`,
+calendar Mondays only) in place of `week_monday=gte.<from>&week_monday=lte.<to>`. The answer and the audit detail gain
+`missingMondays` (the skipped weeks; the coverage carries its `mondays` too), and the summary's prune clause counts the published
+weeks and adds "N week(s) between them not published (...) - their forecast kept". A gap is a note, never an error: `ok` stays
+`true`. The same reads and the same writes in the same order; no new secret, table, RPC or cron change; `dryRun` reports the same
+(`would.prune` is the coverage with its Mondays) and writes nothing.
+
+The client, in the same change: `rules.js` reads a day as published only when its own week's Monday is in the set
+(`rdInPublishedCoverage`; `eastPublishedOn` is the public reading the generator's snapshot and the day summary share), so a
+skipped week reads as unpublished - the forecast, the week lists and `east-unknown` apply there as for any unpublished week.
+`east-feed.js` `forecastOutsideCoverage` keeps a skipped week's forecast (`coverageHasDay`), `helpers.js` `planHolidays` reads
+the same, Setup > East feed names the skipped weeks beside the coverage, and the in-app Refresh from Davenport prunes the same rows
+as v4 and names the gap in its toast and its audit row. A coverage without the set (an older caller) keeps the bounds' reading.
+
+The order: either is safe. v3 beside the new client: v3's 10:30 UTC run still deletes a skipped week's forecast rows (every
+Monday between the bounds), so the new rules find no forecast there and read the week as unknown (`east-unknown`, a soft) until
+the forecast is written again; the new client's own Refresh keeps those rows. v4 beside an older client: the older client reads
+a skipped week as published (the bounds) and ignores its forecast, as it does today, and its own Refresh deletes those rows. While
+Davenport skips no week inside the main window, v3 and v4 delete the same rows.
+
+The deploy (a session with the CLI linked, or the Supabase connector's deploy, on Faraz's go; outside the freeze, 12/22 - 1/3,
+and outside 10:20 - 10:35 UTC, the daily run):
+1. Back up the live v3: download it and hash it - `0291ed8628defb4abc666b8093cdbf0705a6c3ef0011a9eba655eeedcbda461c`
+   (`EAST_LISTS_DEPLOYED_SHA256` in `test/edge-functions.test.js`). Any other hash: stop.
+2. Deploy the merged source, `--no-verify-jwt --use-api`; its sha256 is the one `GAP_WEEKS_PREPARED_SHA256` pins in
+   `test/edge-functions.test.js`.
+3. Download it back and hash it: the same bytes (CRLF-normalised).
+4. An unauthenticated POST: 401 `{"error":"unauthorized"}`.
+5. The dry-run proof: the `net.http_post` statement of section 3's "2026-11-11 - the East week lists" (the secret read from
+   Vault, never typed), read back with the gap in view -
+```sql
+select status_code, content::jsonb->'ok' as ok, content::jsonb->'errors' as errors,
+  content::jsonb->'missingMondays' as missing, content::jsonb->'would'->'prune' as prune
+from net._http_response where content::text like '{"dryRun":true%' order by created desc limit 1;
+```
+   [`200`, `ok` `true`, `errors` `[]`, `prune` carrying `mondays`, and `missing` the weeks Davenport skipped inside the main
+   window (`[]` when none).]
+6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
+
+Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it. With v3 back, the next 10:30 UTC run
+deletes a skipped week's forecast again; the client keeps reading the set - nothing else to undo.
+
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
 Both jobs were created 2026-09-22, AFTER the secret was set and the functions
@@ -1920,6 +1978,9 @@ curl.exe -s -i "$URL/east-feed-refresh" -H "x-cron-secret: $SECRET" | Select-Obj
 #       "extra":{"from":...,"to":...,"weeks":N,...},"newRanges":[...],...,"would":{"upsert":N,"weekRows":N,"rewrittenRows":N,"prune":{...},"reset":{"p_from":"<Monday>"},"extra":N}}
 #   v3 (the East week lists, deployed 2026-11-30 18:43:25 UTC - section 3's "2026-11-11 - the East week lists") adds, before "would":
 #       "lists":{"trusted":true,"eastPrimary":N,"eastBackup":N,"readAt":"<the run's time>","written":true,"dropped":[],"guard":[]}
+#   v4 (the gap weeks - prepared 2026-12-16, NOT deployed; section 3's "2026-12-16 - the gap weeks") names the published Mondays:
+#       "coverage":{"from":...,"to":...,"mondays":["<Monday>",...]},"missingMondays":[<the weeks skipped between them>] and
+#       "would":{...,"prune":{"from":...,"to":...,"mondays":[...]},...}
 ```
 The first two checks are `scripts/verify-rls.sh` 20i, graded on every plain run since the deploy's record step (the flag is
 gone; the run after the deploy read both PASS - section 3) - which also requires the function's own body

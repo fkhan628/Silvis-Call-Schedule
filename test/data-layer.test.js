@@ -1518,8 +1518,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   check("C.2: refreshEastFeed DELETEs east_forecast rows inside the new published coverage (counted with return=representation) and records forecastRowsDeleted in the east.refresh audit row", () => {
     const fn = src.slice(src.indexOf("const refreshEastFeed = async"), src.indexOf("const saveEastOverride = async"));
     assert.ok(fn.length > 0, "refreshEastFeed not found");
-    const del = fn.match(/rest\/v1\/east_forecast\?week_monday=gte\.\$\{[^}]+\}&week_monday=lte\.\$\{[^}]+\}`, \{ method: "DELETE", headers: \{ \.\.\.dbAuthHeaders\(\), Prefer: "return=representation" \}/);
-    assert.ok(del, "no DELETE of east_forecast by week_monday range with return=representation inside refreshEastFeed");
+    // pin moved deliberately 12/16 (A9, the gap weeks): the DELETE names the published Mondays of the weeks fetched -
+    // week_monday=in.(...) - so a week Davenport skipped between two published ones keeps its forecast (it read
+    // week_monday=gte.${...}&week_monday=lte.${...}, every Monday from the first to the last); kept intent: the refresh deletes
+    // the forecast rows of the published weeks it fetched, counted with return=representation
+    const del = fn.match(/rest\/v1\/east_forecast\?week_monday=in\.\(\$\{prunedMondays\.join\(","\)\}\)`, \{ method: "DELETE", headers: \{ \.\.\.dbAuthHeaders\(\), Prefer: "return=representation" \}/);
+    assert.ok(del, "no DELETE of east_forecast by the published Mondays with return=representation inside refreshEastFeed");
+    assert.ok(fn.includes("const prunedMondays = publishedCoverage ? publishedCoverage.mondays.filter(m => efMonday(m) === m) : [];") && fn.includes("if (prunedMondays.length) {"), "the Mondays are coverageOf's set (calendar Mondays only), and no published week means no DELETE");
     assert.ok(fn.indexOf("coverageOf(feed.weeks)") > 0 && fn.indexOf("coverageOf(feed.weeks)") < fn.indexOf("east_forecast?week_monday"), "the coverage is computed from the fetched published weeks before the delete");
     assert.ok(fn.indexOf("/rest/v1/east_feed") < fn.indexOf("east_forecast?week_monday"), "the delete follows the east_feed upsert");
     assert.match(fn, /logAudit\("east\.refresh",[\s\S]*forecastRowsDeleted/, "the east.refresh audit detail lacks forecastRowsDeleted");
@@ -17907,12 +17912,14 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // 11/11 (review A): mainWeeks / extraWeeks override what the two Davenport reads answer, reload what the cache
       // re-read after the main upsert returns (default: the vacation fixture's cache)
       const run = async ({ cacheRead, davFAK, davLists, mainWeeks, extraWeeks, reload }) => {
-        const log = { order: [], posts: [], resets: [], audits: [], toasts: [], warns: [], refreshAuditReads: 0 };
+        const log = { order: [], posts: [], deletes: [], resets: [], audits: [], toasts: [], warns: [], refreshAuditReads: 0 };
         let tableReads = 0;
         const fn = new Function("isScheduler", "setEastRefreshing", "eastRefreshWindows", "todayCentral", "surgeons", "surgeonRules", "eastVacationPerson", "fetchEastWeeks",
           "console", "showToast", "errText", "eastVacationReadGuard", "eastFeedRows", "planVacationCache", "keepCachedVacations", "toEastFeedRows", "fetch", "SUPABASE_URL",
           "dbAuthHeaders", "describeDbError", "coverageOf", "setEastIdByCode", "loadEastTables", "runEastReviewResets", "eastExtraWeeks", "fmtMD", "eastGuardText", "logAudit",
-          "loadEastRefreshAudit", "eastListsPlan", "eastAttachLists", "eastListsGuardText", body + "\nreturn refreshEastFeed;")(
+          "loadEastRefreshAudit", "eastListsPlan", "eastAttachLists", "eastListsGuardText",
+          // A9 (12/16): the prune names the published Mondays (efMonday) and the gap (coverageGaps) - east-feed.js's
+          "efMonday", "coverageGaps", body + "\nreturn refreshEastFeed;")(
           true, () => {}, EF.eastRefreshWindows, () => "2026-10-16", [{ id: "s1", code: "FAK", active: true }], { s1: { eastFeed: { enabled: true } } }, (s, ef) => !!(ef && ef.enabled),
           async (from, to, opts) => {
             log.order.push(opts && opts.vacationCodes ? "davenport main" : "davenport extra");
@@ -17926,6 +17933,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
             const method = (init && init.method) || "GET";
             log.order.push(method + " " + String(url).replace("https://x.test/rest/v1/", "").split("?")[0]);
             if (method === "POST") log.posts.push({ url: String(url), rows: JSON.parse(init.body) });
+            if (method === "DELETE") log.deletes.push(String(url).replace("https://x.test/rest/v1/", "")); // A9 (12/16): the prune's filter
             return { ok: true, status: 200, json: async () => [], text: async () => "" };
           },
           "https://x.test", () => ({}), (t) => String(t), EF.coverageOf, () => {},
@@ -17941,7 +17949,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
           },
           EF.eastExtraWeeks, (d) => d, EF.eastGuardText,
           (action, summary, detail) => { log.audits.push({ action, summary, detail: plainA(detail) }); return Promise.resolve(true); },
-          async () => { log.refreshAuditReads++; }, EF.eastListsPlan, EF.eastAttachLists, EF.eastListsGuardText);
+          async () => { log.refreshAuditReads++; }, EF.eastListsPlan, EF.eastAttachLists, EF.eastListsGuardText, EF.efMonday, EF.coverageGaps);
         await fn();
         await new Promise(r => setTimeout(r, 0));
         return log;
@@ -18019,6 +18027,18 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       L = await run(Object.assign({}, slid, { davLists: { fierceBackup: ["2027-02-01"] } }));
       assert.deepStrictEqual(L.posts[0].rows.map(x => [x.week_monday, x.data.eastLists]), [[OLD, OLD_COPY]], "P34 slid, an untrusted read: the week keeps the CACHED copy with its own readAt - 'the cached lists are kept' is true");
       assert.ok(L.audits.find(x => x.action === "east.refresh").detail.ok === false && /the cached lists are kept/.test(L.toasts[L.toasts.length - 1][0]), "P34 slid, untrusted: ok false, the toast says kept");
+      // (7) A9 (12/16, Astra's 12/15 review; Faraz's go 12/16): Davenport published 2026-10-26 and 2026-11-09 but skipped
+      //     2026-11-02 - the prune names the two published Mondays (never 11/02: its forecast stays), the audit row names the
+      //     skipped week and the coverage's Mondays, the summary and the toast say so; the run is ok (a gap is a note)
+      const cacheG = [{ week_monday: "2026-10-26", data: { days: {} }, fetched_at: "2026-10-15T10:30:00Z" }, { week_monday: "2026-11-09", data: { days: {} }, fetched_at: "2026-10-15T10:30:00Z" }];
+      L = await run({ cacheRead: { ok: true, feedRows: plainA(cacheG) }, reload: { ok: true, feedRows: plainA(cacheG) }, davFAK: [], mainWeeks: [{ weekMonday: "2026-10-26", data: { days: {} } }, { weekMonday: "2026-11-09", data: { days: {} } }] });
+      assert.deepStrictEqual(L.deletes, ["east_forecast?week_monday=in.(2026-10-26,2026-11-09)"], "A9: the prune names the two published Mondays - 2026-11-02's forecast stays");
+      const a7 = L.audits.find(x => x.action === "east.refresh");
+      assert.ok(a7.detail.ok === true && JSON.stringify(a7.detail.missingMondays) === JSON.stringify(["2026-11-02"]) && JSON.stringify(a7.detail.coverage) === JSON.stringify({ from: "2026-10-26", to: "2026-11-15", mondays: ["2026-10-26", "2026-11-09"] }), "A9: ok, the audit row names the skipped week and the coverage's Mondays: " + JSON.stringify(a7.detail));
+      assert.ok(/0 forecast row\(s\) of the 2 published week\(s\) deleted; 1 week\(s\) between them not published \(2026-11-02\) - their forecast kept/.test(a7.summary), "A9: the summary: " + a7.summary);
+      assert.ok(/ Davenport has not published 1 week between its published ones \(2026-11-02\): the forecast and the week lists apply there\./.test(L.toasts[L.toasts.length - 1][0]), "A9: the toast says so: " + L.toasts[L.toasts.length - 1][0]);
+      L = await run({ cacheRead: { ok: true, feedRows: plainA(cache) }, davFAK: [RANGE] });
+      assert.ok(JSON.stringify(L.deletes) === JSON.stringify(["east_forecast?week_monday=in.(" + WEEK + ")"]) && !/not published/.test(L.toasts[L.toasts.length - 1][0]) && JSON.stringify(L.audits.find(x => x.action === "east.refresh").detail.missingMondays) === "[]", "A9: one published week - its own Monday pruned, no gap named: " + JSON.stringify(L.deletes));
       L = await run(Object.assign({}, slid, { extraWeeks: [] }));
       const d6c = L.audits.find(x => x.action === "east.refresh").detail;
       assert.ok(L.posts.length === 0 && d6c.lists.trusted === true && d6c.lists.written === false && / - NOT cached \(no published week row to hold them\)\./.test(L.toasts[L.toasts.length - 1][0]) && /East week lists read: 2 East-primary \+ 1 East-backup week\(s\) - NOT cached/.test(L.audits.find(x => x.action === "east.refresh").summary), "P34 slid, neither leg writes a week: read but NOT cached, said in the toast and the audit row: " + L.toasts[L.toasts.length - 1][0]);
@@ -18166,6 +18186,32 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const lost = R34.buildContext(SA34.seedToContextInput(seedJ, { schedule: { "2027-05-29": held("s3"), "2027-05-30": held("s3") }, eastBusyDays: {}, eastDerived: [wk("2027-05-24", "primary")] }));
       assert.deepStrictEqual([say(lost, "2027-05-31"), say(lost, "2027-05-30"), say(lost, "2027-05-27")], [["ok Fierce: no East week"], ["busy Fierce: East week -> Silvis primary (derived)"], ["busy Fierce: East week -> Silvis primary (derived)"]], "the unit lost: Mon 5/31 reads no East week; the days of his East week read as before");
       assert.ok(src.includes('if (P && P.derived[d] && !(typeof derivedUnitLost === "function" && derivedUnitLost(rulesCtx, rulesCtx.schedule, d, P.derived[d], who || pid))) out.push({ k: "E", text: "E",'), "the E badge is not drawn on a lost added day");
+    });
+    // A9 (12/16, Astra's 12/15 review; Faraz's go 12/16): the day editor's East line reads the engine's own reading of a
+    // published week (rules.js eastPublishedOn) - a day of a week Davenport skipped between two published ones shows its
+    // forecast (or "unknown"), never "no East call (published)"; a bounds-only coverage (an older caller) keeps the old line.
+    check("A9 (12/16) - the day editor's East line on a real rules context (eastStatusLines lifted, with rules.js eastPublishedOn): a published week's day reads 'no East call (published)'; a day of the week Davenport skipped reads its forecast (90%, treated as busy), or 'East unknown' without one; a bounds-only coverage reads the skipped week as published, as before; the ctx builder and the East card read the set", () => {
+      const R9 = require(path.join(ROOT, "rules.js")), SA9 = require(path.join(ROOT, "test", "seed-adapter.js"));
+      const seedJ = JSON.parse(read34("docs", "silvis-seed.json"));
+      const a = src.indexOf("\nfunction eastStatusLines(ctx, ctxInputs, day, nameOf) {"), b = src.indexOf("\n}\n", a);
+      assert.ok(a > 0 && b > a, "eastStatusLines");
+      assert.ok(src.slice(a, b).includes("const covered = eastPublishedOn(ctx, day);"), "the line reads rules.js eastPublishedOn");
+      const lines = new Function("derivedUnitLost", "eastPublishedOn", src.slice(a, b + 3) + "\nreturn eastStatusLines;")(R9.derivedUnitLost, R9.eastPublishedOn);
+      const COVER = { from: "2026-11-02", to: "2026-11-22", mondays: ["2026-11-02", "2026-11-16"] }; // Mon 11/09 skipped
+      const mk = (cov, fc) => R9.buildContext(SA9.seedToContextInput(seedJ, { schedule: {}, eastBusyDays: { s1: [] }, eastFeedCoverage: cov, eastForecast: fc ? { s1: fc } : {} }));
+      const say = (c, day) => lines(c, { eastMeta: { s1: { busyDays: true, eastId: "s6" } } }, day, () => "Khan").map(l => l.tone + " " + l.text);
+      const fc = { "2026-11-04": 0.9, "2026-11-11": 0.9 };
+      const withFc = mk(COVER, fc);
+      assert.deepStrictEqual(say(withFc, "2026-11-04"), ["ok Khan: no East call (published)"], "a published week's day: published wins, the forecast is not read");
+      assert.deepStrictEqual(say(withFc, "2026-11-11"), ["busy Khan: East forecast 90% (treated as busy)"], "the skipped week's day: its forecast");
+      assert.deepStrictEqual(say(mk(COVER, null), "2026-11-12"), ["warn Khan: East unknown (no published week or forecast for this day)"], "the skipped week without a forecast: unknown, never known clear");
+      assert.deepStrictEqual(say(mk({ from: COVER.from, to: COVER.to }, fc), "2026-11-11"), ["ok Khan: no East call (published)"], "a bounds-only coverage (an older caller): the old reading");
+      // the ctx builder passes coverageOf's object (the bounds and the Mondays) to the engine and prunes the forecast with it
+      assert.ok(src.includes("    const publishedCoverage = coverageOf(weeks);") && src.includes("    const coverage = unresolved ? null : publishedCoverage;") && src.includes("    const forecast = forecastOutsideCoverage(forecastAll, coverage);"), "the ctx builder: coverageOf's object, unchanged, to the engine and the prune");
+      // Setup > East feed: the forecast rows inside the coverage are the published weeks' (coverageHasDay), and the skipped weeks are named
+      const efc = src.slice(src.indexOf("function EastFeedCard("), src.indexOf("\nfunction ", src.indexOf("function EastFeedCard(") + 10));
+      assert.ok(efc.includes("const fcInCov = cov ? (forecastRows || []).filter(r => r && coverageHasDay(cov, r.week_monday)) : [];") && efc.includes("const covGaps = typeof coverageGaps === \"function\" ? coverageGaps(cov) : [];"), "the card reads the set");
+      assert.ok(efc.includes('{covGaps.length ? <span data-testid="east-coverage-gaps" data-count={covGaps.length}> - {covGaps.length === 1 ? "1 week" : covGaps.length + " weeks"} inside it not published by Davenport ({covGaps.join(", ")}): the forecast and the week lists apply there</span> : null}'), "the card names the skipped weeks beside the coverage");
     });
     // The re-check (11/11): the generator reaches rules.js through genRulesApi - require() under Node, a hand-written list of
     // globals in the browser and the worker. A rules function it calls that is missing from that list is a TypeError on every
