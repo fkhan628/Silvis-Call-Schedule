@@ -280,8 +280,10 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   (`officeProjectPublish`); a digest only when every contact with an address accepted - each write a compare-and-swap on the row's
   `updated_at`. A publish's `publication_ref` is each e-mail's provider `Idempotency-Key` (Send again reaches only those who missed
   it). The answers say `complete` / `replayed` / `omitted` / `outstanding`; a publish's `failed` counts a blank address too, so the
-  page's check (`sent` above 0, `failed` 0) holds the publish record and the group notice. The function deploys first; the page
-  that sends `publication_ref` follows (v9 refuses the key, 400).
+  page's check (`sent` above 0, `failed` 0) holds the publish record and the group notice. The function went first - v10 deployed
+  2026-12-16 18:29:50 UTC by SIL through the Supabase connector on Faraz's go, live as the platform's version 10 (its live copy
+  stores the en dash and byte-order-mark escapes as the characters themselves, as `east-feed-refresh` v4's does - the same
+  behaviour); the page that sends `publication_ref` follows (v9 refuses the key, 400).
 - East feed (`east-feed.js`) reads the Davenport project's `schedule_weeks` **read-only** with its public anon key and
   caches into `east_feed`. Fetch failure keeps the cache and warns — never "no East call". Its Davenport `time_off` read is
   guarded the same way (`eastVacationReadGuard`: a failed or suspiciously empty read keeps the cached ranges and resets no

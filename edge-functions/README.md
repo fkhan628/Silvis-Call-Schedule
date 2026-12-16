@@ -8,7 +8,7 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 | slug | source | caller | can it send mail? |
 |---|---|---|---|
 | `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role); v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:25 UTC | never |
-| `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:27 UTC | yes - `publish`, live `digest`, `test` |
+| `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:27 UTC; v10 (what the office was told - Astra's A23 + A19, section 3's "2026-12-16 - what the office was told") deployed 2026-12-16 18:29:50 UTC through the Supabase connector, live as the platform's version 10 (its digest dry run `200`, nothing sent or written; the live copy stores the en dash and byte-order-mark escapes as the characters themselves - the same behaviour) | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
 | `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's "2026-12-07 - the offers mode asks only those whose call dates meet the period") deployed 2026-12-09 03:18:42 UTC |
 | `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC); v4 (the gap weeks - Astra's A9, section 3's "2026-12-16 - the gap weeks") deployed 2026-12-16 16:58:42 UTC through the Supabase connector, live as the platform's version 6 (its dry-run proof `200`, `ok` `true`; the live copy stores line 1018's byte-order-mark escape as the character itself - the same behaviour) | never |
@@ -1614,10 +1614,14 @@ nothing else to undo.
 
 ### 2026-12-16 - what the office was told (office-notifications v10; Astra's A23 + A19)
 
-*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a23-a19-office` - Astra's A23 and
-A19 in the 12/15 review, on Faraz's go of 12/16 (11:51 CT, "Just put things live. Let's get this thing rolled out. Don't wait for
-Dec 22"; his answers the same minute: each fix goes live once it passes all its checks, SIL telling him after with how to undo
-it; no holiday pause). The page's half follows this deploy in its own change.*
+*Status: DEPLOYED 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (11:51 CT -
+see below): `office-notifications` v9 -> v10, live as the platform's version 10. Its live copy is this file with TWO characters
+stored as themselves - the escapes of the en dash in the `@eastCalendar` block and of the byte-order mark in `officeBody` (the
+observed paragraph says why); the same strings, the same behaviour. Prepared 2026-12-16 by Claude Code (SIL) on branch
+`claude/a23-a19-office` (PR #60, main `2f3cb8f`) - Astra's A23 and A19 in the 12/15 review, on Faraz's go of 12/16 (11:51 CT,
+"Just put things live. Let's get this thing rolled out. Don't wait for Dec 22"; his answers the same minute: each fix goes live
+once it passes all its checks, SIL telling him after with how to undo it; no holiday pause). The page's half follows this deploy
+in its own change. The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*
 
 Why: v9 rewrote the WHOLE digest baseline after every publish - and after a publish whose e-mails failed - so a change made since
 the last digest and not in the publish's list (a vacation entered, a backup changed) never reached the office: the next digest
@@ -1655,8 +1659,8 @@ The order: this deploy first, then the page.
 The deploy (the Supabase connector's deploy, on Faraz's go of 12/16; not on a Monday from 10:50 to 12:05 UTC, the weekly digest):
 1. Back up the live v9: read it back and hash it - `186bcd29e359a652341685040612b9bfc1cfa9402ae81b10b57ec02ce42e8e04`
    (`DAY_COVER_DEPLOYED_SHA256["office-notifications"]` in `test/edge-functions.test.js`). Any other hash: stop.
-2. Deploy the merged source (`verify_jwt` false); its sha256 is the one `OFFICE_TOLD_PREPARED_SHA256` pins in
-   `test/edge-functions.test.js`.
+2. Deploy the merged source (`verify_jwt` false); its sha256 is the one `OFFICE_TOLD_DEPLOYED_SHA256` pins in
+   `test/edge-functions.test.js` (`OFFICE_TOLD_PREPARED_SHA256` until the deploy).
 3. Read it back and hash it. Through the connector its two non-ASCII escapes - the en dash of the `@eastCalendar` block and the
    byte-order mark of `officeBody` - arrive as the characters themselves (section 3's "2026-12-16 - the gap weeks" says why);
    written back as the escapes, the same bytes.
@@ -1666,9 +1670,32 @@ The deploy (the Supabase connector's deploy, on Faraz's go of 12/16; not on a Mo
    sent, nothing written.
 6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
 
-Rollback: deploy the v9 backup from step 1 (`verify_jwt` false), read it back, hash it. With v9 back, a publish rewrites the
-whole baseline again (the gap this closes), and a page that already sends `publication_ref` is refused 400 (unknown key) - roll
-the page back first. No data and no database change is involved: the baseline row keeps its shape.
+**Observed** (deploy, 2026-12-16 CT - SIL, through the Supabase connector and pg_net; each step read back before the next; the
+coordination folder read first - nothing new - and a DEPLOYING note left at 12:22 CT, DEPLOYED at 12:31 CT). Step 1: the live
+function read back - `office-notifications` version 9, ACTIVE, `verify_jwt` false; its `index.ts` 76,942 bytes, sha256
+`186bcd29e359...` - main `1fd50f7`'s file, `DAY_COVER_DEPLOYED_SHA256["office-notifications"]` - kept as the rollback copy.
+Step 2: main `2f3cb8f`'s file uploaded once (`deploy_edge_function`, `verify_jwt` false): version 10, 18:29:50 UTC. Step 3: it
+read back 91,228 bytes, sha256 `fddc0c99819c...`: the file's two six-character escapes - the en dash `EAST_DASH` holds and the
+byte-order mark `officeBody` strips from a body - arrived as the characters themselves, as predicted (a Claude session's tool-call
+path turns a typed non-ASCII escape into its character - section 3's "2026-12-16 - the gap weeks"). Written back as the escapes it
+is this file byte for byte (`db3cfc3376cd...`, `OFFICE_TOLD_DEPLOYED_SHA256` - checked by script); the same strings, the same
+regex, the same behaviour. Its own sha256 is `OFFICE_TOLD_LIVE_SHA256` (`fddc0c99819c...`), which `test/edge-functions.test.js`
+derives from this file. Step 4: an unauthenticated POST (curl, the body `{"mode":"digest","dryRun":true}`) - 401
+`{"error":"unauthorized"}`. Step 5: the plain digest dry run - the second statement of section 3's "2026-11-28 - the body fails
+closed", through the connector's `execute_sql` (the cron secret read from Vault inside the database, never typed), read back by
+its id: `net._http_response` id 2248, `200`, `timed_out` false, created 18:30:43Z - `{"mode":"digest","dryRun":true,"message":"No
+changes since last digest"...`, `would_send` 0, `sent` 0, the East section's 5 lines and no error, nothing excluded, 110 days in
+the window 2026-12-16 .. 2028-01-20. Nothing was written: the baseline row's `updated_at` read 2026-12-14 11:00:05.877Z (the 12/14
+weekly digest's) before and after. The source's own header still reads `v10 on base v9 - prepared, NOT deployed` (pinned in
+`test/edge-functions.test.js`) on purpose: the repo copy stays the deployed v10's bytes with the escapes as written - that wording
+flips, with its pin, at the next source change. A deploy from the CLI carries the file as written; through the connector from a
+Claude session the two escapes come out as the characters again, the v9 backup's too. Not observed yet: the first weekly digest on
+v10 (Mon 2026-12-21 11:00 UTC) and the first publish on v10.
+
+Rollback: deploy the v9 backup from step 1 (`verify_jwt` false), read it back, hash it - section 7 says where this deploy's backup
+is. With v9 back, a publish rewrites the whole baseline again (the gap this closes), and a page that already sends
+`publication_ref` is refused 400 (unknown key) - roll the page back first. No data and no database change is involved: the
+baseline row keeps its shape.
 
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
@@ -2222,6 +2249,17 @@ the connector from a Claude session its byte-order-mark escape arrives as the ch
 one character off the backup, the same behaviour. With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again
 (every Monday between the bounds); the client keeps reading the set. No data and no database change is involved; the client needs
 no rollback.
+
+What the office was told (section 3, "2026-12-16 - what the office was told"; `office-notifications` v10 - deployed 2026-12-16
+18:29:50 UTC by Claude Code (SIL) through the Supabase connector, live as the platform's version 10): the backup is the live v9
+that step 1 read back (`186bcd29e359...`, `DAY_COVER_DEPLOYED_SHA256["office-notifications"]`) - main `1fd50f7`'s
+`edge-functions/office-notifications/index.ts`, the same bytes. If the page already sends `publication_ref`, roll the page back
+first (v9 refuses the key, 400). Then deploy that file with the same flags - `supabase functions deploy office-notifications
+--workdir <a workdir holding it> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it.
+The CLI carries the file as written; through the connector from a Claude session its two non-ASCII escapes (the en dash, the
+byte-order mark) arrive as the characters themselves (section 3's record says why) - two characters off the backup, the same
+behaviour. With v9 back, a publish rewrites the whole baseline again and a send that failed moves it too. No data and no database
+change is involved: the baseline row keeps its shape.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
 `select cron.unschedule('silvis-east-feed-daily');`. Then leave the function (it is gated and nothing else calls it)

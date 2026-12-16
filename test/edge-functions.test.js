@@ -129,9 +129,20 @@ const GAP_WEEKS_LIVE_SHA256 = "b215dd4fedf169464cd7de2a01c2b267cca9679d641f74404
 // 2026-12-16 (Astra's A23 + A19, what the office was told - README section 3, "2026-12-16 - what the office was told"; Faraz's go
 // 12/16): office-notifications' source changed, so it is no longer the deployed v9 (DAY_COVER_DEPLOYED_SHA256 above stays the
 // record of v9's bytes - a deploy's backup must equal it). Its header's THE DAY COVER paragraph flipped to deployed, as the flip
-// rule says, and WHAT THE OFFICE WAS TOLD is the new pending paragraph - v10 on base v9, prepared, NOT deployed. This is the
+// rule says, and WHAT THE OFFICE WAS TOLD is the new pending paragraph - v10 on base v9, prepared, NOT deployed. It was the
 // PREPARED v10, raw bytes: the file the deploy stages - a source change moves this pin and the README record's hash together.
-const OFFICE_TOLD_PREPARED_SHA256 = "db3cfc3376cd47b877c6d2f19f00bc7e7280bcd5bb6bad1251c236fe9e09e7c9";
+// Pin kept deliberately 12/16 (the deploy's record step; it was OFFICE_TOLD_PREPARED_SHA256 until then): this IS the deployed v10 -
+// office-notifications v9 -> v10, deployed 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector on Faraz's
+// go (live as the platform's version 10) - except TWO characters, which the live copy stores as themselves: the escapes of the en
+// dash (the @eastCalendar block's EAST_DASH) and of the byte-order mark (officeBody) - OFFICE_TOLD_LIVE_SHA256 below; README
+// section 3's observed paragraph says why. The header keeps the as-deployed "prepared, NOT deployed" wording; that wording flips,
+// with this pin, at the next source change.
+const OFFICE_TOLD_DEPLOYED_SHA256 = "db3cfc3376cd47b877c6d2f19f00bc7e7280bcd5bb6bad1251c236fe9e09e7c9";
+// 2026-12-16 (the deploy's record step): the live copy's own bytes, read back through the Supabase connector (version 10) - this
+// file with its two non-ASCII six-character escapes stored as the characters themselves (a Claude session's tool path turns a typed
+// non-ASCII escape into its character). The "v10 deploy (12/16)" check below derives it from the source; a CLI deploy would carry
+// OFFICE_TOLD_DEPLOYED_SHA256's bytes.
+const OFFICE_TOLD_LIVE_SHA256 = "fddc0c99819c375310e2bb355b98de57e2ea62381b0fa66147d243205f2f2083";
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -5600,8 +5611,9 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // flipped function is byte for byte its newest version, deployed or prepared; pin kept deliberately 12/16 (the deploy's record
   // step): that v4 is deployed (2026-12-16 16:58:42 UTC) - GAP_WEEKS_DEPLOYED_SHA256
   // pin moved deliberately 12/16 (office-notifications v10, what the office was told): its next version is the prepared v10
-  // (OFFICE_TOLD_PREPARED_SHA256; it read DAY_COVER_DEPLOYED_SHA256's, the deployed v9 - kept as the record)
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": OFFICE_TOLD_PREPARED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
+  // (OFFICE_TOLD_PREPARED_SHA256; it read DAY_COVER_DEPLOYED_SHA256's, the deployed v9 - kept as the record); pin kept deliberately
+  // 12/16 (the deploy's record step): that v10 is deployed (2026-12-16 18:29:50 UTC) - OFFICE_TOLD_DEPLOYED_SHA256
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": OFFICE_TOLD_DEPLOYED_SHA256 }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5610,7 +5622,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - prepared 2026-12-16 (v9, the day cover, deployed 2026-12-05); daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - deployed 2026-12-16 16:58:42 UTC (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9, the day cover - deployed 2026-12-05; office-notifications v10, what the office was told - deployed 2026-12-16 18:29:50 UTC (v9, the day cover, deployed 2026-12-05); daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -6116,7 +6128,8 @@ check("11/28 (the body fails closed): edge-functions/README.md - section 3's '20
   // v9 as deployed (2026-12-05 15:21:27 UTC by Faraz; its bytes are DAY_COVER_DEPLOYED_SHA256's, kept as the record) and names the
   // pending v10 on base v9; the source is that prepared v10 (OFFICE_TOLD_PREPARED_SHA256) (it read: THE DAY COVER paragraph
   // pending, the source DAY_COVER_DEPLOYED_SHA256's); kept intent: one pending change, named with its README record, the source
-  // pinned byte for byte
+  // pinned byte for byte - pin kept deliberately 12/16 (the deploy's record step): v10 is deployed (2026-12-16 18:29:50 UTC), so the
+  // header keeps its as-deployed wording and the pin is OFFICE_TOLD_DEPLOYED_SHA256
   {
     const head = onSrc.slice(0, onSrc.indexOf("\nimport "));
     assert.ok(head.includes("THE BODY FAILS CLOSED (2026-11-28; v8 - deployed 2026-11-28 17:54:16 UTC by Faraz;") && !head.includes("v8 on base v7 - prepared"), "the source header records v8 as deployed 2026-11-28 17:54:16 UTC (the flip at this source change)");
@@ -6125,7 +6138,7 @@ check("11/28 (the body fails closed): edge-functions/README.md - section 3's '20
     assert.strictEqual(head.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
     assert.notStrictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_BODY_DEPLOYED_SHA256, "the source is no longer the deployed v8 (it carries the day cover)");
     assert.notStrictEqual(sha256Of("edge-functions/office-notifications/index.ts"), DAY_COVER_DEPLOYED_SHA256["office-notifications"], "the source is no longer the deployed v9 (it carries what the office was told)");
-    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_TOLD_PREPARED_SHA256, "edge-functions/office-notifications/index.ts is the PREPARED v10 (what the office was told) - a source change moves this pin and the README record's hash together");
+    assert.strictEqual(sha256Of("edge-functions/office-notifications/index.ts"), OFFICE_TOLD_DEPLOYED_SHA256, "edge-functions/office-notifications/index.ts is the DEPLOYED v10 (what the office was told - deployed 2026-12-16 18:29:50 UTC; the live copy is these bytes with two escapes stored as their characters - OFFICE_TOLD_LIVE_SHA256) - a source change moves this pin and the README record's hash together");
   }
   [
     "v7 reads its body with `req.json()` and a `{}` fallback, and a missing or non-string `mode` as `digest`",
@@ -7936,13 +7949,21 @@ acheck("v10 (12/16): the compare-and-swap - a row that moved since the run read 
 // pin added 12/16 (v10, prepared): the record of the prepared v10 is the last of section 3 and reads PREPARED with the plan - why,
 // the change, the page after it, the order, the deploy steps against v9's hash in full and the prepared pin by its name, the
 // connector's two characters, the 401, the dry run, the rollback; the office row still lists deployed versions only.
-check("v10 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - what the office was told' record, the last of section 3, reads PREPARED - NOT deployed (Faraz's go of 12/16 11:51 CT and his answers): why (v9 rewrote the whole baseline, after a failed send too; Send again mailed everyone), the change (complete, officeProjectPublish, the compare-and-swap, publication_ref and the Idempotency-Key, the answers' counts), the page after the deploy, the order, the six deploy steps (v9's hash in full, OFFICE_TOLD_PREPARED_SHA256 by name, the connector's two characters, the 401, the dry run), the rollback; ASCII; the office-notifications row names no v10 yet", () => {
+// pin moved deliberately 12/16 (the deploy's record step): the record reads DEPLOYED with one observed paragraph before its rollback
+// line (the backup, the one upload, the two characters the live copy stores as themselves, the 401, the dry run, nothing written),
+// the plan's step 2 names OFFICE_TOLD_DEPLOYED_SHA256, the functions table's row names v10 and section 7 has its rollback (it read:
+// PREPARED - NOT deployed; no v10 in the row); kept intent: the record and the table say what is live, beside the plan as prepared
+check("v10 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - what the office was told' record, the last of section 3, reads DEPLOYED 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector on Faraz's go (11:51 CT and his answers), live as the platform's version 10 with TWO characters stored as themselves; the plan as prepared (why, the change, the page after the deploy, the order, the six deploy steps - v9's hash in full, OFFICE_TOLD_DEPLOYED_SHA256 by name, the connector's two characters, the 401, the dry run) and one observed paragraph before its rollback line (the backup, the upload, the bytes, the 401, the dry run 2248, nothing written, the flip rule); ASCII; the office-notifications row names v10; section 7 has its rollback", () => {
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const i = s3.indexOf("\n" + OFFICE_TOLD_TITLE);
   assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
   const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
-  assert.ok(flat.includes("*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a23-a19-office`") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED - NOT deployed, the branch");
+  const h = (x) => "`" + x.slice(0, 12) + "...`";
+  assert.ok(flat.includes("*Status: DEPLOYED 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (11:51 CT - see below): `office-notifications` v9 -> v10, live as the platform's version 10.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-16 18:29:50 UTC on Faraz's go - version 10");
   [
+    "Its live copy is this file with TWO characters stored as themselves - the escapes of the en dash in the `@eastCalendar` block and of the byte-order mark in `officeBody` (the observed paragraph says why); the same strings, the same behaviour.",
+    "Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a23-a19-office` (PR #60, main `2f3cb8f`) - Astra's A23 and A19 in the 12/15 review,",
+    "The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*",
     "on Faraz's go of 12/16 (11:51 CT, \"Just put things live. Let's get this thing rolled out. Don't wait for Dec 22\";",
     "v9 rewrote the WHOLE digest baseline after every publish - and after a publish whose e-mails failed",
     "A publish moves the baseline only when every active contact accepted its e-mail (`complete`)",
@@ -7952,15 +7973,66 @@ check("v10 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - 
     "`Idempotency-Key` `silvis-publish-<ref>-<contact id>-<e-mail>` (the last part 16 hex of the SHA-256 of its address, subject and HTML)", "In a publish answer `failed` counts the omitted too",
     "a page that sends `publication_ref` to v9 is refused 400, unknown key", "The order: this deploy first, then the page.",
     "1. Back up the live v9: read it back and hash it - `" + DAY_COVER_DEPLOYED_SHA256["office-notifications"] + "` (`DAY_COVER_DEPLOYED_SHA256[\"office-notifications\"]` in `test/edge-functions.test.js`). Any other hash: stop.",
-    "its sha256 is the one `OFFICE_TOLD_PREPARED_SHA256` pins in `test/edge-functions.test.js`.",
+    "its sha256 is the one `OFFICE_TOLD_DEPLOYED_SHA256` pins in `test/edge-functions.test.js` (`OFFICE_TOLD_PREPARED_SHA256` until the deploy).",
     "the en dash of the `@eastCalendar` block and the byte-order mark of `officeBody` - arrive as the characters themselves",
     "4. An unauthenticated POST: 401 `{\"error\":\"unauthorized\"}`.", "the second statement of section 3's \"2026-11-28 - the body fails closed\"",
     "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.",
-    "Rollback: deploy the v9 backup from step 1 (`verify_jwt` false), read it back, hash it.", "roll the page back first.",
   ].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
-  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec) && !/eyJ|sb_secret_/.test(rec), "ASCII; no key or secret value in the record");
+  const iOb = flat.indexOf("**Observed** (deploy, 2026-12-16 CT - SIL, through the Supabase connector and pg_net; each step read back before the next; the coordination folder read first - nothing new - and a DEPLOYING note left at 12:22 CT, DEPLOYED at 12:31 CT).");
+  const iRb = flat.indexOf("Rollback: deploy the v9 backup from step 1 (`verify_jwt` false), read it back, hash it - section 7 says where this deploy's backup is.");
+  assert.ok(iOb > 0 && iRb > iOb && flat.split("**Observed** (").length === 2, "one observed paragraph, before the rollback line");
+  const ob = flat.slice(iOb, iRb);
+  [
+    "Step 1: the live function read back - `office-notifications` version 9, ACTIVE, `verify_jwt` false; its `index.ts` 76,942 bytes, sha256 " + h(DAY_COVER_DEPLOYED_SHA256["office-notifications"]) + " - main `1fd50f7`'s file, `DAY_COVER_DEPLOYED_SHA256[\"office-notifications\"]` - kept as the rollback copy.",
+    "Step 2: main `2f3cb8f`'s file uploaded once (`deploy_edge_function`, `verify_jwt` false): version 10, 18:29:50 UTC.",
+    "Step 3: it read back 91,228 bytes, sha256 " + h(OFFICE_TOLD_LIVE_SHA256) + ": the file's two six-character escapes - the en dash `EAST_DASH` holds and the byte-order mark `officeBody` strips from a body - arrived as the characters themselves, as predicted",
+    "Written back as the escapes it is this file byte for byte (" + h(OFFICE_TOLD_DEPLOYED_SHA256) + ", `OFFICE_TOLD_DEPLOYED_SHA256` - checked by script); the same strings, the same regex, the same behaviour.",
+    "Its own sha256 is `OFFICE_TOLD_LIVE_SHA256` (" + h(OFFICE_TOLD_LIVE_SHA256) + "), which `test/edge-functions.test.js` derives from this file.",
+    "Step 4: an unauthenticated POST (curl, the body `{\"mode\":\"digest\",\"dryRun\":true}`) - 401 `{\"error\":\"unauthorized\"}`.",
+    "(the cron secret read from Vault inside the database, never typed)",
+    "`net._http_response` id 2248, `200`, `timed_out` false, created 18:30:43Z - `{\"mode\":\"digest\",\"dryRun\":true,\"message\":\"No changes since last digest\"...`, `would_send` 0, `sent` 0,",
+    "Nothing was written: the baseline row's `updated_at` read 2026-12-14 11:00:05.877Z (the 12/14 weekly digest's) before and after.",
+    "The source's own header still reads `v10 on base v9 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
+    "that wording flips, with its pin, at the next source change.",
+    "A deploy from the CLI carries the file as written; through the connector from a Claude session the two escapes come out as the characters again, the v9 backup's too.",
+    "Not observed yet: the first weekly digest on v10 (Mon 2026-12-21 11:00 UTC) and the first publish on v10.",
+  ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
+  assert.ok(flat.slice(iRb).includes("With v9 back, a publish rewrites the whole baseline again (the gap this closes), and a page that already sends `publication_ref` is refused 400 (unknown key) - roll the page back first."), "the rollback line keeps what v9 back means");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec) && !/eyJ|sb_secret_/.test(rec), "ASCII - its escapes named in words, no character of either kind in it; no key or secret value in the record");
   const row = readme.split("\n").find((l) => l.startsWith("| `office-notifications` |")) || "";
-  assert.ok(row.length > 0 && !/v10/.test(row), "the office-notifications row lists the deployed versions only - v10 joins it at the deploy's record step");
+  assert.ok(row.includes("; v10 (what the office was told - Astra's A23 + A19, section 3's \"2026-12-16 - what the office was told\") deployed 2026-12-16 18:29:50 UTC through the Supabase connector, live as the platform's version 10 (its digest dry run `200`, nothing sent or written; the live copy stores the en dash and byte-order-mark escapes as the characters themselves - the same behaviour) | yes - `publish`, live `digest`, `test` |") && !/NOT deployed/.test(row), "the office-notifications row names v10 as deployed, after v9");
+  const s7 = readme.slice(readme.indexOf("## 7.")).replace(/\s+/g, " ");
+  assert.ok(s7.includes("What the office was told (section 3, \"2026-12-16 - what the office was told\"; `office-notifications` v10 - deployed 2026-12-16 18:29:50 UTC by Claude Code (SIL) through the Supabase connector, live as the platform's version 10): the backup is the live v9 that step 1 read back (" + h(DAY_COVER_DEPLOYED_SHA256["office-notifications"]) + ", `DAY_COVER_DEPLOYED_SHA256[\"office-notifications\"]`) - main `1fd50f7`'s `edge-functions/office-notifications/index.ts`, the same bytes.")
+    && s7.includes("If the page already sends `publication_ref`, roll the page back first (v9 refuses the key, 400).")
+    && s7.includes("`supabase functions deploy office-notifications --workdir <a workdir holding it> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it.")
+    && s7.includes("two characters off the backup, the same behaviour."), "section 7: v10's rollback - the page first, the v9 backup, main 1fd50f7's bytes, the same flags, the connector's two characters");
+});
+// pin added 12/16 (v10's deploy record step): the live copy (the platform's version 10, read back through the Supabase connector)
+// is this source with its two non-ASCII six-character escapes - the en dash EAST_DASH holds and the byte-order mark officeBody
+// strips - stored as the characters themselves; derived here from the source, so the README's live hash cannot drift from it. The
+// escape and the character are the same string, and strip the same.
+check("v10 deploy (12/16): the live office-notifications is this source with TWO characters stored as themselves - EAST_DASH's en dash and officeBody's byte-order mark; written back as the escapes it is OFFICE_TOLD_DEPLOYED_SHA256's bytes; with the characters, OFFICE_TOLD_LIVE_SHA256 (91,228 bytes); the same strings, the same strip", () => {
+  const BS = "\\"; // one backslash: the escapes below are built from parts (a typed escape would come out as the character)
+  const ESC_DASH = BS + "u2013", ESC_BOM = BS + "uFEFF";
+  const DASH = String.fromCharCode(0x2013), BOM = String.fromCharCode(0xfeff);
+  const src = fs.readFileSync(path.join(ROOT, "edge-functions/office-notifications/index.ts"), "utf8");
+  const sha = (s) => require("crypto").createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
+  assert.strictEqual(sha(src), OFFICE_TOLD_DEPLOYED_SHA256, "the source is the deployed v10's file");
+  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(src), "the source is ASCII - no character of either kind in it");
+  assert.strictEqual(src.split(ESC_DASH).length - 1, 1, "the source holds the en dash escape once");
+  assert.ok(src.includes("const EAST_DASH = \"" + ESC_DASH + "\";"), "... in the @eastCalendar block's EAST_DASH");
+  assert.strictEqual(src.split(ESC_BOM).length - 1, 1, "the source holds the byte-order-mark escape once");
+  assert.ok(src.includes("  try { body = JSON.parse(text.replace(/^" + ESC_BOM + "/, \"\")); } catch (_e) { return no(\"it is not JSON\"); }"), "... in officeBody's line");
+  const nonAscii = (src.match(new RegExp(BS + BS + "u[0-9A-Fa-f]{4}", "g")) || []).filter((m) => parseInt(m.slice(2), 16) >= 0x80);
+  assert.deepStrictEqual(nonAscii, [ESC_DASH, ESC_BOM], "those two are the source's only non-ASCII escapes, in this order");
+  const live = src.replace(ESC_DASH, DASH).replace(ESC_BOM, BOM);
+  assert.strictEqual(sha(live), OFFICE_TOLD_LIVE_SHA256, "with the two escapes stored as their characters it is the live copy");
+  assert.strictEqual(Buffer.byteLength(live, "utf8"), 91228, "91,228 bytes, as read back");
+  assert.strictEqual(Buffer.byteLength(src, "utf8") - Buffer.byteLength(live, "utf8"), 6, "six bytes fewer: twice, six ASCII characters became one three-byte character");
+  assert.strictEqual(JSON.parse("\"" + ESC_DASH + "\""), DASH, "EAST_DASH: the escape and the character are the same string");
+  const reEsc = new RegExp("^" + ESC_BOM), reChar = new RegExp("^" + BOM);
+  [BOM + "{}", "{}", BOM + BOM + "{}", " " + BOM + "{}", BOM].forEach((t) => assert.strictEqual(t.replace(reEsc, ""), t.replace(reChar, ""), "the escape and the character strip the same: " + JSON.stringify(t)));
+  assert.strictEqual((BOM + "{\"mode\":\"digest\"}").replace(reChar, ""), "{\"mode\":\"digest\"}", "one leading mark is stripped");
 });
 
 (async () => {
