@@ -1372,6 +1372,7 @@ async function claimReplyTests() {
       setClaimChecks: f => { ctx.claimChecks = f(ctx.claimChecks); }, setClaimBusy: b => { ctx.claimBusy = b; },
       closeClaimSheet: () => { ctx.claimSheet = null; }, showToast: m => events.push(m),
       boardElig: { [day + "|" + role]: [{ id: "s2", ok: true }] }, openSlotKey: (d, r) => d + "|" + r,
+      boardKeys: new Set([day + "|" + role]), rulesCtx: {}, reasonLabel: s => s,
       DAY_HDR: ["Sun", "Mon"], parse: d => new Date(d + "T12:00:00"), fmtMD: () => "2/15", describeDbError: t => t,
       SUPABASE_URL: "offline", console: { warn() {} }, logAudit: (...row) => audits.push(row),
       authFetch: async (_, opts) => {
@@ -1390,6 +1391,18 @@ async function claimReplyTests() {
     try { await fn(); check("A17 " + label, () => {}); }
     catch (e) { check("A17 " + label, () => { throw e; }); }
   };
+  await test("U4: missing slot before unavailable rules before absent member", async () => {
+    for (const [present, loaded, want] of [[false, false, "This shift is no longer open. Refresh the board."], [true, false, "rules-unavailable"], [true, true, "unknown-surgeon"]]) {
+      const c = setup("primary", "ok", () => []);
+      c.ctx.boardElig = {};
+      c.ctx.rulesCtx = loaded ? {} : null;
+      if (!present) c.ctx.boardKeys.clear();
+      await c.runClaim();
+      assert.ok(c.events[0].includes(want), c.events[0]);
+      assert.strictEqual(c.ctx.claimSheet, null);
+      assert.deepStrictEqual([c.posts, c.audits, c.notices], [[], [], []]);
+    }
+  });
   for (const role of ["primary", "backup"]) for (const owner of ["s2", "s3", null]) {
     await test("lost reply, " + role + ", current owner " + owner, async () => {
       const row = { day, primary_id: "s2", backup_id: "s2", [role + "_id"]: owner };

@@ -7925,6 +7925,8 @@ function CallSchedule() {
     if (hasClaimCheck(s.day, s.role)) { closeClaimSheet(); return; }
     // P13R (c): the gate is eligibility() - read it again at confirm time (the rules or the schedule may have
     // moved since the sheet opened); a refusal here never reached the function, so no audit row.
+    if (!boardKeys.has(openSlotKey(s.day, s.role))) { showToast("This shift is no longer open. Refresh the board.", "error"); closeClaimSheet(); return; }
+    if (!rulesCtx) { showToast(reasonLabel("rules-unavailable"), "error"); closeClaimSheet(); return; }
     const gate = (boardElig[openSlotKey(s.day, s.role)] || []).find(o => o.id === mySurgeon);
     // Item E4 (Faraz 9/26): the claim-gate toast's reason through eastMaskedReasons ("not available" for an East one, the scheduler excepted)
     if (!gate || !gate.ok) { showToast("Not eligible any more: " + (gate ? reasonsText(gate.hard) : reasonLabel("unknown-surgeon")), "error"); closeClaimSheet(); return; }
