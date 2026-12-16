@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-LhUM38Rm0NX6o/rhgwV6zyh1yY7fjheUN6jPKLvDMEQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-gTkg1PeHXAizQJRP7d/Gcj/NVK/FOf5wIzVTZbMdcS4=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-Kl2306WN1jhSD0eUSQqBo02yEAMNBUCskVf0CY2OiZE=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-85cAZYW3DntDWwDjRxkad/yVGm2o7iRlK/NfHTEUHuw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-LyFqFZD3H4qMiQ1uZH160i3yQiDWmRqx7mV21bgEz2M=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-gTkg1PeHXAizQJRP7d/Gcj/NVK/FOf5wIzVTZbMdcS4=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-RSGRhIhmVMOYEDMO6FWsKc2IqSgvNTqQ01LCvvPYaNw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -59,11 +59,16 @@
       select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"],
       input[type="date"], input[type="time"], input[type="search"], input[type="tel"], input[type="url"] { font-size: 16px !important; min-height: 38px; }
     }
+    button.cardtoggle { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+    button.cardtoggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .card-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .card-heading > .cardtoggle { flex: 1 1 120px; }
+    .card-heading > button, [data-testid="theme-choice"] button, button[data-testid^="week-start-"] { min-height: 44px; min-width: 44px; }
     /* Mobile improvements */
     @media (max-width: 600px) {
       button { min-height: 36px; }
       /* A card's open/close title row (Collapsible and the Settings toggles) is a phone tap target too. */
-      .cardtoggle { min-height: 36px; }
+      .cardtoggle { min-height: 44px; }
       /* An inline More / Less / Details toggle: 36 px wide too, and its negative vertical margins keep the 36 px height
          from stretching the sentence's line box. */
       .moretoggle { min-width: 36px; margin-top: -11px; margin-bottom: -11px; }
@@ -89,6 +94,16 @@
     .notice-stack { max-height: 45vh; max-height: 45dvh; overflow-wrap: anywhere; }
     .notice-stack:not(.lifted) > div:last-child { padding-bottom: var(--notice-pad) !important; }
     .notice-stack button { color: #fff !important; }
+    .publish-frame { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px;
+      padding: calc(10px + var(--pub-top)) calc(10px + var(--cal-right)) calc(10px + var(--pub-bottom)) calc(10px + var(--cal-left)); }
+    .publish-frame > [role="dialog"] { display: flex; flex-direction: column; max-height: 100%; min-width: 0; overflow-wrap: anywhere; }
+    .publish-review { overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+    .publish-review input { font-size: 16px; min-height: 44px; }
+    .publish-actions { display: flex; flex: none; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 8px 16px 12px; }
+    .publish-actions button { min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; }
+    /* With very little height the actions follow the text in the same scroller. */
+    .publish-frame[data-short="1"] > [role="dialog"] { display: block; overflow-y: auto; }
+    .publish-frame[data-short="1"] .publish-review { overflow: visible; }
     .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #E1E3E2; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
     .cal-cell:focus-visible { outline: 2px solid #FF5F05; outline-offset: 1px; }
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
@@ -107,6 +122,8 @@
        display: contents - their children sit in the row exactly as before - and the phone's title toggle and caret are not
        drawn; the phone block below makes prev / the title / next / Today one row of 44 px targets whose title opens the pickers. */
     .cal-title, .cal-picks { display: contents; }
+    .cal-codes, .cal-filter-actions { display: contents; }
+    .cal-chip, .cal-chip-all, .cal-onlyopen { min-width: 44px; min-height: 44px; }
     .cal-title-btn, .cal-caret { display: none; }
     /* 10/21 (Faraz: "put the people on vacation in the bottom of each day ... similar to how the Davenport calendar looks"):
        the vacation bar - one grey bar at the bottom of the day, the names inside (codes on a phone), joined to the next
@@ -158,6 +175,19 @@
        block below drops it (the page scrolls) and gives a row's Trade + Give away (mine-acts) a line of their own. */
     .mine-upcoming { max-height: 420px; overflow-y: auto; }
     .mine-pair { display: contents; }
+    .totals-scroll { max-width: 100%; }
+    .totals-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .totals-scroll tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--totals-surface); border-right: 1px solid var(--totals-rule); }
+    /* break-word, never anywhere (SIL 12/16): anywhere lets the auto table layout shrink this column to one letter -
+       "Burchet / t" at 1180 px, every name split at 390 px. A name wraps at its spaces; one word breaks only past 108 px. */
+    .totals-scroll td:first-child > span { max-width: 108px; white-space: normal !important; overflow-wrap: break-word; }
+    .totals-scroll tbody td { border-top: 1px solid var(--totals-rule); }
+    .totals-hint { display: none; }
+    .totals-scroll[data-overflow="1"] + .totals-hint { display: block; padding: 4px 0; font-size: 12px; }
+    @media print {
+      .totals-scroll tr > :first-child { position: static; border-right: 0; }
+      .totals-hint { display: none !important; }
+    }
     /* ... and none on a short screen either (review of Do first 9, 10/2): a phone in landscape (wider than 600 px, about
        375-430 px tall) would get a 420 px box inside a shorter window */
     @media (max-height: 500px) {
@@ -226,8 +256,7 @@
       .ocn-until, .ocn-share-long { display: none; }
       .ocn-share { margin-top: -4px; margin-bottom: -4px; }
       /* ... the month controls one row of 44 px targets - prev, the title (cal-month-toggle over it opens the month select and
-         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today - and the six code chips
-         + only OPEN one row (equal chips, 28 px at least: about 276 px, one row at 360 px) */
+         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today. */
       .cal-navrow, .cal-chips { flex: 1 1 100%; }
       .cal-navbtn { min-height: 44px; min-width: 44px !important; }
       .cal-navarrow { font-size: 18px !important; line-height: 1; }
@@ -239,8 +268,14 @@
       .cal-picks.cal-picks-open { display: flex; flex: 1 1 100%; gap: 6px; align-items: center; }
       .cal-picks-open > select { flex: 1 1 auto; min-height: 44px; }
       .cal-picks-open > input { min-height: 44px; font-size: 16px !important; }
-      .cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px; padding-left: 2px !important; padding-right: 2px !important; }
-      .cal-chip-all { min-height: 44px; }
+      .cal-chips { container: filters / inline-size; min-width: 0; }
+      .cal-codes { display: grid; gap: 5px; grid-template-columns: repeat(3, minmax(44px, 1fr)); flex: 1 1 289px; min-width: 0; }
+      @container filters (min-width: 289px) {
+        .cal-codes { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
+      }
+      .cal-filter-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+      .cal-chip { min-width: 44px; min-height: 44px; overflow-wrap: anywhere; padding-left: 2px !important; padding-right: 2px !important; }
+      .cal-chip-all { min-width: 44px; min-height: 44px; }
       .cal-onlyopen { min-height: 44px; margin-left: 0 !important; white-space: nowrap; }
       .cal-app { font-size: 9px; }
       /* spec H review (10/3): the APP line fits the 66 px cell (no top margin, a 9.5 px line) - the name line never grows its
@@ -358,7 +393,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16b";
+    var APP_VERSION = "2026.12.16c";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -14989,6 +15024,7 @@ const TABBAR_CLEAR = `calc(${TABBAR_H}px + ${SAFE_AREA.bottom})`;
 
 const css = {
   calInsets: { "--cal-left": "env(safe-area-inset-left, 0px)", "--cal-right": "env(safe-area-inset-right, 0px)" },
+  publishInsets: { "--pub-top": SAFE_AREA.top, "--pub-bottom": SAFE_AREA.bottom },
   root: { fontFamily:font, background:LIGHT.bg, color:LIGHT.text, minHeight:"100vh" },
   hdr: { background:LIGHT.navy, borderBottom:`1px solid ${LIGHT.navy}`, padding:"14px 20px", paddingTop:`calc(${SAFE_AREA.top} + 14px)`, display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:10 },
   h1: { fontSize:21, fontWeight:700, color:LIGHT.onNavy, margin:0, letterSpacing:-0.5 },
@@ -15647,6 +15683,24 @@ const {
   useEffect,
   useLayoutEffect
 } = React;
+function fitPublishReview(frame) {
+  if (!frame) return;
+  const vv = window.visualViewport;
+  const target = vv || window;
+  const resize = () => {
+    const fit = vv && vv.scale === 1;
+    frame.style.height = fit ? Math.floor(vv.height) + "px" : "";
+    frame.style.top = fit ? vv.offsetTop + "px" : "";
+    frame.dataset.short = (fit ? vv.height : window.innerHeight) < 340 ? "1" : "0";
+  };
+  resize();
+  target.addEventListener("resize", resize);
+  if (vv) vv.addEventListener("scroll", resize);
+  return () => {
+    target.removeEventListener("resize", resize);
+    if (vv) vv.removeEventListener("scroll", resize);
+  };
+}
 function watchNoticeStack(node, space, page, bar) {
   if (!node || !space) return;
   const viewport = typeof window !== "undefined" && window.visualViewport;
@@ -16152,6 +16206,8 @@ function CallSchedule() {
   const [newOfficeRole, setNewOfficeRole] = useState("");
   const [officeNotifBusy, setOfficeNotifBusy] = useState(false);
   const [showPublishDialog, setShowPublishDialog] = useState(false);
+  const publishFrame = useRef(null);
+  useLayoutEffect(() => fitPublishReview(publishFrame.current), [showPublishDialog]);
   const [publishLabel, setPublishLabel] = useState("");
   const [publishChanges, setPublishChanges] = useState([]);
   const publishReviewRef = useRef(null);
@@ -26700,12 +26756,12 @@ function CallSchedule() {
       position: "fixed",
       inset: 0,
       background: "rgba(0,0,0,0.45)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      zIndex: 9999,
-      padding: 20
+      zIndex: 9999
     }
+  }, React.createElement("div", {
+    ref: publishFrame,
+    className: "publish-frame",
+    style: _objectSpread(_objectSpread({}, css.calInsets), css.publishInsets)
   }, React.createElement(ReviewDialog, {
     label: "Publish schedule changes",
     description: "publish-open-notice",
@@ -26714,13 +26770,15 @@ function CallSchedule() {
     style: {
       background: "#fff",
       borderRadius: 12,
-      padding: 24,
       maxWidth: 520,
       width: "100%",
-      maxHeight: "85vh",
-      overflowY: "auto",
       boxShadow: "0 8px 32px rgba(0,0,0,0.2)"
     }
+  }, React.createElement("div", {
+    className: "publish-review",
+    role: "region",
+    "aria-label": "Review changes",
+    tabIndex: 0
   }, React.createElement("h3", {
     "data-dialog-start": "1",
     tabIndex: -1,
@@ -26765,8 +26823,6 @@ function CallSchedule() {
     }
   }, overSoftLimitLine(o, nameOf)))), publishChanges.length > 0 && React.createElement("div", {
     style: {
-      maxHeight: 260,
-      overflowY: "auto",
       border: "1px solid " + T.border,
       borderRadius: 6,
       padding: "8px 10px",
@@ -26829,13 +26885,8 @@ function CallSchedule() {
       margin: "0 0 10px",
       lineHeight: 1.5
     }
-  }, !boardSlots.some(s => s.day >= todayStr && s.day <= lastPublishedDay) ? "No open shifts in the published range. No separate open-shifts notice is due." : pendingOpenShiftsNoticeRef.current ? "Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send." : "Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing."), React.createElement("div", {
-    style: {
-      display: "flex",
-      justifyContent: "flex-end",
-      flexWrap: "wrap",
-      gap: 8
-    }
+  }, !boardSlots.some(s => s.day >= todayStr && s.day <= lastPublishedDay) ? "No open shifts in the published range. No separate open-shifts notice is due." : pendingOpenShiftsNoticeRef.current ? "Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send." : "Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing.")), React.createElement("div", {
+    className: "publish-actions"
   }, React.createElement("button", {
     "data-testid": "publish-skip",
     onClick: closePublishDialog,
@@ -26854,7 +26905,7 @@ function CallSchedule() {
       fontSize: 12,
       opacity: officeNotifBusy || publishChanges.length === 0 ? 0.6 : 1
     })
-  }, officeNotifBusy ? "Sending" : "Send office and group update")))), confirmAsk && React.createElement(ConfirmDialog, {
+  }, officeNotifBusy ? "Sending" : "Send office and group update"))))), confirmAsk && React.createElement(ConfirmDialog, {
     key: confirmAsk.id,
     ask: confirmAsk,
     onDone: finishConfirm,
@@ -29060,6 +29111,8 @@ function CallSchedule() {
         gap: 5,
         flexWrap: "wrap"
       }
+    }, React.createElement("div", {
+      className: "cal-codes"
     }, activeSurgeons.map(s => {
       const on = calSurgeonFilters.includes(s.id);
       return React.createElement("button", {
@@ -29071,7 +29124,9 @@ function CallSchedule() {
         onClick: () => toggleCalFilter(s.id),
         style: chipStyle(on, colorOf(s.id))
       }, s.code);
-    }), calSurgeonFilters.length > 0 && React.createElement("button", {
+    })), React.createElement("div", {
+      className: "cal-filter-actions"
+    }, calSurgeonFilters.length > 0 && React.createElement("button", {
       className: "cal-chip-all",
       onClick: () => setCalSurgeonFilters([]),
       style: _objectSpread(_objectSpread({}, css.btn(false)), {}, {
@@ -29094,7 +29149,7 @@ function CallSchedule() {
       "data-testid": "cal-only-open",
       checked: calOnlyOpen,
       onChange: e => setCalOnlyOpen(e.target.checked)
-    }), " only OPEN"))), !loaded && React.createElement("p", {
+    }), " only OPEN")))), !loaded && React.createElement("p", {
       style: muted
     }, "Loading schedule"), loaded && !daysReadOk && React.createElement("p", {
       "data-testid": "cal-days-unread",
@@ -31769,13 +31824,21 @@ function CallSchedule() {
     }
   }, "For this device's month grids; the week rows always run Monday to Sunday."))), React.createElement("div", {
     style: css.card
-  }, React.createElement("div", {
+  }, React.createElement("button", {
+    type: "button",
     className: "cardtoggle",
+    id: "toggle-notifSettings",
+    "aria-controls": "panel-notifSettings",
     "data-testid": "notif-settings-toggle",
     "aria-expanded": !!openSettingsCards.notifSettings,
     onClick: () => toggleSettingsCard("notifSettings"),
     style: settingsToggleRow(openSettingsCards.notifSettings)
-  }, settingsChevron(openSettingsCards.notifSettings), React.createElement("span", null, "Notification settings")), openSettingsCards.notifSettings && React.createElement(React.Fragment, null, (() => {
+  }, settingsChevron(openSettingsCards.notifSettings), React.createElement("span", null, "Notification settings")), React.createElement("div", {
+    role: "group",
+    id: "panel-notifSettings",
+    "aria-labelledby": "toggle-notifSettings",
+    hidden: !openSettingsCards.notifSettings
+  }, openSettingsCards.notifSettings && React.createElement(React.Fragment, null, (() => {
     const info = pushInfo;
     const st = info ? info.state : null;
     const words = st ? pushStateWords(st, {
@@ -32217,7 +32280,7 @@ function CallSchedule() {
       color: T.success,
       fontWeight: 600
     }
-  }, notifTestSent))))), React.createElement("div", {
+  }, notifTestSent)))))), React.createElement("div", {
     style: css.card
   }, React.createElement("div", {
     style: css.cardT
@@ -32906,11 +32969,20 @@ function CallSchedule() {
     }));
   })())), isScheduler && React.createElement("div", {
     style: css.card
-  }, React.createElement("div", {
+  }, React.createElement("button", {
+    type: "button",
     className: "cardtoggle",
+    id: "toggle-officeNotif",
+    "aria-controls": "panel-officeNotif",
+    "aria-expanded": !!openSettingsCards.officeNotif,
     onClick: () => toggleSettingsCard("officeNotif"),
     style: settingsToggleRow(openSettingsCards.officeNotif)
-  }, settingsChevron(openSettingsCards.officeNotif), React.createElement("span", null, "Office notifications")), openSettingsCards.officeNotif && React.createElement(React.Fragment, null, React.createElement("p", {
+  }, settingsChevron(openSettingsCards.officeNotif), React.createElement("span", null, "Office notifications")), React.createElement("div", {
+    role: "group",
+    id: "panel-officeNotif",
+    "aria-labelledby": "toggle-officeNotif",
+    hidden: !openSettingsCards.officeNotif
+  }, openSettingsCards.officeNotif && React.createElement(React.Fragment, null, React.createElement("p", {
     style: sectionNote
   }, React.createElement("strong", null, "Publish"), " e-mails the changes since the last publish to the ", officeContacts.filter(c => c.active).length, " active office contact(s) and posts a notice in the app.", (lastPublished === null || lastPublished === void 0 ? void 0 : lastPublished.at) && React.createElement(React.Fragment, null, " Last published ", fmtAuditTime(lastPublished.at), "."), moreToggle("officeMore")), openSettingsCards.officeMore && React.createElement("p", {
     style: moreNote
@@ -32936,7 +33008,7 @@ function CallSchedule() {
       fontSize: 12,
       opacity: officeNotifBusy || officeContacts.filter(c => c.active).length === 0 ? 0.5 : 1
     })
-  }, "Test the weekly digest now")))), isScheduler && React.createElement("div", {
+  }, "Test the weekly digest now"))))), isScheduler && React.createElement("div", {
     style: css.card
   }, React.createElement("div", {
     style: css.cardT
@@ -33022,11 +33094,20 @@ function CallSchedule() {
     }
   }, "Reset all data"))), isScheduler && React.createElement("div", {
     style: css.card
-  }, React.createElement("div", {
+  }, React.createElement("button", {
+    type: "button",
     className: "cardtoggle",
+    id: "toggle-restoreSnap",
+    "aria-controls": "panel-restoreSnap",
+    "aria-expanded": !!openSettingsCards.restoreSnap,
     onClick: () => toggleSettingsCard("restoreSnap"),
     style: settingsToggleRow(openSettingsCards.restoreSnap)
-  }, settingsChevron(openSettingsCards.restoreSnap), React.createElement("span", null, "Restore from snapshot")), openSettingsCards.restoreSnap && React.createElement(React.Fragment, null, React.createElement("p", {
+  }, settingsChevron(openSettingsCards.restoreSnap), React.createElement("span", null, "Restore from snapshot")), React.createElement("div", {
+    role: "group",
+    id: "panel-restoreSnap",
+    "aria-labelledby": "toggle-restoreSnap",
+    hidden: !openSettingsCards.restoreSnap
+  }, openSettingsCards.restoreSnap && React.createElement(React.Fragment, null, React.createElement("p", {
     style: sectionNote
   }, "Restoring replaces the schedule and setup for everyone with the chosen copy; the current state is snapshotted first, so a restore can be undone.", moreToggle("snapMore")), openSettingsCards.snapMore && React.createElement("p", {
     style: moreNote
@@ -33108,7 +33189,7 @@ function CallSchedule() {
       padding: "8px 0 0",
       fontWeight: 600
     }
-  }, "Refresh list"))))), isPhone && !isPublicMode && React.createElement("div", {
+  }, "Refresh list")))))), isPhone && !isPublicMode && React.createElement("div", {
     className: "tabbar-spacer",
     "aria-hidden": "true",
     style: css.tabBarSpacer
@@ -35285,17 +35366,17 @@ function Collapsible({
     "data-open": open ? "1" : "0",
     style: style ? _objectSpread(_objectSpread({}, css.card), style) : css.card
   }, React.createElement("div", {
+    className: "card-heading"
+  }, React.createElement("button", {
+    type: "button",
     "data-testid": "card-toggle-" + ck,
     className: "cardtoggle",
-    onClick: toggle,
-    style: {
-      display: "flex",
-      alignItems: "center",
-      gap: 8,
-      cursor: "pointer",
-      userSelect: "none"
-    }
+    id: "toggle-" + ck,
+    "aria-expanded": open,
+    "aria-controls": "panel-" + ck,
+    onClick: toggle
   }, React.createElement("span", {
+    "aria-hidden": "true",
     style: {
       fontSize: 11,
       color: "#676B6A",
@@ -35305,25 +35386,30 @@ function Collapsible({
       width: 10,
       flexShrink: 0
     }
-  }, "▶"), React.createElement("div", {
+  }, "▶"), React.createElement("span", {
     style: _objectSpread(_objectSpread({}, css.cardT), {}, {
       marginBottom: 0,
       flex: 1
     })
-  }, title), right), !open && summary != null && React.createElement("div", {
+  }, title)), right), !open && summary != null && React.createElement("div", {
     "data-testid": "card-summary-" + ck,
     style: {
       marginTop: 4,
       paddingLeft: 18
     }
-  }, summary), open && React.createElement(CardGuard, {
+  }, summary), React.createElement("div", {
+    role: "group",
+    id: "panel-" + ck,
+    "aria-labelledby": "toggle-" + ck,
+    hidden: !open
+  }, open && React.createElement(CardGuard, {
     ck: ck,
     css: css
   }, React.createElement("div", {
     style: {
       marginTop: 12
     }
-  }, children))));
+  }, children)))));
 }
 const SETUP_UNSAVED = {
   drafts: new Map(),
@@ -39681,6 +39767,21 @@ const TOTALS_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 const TOTALS_YTD_FLOORS = {
   "2026": "2026-09-14"
 };
+function watchTotalsWidth(region) {
+  if (!region) return;
+  const measure = () => {
+    region.dataset.overflow = region.scrollWidth > region.clientWidth ? "1" : "0";
+  };
+  measure();
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(measure);
+    observer.observe(region);
+    observer.observe(region.firstElementChild);
+    return () => observer.disconnect();
+  }
+  window.addEventListener("resize", measure);
+  return () => window.removeEventListener("resize", measure);
+}
 function TotalsCard({
   css,
   dk,
@@ -39717,6 +39818,8 @@ function TotalsCard({
   }, [modeEff, year, payYear]);
   const rangeMode = modeEff === "fairness" || modeEff === "pay" ? "month" : modeEff;
   const tableMode = modeEff !== "pay" && modeEff !== "fairness";
+  const totalsScroll = useRef(null);
+  useEffect(() => watchTotalsWidth(totalsScroll.current), [tableMode, modeEff, month0, year, withPreview, eastDetailsVisible, roster, schedule, preview]);
   const range = ttRangeFor(rangeMode, year, month0, {
     floors: ytdFloors || {}
   });
@@ -39907,6 +40010,15 @@ function TotalsCard({
   };
   const th = {
     textAlign: "right",
+    padding: "7px 4px",
+    color: T.muted,
+    fontWeight: 600,
+    fontSize: 11,
+    lineHeight: 1.25,
+    whiteSpace: "normal"
+  };
+  const extTh = {
+    textAlign: "right",
     padding: "7px 8px",
     color: "#676B6A",
     fontWeight: 600,
@@ -39915,15 +40027,30 @@ function TotalsCard({
     letterSpacing: 0.5,
     whiteSpace: "nowrap"
   };
-  const thL = _objectSpread(_objectSpread({}, th), {}, {
+  const extThL = _objectSpread(_objectSpread({}, extTh), {}, {
     textAlign: "left"
   });
-  const td = {
+  const extTd = {
     padding: "6px 8px",
     fontFamily: mono,
     fontSize: 12.5,
     textAlign: "right",
     color: dk ? "#EAECEB" : "#282A29",
+    whiteSpace: "nowrap"
+  };
+  const extTdL = _objectSpread(_objectSpread({}, extTd), {}, {
+    textAlign: "left",
+    fontFamily: font
+  });
+  const thL = _objectSpread(_objectSpread({}, th), {}, {
+    textAlign: "left"
+  });
+  const td = {
+    padding: "6px 4px",
+    fontFamily: mono,
+    fontSize: 12.5,
+    textAlign: "right",
+    color: T.text,
     whiteSpace: "nowrap"
   };
   const tdL = _objectSpread(_objectSpread({}, td), {}, {
@@ -40020,6 +40147,7 @@ function TotalsCard({
       opacity: daysUnread ? 0.5 : 1
     })
   }, "Export CSV")), React.createElement("div", {
+    id: "totals-period",
     "data-testid": "totals-period",
     style: {
       fontSize: 12.5,
@@ -40069,15 +40197,24 @@ function TotalsCard({
     daysShown: payData && payData.daysShown,
     payScheduleWait: payData && payData.payScheduleWait,
     office: payTotalsRole === "office"
-  }) : modeEff !== "fairness" ? React.createElement("div", {
-    className: "table-wrap",
-    style: css.tableWrap
+  }) : modeEff !== "fairness" ? React.createElement(React.Fragment, null, React.createElement("div", {
+    ref: totalsScroll,
+    className: "totals-scroll",
+    "data-testid": "totals-scroll",
+    tabIndex: 0,
+    role: "region",
+    "aria-label": "Surgeon totals",
+    "aria-describedby": "totals-period",
+    style: _objectSpread(_objectSpread({}, css.tableWrap), {}, {
+      "--totals-surface": T.surface,
+      "--totals-rule": border
+    })
   }, React.createElement("table", {
     "data-testid": "totals-table",
     style: {
       width: "100%",
-      borderCollapse: "collapse",
-      minWidth: 760
+      borderCollapse: "separate",
+      borderSpacing: 0
     }
   }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", {
     style: thL
@@ -40140,8 +40277,6 @@ function TotalsCard({
     "data-weighted": r.weighted === null ? undefined : r.weighted,
     "data-over-soft": r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined,
     style: {
-      borderTop: "1px solid " + border,
-      opacity: r.src === "preview" ? 0.85 : 1,
       fontStyle: r.src === "preview" ? "italic" : "normal"
     }
   }, React.createElement("td", {
@@ -40151,7 +40286,7 @@ function TotalsCard({
   })), sources.length > 1 && React.createElement("td", {
     style: _objectSpread(_objectSpread({}, tdL), {}, {
       fontSize: 11,
-      color: r.src === "preview" ? "#7a4fbf" : "#676B6A"
+      color: r.src === "preview" ? dk ? T.text : "#7a4fbf" : T.muted
     })
   }, r.srcLabel), React.createElement("td", {
     "data-col": "primary",
@@ -40212,7 +40347,7 @@ function TotalsCard({
     "data-col": "deviation",
     "data-flag": devFlag(r),
     style: _objectSpread(_objectSpread({}, td), {}, {
-      color: devColor(r),
+      color: r.target === null ? T.muted : devColor(r),
       fontWeight: 600
     })
   }, r.deviation), React.createElement("td", {
@@ -40222,10 +40357,15 @@ function TotalsCard({
     "data-col": "deviationb",
     "data-flag": devFlagB(r),
     style: _objectSpread(_objectSpread({}, td), {}, {
-      color: devColorB(r),
+      color: r.targetB === null ? T.muted : devColorB(r),
       fontWeight: 600
     })
-  }, r.deviationB))))))) : React.createElement("div", {
+  }, r.deviationB))))))), React.createElement("div", {
+    className: "totals-hint",
+    style: {
+      color: T.muted
+    }
+  }, "Swipe or use the arrow keys for more columns.")) : React.createElement("div", {
     "data-testid": "fairness-view"
   }, React.createElement("p", {
     style: {
@@ -40419,15 +40559,15 @@ function TotalsCard({
       minWidth: 360
     }
   }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", {
-    style: thL
+    style: extThL
   }, "Surgeon"), sources.length > 1 && React.createElement("th", {
-    style: thL
+    style: extThL
   }, "Source"), React.createElement("th", {
-    style: th
+    style: extTh
   }, "Primary"), React.createElement("th", {
-    style: th
+    style: extTh
   }, "Backup"), React.createElement("th", {
-    style: th
+    style: extTh
   }, "Total"))), React.createElement("tbody", null, outside.map(o => o.rows.map(r => React.createElement("tr", {
     key: r.id + o.src.key,
     "data-testid": "totals-ext-row-" + r.id,
@@ -40441,7 +40581,7 @@ function TotalsCard({
       fontStyle: o.src.key === "preview" ? "italic" : "normal"
     }
   }, React.createElement("td", {
-    style: tdL
+    style: extTdL
   }, React.createElement(Badge, {
     id: r.id
   }), !r.active && React.createElement("span", {
@@ -40451,16 +40591,16 @@ function TotalsCard({
       marginLeft: 6
     }
   }, "inactive")), sources.length > 1 && React.createElement("td", {
-    style: _objectSpread(_objectSpread({}, tdL), {}, {
+    style: _objectSpread(_objectSpread({}, extTdL), {}, {
       fontSize: 11,
       color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A"
     })
   }, o.src.label), React.createElement("td", {
-    style: td
+    style: extTd
   }, r.primary), React.createElement("td", {
-    style: td
+    style: extTd
   }, r.backup), React.createElement("td", {
-    style: _objectSpread(_objectSpread({}, td), {}, {
+    style: _objectSpread(_objectSpread({}, extTd), {}, {
       fontWeight: 700
     })
   }, r.total)))))))), anyImplied && React.createElement("div", {
