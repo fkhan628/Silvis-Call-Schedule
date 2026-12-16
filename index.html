@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-YBwf1Ysf9MgikWRH6SeS94gc8swvQgP+Ka20POoapes=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-4UK0+Nb2s7bYvklKG1DPE0NYjShD6vj3UzOiJ9U3E7E=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-GC2HQb+mMMhV2XXiP0TkuwE0AiIpYcZTD0MihYiU2kQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-sffPqYauGBdJidyNvgrNvmrw6pEiGIvIU5WoHzufps0=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15e";
+    var APP_VERSION = "2026.12.15f";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -15822,6 +15822,7 @@ function CallSchedule() {
   const previewGenRef = useRef(null);
   previewGenRef.current = previewGen;
   const [genBusy, setGenBusy] = useState(false);
+  const previewActionRef = useRef(null);
   const [genOpts, setGenOpts] = useState({
     start: "",
     end: "",
@@ -15854,6 +15855,35 @@ function CallSchedule() {
   const [daysReadOk, setDaysReadOk] = useState(false);
   const [daysLoadFailed, setDaysLoadFailed] = useState(false);
   const [daysRetrying, setDaysRetrying] = useState(false);
+  const scheduleCheckRef = useRef({
+    started: 0,
+    latest: 0,
+    good: 0
+  });
+  const [scheduleCheck, setScheduleCheck] = useState({
+    checkedAt: null,
+    failed: false
+  });
+  const beginScheduleCheck = () => {
+    const check = scheduleCheckRef.current,
+      seq = ++check.started,
+      at = Date.now();
+    return ok => {
+      if (seq < check.latest && (!ok || seq <= check.good)) return;
+      if (seq >= check.latest) {
+        check.latest = seq;
+        check.failed = !ok;
+      }
+      if (ok) {
+        check.good = seq;
+        check.checkedAt = at;
+      }
+      setScheduleCheck({
+        checkedAt: check.checkedAt,
+        failed: check.failed
+      });
+    };
+  };
   const daysReadOkRef = useRef(false);
   const markDaysRead = () => {
     daysReadOkRef.current = true;
@@ -15988,6 +16018,7 @@ function CallSchedule() {
   const [showPublishDialog, setShowPublishDialog] = useState(false);
   const [publishLabel, setPublishLabel] = useState("");
   const [publishChanges, setPublishChanges] = useState([]);
+  const publishReviewRef = useRef(null);
   const [publishOverSoft, setPublishOverSoft] = useState([]);
   const [tradeRequests, setTradeRequests] = useState([]);
   const [tradeFrom, setTradeFrom] = useState("");
@@ -16894,6 +16925,10 @@ function CallSchedule() {
     }
   };
   const deletePayLog = async prev => {
+    if (!daysShown) {
+      showToast("Wait for the schedule before deleting a call-in.", "error");
+      return false;
+    }
     if (!prev || !payMayWrite(prev.person_id)) return false;
     if (!window.confirm("Delete the call-in on " + fmtMD(String(prev.day).slice(0, 10)) + " (" + Number(prev.hours) + " h)?")) return false;
     setPayBusy(true);
@@ -18522,17 +18557,21 @@ function CallSchedule() {
         }
       };
       const legB = async () => {
+        const finishRead = beginScheduleCheck();
         try {
           const readEpoch = backupReadEpoch();
           const loadedDays = await loadScheduleDays();
+          let adopted = true;
           if (loadedAtRef.current && !switchedUserRef.current) {
-            mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty"));
+            adopted = mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty"));
             syncScheduleDays(scheduleRef.current);
           } else adoptLoadedDays(loadedDays);
           daysReadThisRun = true;
           markDaysRead();
-          markBackupRead("schedule", readEpoch);
+          finishRead(adopted !== false);
+          if (adopted !== false) markBackupRead("schedule", readEpoch);
         } catch (e) {
+          finishRead(false);
           console.error("Supabase load error (schedule_days):", e);
           loadFailedRef.current = true;
           if (!daysReadThisRun) setDaysLoadFailed(true);
@@ -18614,6 +18653,7 @@ function CallSchedule() {
       }
     };
     const refreshDays = async () => {
+      const finishRead = beginScheduleCheck();
       try {
         const readEpoch = backupReadEpoch();
         const fresh = await loadScheduleDays();
@@ -18621,7 +18661,9 @@ function CallSchedule() {
         if (adopted !== false) loadFailedRef.current = false;
         if (adopted !== false) markDaysRead();
         if (adopted !== false) markBackupRead("schedule", readEpoch);
+        finishRead(adopted !== false);
       } catch (e) {
+        finishRead(false);
         console.warn("Background schedule refresh failed:", e);
       }
     };
@@ -20509,6 +20551,15 @@ function CallSchedule() {
     }
   }, [genStart, genModuleReady]);
   const genWorkerOk = genWorkerSupported() && !genWorkerBroken;
+  const samePreview = pv => {
+    const live = previewGenRef.current;
+    return live === pv || !!(live && pv && live.schedule === pv.schedule && live.ranAt === pv.ranAt);
+  };
+  const beginPreviewAction = (action, pv) => {
+    if (previewActionRef.current || !samePreview(pv)) return false;
+    previewActionRef.current = action;
+    return true;
+  };
   const runGenerate = async o => {
     if (!isScheduler) return;
     const start = o.start,
@@ -20542,9 +20593,11 @@ function CallSchedule() {
       return;
     }
     const offersStale = ov.verdict === "stale" ? ov.why : null;
+    if (!beginPreviewAction("generate", previewGen)) return;
     setGenBusy(true);
     try {
       await loadScriptOnce("generator.js");
+      if (!samePreview(previewGen)) return;
       setGenModuleReady(true);
       const eastListsMissing = suDerivesFromEast(surgeons, surgeonRules) && !suEastListsCached(eastFeedRows);
       const inputs = _objectSpread(_objectSpread({}, ctxInputs), {}, {
@@ -20566,13 +20619,16 @@ function CallSchedule() {
         try {
           res = await generateInWorker(inputs, start, end, runOpts);
         } catch (e) {
+          if (!samePreview(previewGen)) return;
           console.warn("Generate worker failed - this device runs Generate inline on the page from now on:", e);
           setGenWorkerBroken(true);
           res = null;
         }
+        if (!samePreview(previewGen)) return;
       }
       if (!res) {
         await new Promise(r => setTimeout(r, 40));
+        if (!samePreview(previewGen)) return;
         const built = safeBuildContext(inputs);
         if (!built.ctx) throw new Error(built.error || "rules context unavailable");
         res = generate(built.ctx, start, end, runOpts);
@@ -20609,12 +20665,13 @@ function CallSchedule() {
       console.warn("generate failed", e);
       showToast("Generate failed: " + errText(e).slice(0, 160), "error");
     } finally {
+      previewActionRef.current = null;
       setGenBusy(false);
     }
   };
   const rerollGenerate = () => {
     if (!previewGen) return;
-    runGenerate({
+    return runGenerate({
       start: previewGen.start,
       end: previewGen.end,
       bestOf: previewGen.bestOf,
@@ -20624,14 +20681,28 @@ function CallSchedule() {
     });
   };
   const discardPreview = () => {
-    if (!previewGen) return;
-    setPreviewGen(null);
-    showToast("Preview discarded - nothing was written.", "info");
+    if (!previewGen || !beginPreviewAction("discard", previewGen)) return;
+    try {
+      previewGenRef.current = null;
+      setPreviewGen(null);
+      showToast("Preview discarded - nothing was written.", "info");
+    } finally {
+      previewActionRef.current = null;
+    }
   };
   const publishRef = useRef(() => {});
   const acceptPreview = async () => {
     if (!isScheduler || !previewGen) return;
     const pv = previewGen;
+    if (!beginPreviewAction("accept", pv)) return;
+    try {
+      await acceptCurrentPreview(pv);
+    } finally {
+      previewActionRef.current = null;
+      setGenBusy(false);
+    }
+  };
+  const acceptCurrentPreview = async pv => {
     const cur = scheduleRef.current || schedule;
     const stale = suPreviewStaleDays(pv.base, cur);
     if (stale === null || stale.length) {
@@ -20681,6 +20752,7 @@ function CallSchedule() {
         message: msg,
         okLabel: "Continue"
       });
+      if (!samePreview(pv)) return;
       if (replacing) {
         const typed = ans.ok ? ans.typed : null;
         if (String(typed == null ? "" : typed).trim() !== "REPLACE") {
@@ -20700,8 +20772,13 @@ function CallSchedule() {
         }
       }
     }
+    setGenBusy(true);
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("generate_publish");
+    if (!samePreview(pv)) {
+      setSaveStatus("");
+      return;
+    }
     if (!snap.ok) {
       showToast("Couldn't save a backup snapshot - NOTHING was published; the preview is kept. (" + (snap.error || "unknown") + ")", "error");
       setSaveStatus("");
@@ -20727,10 +20804,12 @@ function CallSchedule() {
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     const covers = suDayCoverFate(cur, next, Object.keys(pv.schedule || {}));
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
-    const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;
+    if (!samePreview(pv)) return;
+    const pvNow = previewGenRef.current;
     pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
+    previewGenRef.current = null;
     setPreviewGen(null);
     noteSnapshotTaken();
     setSaveStatus("Saving generated days");
@@ -20761,6 +20840,7 @@ function CallSchedule() {
       outcome,
       error: r && r.error ? String(r.error).slice(0, 160) : null
     }));
+    if (!samePreview(null)) return;
     if (r && r.ok) {
       setSaveStatus("Generated days saved");
       setTimeout(() => setSaveStatus(""), 2000);
@@ -22668,7 +22748,7 @@ function CallSchedule() {
   };
   const snapshotForPublish = sched => {
     const days = {};
-    Object.keys(sched).forEach(d => {
+    Object.keys(sched).sort().forEach(d => {
       const a = sched[d];
       if (a && (a.primary || a.backup || a.externalCover)) days[d] = {
         primary: a.primary || null,
@@ -22684,7 +22764,7 @@ function CallSchedule() {
     });
     return days;
   };
-  const computePeriodLabel = () => {
+  const computePeriodLabel = schedule => {
     try {
       const days = Object.keys(schedule).filter(d => schedule[d] && (schedule[d].primary || schedule[d].backup)).sort();
       if (days.length === 0) return "";
@@ -22698,10 +22778,17 @@ function CallSchedule() {
     }
   };
   const openPublishDialog = () => {
+    const schedule = scheduleRef.current;
     const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup" || c.role === "dayCover"), schedule, tradeRequests, tradeIsGiveProposal);
+    publishReviewRef.current = {
+      changes,
+      days: snapshotForPublish(schedule),
+      was: publishedAsSchedule(lastPublished),
+      baseline: JSON.stringify(lastPublished)
+    };
     setPublishChanges(changes);
     setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === "function" ? overSoftLimitDays(rulesCtx, schedule) : [], changes, schedule));
-    setPublishLabel(computePeriodLabel());
+    setPublishLabel(computePeriodLabel(schedule));
     setShowPublishDialog(true);
   };
   publishRef.current = openPublishDialog;
@@ -22715,6 +22802,13 @@ function CallSchedule() {
     announceOpenShiftsAfterPublish(false);
   };
   const triggerPublishNotify = async () => {
+    if (publishSendingRef.current) return;
+    const review = publishReviewRef.current;
+    if (!review || review.changes !== publishChanges || review.baseline !== JSON.stringify(lastPublished) || JSON.stringify(review.days) !== JSON.stringify(snapshotForPublish(scheduleRef.current))) {
+      openPublishDialog();
+      showToast("The schedule or last publication changed. Review the updated list before sending. Nothing was sent.", "error");
+      return;
+    }
     const active = officeContacts.filter(c => c.active).length;
     if (!confirm(`Send the publish notice (${publishChanges.length} change(s)) to ${active} active office contact(s) and post it in the app?`)) return;
     publishSendingRef.current = true;
@@ -22722,13 +22816,13 @@ function CallSchedule() {
     try {
       var _body$sent, _body$sent2;
       const lines = publishChanges.map(c => formatDayChange(c, nameOf));
-      const was = publishedAsSchedule(lastPublished);
+      const was = review.was;
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, {
         method: "POST",
         body: JSON.stringify({
           mode: "publish",
           period_label: publishLabel || "",
-          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], schedule[c.day])).filter(Boolean),
+          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean),
           change_lines: lines,
           groups: describePublishDiff(publishChanges, nameOf)
         })
@@ -22738,10 +22832,19 @@ function CallSchedule() {
         showToast(res.status === 404 ? "office-notifications is not deployed yet (Prompt 10) - nothing sent, watermark unchanged." : "Publish failed: " + JSON.stringify(body).slice(0, 200), "error");
         return;
       }
+      const sent = body === null || body === void 0 ? void 0 : body.sent,
+        failed = body === null || body === void 0 ? void 0 : body.failed;
+      const countsKnown = Number.isSafeInteger(sent) && sent >= 0 && Number.isSafeInteger(failed) && failed >= 0;
+      if (!countsKnown || sent === 0 || failed > 0) {
+        pendingOpenShiftsNoticeRef.current = false;
+        const status = countsKnown ? sent + " sent, " + failed + " failed" : sent === 0 && body.message === "No active office contacts" ? "no active office contacts, 0 sent" : "delivery unconfirmed";
+        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. Check delivery before resending.", "error");
+        return;
+      }
       const ts = new Date().toISOString();
       setLastPublished({
         at: ts,
-        days: snapshotForPublish(schedule)
+        days: review.days
       });
       logAudit("schedule.publish", `Published ${publishChanges.length} change(s) to the office (${publishLabel || "no label"})`, {
         count: publishChanges.length,
@@ -23814,7 +23917,7 @@ function CallSchedule() {
       console.warn("Retry (schedule not loaded): the refresh failed:", e);
     }
     setDaysRetrying(false);
-    if (daysReadOkRef.current) showToast("Schedule loaded.", "info");else showToast("Still couldn't load the schedule - check your connection and try again. Nothing was changed.", "error");
+    if (daysReadOkRef.current && scheduleCheckRef.current.failed) showToast("Refresh failed. Still showing the last checked schedule.", "error");else if (daysReadOkRef.current) showToast("Schedule loaded.", "info");else showToast("Still couldn't load the schedule - check your connection and try again. Nothing was changed.", "error");
   };
   const [copied, setCopied] = useState(false);
   const [shareMsgShown, setShareMsgShown] = useState(false);
@@ -25081,6 +25184,15 @@ function CallSchedule() {
     margin: "0 0 10px",
     lineHeight: 1.5
   };
+  const payScheduleWait = !daysShown && React.createElement("div", {
+    role: "status",
+    style: sectionNote
+  }, loaded ? "Schedule not loaded. Pay figures need the schedule." : "Loading schedule for pay...", " ", loaded && React.createElement("button", {
+    type: "button",
+    onClick: retryDaysLoad,
+    disabled: daysRetrying,
+    style: css.btn(false)
+  }, daysRetrying ? "Retrying..." : "Retry"));
   const groupHeading = (testid, group, text, first) => React.createElement("div", {
     "data-testid": testid,
     "data-group": group,
@@ -26600,8 +26712,12 @@ function CallSchedule() {
         td[data-flag="ok"], span[data-flag="ok"] { color: #40c060 !important; }
         /* Prompt 13 fix round: the .table-wrap swipe-hint covers are painted in the light card white (#ffffff)
            in the <head> rule; under dark mode they repaint in the dark card colour so the first column stays
-           readable at 390 px (positions / sizes / attachment come from the light rule - only the images change) */
+           readable at 390 px (positions / sizes / attachment come from the light rule - only the images change).
+           12/15: inside the same max-width: 600px query as the light rule - outside it the images had no sizes, so at desktop width
+           they stretched over the whole table and darkened it (the light page has no covers there) */
+        @media (max-width: 600px) {
         .table-wrap { background-image: linear-gradient(90deg, #202422 30%, rgba(32,36,34,0)), linear-gradient(90deg, rgba(32,36,34,0), #202422 70%), radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)) !important; }
+        }
       `), authLoading ? React.createElement("div", {
     style: {
       display: "flex",
@@ -27063,7 +27179,7 @@ function CallSchedule() {
       fontWeight: 600,
       fontSize: 11
     }
-  }, syncFail), loaded && !saveStatus && !syncFail && daysReadOk && React.createElement("span", {
+  }, syncFail), loaded && !saveStatus && !syncFail && daysReadOk && !scheduleCheck.failed && React.createElement("span", {
     style: {
       marginLeft: 8,
       color: T.navyMuted,
@@ -27221,7 +27337,36 @@ function CallSchedule() {
       padding: "18px 14px 60px",
       position: "relative"
     }
-  }, daysLoadFailed && !daysReadOk && React.createElement("div", {
+  }, daysShown && scheduleCheck.failed && React.createElement("div", {
+    role: "status",
+    "data-testid": "days-refresh-failed",
+    style: _objectSpread(_objectSpread({}, css.warnBox), {}, {
+      display: "flex",
+      alignItems: "center",
+      gap: 10,
+      flexWrap: "wrap"
+    })
+  }, React.createElement("span", {
+    style: {
+      flex: "1 1 220px",
+      lineHeight: 1.5
+    }
+  }, scheduleCheck.checkedAt ? "Showing schedule checked at " + new Date(scheduleCheck.checkedAt).toLocaleString("en-US", {
+    timeZone: "America/Chicago",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short"
+  }) + "." : "Showing the schedule this device last read.", " Refresh failed."), React.createElement("button", {
+    type: "button",
+    "data-testid": "days-refresh-retry",
+    onClick: retryDaysLoad,
+    disabled: daysRetrying,
+    style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
+      minHeight: 44
+    })
+  }, daysRetrying ? "Retrying..." : "Retry")), daysLoadFailed && !daysReadOk && React.createElement("div", {
     "data-testid": "days-load-failed",
     role: "alert",
     style: {
@@ -27592,6 +27737,7 @@ function CallSchedule() {
     opts: genOpts,
     setOpts: setGenOpts,
     busy: genBusy,
+    accepting: genBusy && previewActionRef.current === "accept",
     busyMode: genWorkerOk ? "worker" : "inline",
     preview: previewGen,
     onRun: runGenerate,
@@ -28642,6 +28788,7 @@ function CallSchedule() {
     }, "Accept & Publish"), React.createElement("button", {
       "data-testid": "preview-discard",
       onClick: discardPreview,
+      disabled: genBusy,
       style: css.danger
     }, "Discard"), React.createElement("button", {
       onClick: () => setView("setup"),
@@ -30494,6 +30641,8 @@ function CallSchedule() {
       onAdd: addPayLog,
       onUpdate: updatePayLog,
       onDelete: deletePayLog,
+      daysShown: daysShown,
+      payScheduleWait: payScheduleWait,
       onRefresh: () => loadPay(payYear, true)
     }), callTotalsShown && pid === mySurgeon && React.createElement(CallTotalsCard, {
       key: "ct-" + pid,
@@ -31143,6 +31292,8 @@ function CallSchedule() {
     payVisible: payVisible,
     payTotalsRole: payTotalsRole,
     payData: {
+      daysShown,
+      payScheduleWait,
       settingsRow: paySettingsRow,
       logs: payLogRows,
       state: payState
@@ -39457,6 +39608,8 @@ function TotalsCard({
     Badge: Badge,
     showToast: showToast,
     onRefresh: onPayRefresh,
+    daysShown: payData && payData.daysShown,
+    payScheduleWait: payData && payData.payScheduleWait,
     office: payTotalsRole === "office"
   }) : modeEff !== "fairness" ? React.createElement("div", {
     className: "table-wrap",
@@ -39986,7 +40139,9 @@ function PayCard({
   onAdd,
   onUpdate,
   onDelete,
-  onRefresh
+  onRefresh,
+  daysShown,
+  payScheduleWait
 }) {
   const T = THEME[dk ? "dark" : "light"];
   const [month0, setMonth0] = React.useState(() => parse(today).getMonth());
@@ -39996,6 +40151,13 @@ function PayCard({
     note: ""
   });
   const [editing, setEditing] = React.useState(null);
+  if (!daysShown) return React.createElement("div", {
+    style: css.card,
+    "data-testid": "pay-card",
+    "data-state": "schedule"
+  }, React.createElement("div", {
+    style: css.cardT
+  }, isSelf ? "My pay" : "Pay - " + nameOf(personId)), payScheduleWait);
   const settings = paySettingsFromRow(settingsRow);
   const logsState = state && state.logs,
     setState = state && state.settings;
@@ -40679,7 +40841,9 @@ function PayTotalsPanel({
   Badge,
   showToast,
   onRefresh,
-  office
+  office,
+  daysShown,
+  payScheduleWait
 }) {
   const T = THEME[dk ? "dark" : "light"];
   const vs = payViewState(state, year);
@@ -40717,6 +40881,10 @@ function PayTotalsPanel({
       }
     }, payRatesNote(rv0, T, false), refreshBtn);
   }
+  if (!daysShown) return React.createElement("div", {
+    "data-testid": "pay-totals",
+    "data-state": "schedule"
+  }, payScheduleWait);
   const settings = paySettingsFromRow(settingsRow);
   const ratesView = payRatesView(state, settingsRow);
   const rows = payTotalsRows(roster || [], year, month0, {
@@ -40729,6 +40897,7 @@ function PayTotalsPanel({
   const offRows = payStipendOffRows(roster || [], settings);
   const exportPay = () => {
     if (!payStipendKnown(state)) return;
+    if (!daysShown || state.loadedYear !== Number(year)) return;
     try {
       const c = payCsv(rows, year, month0);
       const real = downloadTextFile(c.text, c.name, "text/csv");
@@ -46516,6 +46685,7 @@ function GeneratePanel({
   setOpts,
   busy,
   busyMode,
+  accepting,
   preview,
   onRun,
   onReroll,
@@ -46657,7 +46827,7 @@ function GeneratePanel({
       marginBottom: 8,
       opacity: busy || !rulesImported ? 0.6 : 1
     })
-  }, busy ? "Generating" : "Run"), busy && React.createElement("span", {
+  }, accepting ? "Accepting..." : busy ? "Generating" : "Run"), busy && !accepting && React.createElement("span", {
     "data-testid": "gen-busy",
     role: "status",
     style: {
