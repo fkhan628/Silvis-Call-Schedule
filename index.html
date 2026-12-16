@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-9COKxb5p93LOWT33wB2SSm02uS9YF8Lqm2pyt3joSnY=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-ec6MpPGo0DTF7p7wauuo3N46tHxOWPB085WpFR962nA=' 'sha256-NfrcVEsxCfTsNdMoE/mJ00jp0yeCGOUDY2xzmRd6YKE=' 'sha256-c3Xa8JF+ZozPHU1H6hAyufRUzYg9UeyLxNONfvNQIMs=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-hiDegTA1pwqsOKRaKKtKc5hR/qfyok2x9HiVdcV67wE=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-PVEt5BfpOHNmv7l/66GCzSOHrNXmS1LVk0Og0+Izi4w=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-s7xYxgEXEbZJVAHBU9y1XZVfdA90aqtoau84yQO7KV0=' 'sha256-NfrcVEsxCfTsNdMoE/mJ00jp0yeCGOUDY2xzmRd6YKE=' 'sha256-c3Xa8JF+ZozPHU1H6hAyufRUzYg9UeyLxNONfvNQIMs=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-GV+cxzTsM3unoSgFNhrspXyn27/YoPURezCpu/rhCrE=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -396,7 +396,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.16h";
+    var APP_VERSION = "2026.12.16i";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -9051,8 +9051,11 @@ function authLinkError(hash, search) {
  
  
  
+ 
+ 
 const NOTIF_VIEWER_TYPES = ["schedule_published", "open_shifts"];
 const NOTIF_GROUP_TYPES = ["schedule_published", "schedule_changed", "manual_edit", "open_shifts"];
+const NOTIF_SCHEDULER_TYPES = ["east_refresh_alert"];
  
  
 function notifRowKey(n) { return String(n.created_at || "") + "/" + String(n.id); }
@@ -9080,7 +9083,8 @@ function notifVisibleTo(rows, who) {
   });
   let base;
   if (w.isViewer) base = follows.length ? readsAs(follows) : list.filter(n => NOTIF_VIEWER_TYPES.includes(n.type));
-  else if (w.isScheduler || !w.mySurgeon) base = list;
+  else if (w.isScheduler) base = list;
+  else if (!w.mySurgeon) base = list.filter(n => !NOTIF_SCHEDULER_TYPES.includes(n.type));
   else base = readsAs([w.mySurgeon]);
   return base.filter(n => notifIsNew(n, cleared));
 }
@@ -10655,7 +10659,7 @@ if (typeof module !== "undefined" && module.exports) {
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
-    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
+    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, NOTIF_SCHEDULER_TYPES, notifPopupStep, notifSeenAdd,
     profilePollMerge, PROFILE_POLL_KEYS,
     FOLLOWER_ROLES, followsOf, followsColumnState, followsToggle, followsAuditText, followsPatch, followedIdsOf,
     notifPrefSaveRequest, notifPrefReadFailureState,
@@ -28015,7 +28019,8 @@ function CallSchedule() {
         vacation_logged: "timeoff",
         shift_reminder: "myschedule",
         open_shifts: "openshifts",
-        shift_claimed: "calendar"
+        shift_claimed: "calendar",
+        east_refresh_alert: "setup"
       };
       const targetTab = typeof n.type === "string" && Object.prototype.hasOwnProperty.call(tabMap, n.type) ? tabMap[n.type] : null;
       const giveT = notifGiveTrade(n);
