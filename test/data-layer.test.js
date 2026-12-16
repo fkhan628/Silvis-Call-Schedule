@@ -231,13 +231,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   // Prompt 14 P5 FLIP (9/23): the normalized payload carries call_offers / call_periods too (empty when the backup predates them)
   assert.deepEqual(ok, { config: { roster: [] }, schedule_days: [{ day: "2026-01-01" }], time_off: [], availability: [], call_offers: [], call_periods: [] }); // deepEqual: vm-realm objects
   assert.throws(() => C.snapshots.normalizePayload(null), /not an object/);
-  assert.throws(() => C.snapshots.normalizePayload({ schedule_days: { a: 1 } }), /array/);
-  assert.throws(() => C.snapshots.normalizePayload({ schedule_days: [{ day: "12/1/2026" }] }), /valid day/);
-  assert.throws(() => C.snapshots.normalizePayload({ time_off: [{ person_id: "s1" }] }), /time_off\[0\]/);
+  assert.throws(() => C.snapshots.normalizePayload({ config: {}, schedule_days: { a: 1 } }), /array/);
+  assert.throws(() => C.snapshots.normalizePayload({ config: {}, schedule_days: [{ day: "12/1/2026" }] }), /valid day/);
+  assert.throws(() => C.snapshots.normalizePayload({ config: {}, schedule_days: [], time_off: [{ person_id: "s1" }] }), /time_off\[0\]/);
   assert.throws(() => C.snapshots.normalizePayload({ config: [] }), /config must be an object/);
   // the old weekly blob shape is not silently accepted as a full backup
-  const legacy = C.snapshots.normalizePayload({ surgeons: [], schedule: { "2026-01-05": { dayCall: "s1" } } });
-  assert.strictEqual(legacy.schedule_days.length, 0);
+  assert.throws(() => C.snapshots.normalizePayload({ surgeons: [], schedule: { "2026-01-05": { dayCall: "s1" } } }), /config/);
+  assert.deepEqual(C.snapshots.normalizePayload({ config: {}, schedule_days: [] }).schedule_days, []);
 });
 
 (async () => {
@@ -320,6 +320,41 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     });
   })();
   await (async () => {
+    // A2 / A20: one vacation makes an otherwise empty backup pass the wipe predicate.
+    // Exercise the Settings preflight and the independent apply gate with the same inputs.
+    const page = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const start = page.indexOf("const importBackupFile = async (file) => {");
+    const importer = page.slice(start, page.indexOf("\n  };", start) + 5);
+    const vacation = { person_id: "s2", start_date: "2027-04-05", end_date: "2027-04-05" };
+    const one = { day: "2027-02-14", primary_id: "s1", primary_locked: true };
+    const cases = [
+      ["missing both", {}, /config/],
+      ["missing config", { schedule_days: [one] }, /config/],
+      ["null config", { config: null, schedule_days: [one] }, /config/],
+      ["missing days", { config: {} }, /schedule_days/],
+      ["null days", { config: {}, schedule_days: null }, /schedule_days/],
+      ["repeat day", { config: {}, schedule_days: [one, { day: "2027-02-15" }, { day: one.day, primary_id: "s3" }] }, /2027-02-14.*rows 1 and 3/],
+    ];
+    for (const [label, fields, reason] of cases) {
+      const payload = { time_off: [vacation], ...fields };
+      let prompts = 0, message = "", applied = 0;
+      const open = vm.runInNewContext(importer + "\nimportBackupFile", {
+        isScheduler: true, snapshots: C.snapshots, console: { warn() {} },
+        askConfirm: async () => { prompts++; return { ok: false }; }, showToast: m => { message = m; },
+      });
+      await open({ text: async () => JSON.stringify(payload) });
+      calls.length = 0;
+      setFetch(() => resp(500, "unexpected snapshot read"));
+      const apply = async () => { applied++; return { ok: true }; };
+      const result = await C.snapshots.applyPayload(payload, apply, apply, "before_import");
+      check("A2/A20: " + label + " refused before confirmation", () => {
+        assert.strictEqual(prompts, 0); assert.match(message, reason);
+      });
+      check("A2/A20: " + label + " refused by applyPayload before snapshot or write", () => {
+        assert.strictEqual(calls.length, 0); assert.strictEqual(applied, 0);
+        assert.strictEqual(result.ok, false); assert.match(result.error, reason);
+      });
+    }
     // D7: applyPayload refuses an empty backup and aborts when the pre-capture fails
     let applied = 0;
     const applySched = async () => { applied++; return { ok: true }; };
@@ -5521,10 +5556,11 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.strictEqual(withOffers.call_offers.length, 1); assert.strictEqual(withOffers.call_periods.length, 1);
     const old = C.snapshots.normalizePayload({ config: { roster: [] }, schedule_days: [{ day: "2026-01-01" }], time_off: [], availability: null });
     assert.deepEqual(old.call_offers, []); assert.deepEqual(old.call_periods, []);
-    assert.throws(() => C.snapshots.normalizePayload({ call_offers: { a: 1 } }), /call_offers must be an array/);
-    assert.throws(() => C.snapshots.normalizePayload({ call_offers: [{ person_id: "s2", day: "2026-11-03" }] }), /call_offers\[0\] is missing person_id\/day\/role_pref/);
-    assert.throws(() => C.snapshots.normalizePayload({ call_offers: [{ person_id: "s2", day: "11/3/2026", role_pref: "primary" }] }), /call_offers\[0\]/);
-    assert.throws(() => C.snapshots.normalizePayload({ call_periods: [{ label: "x" }] }), /call_periods\[0\] is missing start_day\/end_day/);
+    const required = { config: {}, schedule_days: [] };
+    assert.throws(() => C.snapshots.normalizePayload({ ...required, call_offers: { a: 1 } }), /call_offers must be an array/);
+    assert.throws(() => C.snapshots.normalizePayload({ ...required, call_offers: [{ person_id: "s2", day: "2026-11-03" }] }), /call_offers\[0\] is missing person_id\/day\/role_pref/);
+    assert.throws(() => C.snapshots.normalizePayload({ ...required, call_offers: [{ person_id: "s2", day: "11/3/2026", role_pref: "primary" }] }), /call_offers\[0\]/);
+    assert.throws(() => C.snapshots.normalizePayload({ ...required, call_periods: [{ label: "x" }] }), /call_periods\[0\] is missing start_day\/end_day/);
   });
   await (async () => {
     // applyPayload hands the two arrays to the app's table applier (which still writes time_off / availability only - it ignores the two keys and applyPayload says so via notApplied)
