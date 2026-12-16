@@ -304,8 +304,9 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   type to the scheduler alone (`helpers.js` `NOTIF_SCHEDULER_TYPES`; the office coordinator, who reads every other row, skips it)
   and its tap opens Setup. Astra's hold of the whole write on any incomplete read is not taken: the refresh already keeps the
   cached vacations and lists on an untrusted read and never deletes a cached week, and a hold on a gap would stop the cache's
-  other weeks whenever Davenport skips one (A9 made a gap a note). Prepared on branch `claude/g4-east-watch`; the job exists only
-  once section 4 says created.
+  other weeks whenever Davenport skips one (A9 made a gap a note). The page went first (2026.12.16i, PR #65); the job was created
+  2026-12-16 at about 20:15 UTC by SIL on Faraz's go - jobid 9, its command section 4's statement byte for byte; rollback
+  `select cron.unschedule('silvis-east-feed-watch');`.
 - East feed (`east-feed.js`) reads the Davenport project's `schedule_weeks` **read-only** with its public anon key and
   caches into `east_feed`. Fetch failure keeps the cache and warns — never "no East call". Its Davenport `time_off` read is
   guarded the same way (`eastVacationReadGuard`: a failed or suspiciously empty read keeps the cached ranges and resets no
