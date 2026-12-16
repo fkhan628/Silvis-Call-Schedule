@@ -19632,6 +19632,29 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return { st, srv, refs, fns, ds, poll, edit, sync: () => fns.syncScheduleDays(refs.scheduleRef.current) };
     };
     const retries = (st) => st.timers.filter(t => t.ms !== 2000).length;
+    await acheckDS("DS A10: a later Thursday edit survives Friday's conflict, or is named if both collided", async () => {
+      for (const again of ["s5", "s1", "both"]) {
+        const t = mkDS({ [D]: { a: A("s1"), v: 1 }, [E]: { a: A("s2"), v: 1 } });
+        t.edit(D, A("s3")); t.edit(E, A("s4")); t.srv.foreign(E, A("s1"));
+        let later;
+        t.ds.onLanded = day => {
+          if (day !== D || later) return;
+          t.edit(D, A(again === "both" ? "s5" : again));
+          if (again === "both") t.srv.foreign(D, A("s6"));
+          later = t.sync();
+        };
+        const result = await t.sync();
+        assert.ok(result.conflict && later);
+        const queued = await later;
+        assert.ok(queued.ok);
+        const want = again === "both" ? "s6" : again;
+        assert.strictEqual(t.srv.rows[D].a.primary, want);
+        assert.strictEqual(t.refs.scheduleRef.current[D].primary, want);
+        assert.strictEqual(t.srv.rows[E].a.primary, "s1");
+        const words = t.st.toasts.join(" ");
+        assert.ok(words.includes("12/11") && words.includes("12/10") === (again === "both"), words);
+      }
+    });
     await acheckDS("DS A1: first-insert collision keeps the other device's locked primary and names the missed backup", async () => {
       const t = mkDS({ [D]: { a: A("s3"), v: 1 } });
       t.edit(E, A(null, "s2"));
@@ -19910,6 +19933,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(failed.map(([n, e]) => n.slice(0, 60) + ": " + String(e && e.message).slice(0, 120)), []);
     });
     const DS_MUTANTS = [
+      ["A10 forget this run's confirmed writes", "src", "const serverChanged = !sameAssignment(day, fresh.sched[day], persisted[day]);", "const serverChanged = !sameAssignment(day, fresh.sched[day], prev[day]);"],
+      ["A10 silently lose a return to the original holder", "src", "const localChanged = !sameAssignment(day, local[day], persisted[day]);", "const localChanged = !sameAssignment(day, local[day], prev[day]);"],
       ["A1 retry over a foreign first insert", "src", "if (ds.ownRow(day, cur)) {", "if (cur) {"],
       ["A1 count a lost POST as this rejected duplicate", "src", "if (r.duplicate) ds.drop(day, 0, steps[0].state);", ""],
       ["A12 drops the first edit inside hydration", "src", "if (hydrationMs > 0) {", "if (hydrationMs > 0) return; {"],
@@ -19940,7 +19965,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       ["no own-miss check (S78: our own landed send reads as someone else's)", "src", "if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) {", "if (false) {"],
       ["ownOwed dropped (an edit made since our own landed send is counted as written)", "src", "if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++;", ""],
       ["the toast unnamed (the dropped day not named)", "src", "(dropped.length ? `; your change to ${named} was not saved - the newer change stands` : \"\")", "\"\""],
-      ["the conflict reload never bumps (S97)", "src", "        ds.bump();\n        if (ownMissed === missedDays.length) {", "        if (ownMissed === missedDays.length) {"],
+      // pin moved deliberately 12/15 (Astra A10): require no other dropped edits (it read only ownMissed); kept intent: a missing conflict bump loses a queued rebase.
+      ["the conflict reload never bumps (S97)", "src", "        ds.bump();\n        if (!dropped.length && ownMissed === missedDays.length) {", "        if (!dropped.length && ownMissed === missedDays.length) {"],
       // found while baking them in (12/6): these six lived against the ten scenarios - the two scenarios added, two asserts and
       // a pin now catch them
       ["the poll never bumps (S97 through a poll: an older run lands over the adopted row)", "src", "if (adoptedRow) ds.bump();", ""],

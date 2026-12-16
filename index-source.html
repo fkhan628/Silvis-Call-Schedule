@@ -3098,15 +3098,16 @@ function CallSchedule() {
         const merged = { ...fresh.sched };
         let kept = 0, ownMissed = 0, ownOwed = 0;
         const dropped = [];
+        // Rebase later edits on this run's confirmed writes, including a return to the original holder.
         for (const day of Object.keys(local)) {
-          const localChanged = !sameAssignment(day, local[day], prev[day]);
-          const serverChanged = !sameAssignment(day, fresh.sched[day], prev[day]);
+          const localChanged = !sameAssignment(day, local[day], persisted[day]);
+          const serverChanged = !sameAssignment(day, fresh.sched[day], persisted[day]);
           const missed = missedDays.includes(day);
           // S78: our own earlier write of the day had landed - no conflict. An edit made since (the map differs from that row)
           // is still owed: it goes out on the next pass, against this row's version.
           if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) { ownMissed++; if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++; merged[day] = local[day]; continue; }
           if (localChanged && !serverChanged) { merged[day] = local[day]; kept++; }
-          else if (localChanged && missed && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
+          else if (localChanged && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
         }
         Object.keys(fresh.vers).forEach(d => { ds.stamp(d, (fresh.stamps || {})[d]); ds.settle(d, fresh.vers[d]); });
         dayVersionsRef.current = fresh.vers;
@@ -3114,11 +3115,11 @@ function CallSchedule() {
         scheduleRef.current = merged;
         setSchedule(merged);
         ds.bump();
-        if (ownMissed === missedDays.length) {
+        if (!dropped.length && ownMissed === missedDays.length) {
           console.warn(`schedule_days: ${ownMissed} write(s) matched no row because this session's own earlier write of the day had already landed - taken as ours, no conflict` + (ownOwed ? `; ${ownOwed} day(s) edited since go out on the next pass.` : "."));
           return failed ? { ok: false, error: failMsg, failed } : { ok: true, changed: written + ownMissed - ownOwed };
         }
-        const named = dropped.slice(0, 4).map(fmtMD).join(", ") + (dropped.length > 4 ? ", ..." : "");
+        const named = dropped.map(fmtMD).join(", ");
         showToast("Changed by someone else - reloaded" + (dropped.length ? `; your change to ${named} was not saved - the newer change stands` : "") + (kept ? ` (kept ${kept} of your edits)` : "") + ".", "error");
       } catch (e) {
         console.warn("conflict reload failed", e);
