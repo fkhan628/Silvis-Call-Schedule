@@ -525,6 +525,12 @@ let holdSnapshotInsert = null, snapshotHeldNow = false; // Prompt 41 review (S3)
 // what the real table would hold after the Accept - so the app's 60 s poll cannot drop the accepted days in the middle
 // of the step. The step clears both (and registers the days in harnessDays, so settleMapToLive waits for their drop).
 let extraTimeOff = [];
+// 12/16 (Astra A5): a saved vacation re-reads time_off at once (commitTimeOffChange), and the live table never holds a row the
+// harness only answered. While timeOffEchoOn is set (the Time off clean range + Item B, the office's add + Remove) every
+// time_off POST's answered row is kept in timeOffEcho and served back on every time_off GET - what the real table would
+// hold - a DELETE by id drops it, and the step clears both, so no later step sees it.
+let timeOffEchoOn = false;
+let timeOffEcho = [];
 let planDaysCapture = false;
 const planDayStore = {};
 let forcedOffer400 = false;     // Prompt 14 part 3a: the browser's own "400" line for the save_offers refusal the harness forced (OF002) - consumed once
@@ -2251,9 +2257,9 @@ const routeSupabase = async (route, scope, asProfile) => {
   if (APP_PATH_RE.test(url.pathname)) return appRoute(route, req, url, method, json);
   // Prompt 31 Part A (A3): the derived East vacations and the shared review reset - answered here on every page (see
   // p31aDerivedRows above), never passed through to the live project
-  // 12/15 security review (revision ao, prepared): schedulerIdsLoud asks silvis_scheduler_person_ids() first - answered here like
-  // the function (the roster ids of the scheduler / admin accounts: the harness's admin, s1), never passed through to the live
-  // project, where it does not exist until revision ao is applied. Not a write: a GET, as the page sends it.
+  // 12/15 security review (revision ao, applied 2026-12-16 08:20Z): schedulerIdsLoud asks silvis_scheduler_person_ids() first -
+  // answered here like the function (the roster ids of the scheduler / admin accounts: the harness's admin, s1), never passed
+  // through to the live project, which answers it only to a signed-in session. Not a write: a GET, as the page sends it.
   if (url.pathname === "/rest/v1/rpc/silvis_scheduler_person_ids") {
     if (method !== "GET") return json(405, { code: "PGRST117", message: "Unsupported HTTP method", details: null, hint: null });
     return json(200, [FAKE_PROFILE.person_id]);
@@ -2493,7 +2499,10 @@ const routeSupabase = async (route, scope, asProfile) => {
     // reports a routed request fulfilled with an EMPTY body as requestfailed net::ERR_ABORTED (the B7 note below). The page's
     // db.insert must read either as a written row; the empty-body answer is pinned in test/data-layer.test.js [P21 S2].
     if (method === "POST" && url.pathname === "/rest/v1/audit_log" && /\breturn=minimal\b/.test(req.headers()["prefer"] || "")) return json(201, []);
-    return json(method === "POST" ? 201 : 200, representation(method, url, body));
+    const rep = representation(method, url, body);
+    if (timeOffEchoOn && method === "POST" && url.pathname === "/rest/v1/time_off") timeOffEcho.push(...rep.map(r => ({ ...r })));
+    if (method === "DELETE" && url.pathname === "/rest/v1/time_off") { const gone = (url.searchParams.get("id") || "").replace(/^eq\./, ""); timeOffEcho = timeOffEcho.filter(r => r.id !== gone); }
+    return json(method === "POST" ? 201 : 200, rep);
   }
   // Snapshot list / read from the store (authenticated-only table: anon would answer []).
   if (method === "GET" && url.pathname.startsWith("/rest/v1/call_schedule_snapshots")) {
@@ -2567,10 +2576,11 @@ const routeSupabase = async (route, scope, asProfile) => {
     }
   }
   // Prompt 25 (the holiday plan Re-check): the harness's mocked vacation rows, appended to every time_off GET while set
-  if (extraTimeOff.length && method === "GET" && url.pathname === "/rest/v1/time_off") {
+  // (12/16: + timeOffEcho, the rows this run's own time_off POSTs were answered with while timeOffEchoOn was set)
+  if ((extraTimeOff.length || timeOffEcho.length) && method === "GET" && url.pathname === "/rest/v1/time_off") {
     let rows = fixtureAnswer(url);
     if (!rows) { const res = await route.fetch({ headers: { ...req.headers(), authorization: "Bearer " + ANON_KEY } }); rows = await res.json().catch(() => []); }
-    return json(200, (Array.isArray(rows) ? rows : []).concat(extraTimeOff.map(r => ({ ...r }))));
+    return json(200, (Array.isArray(rows) ? rows : []).concat(extraTimeOff.map(r => ({ ...r })), timeOffEcho.map(r => ({ ...r }))));
   }
   // Prompt 19 S5: the scheduler's page (schedFeed.page) reads schedFeed.rows as its Alerts feed while a check needs it
   // (the anon passthrough answers [] for the authenticated-only notifications table).
@@ -4221,7 +4231,7 @@ try {
         else if (/East-derived/.test(legendS) || /East forecast/.test(legendS)) fail(`Item E (surgeon, 390 ${theme}): the legend still carries the East lines: ${legendS.slice(0, 220)}`);
         else ok(`Item E (surgeon, 390 ${theme}): November 2026 grid has no E / F / f badge and no 'East-derived:' hover bit (${cellsS.length} cells, ${filledS} filled; ${novEastSummary}) and the legend has no 'East-derived' / 'East forecast' line`);
         // item 1 (11/1): the surgeon's first screen at 390 px - On call now opens the calendar card with Share on its first line;
-        // prev / the month title / next / Today are one row of 44 px targets; the six code chips + only OPEN one row (at 360 px
+        // prev / title / next / Today keep one row. Codes wrap below 289 px of room (320 px viewport
         // too); the title opens the month select and the year field (typed key by key, as vis-002 at 1180) and a second tap closes them
         if (theme === "light") {
           try {
@@ -4241,10 +4251,11 @@ try {
             if (!f1.first) fail("item 1 (surgeon, 390): On call now is not the first element of the calendar card");
             else if (!f1.label || !f1.share || Math.abs(f1.share.mid - f1.label.mid) > 4) fail(`item 1 (surgeon, 390): Share is not on the banner's first line (label ${JSON.stringify(f1.label)}, Share ${JSON.stringify(f1.share)})`);
             else if (!oneRow(f1.nav) || f1.nav.some(b => b.h < 44 || b.w < 44)) fail("item 1 (surgeon, 390): prev / the title / next / Today are not one row of 44 px targets: " + JSON.stringify(f1.nav));
-            else if (f1.row.length !== 7 || !oneRow(f1.row) || f1.row.some(b => b.h < 44)) fail("item 1 (surgeon, 390): the six code chips and only OPEN are not one row of 44 px: " + JSON.stringify(f1.row));
+            // pin moved deliberately 12/16 (Astra C5): allow the full label on its own row. Measure both axes.
+            else if (f1.row.length !== 7 || !oneRow(f1.row.slice(0,6)) || f1.row.some(b => !b || b.h < 44 || b.w < 44) || f1.row[6].top < f1.row[0].top + 44) fail("C5 (390): six full targets then only OPEN: " + JSON.stringify(f1.row));
             else if (f1.picks) fail("item 1 (surgeon, 390): the month select / year field show before the title is tapped");
             else if (f1.pageW > 392) fail(`item 1 (surgeon, 390): the page scrolls sideways (${f1.pageW})`);
-            else ok(`item 1 (surgeon, 390): On call now opens the card with Share on its first line; the month controls one 44 px row; the six chips + only OPEN one row; the grid starts at ${f1.gridTop} px`);
+            else ok(`item 1 (surgeon, 390): On call now opens the card with Share on its first line; the month controls one 44 px row; the six chips above only OPEN; the grid starts at ${f1.gridTop} px`);
             await sp.click("[data-testid=cal-month-toggle]");
             await sp.click("[data-testid=cal-year-input]");
             await sp.keyboard.press("Control+A");
@@ -4262,8 +4273,8 @@ try {
             await sp.setViewportSize({ width: 360, height: 780 });
             await sp.waitForTimeout(250);
             const f4 = await firstScreen();
-            if (f4.row.length !== 7 || !oneRow(f4.row) || !oneRow(f4.nav) || f4.pageW > 362) fail("item 1 (surgeon, 360): the chips + only OPEN or the month controls left one row: " + JSON.stringify({ row: f4.row, nav: f4.nav, pageW: f4.pageW }));
-            else ok("item 1 (surgeon, 360): the six chips + only OPEN and the month controls each stay one row");
+            if (f4.row.length !== 7 || !oneRow(f4.row.slice(0,6)) || f4.row.some(b => !b || b.w < 44 || b.h < 44) || f4.row[6].top < f4.row[0].top + 44 || !oneRow(f4.nav) || f4.pageW > 362) fail("C5 (360): full filters or month controls: " + JSON.stringify(f4));
+            else ok("C5 (360): six full codes above only OPEN and one row of month controls");
             // the 320 px title (fix check + review 11/1): under the 340 px rule (a 12 px title, 4 px gaps) "Month Year" keeps its year
             // with room to spare - November and September, the longest name. The room is the title box less the caret; the text
             // is measured fractionally (canvas, the element's own font) - scrollWidth only snaps to whole px. The smoke stubs
@@ -4283,6 +4294,26 @@ try {
               });
               const goMonth = async (label, want) => { await sp.click(`button[aria-label='${label}']`); await sp.waitForFunction((w) => document.querySelector("[data-testid=cal-month]").textContent.trim() === w, want, { timeout: 5000 }); };
               const n320 = await title320(), f5 = await firstScreen();
+              const fit = await sp.$eval(".cal-fit", box => {
+                const cells = [...box.querySelectorAll(".cal-cell")];
+                const rows = [];
+                try {
+                  for (const inset of [0, 3, 6, 10]) {
+                    box.style.setProperty("--cal-left", inset + "px");
+                    box.style.setProperty("--cal-right", inset + "px");
+                    const rects = cells.map(c => c.getBoundingClientRect());
+                    const n = rects.filter(r => r.top === rects[0].top).length;
+                    const ok = rects.every((r,i) => r.width >= 44 && r.height >= 44 && r.left >= inset && r.right <= 320 - inset &&
+                      (i % 7 !== 0 || r.left === rects[0].left));
+                    rows.push({ inset, n, ok, labelled: getComputedStyle(cells[0], "::before").content.includes(cells[0].dataset.weekday) });
+                  }
+                } finally {
+                  for (const side of ["left","right"]) box.style.setProperty("--cal-" + side, "env(safe-area-inset-" + side + ", 0px)");
+                }
+                return rows;
+              });
+              if (!fit.every(r => r.ok && (r.inset > 6 ? r.n < 7 && r.labelled : r.n === 7))) fail("C6: calendar targets at 320: " + JSON.stringify(fit));
+              if (f5.row.length !== 7 || f5.row.some(b => !b || b.w < 44 || b.h < 44) || !oneRow(f5.row.slice(0,3)) || !oneRow(f5.row.slice(3,6)) || f5.row[3].top < f5.row[0].top + 44 || f5.row[6].top < f5.row[3].top + 44) fail("C5 (320): expected two rows of three full targets above only OPEN: " + JSON.stringify(f5.row));
               await goMonth("Previous month", "October 2026"); await goMonth("Previous month", "September 2026");
               const s320 = await title320();
               const whole = (t) => !!t && /^[A-Z][a-z]+ \d{4}$/.test(t.text) && t.sw <= t.cw && t.spare >= 2;
@@ -7051,7 +7082,15 @@ try {
     if (!(await btn.isVisible().catch(() => false))) { await page.click("text=Office notifications"); }
     await btn.click();
     await page.waitForSelector("h3:has-text('Publish schedule changes')", { timeout: 5000 });
-    const dlg = page.locator("div:has(> h3:has-text('Publish schedule changes'))");
+    // pin moved deliberately 12/16 (Astra C9): inspect the complete named dialog including the footer outside the review pane.
+    const dlg = page.getByRole("dialog", { name: "Publish schedule changes", exact: true });
+    const frameOK = await dlg.evaluate(d => {
+      const scroll = [...d.querySelectorAll("*")].filter(el => getComputedStyle(el).overflowY === "auto");
+      const pane = d.querySelector(".publish-review");
+      return scroll.length === 1 && scroll[0] === pane && pane.contains(document.activeElement) &&
+        d.scrollWidth <= d.clientWidth + 1 && [...d.querySelectorAll("button")].every(b => b.offsetHeight >= 44);
+    });
+    if (!frameOK) fail("C9: Publish should have one scrollable review, focus inside and reachable actions");
     const text = await dlg.innerText();
     await page.screenshot({ path: path.join(OUT, "publish-dialog.png"), fullPage: true });
     const arrowLines = text.split("\n").filter(l => /\u2192/.test(l));
@@ -7251,6 +7290,18 @@ try {
     if (!capCells.some(c => c && c !== "-")) fail("Totals: no surgeon shows a cap (rules context missing?): " + capCells.join(",")); else ok("Totals: cap column filled from the rules (" + capCells.join(", ") + "; '-' = no cap)");
     const eastHdr = await page.$$eval("[data-testid=totals-table] thead th", ths => ths.map(t => t.textContent.trim()));
     if (!eastHdr.includes("East days")) fail("Totals: the East days column is missing (Fierce's 14-day cap counts East days): " + eastHdr.join(" | ")); else ok("Totals columns: " + eastHdr.join(" | "));
+    // C10 follow-up (SIL 12/16): no one-word name breaks inside the word - the first C10 showed "Burchet / t" here at 1180 px.
+    const splitNames = await page.$$eval("[data-testid=totals-table] tbody td:first-child > span", spans => spans.filter(s => {
+      const tops = new Set();
+      const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const r = document.createRange(); r.selectNodeContents(n);
+        for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+      }
+      return !/\s/.test(s.textContent.trim()) && tops.size > 1;
+    }).map(s => s.textContent.trim()));
+    if (splitNames.length) fail("Totals (1180 px): a one-word surgeon name breaks inside the word: " + splitNames.join(", "));
+    else ok("Totals (1180 px): every one-word surgeon name stays on one line");
     await page.screenshot({ path: path.join(OUT, "totals-oct-2026.png"), fullPage: true });
     ok("screenshot test/ui/out/totals-oct-2026.png");
     // ---- vis-004: the warning colours survive dark mode (computed colours) ----
@@ -7293,8 +7344,31 @@ try {
     await page.waitForTimeout(300);
     const totMobile = await page.evaluate(() => {
       const wrap = document.querySelector("[data-testid=totals-table]").parentElement;
-      return { pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
+      const first = [...wrap.querySelectorAll("tr > :first-child")];
+      const original = first.map(el => el.getBoundingClientRect().left);
+      const old = wrap.scrollLeft;
+      wrap.scrollLeft = wrap.scrollWidth;
+      const pinned = first.length > 1 && first.every((el,i) => Math.abs(el.getBoundingClientRect().left - original[i]) < 1 &&
+        getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
+      const end = wrap.querySelector("thead th:last-child").getBoundingClientRect();
+      const reachable = end.left >= first[0].getBoundingClientRect().right - 1 && end.right <= wrap.getBoundingClientRect().right + 1;
+      wrap.scrollLeft = old;
+      // C10 follow-up (SIL 12/16): the first C10 split every name here ("Kha / n", "Bur / chet / t") - a one-word name stays on one line.
+      const splitNames = [...wrap.querySelectorAll("tbody td:first-child > span")].filter(s => {
+        const tops = new Set();
+        const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const r = document.createRange(); r.selectNodeContents(n);
+          for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+        }
+        return !/\s/.test(s.textContent.trim()) && tops.size > 1;
+      }).map(s => s.textContent.trim());
+      return { pinned, reachable, keyboard: wrap.tabIndex === 0 && wrap.getAttribute("aria-label"), hint: wrap.nextElementSibling.offsetHeight, splitNames,
+        pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
     });
+    if (!totMobile.pinned || !totMobile.keyboard || !totMobile.reachable || !totMobile.hint) fail("C10: missing identity, hint or end column " + JSON.stringify(totMobile));
+    if (totMobile.splitNames.length) fail("Totals mobile 390px: a one-word surgeon name breaks inside the word: " + totMobile.splitNames.join(", "));
+    else ok("Totals mobile 390px: every one-word surgeon name stays on one line in the pinned column");
     if (totMobile.pageScroll > 392) fail(`Totals mobile 390px: the page scrolls horizontally (scrollWidth ${totMobile.pageScroll})`);
     else if (!(totMobile.wrapScroll > totMobile.wrapClient + 1) || !/auto|scroll/.test(totMobile.overflowX)) fail(`Totals mobile 390px: the table does not scroll inside its card wrapper (${JSON.stringify(totMobile)})`);
     else ok(`Totals mobile 390px: no page scroll (${totMobile.pageScroll}px); the table scrolls inside the card (${totMobile.wrapScroll} > ${totMobile.wrapClient}, overflow-x ${totMobile.overflowX})`);
@@ -8768,7 +8842,7 @@ try {
           if (p.lockOutside) bad.push(`${p.day}: a padlock outside the date span`);
           else if (p.spread === null || p.spread > 6) bad.push(`${p.day}: the date / role / holder are not one line (centre spread ${p.spread} px)`);
           else if (!t || !gv || t.text !== "Trade" || !t.inActs || !gv.inActs) bad.push(`${p.day}: 'Trade' + 'Give away' not together in mine-acts ${JSON.stringify(p.btns)}`);
-          else if (t.h < 36 || gv.h < 36) bad.push(`${p.day}: a row button under 36 px (Trade ${t.h}, Give away ${gv.h})`);
+          else if (t.h < 44 || gv.h < 44) bad.push(`${p.day}: a row button under 44 px (Trade ${t.h}, Give away ${gv.h})`);
           else if (Math.abs(t.top - gv.top) > 2 || p.actsTop < p.dateBottom) bad.push(`${p.day}: 'Trade' + 'Give away' are not one line under the date (tops ${t.top} / ${gv.top}, mine-acts ${p.actsTop}, date bottom ${p.dateBottom})`);
           // review of Do first 9 (10/2): the badges / offer tag sit in mine-acts (line two), so the holder's name is never clipped
           else if (p.chipsOutside) bad.push(`${p.day}: ${p.chipsOutside} badge / offer tag(s) outside mine-acts (beside the holder on line one)`);
@@ -8926,6 +9000,7 @@ try {
     await dates.nth(0).fill(VAC_A);
     await dates.nth(1).fill(VAC_B);
     await page.fill("[data-testid=vac-note]", "harness range");
+    timeOffEchoOn = true; timeOffEcho = []; // 12/16 (A5): the add re-reads time_off at once - serve the answered row back until Item B is read
     await page.click("[data-testid=vac-add]");
     await waitFor(() => writesSince(before2, "/rest/v1/notifications").length > 0, 8000);
     await page.waitForTimeout(700);
@@ -9016,10 +9091,11 @@ try {
       else if (gOff.groups.map(x => x.id + ":" + x.lines).join() !== g.groups.map(x => x.id + ":" + x.lines).join()) fail("Item B Show past (Time off): the list did not return to the upcoming-only picture: " + gOff.groups.map(x => x.id + ":" + x.lines).join(","));
       else ok(`Item B Show past (Time off): ${gp.groups.length} group(s) with ${gp.groups.reduce((n, x) => n + x.past, 0)} past range(s) in all - '+M past' shown exactly where M > 0, lines = upcoming + past, upcoming-only again after unticking`);
     } catch (e) { fail("Item B grouped vacations (Time off) exception: " + errLine(e)); }
+    timeOffEchoOn = false; timeOffEcho = []; // 12/16: the step is read - the next poll drops the harness row, as before A5
     if (!writesSince(before2).every(w => noAddress(w.body))) fail("Time off: a write body carries an email address");
     await page.screenshot({ path: path.join(OUT, "timeoff.png"), fullPage: true });
     ok("screenshot test/ui/out/timeoff.png");
-  } catch (e) { fail("Time off harness exception: " + errLine(e)); }
+  } catch (e) { timeOffEchoOn = false; timeOffEcho = []; fail("Time off harness exception: " + errLine(e)); }
 
   // ---- Trades (Slice G + fg-1 / fg-2 / datalayer-001) ----
   // (A) a single NON-unit day, proposed for Burchett (s2): an ineligible
@@ -14160,7 +14236,8 @@ try {
         try {
           await bCdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, topMax: 47, bottom: 34, bottomMax: 34, left: 0, leftMax: 0, right: 0, rightMax: 0 } });
           await sess.waitForTimeout(200);
-          const bb = await sess.$eval("[data-testid=session-expired]", el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { padBottom: cs.paddingBottom, bottom: cs.bottom, gap: Math.round(window.innerHeight - r.bottom) }; });
+          // pin moved deliberately 12/16 (Astra C4): measure the parent anchor (it read the individual row bottom); kept intent: no gap and 43px inset padding.
+          const bb = await sess.$eval("[data-testid=session-expired]", el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { padBottom: cs.paddingBottom, bottom: getComputedStyle(el.parentElement).bottom, gap: Math.round(window.innerHeight - r.bottom) }; });
           if (bb.padBottom !== "43px" || bb.bottom !== "0px" || bb.gap !== 0) fail("A5 safe area: the session-expired banner (the lowest one) should sit at bottom 0 and pad 34 + 9 = 43px under a 34px inset: " + JSON.stringify(bb));
           else ok(`A5 safe area: the session-expired banner sits at the bottom edge and pads ${bb.padBottom} (34px inset + 9px)`);
         } catch (e) { fail("A5 safe area (banner): " + errLine(e)); }
@@ -16144,7 +16221,8 @@ try {
         if (!save || !editor || !banner) return { missing: { save: !save, editor: !editor, banner: !banner } };
         const r = save.getBoundingClientRect(), b = banner.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { hitIsSave: hit === save || save.contains(hit), hitTag: hit ? (hit.getAttribute("data-testid") || hit.tagName + (hit.getAttribute("role") ? "[" + hit.getAttribute("role") + "]" : "")) : "nothing", overlap: r.bottom > b.top && r.top < b.bottom, bannerZ: getComputedStyle(banner).zIndex, editorZ: getComputedStyle(editor).zIndex, save: { top: Math.round(r.top), bottom: Math.round(r.bottom) }, banner: { top: Math.round(b.top), bottom: Math.round(b.bottom) } };
+        // pin moved deliberately 12/16 (Astra C4): read the shared stacking context, still hit-test the actual row.
+        return { hitIsSave: hit === save || save.contains(hit), hitTag: hit ? (hit.getAttribute("data-testid") || hit.tagName + (hit.getAttribute("role") ? "[" + hit.getAttribute("role") + "]" : "")) : "nothing", overlap: r.bottom > b.top && r.top < b.bottom, bannerZ: getComputedStyle(banner.closest("[data-testid=notice-stack]")).zIndex, editorZ: getComputedStyle(editor).zIndex, save: { top: Math.round(r.top), bottom: Math.round(r.bottom) }, banner: { top: Math.round(b.top), bottom: Math.round(b.bottom) } };
       });
       if (zc.missing) fail("B9c: " + JSON.stringify(zc.missing));
       else if (!zc.hitIsSave || !(Number(zc.bannerZ) < Number(zc.editorZ))) fail(`B9c: at 390 px the minimum-version banner (z ${zc.bannerZ}, ${zc.banner.top}-${zc.banner.bottom}px) must sit under the day editor (z ${zc.editorZ}); the point at the centre of Save (${zc.save.top}-${zc.save.bottom}px) hit '${zc.hitTag}'`);
@@ -18471,6 +18549,7 @@ try {
       else ok("coordinator: the note denylist refuses 'family trip' (toast, no time_off / audit / notification write)");
       const b1 = writes.length;
       await pc.fill("[data-testid=vac-note]", "office entry");
+      timeOffEchoOn = true; timeOffEcho = []; // 12/16 (A5): serve the office's answered row back until its line and Remove are read
       await pc.click("[data-testid=vac-add]");
       await waitFor(() => writesSince(b1, "/rest/v1/audit_log").some(w => (bodyOf(w) || {}).action === "timeoff.add"), 8000);
       await pc.waitForTimeout(800);
@@ -18512,6 +18591,7 @@ try {
         else if (!rmAudit || rmAudit.actor_id !== COORD_UID || rmAudit.detail.person_id !== "s3") fail("coordinator: the audit timeoff.remove must carry actor_id = the profile id: " + JSON.stringify(rmAudit));
         else ok("coordinator: Remove = DELETE time_off?id=eq.<id> + audit timeoff.remove as the office");
       }
+      timeOffEchoOn = false; timeOffEcho = []; // 12/16: the office's step is read
       // (d) the offers relay: pick s3, the painter opens as the office, one free day painted, Save -> save_offers p_person s3
       await pc.selectOption("[data-testid=coord-offers-person]", "s3");
       await pc.click("[data-testid=coord-offers-open]");
@@ -18640,7 +18720,7 @@ try {
         // The theme flag, and a fresh Alerts state: the per-device seen / cleared markers live in the origin's storage
         // (shared by every page of this context), and the light pass's Alerts tap marks the feed seen - without this
         // reset the dark pass would read no badge.
-        await pv.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); } catch (e) {} }, theme === "dark");
+        await pv.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); localStorage.removeItem("silvis-notif-seen-rows"); localStorage.removeItem("silvis-notif-cleared-rows"); } catch (e) {} }, theme === "dark");
         await loadWithRetry(pv, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "viewer page (" + theme + ")");
         await pv.waitForSelector("text=Synced", { timeout: 30000 });
         await pv.waitForTimeout(1200);
@@ -18779,7 +18859,7 @@ try {
     let followerPrefToggles = 0; // P20 R2: toggles (c2) made that passed its checks - (e2) expects one prefs POST each
     try {
       for (const theme of ["light", "dark"]) {
-        await pf.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); } catch (e) {} }, theme === "dark");
+        await pf.addInitScript((dk) => { try { localStorage.removeItem("silvis-theme"); localStorage.setItem("silvis-dark-mode", dk ? "true" : "false"); localStorage.removeItem("silvis-notif-seen"); localStorage.removeItem("silvis-notif-cleared"); localStorage.removeItem("silvis-notif-seen-rows"); localStorage.removeItem("silvis-notif-cleared-rows"); } catch (e) {} }, theme === "dark");
         await loadWithRetry(pf, BASE, "h1:has-text('Silvis Call Schedule')", 30000, "follower page (" + theme + ")");
         await pf.waitForSelector("text=Synced", { timeout: 30000 });
         await pf.waitForTimeout(1200);
