@@ -1298,23 +1298,30 @@ const snapshots = {
   // and the Settings JSON import so both paths accept exactly the same thing.
   normalizePayload(payload) {
     if (!payload || typeof payload !== "object") throw new Error("payload is not an object");
-    const cfg = payload.config;
-    if (cfg !== undefined && (cfg === null || typeof cfg !== "object" || Array.isArray(cfg))) throw new Error("config must be an object");
+    // These two sections replace live data. Only an explicit empty list means no days.
+    const cfg = payload.config, days = payload.schedule_days;
+    if (!Object.prototype.hasOwnProperty.call(payload, "config") || !cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("config must be an object");
+    if (!Object.prototype.hasOwnProperty.call(payload, "schedule_days") || !Array.isArray(days)) throw new Error("schedule_days must be an array of rows");
     const arr = (k) => {
       const v = payload[k];
       if (v === undefined || v === null) return [];
       if (!Array.isArray(v)) throw new Error(`${k} must be an array of rows`);
       return v;
     };
-    const days = arr("schedule_days"), to = arr("time_off"), av = arr("availability");
+    const to = arr("time_off"), av = arr("availability");
     // Prompt 14 P5: optional (a backup from before the offer periods has neither key and still restores)
     const offers = arr("call_offers"), periods = arr("call_periods");
-    days.forEach((r, i) => { if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.day || ""))) throw new Error(`schedule_days[${i}] has no valid day`); });
+    const firstRow = new Map();
+    days.forEach((r, i) => {
+      if (!r || typeof r.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) throw new Error(`schedule_days[${i}] has no valid day`);
+      if (firstRow.has(r.day)) throw new Error(`Duplicate schedule day ${r.day} in rows ${firstRow.get(r.day)} and ${i + 1}`);
+      firstRow.set(r.day, i + 1);
+    });
     to.forEach((r, i) => { if (!r || !r.person_id || !r.start_date || !r.end_date) throw new Error(`time_off[${i}] is missing person_id/start_date/end_date`); });
     av.forEach((r, i) => { if (!r || !r.person_id || !r.kind || !r.start_date || !r.end_date) throw new Error(`availability[${i}] is missing person_id/kind/start_date/end_date`); });
     offers.forEach((r, i) => { if (!r || !r.person_id || !r.day || !r.role_pref) throw new Error(`call_offers[${i}] is missing person_id/day/role_pref`); if (!/^\d{4}-\d{2}-\d{2}/.test(String(r.day))) throw new Error(`call_offers[${i}] has no valid day`); });
     periods.forEach((r, i) => { if (!r || !r.start_day || !r.end_day) throw new Error(`call_periods[${i}] is missing start_day/end_day`); });
-    return { config: cfg || {}, schedule_days: days, time_off: to, availability: av, call_offers: offers, call_periods: periods };
+    return { config: cfg, schedule_days: days, time_off: to, availability: av, call_offers: offers, call_periods: periods };
   },
   // Restore a snapshot: config back into the call_schedule_data blob, the
   // schedule back into schedule_days THROUGH THE APP'S CAS SYNC (applySchedule,
