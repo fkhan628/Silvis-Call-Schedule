@@ -8338,7 +8338,9 @@ function CallSchedule() {
       </div>
       <div><label style={label}>Start</label><input type="date" value={vacStart} onChange={e=>setVacStart(e.target.value)} style={{...inp,width:145}}/></div>
       <div><label style={label}>End</label><input type="date" value={vacEnd} onChange={e=>setVacEnd(e.target.value)} style={{...inp,width:145}}/></div>
-      <div style={{flex:"1 1 160px"}}><label style={label}>Note (optional, operational)</label><input data-testid="vac-note" value={vacNote} onChange={e=>setVacNote(e.target.value)} placeholder="e.g. conference - notes are visible to the whole group" title="Operational notes only (visible to the whole group and the shareable page) - no personal reasons" style={{...inp,width:"100%"}}/></div>
+      <div style={{flex:"1 1 230px",minWidth:0}}><label htmlFor="vac-note" style={label}>Note (optional, operational)</label><input data-testid="vac-note" id="vac-note" aria-describedby="vac-note-help" value={vacNote} onChange={e=>setVacNote(e.target.value)} placeholder="e.g. conference - notes are visible to the whole group" title="Operational notes only (visible to the whole group and the shareable page) - no personal reasons" style={{...inp,width:"100%"}}/>
+        <div id="vac-note-help" style={{fontSize:12,lineHeight:1.45,color:T.muted,marginTop:4}}>Shared schedule note. Visible to the group and the shareable page. Leave personal reasons and contact details out. This may appear in Alerts and scheduler email.</div>
+      </div>
       <button data-testid="vac-add" onClick={addVac} disabled={vacAddBusy} data-busy={vacAddBusy ? "1" : undefined} style={{...css.btn(true),padding:"7px 16px",opacity:vacAddBusy?0.6:1}}>{vacAddBusy ? "Saving" : "Add vacation"}</button>
       {/* Prompt 27 (Faraz 9/30): the vacation guard's line and refusal box (renderVacGuard - the Edit rows show the same) */}
       {renderVacGuard("vac", vacGuardPreview, vacRefusalShown(vacGuardRefusal, vacSurgeon, vacStart, vacEnd, vacGuardPreview), () => setVacGuardRefusal(null))}

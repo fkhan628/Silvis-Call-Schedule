@@ -1020,6 +1020,13 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         if (k !== "clean") assert.strictEqual(prompts[0].cancelLabel, "Stay and retry");
       }
     });
+    await acheck("E1: vacation note audience and personal-details advice stay visible and associated", async () => {
+      const i = SRC15.indexOf('data-testid="vac-note"');
+      const note = SRC15.slice(i - 160, i + 720);
+      assert.ok(note.includes('htmlFor="vac-note"') && note.includes('id="vac-note" aria-describedby="vac-note-help"'));
+      assert.ok(note.includes('id="vac-note-help"') && note.includes("Shared schedule note.") && note.includes("Alerts and scheduler email."));
+      assert.ok(note.includes("group and the shareable page") && note.includes("Leave personal reasons and contact details out."));
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
