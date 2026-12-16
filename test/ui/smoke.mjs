@@ -7332,8 +7332,19 @@ try {
     await page.waitForTimeout(300);
     const totMobile = await page.evaluate(() => {
       const wrap = document.querySelector("[data-testid=totals-table]").parentElement;
-      return { pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
+      const first = [...wrap.querySelectorAll("tr > :first-child")];
+      const original = first.map(el => el.getBoundingClientRect().left);
+      const old = wrap.scrollLeft;
+      wrap.scrollLeft = wrap.scrollWidth;
+      const pinned = first.length > 1 && first.every((el,i) => Math.abs(el.getBoundingClientRect().left - original[i]) < 1 &&
+        getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
+      const end = wrap.querySelector("thead th:last-child").getBoundingClientRect();
+      const reachable = end.left >= first[0].getBoundingClientRect().right - 1 && end.right <= wrap.getBoundingClientRect().right + 1;
+      wrap.scrollLeft = old;
+      return { pinned, reachable, keyboard: wrap.tabIndex === 0 && wrap.getAttribute("aria-label"), hint: wrap.nextElementSibling.offsetHeight,
+        pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
     });
+    if (!totMobile.pinned || !totMobile.keyboard || !totMobile.reachable || !totMobile.hint) fail("C10: missing identity, hint or end column " + JSON.stringify(totMobile));
     if (totMobile.pageScroll > 392) fail(`Totals mobile 390px: the page scrolls horizontally (scrollWidth ${totMobile.pageScroll})`);
     else if (!(totMobile.wrapScroll > totMobile.wrapClient + 1) || !/auto|scroll/.test(totMobile.overflowX)) fail(`Totals mobile 390px: the table does not scroll inside its card wrapper (${JSON.stringify(totMobile)})`);
     else ok(`Totals mobile 390px: no page scroll (${totMobile.pageScroll}px); the table scrolls inside the card (${totMobile.wrapScroll} > ${totMobile.wrapClient}, overflow-x ${totMobile.overflowX})`);

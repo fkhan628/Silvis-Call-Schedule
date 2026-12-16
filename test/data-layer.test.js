@@ -16602,7 +16602,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       Object.assign(box, {
         React: { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), Fragment: "Fragment" },
         useState: (v) => { const o = states.shift(); return [o === undefined ? v : o, () => {}]; },
-        useEffect: () => {},
+        useEffect: () => {}, useRef: (current) => ({ current }),
         downloadTextFile: (txt, name) => { downloads.push({ text: txt, name }); return true; },
       });
       const TotalsCard = vm.runInContext(code + "\n;TotalsCard", box, { filename: "TotalsCard.jsx" });
@@ -16631,6 +16631,31 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return { render, csvOf, box };
     };
     const SEEDW = { shiftAccounting: { weights: { primary: 1, backup: 0.5 } } };
+
+    check("C10: regular Totals keeps the surgeon visible and hints only on real overflow", () => {
+      const { render, box } = lift();
+      const tree = render({ groupRules: SEEDW });
+      const region = byId(tree, "totals-scroll")[0], table = byId(tree, "totals-table")[0];
+      assert.ok(region && region.props["aria-label"] && region.props.role === "region" && region.props.tabIndex === 0);
+      assert.strictEqual(byId(region, "totals-table")[0], table);
+      assert.strictEqual(table.props.style.minWidth, undefined);
+      assert.ok(all(table, x => x.type === "th").every(x => x.props.style.whiteSpace === "normal"));
+      assert.ok(all(table, x => x.type === "td" && x.props["data-col"]).every(x => x.props.style.whiteSpace === "nowrap"));
+      assert.ok(SRC.includes(".totals-scroll tr > :first-child { position: sticky; left: 0;") && SRC.includes("background: var(--totals-surface)"));
+      assert.ok(SRC.includes('.totals-scroll[data-overflow="1"] + .totals-hint'));
+      assert.strictEqual(byId(render({mode:"fairness"}), "totals-scroll").length, 0);
+      const observed = [], child = {};
+      let resize, disconnected = false;
+      box.ResizeObserver = class { constructor(fn) { resize = fn; } observe(n) { observed.push(n); } disconnect() { disconnected = true; } };
+      const node = { dataset: {}, firstElementChild: child, clientWidth: 324, scrollWidth: 742 };
+      const stop = box.watchTotalsWidth(node);
+      assert.deepStrictEqual(observed, [node, child]);
+      assert.strictEqual(node.dataset.overflow, "1");
+      node.clientWidth = 954; resize(); assert.strictEqual(node.dataset.overflow, "0");
+      node.scrollWidth = 955; resize(); assert.strictEqual(node.dataset.overflow, "1");
+      node.clientWidth = 955; resize(); assert.strictEqual(node.dataset.overflow, "0");
+      stop(); assert.ok(disconnected);
+    });
 
     check("P32-1 table (TotalsCard lifted and run): a 'Weighted' column right after Total, before Weekend days; each row's cell and data-weighted = P x 1 + B x 0.5 (Khan 7 + 3 -> 8.5, Burchett 6 + 4 -> 8, Acton 3 + 1 -> 3.5); the header names the weights; raw Primary / Backup / Total unchanged", () => {
       const { render } = lift();

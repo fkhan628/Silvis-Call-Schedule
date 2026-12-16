@@ -175,6 +175,17 @@
        block below drops it (the page scrolls) and gives a row's Trade + Give away (mine-acts) a line of their own. */
     .mine-upcoming { max-height: 420px; overflow-y: auto; }
     .mine-pair { display: contents; }
+    .totals-scroll { max-width: 100%; }
+    .totals-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .totals-scroll tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--totals-surface); border-right: 1px solid var(--totals-rule); }
+    .totals-scroll td:first-child > span { max-width: 108px; white-space: normal !important; overflow-wrap: anywhere; }
+    .totals-scroll tbody td { border-top: 1px solid var(--totals-rule); }
+    .totals-hint { display: none; }
+    .totals-scroll[data-overflow="1"] + .totals-hint { display: block; padding: 4px 0; font-size: 12px; }
+    @media print {
+      .totals-scroll tr > :first-child { position: static; border-right: 0; }
+      .totals-hint { display: none !important; }
+    }
     /* ... and none on a short screen either (review of Do first 9, 10/2): a phone in landscape (wider than 600 px, about
        375-430 px tall) would get a 420 px box inside a shorter window */
     @media (max-height: 500px) {
@@ -13610,6 +13621,19 @@ const TOTALS_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 // The year-to-date floor per year (the published schedule starts 2026-09-14): the Totals card's YTD range and the
 // Item C trade suggestions' running yearly tally both read it.
 const TOTALS_YTD_FLOORS = { "2026": "2026-09-14" };
+function watchTotalsWidth(region) {
+  if (!region) return;
+  const measure = () => { region.dataset.overflow = region.scrollWidth > region.clientWidth ? "1" : "0"; };
+  measure();
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(measure);
+    observer.observe(region);
+    observer.observe(region.firstElementChild);
+    return () => observer.disconnect();
+  }
+  window.addEventListener("resize", measure);
+  return () => window.removeEventListener("resize", measure);
+}
 function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, today, nameOf, Badge, showToast, ytdFloors, payVisible, payTotalsRole, payData, holidays, payYear, onPayYear, onPayRefresh, loaded, daysUnread, eastDetailsVisible }) {
   const T = THEME[dk ? "dark" : "light"];
   const now = parse(today);
@@ -13624,6 +13648,8 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
   useEffect(() => { if (modeEff === "pay" && typeof onPayYear === "function" && year !== payYear) onPayYear(year); }, [modeEff, year, payYear]); // eslint-disable-line
   const rangeMode = modeEff === "fairness" || modeEff === "pay" ? "month" : modeEff;
   const tableMode = modeEff !== "pay" && modeEff !== "fairness"; // 10/30: the counting notes belong to the three table modes
+  const totalsScroll = useRef(null);
+  useEffect(() => watchTotalsWidth(totalsScroll.current), [tableMode, modeEff, month0, year, withPreview, eastDetailsVisible, roster, schedule, preview]);
   const range = ttRangeFor(rangeMode, year, month0, { floors: ytdFloors || {} });
   const opts = {
     holidayByDay: ctx ? ctx.holidayByDay : {},
@@ -13773,9 +13799,13 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
       showToast(real ? "Downloaded " + name : "Opened the CSV in a new view (this browser blocks downloads) - save it from there.", real ? "success" : "info");
     } catch (e) { console.warn("totals CSV export failed:", e); showToast("Couldn't export the CSV: " + (e && e.message ? e.message : String(e)), "error"); }
   };
-  const th = { textAlign: "right", padding: "7px 8px", color: "#676B6A", fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" };
+  const th = { textAlign: "right", padding: "7px 4px", color: T.muted, fontWeight: 600, fontSize: 11, lineHeight: 1.25, whiteSpace: "normal" };
+  const extTh = { textAlign: "right", padding: "7px 8px", color: "#676B6A", fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" };
+  const extThL = { ...extTh, textAlign: "left" };
+  const extTd = { padding: "6px 8px", fontFamily: mono, fontSize: 12.5, textAlign: "right", color: dk ? "#EAECEB" : "#282A29", whiteSpace: "nowrap" };
+  const extTdL = { ...extTd, textAlign: "left", fontFamily: font };
   const thL = { ...th, textAlign: "left" };
-  const td = { padding: "6px 8px", fontFamily: mono, fontSize: 12.5, textAlign: "right", color: dk ? "#EAECEB" : "#282A29", whiteSpace: "nowrap" };
+  const td = { padding: "6px 4px", fontFamily: mono, fontSize: 12.5, textAlign: "right", color: T.text, whiteSpace: "nowrap" };
   const tdL = { ...td, textAlign: "left", fontFamily: font };
   const border = dk ? "#3B4240" : "#ebeceb";
   // J: the primary deviation compares PRIMARY days with the primary target, the backup deviation backup days with
@@ -13804,7 +13834,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
         {hasPreview && <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "#7a4fbf", cursor: "pointer" }}><input type="checkbox" data-testid="totals-with-preview" checked={withPreview} onChange={e => setWithPreview(e.target.checked)}/> add rows with the Generate preview applied</label>}
         {modeEff !== "pay" && <button data-testid="totals-csv" onClick={exportCsv} disabled={!!daysUnread} title={daysUnread ? "The schedule has not loaded - nothing to export yet" : undefined} style={{ ...css.btn(false), padding: "5px 12px", fontSize: 11, marginLeft: "auto", opacity: daysUnread ? 0.5 : 1 }}>Export CSV</button>}
       </div>
-      <div data-testid="totals-period" style={{ fontSize: 12.5, color: dk ? "#c0c0d8" : "#464948", marginBottom: 8 }}>
+      <div id="totals-period" data-testid="totals-period" style={{ fontSize: 12.5, color: dk ? "#c0c0d8" : "#464948", marginBottom: 8 }}>
         <strong>{periodText}</strong> - {range.from} to {range.to}.{tableMode ? " " + (sw ? "Weighted = primary x " + sw.primary + " + backup x " + sw.backup + " (Silvis days only)." : "Weighted: unavailable until the rules engine loads.") : ""}{!loaded ? " Loading schedule..." : ""}{daysUnread ? <strong data-testid="totals-days-unread" style={{color:T.open}}> Schedule not loaded - these counts are not the schedule's until it loads.</strong> : null}
       </div>
       {/* 10/30: the counting method behind a closed native disclosure (it was a 7-line paragraph on a phone, in every mode) */}
@@ -13813,8 +13843,10 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
       {modeEff === "pay" ? (
         <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} daysShown={payData && payData.daysShown} payScheduleWait={payData && payData.payScheduleWait} office={payTotalsRole === "office"}/>
       ) : modeEff !== "fairness" ? (
-        <div className="table-wrap" style={css.tableWrap}>
-          <table data-testid="totals-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
+        <>
+        <div ref={totalsScroll} className="totals-scroll" data-testid="totals-scroll" tabIndex={0} role="region" aria-label="Surgeon totals" aria-describedby="totals-period"
+          style={{ ...css.tableWrap, "--totals-surface": T.surface, "--totals-rule": border }}>
+          <table data-testid="totals-table" style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
             <thead>
               <tr>
                 <th style={thL}>Surgeon</th>{sources.length > 1 && <th style={thL}>Source</th>}
@@ -13825,8 +13857,8 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
             </thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.id + r.src} data-testid={"totals-row-" + r.id} data-source={r.src} data-primary={r.t.primary} data-backup={r.t.backup} data-total={r.t.total} data-weekend={r.t.weekendDays} data-major={r.t.majorHolidays} data-minor={r.t.minorHolidays} data-maxconsec={r.t.maxConsecutive} data-maxconsecany={r.t.maxConsecutiveAnyRole} data-east={showEast ? r.east : undefined} data-weighted={r.weighted === null ? undefined : r.weighted} data-over-soft={r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined} style={{ borderTop: "1px solid " + border, opacity: r.src === "preview" ? 0.85 : 1, fontStyle: r.src === "preview" ? "italic" : "normal" }}>
-                  <td style={tdL}><Badge id={r.id}/></td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: r.src === "preview" ? "#7a4fbf" : "#676B6A" }}>{r.srcLabel}</td>}
+                <tr key={r.id + r.src} data-testid={"totals-row-" + r.id} data-source={r.src} data-primary={r.t.primary} data-backup={r.t.backup} data-total={r.t.total} data-weekend={r.t.weekendDays} data-major={r.t.majorHolidays} data-minor={r.t.minorHolidays} data-maxconsec={r.t.maxConsecutive} data-maxconsecany={r.t.maxConsecutiveAnyRole} data-east={showEast ? r.east : undefined} data-weighted={r.weighted === null ? undefined : r.weighted} data-over-soft={r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined} style={{ fontStyle: r.src === "preview" ? "italic" : "normal" }}>
+                  <td style={tdL}><Badge id={r.id}/></td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: r.src === "preview" ? (dk ? T.text : "#7a4fbf") : T.muted }}>{r.srcLabel}</td>}
                   <td data-col="primary" data-half={r.t.halfDays ? r.t.halfDays : undefined} style={td} title={ttHalfDaysTitle(r.t) || undefined}>{r.t.primary}</td><td data-col="backup" data-half={r.t.backupHalfDays ? r.t.backupHalfDays : undefined} style={td} title={ttBackupHalfDaysTitle(r.t) || undefined}>{r.t.backup}</td><td style={{ ...td, fontWeight: 700 }}>{r.t.total}</td><td data-col="weighted" style={td} title={sw ? r.t.primary + " x " + sw.primary + " + " + r.t.backup + " x " + sw.backup : undefined}>{r.weighted === null ? "-" : r.weighted}</td><td data-col="weekend" style={td}>{r.t.weekendDays}</td>
                   <td style={td} title={r.t.holidayUnits.join(", ") || "none"}>{r.t.majorHolidays} / {r.t.minorHolidays}</td>
                   <td data-col="maxconsec" data-flag={overConsec(r) ? "over" : undefined} style={{ ...td, color: overConsec(r) ? "#c04040" : td.color }}>{r.t.maxConsecutive}{r.maxRule !== null ? " (" + r.maxRule + ")" : ""}</td>
@@ -13835,15 +13867,17 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
                   <td data-col="cap" data-flag={overCap(r) ? "over" : undefined} style={{ ...td, color: overCap(r) ? "#c04040" : td.color }} title={r.cap === null ? undefined : (countsEast(r.id) ? (eastDetailsVisible ? "Counted against the cap: " + r.t.primary + " primary + " + r.eastP + " East primary-week day(s) = " + r.capUse : "Counted against the cap: " + r.capUse + " day(s) - the primary days plus the other days this cap counts; backup never counts") : "Counted against the cap: " + r.capUse + " primary day(s); backup never counts")}>{capText(r)}{r.overSoftText && <span data-testid="totals-over-soft" title={r.overSoftText.title} style={{ color: T.accentText, fontWeight: 700 }}>{" (" + r.overSoftText.text + ")"}</span>}</td>
                   {anyTarget && <>
                   <td data-col="target" style={td}>{targetText(r)}</td>
-                  <td data-col="deviation" data-flag={devFlag(r)} style={{ ...td, color: devColor(r), fontWeight: 600 }}>{r.deviation}</td>
+                  <td data-col="deviation" data-flag={devFlag(r)} style={{ ...td, color: r.target === null ? T.muted : devColor(r), fontWeight: 600 }}>{r.deviation}</td>
                   <td data-col="targetb" style={td}>{targetBText(r)}</td>
-                  <td data-col="deviationb" data-flag={devFlagB(r)} style={{ ...td, color: devColorB(r), fontWeight: 600 }}>{r.deviationB}</td>
+                  <td data-col="deviationb" data-flag={devFlagB(r)} style={{ ...td, color: r.targetB === null ? T.muted : devColorB(r), fontWeight: 600 }}>{r.deviationB}</td>
                   </>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <div className="totals-hint" style={{color:T.muted}}>Swipe or use the arrow keys for more columns.</div>
+        </>
       ) : (
         <div data-testid="fairness-view">
           {/* 10/30: the first line says how to read the bars; the method (it ended in developer history) sits behind a closed disclosure */}
@@ -13883,12 +13917,12 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
           <div style={{ fontSize: 11, color: "#676B6A", marginBottom: 6 }}>Written in by hand (internal locums): their days come off the pool's open slots and count toward nobody's share or cap.</div>
           <div className="table-wrap" style={css.tableWrap}>
             <table data-testid="totals-external-table" style={{ borderCollapse: "collapse", minWidth: 360 }}>
-              <thead><tr><th style={thL}>Surgeon</th>{sources.length > 1 && <th style={thL}>Source</th>}<th style={th}>Primary</th><th style={th}>Backup</th><th style={th}>Total</th></tr></thead>
+              <thead><tr><th style={extThL}>Surgeon</th>{sources.length > 1 && <th style={extThL}>Source</th>}<th style={extTh}>Primary</th><th style={extTh}>Backup</th><th style={extTh}>Total</th></tr></thead>
               <tbody>
                 {outside.map(o => o.rows.map(r => (
                   <tr key={r.id + o.src.key} data-testid={"totals-ext-row-" + r.id} data-source={o.src.key} data-primary={r.primary} data-backup={r.backup} data-total={r.total} style={{ borderTop: "1px solid " + border, opacity: o.src.key === "preview" ? 0.85 : 1, fontStyle: o.src.key === "preview" ? "italic" : "normal" }}>
-                    <td style={tdL}><Badge id={r.id}/>{!r.active && <span style={{ fontSize: 10, color: "#a1a3a2", marginLeft: 6 }}>inactive</span>}</td>{sources.length > 1 && <td style={{ ...tdL, fontSize: 11, color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A" }}>{o.src.label}</td>}
-                    <td style={td}>{r.primary}</td><td style={td}>{r.backup}</td><td style={{ ...td, fontWeight: 700 }}>{r.total}</td>
+                    <td style={extTdL}><Badge id={r.id}/>{!r.active && <span style={{ fontSize: 10, color: "#a1a3a2", marginLeft: 6 }}>inactive</span>}</td>{sources.length > 1 && <td style={{ ...extTdL, fontSize: 11, color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A" }}>{o.src.label}</td>}
+                    <td style={extTd}>{r.primary}</td><td style={extTd}>{r.backup}</td><td style={{ ...extTd, fontWeight: 700 }}>{r.total}</td>
                   </tr>
                 )))}
               </tbody>
