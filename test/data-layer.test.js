@@ -9800,7 +9800,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const db = mine.slice(d0, d1);
       assert.ok(db.includes("{own && (() => { const t = offerTagOf(x.day, x.role);"), "the offer tag only on the own view");
       assert.ok(db.includes('{own && <button data-testid="mine-trade" onClick={()=>proposeTradeForDay(x.day, x.role)}'), "the trade button only on the own view");
-      assert.ok(db.includes("const upcoming = upcomingDaysOf(who, 90);") && db.includes("const next = upcomingDaysOf(who, null)[0] || null;"), "the same 90-day list and next call as Mine");
+      // pin moved deliberately 12/15 (Astra A6): the headline reads the calendar's duty clock (it read "const next =
+      // upcomingDaysOf(who, null)[0] || null;"); kept intent: the same 90-day list and next call as Mine
+      assert.ok(db.includes("const upcoming = upcomingDaysOf(who, 90);") && db.includes("const duties = upcomingDaysOf(who, null);") && db.includes("const duty = myNextCallLine(onCall, who, duties, null);"), "the same 90-day list and next call as Mine");
       assert.ok(db.includes("badgesFor(x.day, who)") && db.includes("badgesFor(next.day, who)"), "the badges read the shown surgeon's own ctx");
       const own = mine.slice(fb);
       assert.ok(own.includes("{daysBlock(pid, true)}"), "the surgeon's own Mine uses the same block with its buttons");
@@ -11078,6 +11080,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         countdown: () => "in 3 days", roleWord: (r) => r === "primary" ? "Primary" : r === "dayCover" ? "Day cover" : "Backup",
         // pin moved deliberately 12/3 (Prompt 43): the lifted daysBlock reads a row's day cover (coverNoteOf) through the real helpers
         dayCoverOf: H.dayCoverOf, dayCoverHoursLabel: H.dayCoverHoursLabel,
+        dayCoverIsSwap: H.dayCoverIsSwap, onCall: H.onCallNow({}, Date.parse("2026-01-03T16:00:00Z")), myNextCallLine: H.myNextCallLine,
         nameOf: (id) => nameOf(id), holderLabel: (v, nm) => v ? nm(v) : "OPEN",
         badgesFor: () => [], offerTagOf: () => null, Padlock,
         // pin moved deliberately 10/14: Prompt 31 Part A (A3, decision 11) - the lifted daysBlock reads the flag for its badge
@@ -11100,6 +11103,31 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const text = (n) => typeof n === "string" || typeof n === "number" ? String(n) : kids(n).map(text).join("");
     const DAY = (day, role, other, locked) => ({ day, role, other, locked });
     const isoPlus = (iso, n) => { const t = new Date(iso + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+    check("A6: Mine and Following skip a finished cover only in the headline and keep backup after a swap", () => {
+      const { daysBlock, box } = liftDaysBlock();
+      const day = "2027-02-10", later = "2027-02-14";
+      const a = { primary: "s1", backup: "s2", dayCover: "s3", dayCoverStart: "07:00", dayCoverEnd: "17:00" };
+      const cover = { ...DAY(day, "dayCover", "s1", false), hours: "7a-5p", a };
+      const future = { ...DAY(later, "primary", "s2", false), a: { primary: "s3", backup: "s2" } };
+      const headline = (time, rows, own) => {
+        box.onCall = H.onCallNow({ [day]: rows[0].a, [later]: future.a }, Date.parse(time));
+        box.DAYS = rows;
+        const tree = daysBlock("s3", own);
+        assert.strictEqual(byId(tree, "mine-day").length, rows.length, "the list retains the row");
+        const props = byId(tree, "next-call")[0].props;
+        return [props["data-next-day"], props["data-next-role"]];
+      };
+      for (const own of [false, true]) {
+        const after = "2027-02-10T23:00:00Z"; // 17:00 Central
+        assert.deepStrictEqual(headline(after, [cover, future], own), [later, "primary"]);
+        assert.deepStrictEqual(headline(after, [cover], own), ["", ""]);
+        for (const utc of ["2027-02-10T12:59:00Z", "2027-02-10T13:00:00Z", "2027-02-10T22:59:00Z"]) {
+          assert.deepStrictEqual(headline(utc, [cover, future], own), [day, "dayCover"]);
+        }
+        const swap = { ...cover, role: "backup", swapCover: cover.hours, a: { ...a, backup: "s3" } };
+        assert.deepStrictEqual(headline(after, [swap, future], own), [day, "backup"]);
+      }
+    });
 
     check("DF9 rows (daysBlock lifted and run): a locked day's padlock is INSIDE the date span (mine-date: the date text, then the Padlock) and nowhere else in the row; an unlocked day has none - the padlock no longer takes a row item of its own (at 390 px it wrapped onto a line by itself)", () => {
       const { daysBlock, box, Padlock } = liftDaysBlock();

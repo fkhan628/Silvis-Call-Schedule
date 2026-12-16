@@ -9757,7 +9757,11 @@ function CallSchedule() {
           // by the Following view (Prompt 20 F3) - one renderer, so a follower sees exactly what the surgeon's Mine shows.
           const daysBlock = (who, own) => {
             const upcoming = upcomingDaysOf(who, 90);
-            const next = upcomingDaysOf(who, null)[0] || null;
+            // Use Calendar's duty clock, retaining the full row for badges, hours and the other holder.
+            const duties = upcomingDaysOf(who, null);
+            const duty = myNextCallLine(onCall, who, duties, null);
+            const next = duty?.kind === "now" && duties[0]?.day === onCall.shiftDay
+              ? duties[0] : duties.find(row => row.day === duty?.next?.day) || null;
             // Prompt 43 (Faraz 12/3): a day he COVERS (role "dayCover") reads "Day cover 7a-5p" and "for <primary>" - a row of its
             // own shape: it is no slot, so no Trade, no Give away and no offer tag (the scheduler sets and removes covers). A
             // primary or backup day that HAS a cover names it after the other holder ("backup: Philip" + "Acton covers 7a-5p").
