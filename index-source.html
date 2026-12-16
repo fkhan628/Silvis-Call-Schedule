@@ -109,7 +109,7 @@
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
     .cal-pill { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; padding: 0 5px; font-weight: 600; border: 1px solid transparent; }
     .cal-code { display: none; }
-    .cal-role { font-size: 9px; font-weight: 800; color: #919393; width: 8px; flex-shrink: 0; }
+    .cal-role { font-size: 9px; font-weight: 800; width: 8px; flex-shrink: 0; }
     .cal-lock { flex-shrink: 0; }
     .cal-skel { display: inline-block; width: 58%; height: 9px; border-radius: 4px; background: #e7e8e8; opacity: 0.9; }
     .cal-mobile-note { display: none; }
@@ -151,15 +151,18 @@
     /* Prompt 43 (Faraz 12/3): the DAY COVER line "D <name> 7a-5p", between P and B - the cover's pill and the hours of the day
        part. The "D" is not a .cal-role, so it stays on a phone (there the line order alone would read it as the backup), where
        the pill gives way to the code and the hours take a line of their own under it, as an APP shift's do. */
-    .cal-cover-tag { font-size: 9px; font-weight: 800; color: #919393; width: 8px; flex-shrink: 0; }
+    .cal-cover-tag { font-size: 9px; font-weight: 800; width: 8px; flex-shrink: 0; }
     .cal-cover-hours { font-size: 10px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
     .week-rows td, .week-rows th { vertical-align: top; }
     /* Generate preview (Prompt 6 Slice E): a previewed day is drawn with a
        dashed violet outline and a light hatch so it can never pass for a
        saved assignment. Nothing is written until Accept & Publish. */
     .cal-cell.cal-preview { outline: 2px dashed #7a4fbf; outline-offset: -2px; background-image: repeating-linear-gradient(135deg, rgba(122,79,191,0.08) 0 6px, transparent 6px 12px) !important; }
-    .cal-preview-tag { position: absolute; bottom: 2px; left: 4px; font-size: 8px; font-weight: 800; letter-spacing: 0.6px; color: #7a4fbf; }
-    .cal-cell.cal-preview { padding-bottom: 13px; }
+    .cal-preview-tag { position: static; display: block; flex: none; margin-top: 3px; border-radius: 3px; text-align: center; font-size: 10px; line-height: 1.3; font-weight: 800; color: #4a2a80; background: #f4eefb; overflow-wrap: anywhere; }
+    .preview-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .preview-actions button { min-height: 44px; min-width: 44px; }
+    .preview-actions .preview-diagnostics { background: #f4eefb !important; color: #4a2a80 !important; }
+    .preview-actions [data-testid=preview-discard] { background: #f4eefb !important; color: #904040 !important; }
     .setup-table { width: 100%; border-collapse: collapse; font-size: 12px; }
     .setup-table th { text-align: left; padding: 6px 8px; color: #676B6A; font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
     .setup-table td { padding: 5px 8px; border-top: 1px solid #ebeceb; vertical-align: top; }
@@ -297,8 +300,8 @@
       .editor-kbd-hint { display: none; }
       /* Prompt 11 mobile pass: the PREVIEW tag no longer clips or sits on the
          B line / vacation bar (smaller, no tracking, and the cell grows). */
-      .cal-cell.cal-preview { min-height: 78px; padding-bottom: 12px; }
-      .cal-preview-tag { font-size: 7px; letter-spacing: 0; left: 2px; bottom: 1px; }
+      .cal-cell.cal-preview { min-height: 78px; }
+      .cal-preview-tag { font-size: 9px; letter-spacing: 0; }
       /* Tables wider than the phone scroll INSIDE their card (never the page):
          a right-edge shade + caption say so, because the action column
          (Delete / Remove / Save / coverage) sits past the edge. */
@@ -9357,9 +9360,9 @@ function CallSchedule() {
             // Unassigned before today (Central): a blank pill-height line - no text, no red (Faraz 9/22).
             else if (!holder && !slotIsOpen(day, holder, todayStr)) body = <span className="cal-pill cal-blank" aria-hidden="true">&nbsp;</span>;
             else if (!holder) body = <span className="cal-pill cal-open" style={{color:T.open,fontWeight:800,letterSpacing:0.4}}>OPEN</span>;
-            else if (isExt) { const ext = holder.slice(4); body = <span className="cal-pill cal-ext" title={ext + " (external cover, outside the roster)"} style={{color:dk?"#a6a7a7":"#727574",fontStyle:"italic",background:dk?"#282c2a":"#f0f1f0",borderColor:dk?"#3B4240":"#dcdedd"}}><span className="cal-name">{ext}</span><span className="cal-code">{ext.slice(0, 3).toUpperCase()}</span></span>; }
+            else if (isExt) { const ext = holder.slice(4); body = <span className="cal-pill cal-ext" title={ext + " (external cover, outside the roster)"} style={{color:T.text,fontStyle:"italic",background:T.raised,borderColor:dk?"#3B4240":"#dcdedd"}}><span className="cal-name">{ext}</span><span className="cal-code">{ext.slice(0, 3).toUpperCase()}</span></span>; }
             else { const c = colorOf(holder), mine = isMine(holder); body = <span className="cal-pill" data-mine={mine ? "1" : undefined} title={nameOf(holder)} style={{background:c.tg,color:c.tx,borderColor:c.bd,borderStyle:c.dashed?"dashed":"solid",...(mine ? mineRing : {}),...(mine && locked && isScheduler ? { marginRight: 2 } : {})}}><span className="cal-name">{nameOf(holder)}</span><span className="cal-code">{codeOf(holder)}</span></span>; }
-            return <div className="cal-line"><span className="cal-role">{role}</span>{body}{locked && !isPublicMode && (isScheduler || (!holder && slotIsOpen(day, holder, todayStr))) ? <Padlock className="cal-lock" title={(role === "P" ? "Primary" : "Backup") + " locked"}/> : null}</div>;
+            return <div className="cal-line"><span className="cal-role" style={{color:T.muted}}>{role}</span>{body}{locked && !isPublicMode && (isScheduler || (!holder && slotIsOpen(day, holder, todayStr))) ? <Padlock className="cal-lock" title={(role === "P" ? "Primary" : "Backup") + " locked"}/> : null}</div>;
           };
           const badge = (solid, color) => ({ display:"inline-flex",alignItems:"center",justifyContent:"center",width:13,height:13,borderRadius:3,fontSize:9,fontWeight:800,lineHeight:1,
             background: solid ? color : "transparent", color: solid ? "#fff" : color, border: "1px solid " + color });
@@ -9528,14 +9531,16 @@ function CallSchedule() {
             {!loaded && <p style={muted}>Loading schedule</p>}
             {loaded && !daysReadOk && <p data-testid="cal-days-unread" style={{...muted,fontStyle:"italic",marginBottom:8}}>Schedule not loaded - the calendar shows no one's call until it loads (see Retry above).</p>}
             {previewGen && (
-              <div data-testid="preview-banner" style={{...css.warnBox,marginBottom:10,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",borderColor:"#b9a0e0",background:"#f4eefb",color:"#4a2a80"}}>
+              <div data-testid="preview-banner" style={{...css.warnBox,overflowWrap:"anywhere",marginBottom:10,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",borderColor:"#b9a0e0",background:"#f4eefb",color:"#4a2a80"}}>
                 <strong>Generated preview</strong>
                 <span>{fmtMD(previewGen.start)} - {fmtMD(previewGen.end)}, seed <span style={{fontFamily:mono}}>{String(previewGen.seed)}</span>, best of {previewGen.bestOf}: {Object.keys(previewGen.schedule || {}).length} day(s) drawn with a dashed outline. NOT saved.</span>
                 <span style={{flex:1}}/>
                 {isScheduler && <span>Saves for everyone. Review notifications next.</span>}
-                {isScheduler && <button data-testid="preview-accept" onClick={acceptPreview} disabled={genBusy} style={{...css.btn(true),padding:"4px 12px",fontSize:11}}>Accept &amp; Publish</button>}
-                <button data-testid="preview-discard" onClick={discardPreview} disabled={genBusy} style={css.danger}>Discard</button>
-                <button onClick={()=>setView("setup")} style={css.mini(false)}>Diagnostics</button>
+                <div className="preview-actions">
+                  {isScheduler && <button data-testid="preview-accept" onClick={acceptPreview} disabled={genBusy} style={{...css.btn(true),minHeight:44,padding:"4px 12px",fontSize:11}}>Accept &amp; Publish</button>}
+                  <button data-testid="preview-discard" onClick={discardPreview} disabled={genBusy} style={{...css.danger,minHeight:44}}>Discard</button>
+                  <button className="preview-diagnostics" onClick={()=>setView("setup")} style={{...css.mini(false),minHeight:44}}>Diagnostics</button>
+                </div>
               </div>
             )}
             {daysShown && Object.keys(schedule).length === 0 && <p style={{...muted,fontStyle:"italic",marginBottom:8}}>No schedule days in the database yet - every day from today shows OPEN.</p>}
@@ -9603,18 +9608,18 @@ function CallSchedule() {
                 const dPrev = fmt(addD(dt, -1)), dNext = fmt(addD(dt, 1));
                 const vacJoin = { l: vacHere.length > 0 && col > 0 && pvAt(dPrev) === isPreview && calVacKey(dPrev) === calVacKey(d), r: vacHere.length > 0 && col < 6 && pvAt(dNext) === isPreview && calVacKey(dNext) === calVacKey(d) };
                 const vacTitle = [(vacByDay[d] || []).length ? "On vacation: " + vacByDay[d].map(nameOf).join(", ") : "", (eastVacByDay[d] || []).length ? "East vacation: " + eastVacByDay[d].map(m => nameOf(m.id) + " (" + m.state + (m.feedBusy ? ", feed says busy" : "") + ")").join(", ") : "", (appVacByDay[d] || []).length ? "APP on vacation: " + appVacByDay[d].map(v => v.name).join(", ") : ""].filter(Boolean).join(" | ");
-                // 12/6 (Faraz 14:52, 5c "a little darker"): a neighbouring month's day fades to 0.7 (was 0.5) and its date reads T.muted
-                // (was the literal #9aa4ae under the fade, 1.5:1) - about 3:1, still clearly faded; Davenport's release G took the same 0.7.
-                // A day the filters leave out (dim) keeps 0.28.
+                // Use an edge and surface instead of fading the text of filtered and neighbouring days.
+                const cellBg = hol ? bg : dim ? T.bg : !inMonth ? T.raised : bg;
+                const cellEdge = dim ? "1px dashed " + T.muted : !inMonth ? "1px dotted " + T.muted : "1px solid " + dkCardBorder;
                 return (
-                  <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-cover={cov ? cov.id : ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
+                  <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-filtered={dim ? "1" : undefined} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-cover={cov ? cov.id : ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
                     data-new-week={col === 0 ? "1" : undefined} data-weekday={DAY_HDR[dow]}
                     onClick={()=>openCellDay(d)} onKeyDown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCellDay(d); } }}
                     title={titleBits.join(" | ")}
-                    style={{background:bg, border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder, ...bracket, opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"}}>
+                    style={{background:cellBg, border: isToday ? "2px solid " + T.accent : cellEdge, ...bracket, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : dim ? "none" : (calOnlyOpen || calSurgeonFilters.length) ? "inset 0 0 0 2px " + T.muted : "none"}}>
                     <div style={{display:"flex",alignItems:"center",gap:4,minWidth:0,paddingRight:Math.max(30, 4 + 15 * nBadges)}}>
                       <span style={{fontFamily:mono,fontSize:11,fontWeight:isToday?800:600,color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>
-                      {hol && <span className="cal-hol" title={hol.name + " - holiday unit (" + hol.tier + ")"} style={{fontSize:9,fontWeight:700,color:"#8a6a10",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{hol.name}</span>}
+                      {hol && <span className="cal-hol" title={hol.name + " - holiday unit (" + hol.tier + ")"} style={{fontSize:10,fontWeight:700,color:T.warnText,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{hol.name}</span>}
                     </div>
                     <div className="cal-badges">
                       {awaitingConfirmation(a) && <span data-badge="confirm" data-testid="confirm-badge" title="awaiting the scheduler's confirmation" style={badge(true, "#c2410c")}>?</span>}
@@ -9624,7 +9629,7 @@ function CallSchedule() {
                     {/* Prompt 43: "D <name> 7a-5p" - the cover's pill (his code on a phone; ringed when it is the viewer's own) and the hours */}
                     {cov && (() => { const cc = colorOf(cov.id), mineC = isMine(cov.id); return (
                       <div className="cal-line cal-cover" data-testid="cal-cover" data-cover={cov.id} data-cover-day={d} data-swap={dayCoverIsSwap(a) ? "1" : undefined}>
-                        <span className="cal-cover-tag">D</span>
+                        <span className="cal-cover-tag" style={{color:T.muted}}>D</span>
                         <span className="cal-pill" data-mine={mineC ? "1" : undefined} title={nameOf(cov.id) + " (day cover)"} style={{background:cc.tg,color:cc.tx,borderColor:cc.bd,borderStyle:cc.dashed?"dashed":"solid",...(mineC ? mineRing : {})}}><span className="cal-name">{nameOf(cov.id)}</span><span className="cal-code">{codeOf(cov.id)}</span></span>
                         <span className="cal-cover-hours" data-testid="cal-cover-hours">{covHours}</span>
                       </div>
@@ -9645,7 +9650,7 @@ function CallSchedule() {
                           : <span className="cal-vac-who" data-vac={v.east ? undefined : v.id} data-eastvac={v.east ? v.id : undefined} data-eastvac-state={v.east ? v.east : undefined}><span className="cal-name">{nameOf(v.id)}{v.east === "unreviewed" ? "?" : ""}</span><span className="cal-code">{codeOf(v.id)}{v.east === "unreviewed" ? "?" : ""}</span>{i < vacHere.length - 1 ? "," : ""}</span>}</React.Fragment>)}
                       </div>
                     )}
-                    {isPreview && <span className="cal-preview-tag" title="Generated preview - not saved">PREVIEW</span>}
+                    {isPreview && <span className="cal-preview-tag" title="Generated preview - not saved">PRE<wbr/>VIEW</span>}
                   </div>
                 );
               })}

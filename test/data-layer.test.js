@@ -5834,7 +5834,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes(".cal-cell { display: flex; flex-direction: column;"), "the cell is a column");
     assert.ok(src.includes(".cal-vac.cal-vac-l { margin-left: -5px; border-top-left-radius: 0; border-bottom-left-radius: 0; }") && src.includes(".cal-vac.cal-vac-r { margin-right: -5px; border-top-right-radius: 0; border-bottom-right-radius: 0; }"), "a joined side reaches the cell's edge, square");
     assert.ok(src.includes(".cal-vac-who { white-space: nowrap; }"), "one person's entry never breaks");
-    assert.ok(src.includes(".cal-cell.cal-preview { padding-bottom: 13px; }"), "a preview cell clears its PREVIEW tag's line box (8px x 1.3 from bottom 2px)");
+    // pin moved deliberately 12/15 (Astra C3): allocate a real row (it read 13px bottom padding); kept intent: PREVIEW cannot overlap the final shift or vacation bar.
+    assert.ok(src.includes(".cal-preview-tag { position: static; display: block; flex: none; margin-top: 3px;") && src.includes('title="Generated preview - not saved">PRE<wbr/>VIEW</span>'), "tag has its own wrapping line");
     // behaviour: the page's own calVac / calVacKey and the cell's vacHere..vacJoin lines, run on a Sunday-first and a Monday-first grid
     const c0 = src.indexOf("  const calVac = (d) => {"), c1 = src.indexOf("\n", src.indexOf("  const calVacKey = (d) =>", c0));
     const j0 = src.indexOf("                const vacHere = calVac(d);"), j1 = src.indexOf("\n", src.indexOf("                const vacJoin = { l: ", j0));
@@ -15803,6 +15804,23 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const card = sliceP("function AppDaysCard(", "\n}\n");
     const lumP = (hex) => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
     const ratioP = (a, b) => { const x = lumP(a), y = lumP(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    check("C3: preview label owns a line, high contrast and finger-sized controls even in dark mode", () => {
+      assert.ok(PSRC.includes(".cal-preview-tag { position: static;") && PSRC.includes("PRE<wbr/>VIEW"));
+      assert.ok(PSRC.includes(".preview-actions button { min-height: 44px;") && PSRC.includes('className="preview-actions"'));
+      for (const [selector, ink] of [[".cal-preview-tag", "#4a2a80"], [".preview-actions .preview-diagnostics", "#4a2a80"], [".preview-actions [data-testid=preview-discard]", "#904040"]]) {
+        const css = sliceP(selector + " {", "}");
+        assert.ok(css.includes("color: " + ink) && css.includes("background: #f4eefb") && ratioP(ink, "#f4eefb") >= 4.5, selector);
+      }
+      assert.ok(PSRC.includes("outline: 2px dashed #7a4fbf") && PSRC.includes("repeating-linear-gradient(135deg"));
+    });
+    check("C2: calendar contrast survives filters, adjacent months and holidays", () => {
+      for (const T of [L, D]) {
+        for (const bg of [T.bg, T.surface, T.raised, T.holiday, T.weekend]) assert.ok(ratioP(T.muted, bg) >= 4.5);
+        assert.ok(ratioP(T.warnText, T.holiday) >= 4.5 && ratioP(T.text, T.raised) >= 4.5);
+      }
+      for (const part of ['className="cal-role" style={{color:T.muted}}', 'className="cal-cover-tag" style={{color:T.muted}}', 'color:T.warnText,whiteSpace:"nowrap"', 'color:T.text,fontStyle:"italic",background:T.raised', 'data-filtered={dim ? "1" : undefined}']) assert.ok(PSRC.includes(part), part);
+      assert.ok(!PSRC.includes("opacity: dim ?"));
+    });
     check("C4: bottom notices reserve measured space, update on wrapping and stay above the phone bar", () => {
       const stack = sliceP('data-testid="notice-stack"', "{darkMode && <style>");
       assert.strictEqual(cntP(stack, 'position:"fixed"'), 1);
@@ -15979,7 +15997,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const untyped = Array.from(IS.matchAll(/<input\b(?![^>]*\btype=)[^>]*>/g)).length, areas = cnt("<textarea"), dynamic = Array.from(IS.matchAll(/<input\b[^>]*\btype=\{/g)).length;
       assert.ok(used.length >= 6 && used.every(t => sel.includes(`input[type="${t}"]`)) && (untyped === 0 || sel.includes("input:not([type])")) && (areas === 0 || sel.includes("textarea")) && sel.includes("select") && dynamic === 0,
         "the rule covers every field kind: " + JSON.stringify({ used, untyped, areas, dynamic, sel }));
-      assert.ok(IS.includes("opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText,") && IS.includes('color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>') && !IS.includes('inMonth?dkText:"#9aa4ae"'), "the neighbouring month's day: 0.7 and T.muted");
+      // pin moved deliberately 12/15 (Astra C2): use edges instead of whole-cell fading (it read 0.28 and 0.7); kept intent: distinguish neighbouring dates with readable T.muted.
+      assert.ok(IS.includes('const cellEdge = dim ? "1px dashed " + T.muted : !inMonth ? "1px dotted " + T.muted') && IS.includes('cellEdge, ...bracket, color:dkText,') && IS.includes('color:isToday?T.accentText:inMonth?dkText:T.muted}}>{dt.getDate()}</span>') && !IS.includes('inMonth?dkText:"#9aa4ae"'), "the neighbouring month's day: dotted and T.muted");
     });
     // ---- [C3] the in-app confirm dialog (12/6, SIL 1740 + DAV 1756) ----
     check("[C3] helpers.typedConfirmReady(input, word): ready only when the field holds exactly the word - surrounding spaces aside, capitals as asked; empty, another word, lower case, a word inside other text, a missing input and a guard without its word are never ready", () => {
