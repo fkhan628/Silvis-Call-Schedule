@@ -283,7 +283,12 @@ send-notification v12 deployed on 2026-10-03; phone push works from the build th
   page's check (`sent` above 0, `failed` 0) holds the publish record and the group notice. The function went first - v10 deployed
   2026-12-16 18:29:50 UTC by SIL through the Supabase connector on Faraz's go, live as the platform's version 10 (its live copy
   stores the en dash and byte-order-mark escapes as the characters themselves, as `east-feed-refresh` v4's does - the same
-  behaviour); the page that sends `publication_ref` follows (v9 refuses the key, 400).
+  behaviour); then the page (12/16, the same go): `triggerPublishNotify` sends `publication_ref` as the body's last key - the hex
+  SHA-256 of the last publication record, the label and the office list (`publicationRefOf`; the same for every Send of one
+  review; null without Web Crypto, and the function then sends as v9 did) - and its toasts read `complete`, `omitted` (a contact
+  without an address), `idempotent` ("Send again reaches only those who did not get it"), `replayed` and `snapshot_updated`
+  (false: the next digest repeats the changes). v9 refused the key (400), so a page that sends it needs v10 - a rollback rolls the
+  page back first (README section 7).
 - **The clock changes (Astra's G3, Faraz's go 12/16 - `daily-reminder` v15, README section 3, "2026-12-16 - the clock
   changes"):** the hourly job runs on UTC hours, so 2:00 Central never comes on the spring-forward day and 1:00 comes twice on the
   fall-back day (v14 sent a 2 AM reminder not at all and a 1 AM one twice). Each tick serves the hours of its Central date after

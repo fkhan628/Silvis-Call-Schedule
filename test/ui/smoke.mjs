@@ -2415,16 +2415,17 @@ const routeSupabase = async (route, scope, asProfile) => {
     }
   }
   // 12/15 (Astra A19): the page reads the office function's publish answer - sent / failed - and treats a 200 without them as
-  // "delivery unconfirmed" (no publish). The publish mode is answered like the deployed function
-  // (edge-functions/office-notifications/index.ts: { mode, period_label, changes_rendered, changes_dropped, snapshot_updated,
-  // sent, failed, results }) with one office e-mail sent; every other mode keeps the generic answer below.
+  // "delivery unconfirmed" (no publish). The publish mode is answered like the deployed function - v10 since 2026-12-16
+  // (edge-functions/office-notifications/index.ts: { mode, period_label, changes_rendered, changes_dropped, complete, idempotent,
+  // snapshot_updated, projected, sent, replayed, failed, omitted, outstanding, results }) with one office e-mail sent; idempotent
+  // is whether the page sent a publication_ref. Every other mode keeps the generic answer below.
   if (method === "POST" && url.pathname === "/functions/v1/office-notifications") {
     const body = req.postData() || "";
     let b = {}; try { b = JSON.parse(body || "{}"); } catch (e) { b = {}; }
     if (b && b.mode === "publish") {
       writes.push({ method, path: url.pathname + url.search, body, prefer: req.headers()["prefer"] || "" });
       const n = Array.isArray(b.changes) ? b.changes.length : 0;
-      return json(200, { mode: "publish", period_label: typeof b.period_label === "string" ? b.period_label : "", changes_rendered: n, changes_dropped: 0, snapshot_updated: true, sent: 1, failed: 0, results: [{ status: "sent" }] });
+      return json(200, { mode: "publish", period_label: typeof b.period_label === "string" ? b.period_label : "", changes_rendered: n, changes_dropped: 0, complete: true, idempotent: typeof b.publication_ref === "string", snapshot_updated: true, projected: { advanced: n, skipped: 0 }, sent: 1, replayed: 0, failed: 0, omitted: 0, outstanding: 0, results: [{ contact_id: "c1", status: "sent" }] });
     }
   }
   if (url.pathname === "/rest/v1/rpc/save_offers" || url.pathname === "/rest/v1/rpc/set_offer_mode") {
@@ -13023,6 +13024,14 @@ try {
       else if (String(openFeed.message).split("\n").filter(l => / - open/.test(l)).length !== expectSlots.length || !/Week of Mon/.test(String(openFeed.message))) fail("Publish (Send): the open_shifts message must list one week-grouped line per open slot: " + String(openFeed.message).slice(0, 200));
       else ok(`Publish (Send): office publish POST (#${officeIdx}) -> schedule_published -> open_shifts feed row "${openFeed.title}" (${gotSlots.length} slots, through ${openFeed.data.through}) + send-notification open_shifts broadcast (#${openMailIdx})`);
       if (!pubSeq.every(w => noAddress(w.body))) fail("Publish (Send): a write body carries an email address");
+      // A19 + A23 (office-notifications v10, 12/16): the publish POST's last key is the review's reference - 64 hex from the
+      // page's own Web Crypto (a localhost page is a secure context, as the live https page is)
+      {
+        const ob = officeIdx >= 0 ? bodies[officeIdx].b : null;
+        const keys = ob ? Object.keys(ob) : [];
+        if (!ob || keys[keys.length - 1] !== "publication_ref" || !/^[0-9a-f]{64}$/.test(String(ob.publication_ref))) fail("Publish (Send): the office POST must end with publication_ref, 64 hex: " + JSON.stringify(ob ? { keys, publication_ref: ob.publication_ref } : null));
+        else ok("Publish (Send): the office POST carries publication_ref " + ob.publication_ref.slice(0, 12) + "... (64 hex, the last key)");
+      }
       if (!pubToast || !/^Published\. Sent \d+ office email\(s\)\./.test(pubToast)) fail("Publish (Send): expected the 'Published. Sent N office email(s).' toast, got: " + JSON.stringify(pubToast));
       else if (openFeed && !/In-app note posted about \d+ open shifts?; /.test(pubToast)) fail("Publish (Send): the Published toast must carry the open-shifts outcome (one toast, not two): " + JSON.stringify(pubToast));
       else if (!openFeed && /open shift/.test(pubToast)) fail("Publish (Send): no open_shifts note went out, yet the toast mentions one: " + JSON.stringify(pubToast));
