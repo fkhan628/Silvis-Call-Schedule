@@ -7060,8 +7060,9 @@ try {
     else if (!arrowLines.some(l => l.trim() === mdOf(day) + " P OPEN \u2192 Burchett")) fail("publish dialog arrow lines do not include this run's edit '" + mdOf(day) + " P OPEN -> Burchett': " + arrowLines.join(" | "));
     else ok(`publish dialog: ${arrowLines.length} change line(s) with a real arrow, e.g. "${arrowLines[0].trim()}"`);
     // finding safe-2: the close button must not read as undo - the changes are already saved
-    if (!/already saved for every viewer/.test(text) || !(await page.$("[data-testid=publish-skip]:has-text('Skip the notice')"))) fail("publish dialog: expected the 'already saved' note and a 'Skip the notice' close button (not 'Cancel'): " + text.slice(0, 200).replace(/\n/g, " | "));
-    else ok("publish dialog: says the changes are already saved and closes with 'Skip the notice' (no 'Cancel' that could read as undo)");
+    // pin moved deliberately 12/15 (Astra U10): name both audiences (it read Skip the notice); kept intent: saved changes and explicit Skip without undo.
+    if (!/Send office and group update/.test(text) || !/already saved for every viewer/.test(text) || !(await page.$("[data-testid=publish-skip]:has-text('Skip office notice')"))) fail("publish dialog: expected the 'already saved' note and a 'Skip office notice' close button (not 'Cancel'): " + text.slice(0, 200).replace(/\n/g, " | "));
+    else ok("publish dialog: says the changes are already saved and closes with 'Skip office notice' (no 'Cancel' that could read as undo)");
     // Prompt 13 part 5a (fix round): the open-shifts note is armed by Accept & Publish only - a dialog opened from the
     // header to LOOK at the diff and skipped writes nothing to the group (no open_shifts feed row, no send-notification).
     const beforeSkip = writes.length;

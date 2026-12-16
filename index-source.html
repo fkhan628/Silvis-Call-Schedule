@@ -8634,10 +8634,18 @@ function CallSchedule() {
             )}
             <label style={label}>Period label (subject line)</label>
             <input value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
-            <p style={{fontSize:11.5,color:T.muted,margin:"0 0 10px",lineHeight:1.5}}>The changes listed above are already saved for every viewer; this dialog only sends the office notice. Skipping it does not undo anything (use Undo or a snapshot restore for that). After an Accept &amp; Publish the group's open-shifts note (in-app + e-mail to those who accept schedule updates) goes out either way when the published range leaves a slot open.</p>
-            <div style={{display:"flex",justifyContent:"flex-end",gap:8}}>
-              <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip the notice</button>
-              <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send"}</button>
+            <p style={{fontSize:12,color:T.muted,margin:"0 0 8px",lineHeight:1.5}}>The changes listed above are already saved for every viewer. Skipping does not undo them. Use Undo or restore a snapshot to reverse them.</p>
+            <p style={{fontSize:12,color:T.text,margin:"0 0 8px",lineHeight:1.5}}>Send emails {officeContacts.filter(c => c.active).length} active office contact(s). After successful delivery, the group gets an in-app update and email according to preferences.</p>
+            <p data-testid="publish-open-notice" style={{fontSize:12,color:T.text,margin:"0 0 10px",lineHeight:1.5}}>
+              {!boardSlots.some(s => s.day >= todayStr && s.day <= lastPublishedDay)
+                ? "No open shifts in the published range. No separate open-shifts notice is due."
+                : pendingOpenShiftsNoticeRef.current
+                  ? "Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send."
+                  : "Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing."}
+            </p>
+            <div style={{display:"flex",justifyContent:"flex-end",flexWrap:"wrap",gap:8}}>
+              <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip office notice</button>
+              <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send office and group update"}</button>
             </div>
           </div>
         </div>
@@ -9343,6 +9351,7 @@ function CallSchedule() {
                 <strong>Generated preview</strong>
                 <span>{fmtMD(previewGen.start)} - {fmtMD(previewGen.end)}, seed <span style={{fontFamily:mono}}>{String(previewGen.seed)}</span>, best of {previewGen.bestOf}: {Object.keys(previewGen.schedule || {}).length} day(s) drawn with a dashed outline. NOT saved.</span>
                 <span style={{flex:1}}/>
+                {isScheduler && <span>Saves for everyone. Review notifications next.</span>}
                 {isScheduler && <button data-testid="preview-accept" onClick={acceptPreview} disabled={genBusy} style={{...css.btn(true),padding:"4px 12px",fontSize:11}}>Accept &amp; Publish</button>}
                 <button data-testid="preview-discard" onClick={discardPreview} disabled={genBusy} style={css.danger}>Discard</button>
                 <button onClick={()=>setView("setup")} style={css.mini(false)}>Diagnostics</button>
@@ -15874,6 +15883,7 @@ function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, accepting,
             {preview.eastListsMissing && <span data-testid="gen-preview-lists-warning" role="alert" style={{ fontSize: 12, fontWeight: 700, color: "#a83232", flexBasis: "100%" }}>WARNING: the East week lists are not in the East feed cache - only published and stated East weeks were derived. Refresh in Setup &gt; East feed, then re-run before accepting.</span>}
             <span style={{ flex: 1 }} />
             <button data-testid="gen-reroll" onClick={onReroll} disabled={busy} style={css.mini(false)}>Re-roll (new seed)</button>
+            <span>Saves for everyone. Review notifications next.</span>
             <button data-testid="gen-accept" onClick={onAccept} disabled={busy} style={{ ...css.btn(true), padding: "5px 14px" }}>Accept &amp; Publish</button>
             <button data-testid="gen-discard" onClick={onDiscard} disabled={busy} style={css.danger}>Discard</button>
           </div>

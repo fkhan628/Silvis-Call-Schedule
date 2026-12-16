@@ -1210,7 +1210,8 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     assert.ok(/= async \(quiet\)/.test(def) && /return null;/.test(def) && /return \{ text:/.test(def), "announceOpenShiftsAfterPublish(quiet) returns null when nothing is open, else the outcome { text, tone }");
     const send = appSrc.slice(appSrc.indexOf("const sendOpenShiftsNotice = async"), appSrc.indexOf("const notifyOpenShifts = async"));
     assert.ok(/= async \(origin, n, quiet\)/.test(send) && /if \(!quiet\) showToast\(text, tone\);/.test(send) && /return \{ count: count, through: thru, mail: mail, text: text, tone: tone \};/.test(send), "sendOpenShiftsNotice(origin, n, quiet) toasts only when not quiet and returns the outcome");
-    assert.ok(/open-shifts note[^<]*goes out either way/.test(appSrc), "the dialog copy says the group note goes out whether the office notice is sent or skipped");
+    // pin moved deliberately 12/15 (Astra U10): spell out Skip and close (it read goes out either way); kept intent: both paths announce when armed, with a separate unarmed case.
+    assert.ok(appSrc.includes("Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send.") && appSrc.includes("Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing."), "the dialog copy says the group note goes out whether the office notice is sent or skipped");
   });
   check("index-source.html (fix round): the Email-the-group preview dialog focuses Cancel when it opens, keeps Tab inside (claimSheetKeyDown) and returns focus to the 'Email the group now' button on close", () => {
     assert.ok(/const obCancelRef = useRef\(null\)/.test(appSrc) && /const obEmailBtnRef = useRef\(null\)/.test(appSrc), "refs for the dialog's Cancel and the opener");

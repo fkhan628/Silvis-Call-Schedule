@@ -141,7 +141,10 @@ the scheduler and the surgeon each get an e-mail, and the audit log keeps the en
 hard schedule rules allow it (their OR / outreach days, monthly and backup caps, vacations, holiday opt-outs). Soft
 preferences are shown as warnings on the confirm sheet but do not block. When Take is greyed out the reason is written
 next to it (on a phone the button's tooltip never shows). The scheduler can still reassign the
-day from the day editor afterwards. The group is also e-mailed on publish (from the app's Accept & Publish dialog; the 9/23 command-line publish sent
+day from the day editor afterwards. **Accept & Publish** saves the schedule for everyone before notice review.
+**Send office and group update** emails the office, then posts the group update after successful delivery.
+**Skip office notice** and closing leave the schedule saved. After acceptance, either can still announce
+open shifts in the published range. The group is also e-mailed on publish (from the app's Accept & Publish dialog; the 9/23 command-line publish sent
 nothing) and every Monday 07:00 Central while any shift in the next 30 days is open (the Monday cron job
 `silvis-open-shifts-weekly`, `edge-functions/README.md` section 4 / guide 16.4 — active; first observed run
 2026-09-28 12:00Z); both are covered by the "Schedule published / changes affecting me" e-mail preference in Settings.
