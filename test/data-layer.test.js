@@ -1387,7 +1387,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(body.includes("{vacRangeLabel(r.vs, r.ve, todayStr)}"), "the compact label");
     assert.strictEqual(body.includes("{r.vs}{r.ve !== r.vs ? ` to ${r.ve}` : \"\"}"), false, "the old ISO 'start to end' text is gone");
     assert.ok(body.includes("{r.note && <span style={{...muted,fontStyle:\"italic\"}}>{r.note}</span>}"), "the note stays in italics after the range");
-    assert.ok(body.includes("{r.past && <span style={{fontSize:10,color:\"#a0a8b0\"}}>past</span>}"), "the past tag as today");
+    assert.ok(body.includes("{r.past && <span style={{fontSize:10,color:\"#a6a7a7\"}}>past</span>}"), "the past tag as today");
     assert.ok(body.includes("{allowEdit && r.id && (isScheduler || ((isCoordinator || r.pid === mySurgeon) && r.vs > todayStr)) && ("), "the Edit / Remove permission expression is unchanged");
     assert.ok(body.includes("onClick={()=>setEditVac({ sid: r.pid, rowId: r.id, start: r.vs, end: r.ve })}") && body.includes("onClick={()=>rmVac(r.pid, r.id)}"), "Edit / Remove wired exactly as before");
     assert.strictEqual((body.match(/<Badge id=\{/g) || []).length, 1, "ONE Badge - on the header, not on every line");
@@ -2626,7 +2626,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(le.includes("const uid = authUser && authUser.id;") && le.includes(SAME) && le.includes("if (!sameAccount()) return;") && le.includes('if (sameAccount()) setEastRefreshAudit(s => ({ ...s, state: "failed" }));'), "loadEastRefreshAudit drops one too - answer and failure");
     assert.ok(src.includes('  useEffect(() => {\n    if (!authUser || !userProfile || userProfile.id !== authUser.id || (userProfile.role === "scheduler" || userProfile.role === "admin") !== isScheduler) return;\n    if (view === "settings" && isScheduler) {') && src.includes('    if (view === "settings" && isScheduler) { loadAudit(); loadSnapshots(); loadClientVersions(); }\n  }, [view, isScheduler, authUser && authUser.id, userProfile && userProfile.id]);'), "the scheduler's Settings effect reads nothing without a user; its gate line is unchanged");
     assert.ok(src.includes('    if (!authUser || !userProfile || userProfile.id !== authUser.id) return; // Prompt 38 (review 2): as above (isCoordinator reads the profile itself)\n    if (view === "settings" && isCoordinator) loadAudit();'), "the coordinator's too");
-    assert.ok(src.includes('const [auditState, setAuditState] = useState("unread");') && src.includes('<div data-testid="audit-empty" data-read={auditState} style={{fontSize:12,color:"#8a94a0",padding:"6px 0"}}>{auditState === "ok" ? "No activity recorded yet." : auditState === "failed" ? "Couldn\'t load the activity log - press Refresh to try again." : "Activity log not loaded yet - press Refresh."}</div>'), "the empty log says 'No activity recorded yet' only after a read that worked");
+    assert.ok(src.includes('const [auditState, setAuditState] = useState("unread");') && src.includes('<div data-testid="audit-empty" data-read={auditState} style={{fontSize:12,color:"#919393",padding:"6px 0"}}>{auditState === "ok" ? "No activity recorded yet." : auditState === "failed" ? "Couldn\'t load the activity log - press Refresh to try again." : "Activity log not loaded yet - press Refresh."}</div>'), "the empty log says 'No activity recorded yet' only after a read that worked");
     assert.strictEqual(src.split('setAuditEntries([]); setEastRefreshAudit({ state: "unread", rows: [] }); setAuditState("unread");').length - 1, 2, "sign-out and the account switch reset the log's read state too");
     // review 2 (11/28): two more jsonb values that reached an attribute / a child untyped - the painter's stored offer mode (data-mode,
     // written with ""+value outside any card guard) and fmtAuditTime's fallback (it handed back what it could not format)
@@ -2640,7 +2640,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const cg = src.slice(src.indexOf("const CARD_GUARD_BOX = "), src.indexOf("// --- Rules-context helpers shared by the app and the day editor ---"));
     assert.ok(cg.includes("const box = this.props.css && this.props.css.errBox ? this.props.css.errBox : CARD_GUARD_BOX;") && cg.includes('const msg = e && typeof e.message === "string" ? e.message : (typeof e === "string" && e ? e : "unexpected error");'), "the guard's box is the app's errBox (both themes); its message is never coerced");
     assert.ok(src.indexOf("class CardGuard extends React.Component {") > src.indexOf("// Reusable collapsible section.") && src.indexOf("class CardGuard extends React.Component {") < src.indexOf("function safeBuildContext("), "CardGuard sits after Collapsible, outside the painter's contrast-gated region");
-    assert.ok(src.includes('<span style={{fontSize:12,fontWeight:600,color:"#1F2A3A"}}>{displayText(n.title)}</span>') && !src.includes("{n.title}</span>"), "the Alerts title prints as text");
+    assert.ok(src.includes('<span style={{fontSize:12,fontWeight:600,color:"#282A29"}}>{displayText(n.title)}</span>') && !src.includes("{n.title}</span>"), "the Alerts title prints as text");
     assert.ok(src.includes('const targetTab = typeof n.type === "string" && Object.prototype.hasOwnProperty.call(tabMap, n.type) ? tabMap[n.type] : null;') && !src.includes("tabMap[n.type] || null"), "the tab map's own keys only (no prototype key is a tab)");
     assert.ok(src.includes("{displayText(en.actor_name) || \"?\"}") && src.includes('<div data-testid="audit-summary"'), "the Activity log's actor chip prints as text; the summary is findable");
     assert.strictEqual(src.split("auditEntryText(").length - 1, 1, "ONE auditEntryText call in the app (the Activity log)");
@@ -2720,7 +2720,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   check("Prompt 19 S4 pins: Trades - the section titles count gives separately (tradeListTitle with the whole-proposal predicate), the empty lines and notes say 'trades and gives', a give row's status chip reads 'give - <status>' and its meta line 'offered by'; the Activity log reads each row through auditEntryText with the give trade ids (tradeRequests + the give audit rows); the publish diff labels a give's change (labelGiveChanges over the live days and tradeRequests); every give e-mail carries data.kind 'give'; ASCII", () => {
     const tr = src.slice(src.indexOf("const tradeRow = (r, where) => {"), src.indexOf("\n  };\n", src.indexOf("const tradeRow = (r, where) => {"))); // shift-adjust 9/27: tradeRow is hoisted to App scope (the "Waiting on you" block reuses it) - the slice ends at its closing brace
     assert.ok(tr.includes('<span data-testid="trade-status" style={{fontSize:10,fontWeight:700,textTransform:"uppercase",color:statusColor(r.status)}}>{tradeRowStatus(r.status, giveGroup)}</span>'), "the status chip names a give");
-    assert.ok(tr.includes('<div data-testid="trade-meta" style={{fontSize:10,color:"#9aa4ae",fontFamily:mono,marginTop:2}}>{giveGroup ? "offered" : "proposed"} by {named.from_surgeon_name}'), "a give is 'offered by' the giver");
+    assert.ok(tr.includes('<div data-testid="trade-meta" style={{fontSize:10,color:"#a1a3a2",fontFamily:mono,marginTop:2}}>{giveGroup ? "offered" : "proposed"} by {named.from_surgeon_name}'), "a give is 'offered by' the giver");
     const lists = src.slice(src.indexOf('<div style={css.card} data-testid="trades-pending">'), src.indexOf("{/* ================ TOTALS"));
     assert.ok(lists.includes('<div style={css.cardT} data-testid="trades-pending-title">{tradeListTitle("Pending", pending, tradeIsGiveProposal)}</div>'), "the pending title counts gives separately");
     assert.ok(lists.includes('<div style={css.cardT} data-testid="trades-completed-title">{tradeListTitle("Completed", done, tradeIsGiveProposal)}</div>'), "the completed title counts gives separately");
@@ -3052,7 +3052,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // props - the period line says "Schedule not loaded" instead of presenting the empty map's zeros as the tally
     assert.ok(tc.includes("function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, today, nameOf, Badge, showToast, ytdFloors, payVisible, payTotalsRole, payData, holidays, payYear, onPayYear, onPayRefresh, loaded, daysUnread, eastDetailsVisible })"), "TotalsCard reads the flag (and, since the call pay step of 9/27, the pay props - test/pay.test.js pins their gate)");
     assert.ok(tc.includes("const showEast = !!eastDetailsVisible && list.some(s => eastFor(s.id) > 0 || countsEast(s.id));"), "the East days column is the scheduler's only");
-    assert.ok(tc.includes('{showEast && <th style={th} title="Days on East (Davenport) call') && tc.includes("{showEast && <td style={td}>{r.east") && tc.includes('{showEast && countsEast(r.id) ? " + " + r.eastP + " East P-week" : ""}') && tc.includes("{showEast && <div style={{ fontSize: 11, color: \"#5B6B82\", marginTop: 4 }}>East days:"), "header, cells, fairness text and footnote all read showEast");
+    assert.ok(tc.includes('{showEast && <th style={th} title="Days on East (Davenport) call') && tc.includes("{showEast && <td style={td}>{r.east") && tc.includes('{showEast && countsEast(r.id) ? " + " + r.eastP + " East P-week" : ""}') && tc.includes("{showEast && <div style={{ fontSize: 11, color: \"#676B6A\", marginTop: 4 }}>East days:"), "header, cells, fairness text and footnote all read showEast");
     assert.ok(tc.includes("data-east={showEast ? r.east : undefined}"), "the row's data-east attribute follows the column");
     assert.ok(tc.includes('if (!eastDetailsVisible) {') && tc.includes('const eastCol = headers.indexOf("East days");') && tc.includes("headers.splice(eastCol, 1);") && tc.includes("data.forEach(r => r.splice(eastCol, 1));") && tc.includes('headers[headers.indexOf("Counted vs cap (P + East P-week days)")] = "Counted vs cap";'), "the CSV drops the East days column (header AND every row) and the East wording for non-schedulers");
     // text a person can read = a string literal or JSX text naming East / Davenport (identifiers like countsEast are code, not text)
@@ -4339,7 +4339,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   });
   check("I2 tokens: THEME.light / THEME.dark mineRing + mineRim; the dark ring and rim are never a literal the dark style sheet repaints (the rim is a span's border-color - the sheet's color-substring match would repaint the pill text)", () => {
     const TH = require(path.join(ROOT, "app-styles.js")).THEME;
-    assert.deepStrictEqual([TH.light.mineRing, TH.light.mineRim, TH.dark.mineRing, TH.dark.mineRim], ["#1F2A3A", "#1F2A3A", "#E6ECF5", "#0B1A33"]);
+    assert.deepStrictEqual([TH.light.mineRing, TH.light.mineRim, TH.dark.mineRing, TH.dark.mineRim], ["#282A29", "#282A29", "#EAECEB", "#181C1A"]);
     const REG = require(path.join(ROOT, "test", "ui", "theme-regions.js"));
     for (const k of ["mineRing", "mineRim"]) assert.ok(!REG.DARK_SHEET.some(r => r.hex === TH.dark[k].toLowerCase()), "dark " + k + " " + TH.dark[k] + " is a literal the dark sheet repaints");
     const sheet = src.slice(src.indexOf("{darkMode && <style>{`"), src.indexOf("`}</style>}"));
@@ -4358,15 +4358,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     styles = require(path.join(ROOT, "app-styles.js"));
     for (const k of ["THEME", "SURGEON_COLOR_BY_ID", "OUTSIDE_SURGEON_COLOR", "OPENING", "rosterColors", "rosterNameColor"]) assert.ok(styles && styles[k], "missing export " + k);
   });
-  check("O.1 light tokens carry the exact hex values (navy #13294B, accent #FF5F05, orange text #C2410C, tint #FFECE2 - 12/6: from #FFE8DB, one shade lighter so the bold \"newer\" chip reads 4.52:1 (SEC 1410 #4), page #F6F8FB, card #FFFFFF, text #1F2A3A, muted #5B6B82, OPEN #B91C1C)", () => {
+  check("O.1 light tokens carry the exact hex values (navy #242927, accent #FF5F05, orange text #C2410C, tint #FFECE2 - 12/6: from #FFE8DB, one shade lighter so the bold \"newer\" chip reads 4.52:1 (SEC 1410 #4), page #F7F8F8, card #FFFFFF, text #282A29, muted #676B6A, OPEN #B91C1C)", () => {
     const L = styles.THEME.light;
     assert.deepStrictEqual(
       { navy: L.navy, accent: L.accent, accentText: L.accentText, accentTint: L.accentTint, bg: L.bg, surface: L.surface, text: L.text, muted: L.muted, open: L.open, onAccent: L.onAccent },
-      { navy: "#13294B", accent: "#FF5F05", accentText: "#C2410C", accentTint: "#FFECE2", bg: "#F6F8FB", surface: "#FFFFFF", text: "#1F2A3A", muted: "#5B6B82", open: "#B91C1C", onAccent: "#13294B" });
+      { navy: "#242927", accent: "#FF5F05", accentText: "#C2410C", accentTint: "#FFECE2", bg: "#F7F8F8", surface: "#FFFFFF", text: "#282A29", muted: "#676B6A", open: "#B91C1C", onAccent: "#242927" });
   });
-  check("O.2 dark tokens carry the exact hex values (bg #0B1A33, surface #13294B, text #E6ECF5, accent #FF8A4C, muted #9FB0C8)", () => {
+  check("O.2 dark tokens carry the exact hex values (bg #181C1A, surface #242927, text #EAECEB, accent #FF8A4C, muted #ACAFAE)", () => {
     const D = styles.THEME.dark;
-    assert.deepStrictEqual({ bg: D.bg, surface: D.surface, text: D.text, accent: D.accent, muted: D.muted }, { bg: "#0B1A33", surface: "#13294B", text: "#E6ECF5", accent: "#FF8A4C", muted: "#9FB0C8" });
+    assert.deepStrictEqual({ bg: D.bg, surface: D.surface, text: D.text, accent: D.accent, muted: D.muted }, { bg: "#181C1A", surface: "#242927", text: "#EAECEB", accent: "#FF8A4C", muted: "#ACAFAE" });
     assert.deepStrictEqual(Object.keys(D).sort(), Object.keys(styles.THEME.light).sort(), "light and dark define the same token names");
   });
   check("O.3 per-surgeon colours are a table keyed by roster ID (s1 navy #1F3A6B, s2 orange #B74916, s3 teal #0F766E, s4 plum #6B3FA0, s5 olive #637518, s6 slate #475569 - 12/6, Faraz 14:52 \"5 yes to all\": s2 from #D9561A and s5 from #6B7F1A a step darker in the same hue, so every pill name reads >= 4.5:1, WCAG's text class), never by name in code", () => {
@@ -4447,7 +4447,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // navy-text span rule skips them, section PD); kept intent: the two pill BUTTONS carry it
     assert.strictEqual(count('data-pill="1"'), 5, ".ics download buttons + calendar-sync URL buttons + the offer painter's three pill spans carry data-pill");
     assert.strictEqual((src.match(/<button key=\{s\.id\}[^>]*data-pill="1"/g) || []).length, 2, "the two pill buttons");
-    assert.ok(src.includes('button:where(:not([data-pill]):not([data-tab]):not([aria-label="Notifications"])) { color: #C9D6E8 !important; }'), "generic dark button rule keyed on data-pill / data-tab");
+    assert.ok(src.includes('button:where(:not([data-pill]):not([data-tab]):not([aria-label="Notifications"])) { color: #D3D5D4 !important; }'), "generic dark button rule keyed on data-pill / data-tab");
     assert.strictEqual(count(':not([style*="background: rgb('), 0, "tint-literal :not() clauses remain in the dark sheet");
   });
   check("review: the Fairness bars use theme tokens (T.barTrack / T.barStart / T.barEnd) - TotalsCard resolves THEME by dk, THEME.light is never hard-wired in the JSX - and the dark fill clears 3:1 on its track", () => {
@@ -4484,7 +4484,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     for (const hex of ["#3d6a8c", "#a9c4da", "#f0f8ff", "#c0d8f0"]) assert.strictEqual(count(hex), 0, hex + " remains");
     assert.ok(src.includes('color: wk ? (dk ? T.muted : T.title) : dkSubtext'), "weekend header text is a token (Item A: keyed on the day, not the column)");
     assert.ok(src.includes('borderTop: "2px solid " + (isToday ? T.accent : T.navyMuted)'), "weekend bracket is T.navyMuted (T.accent on today - the today ring keeps its top edge)");
-    assert.ok(src.includes('background:n.created_at > notifLastSeen ? T.accentTint : "#f8f9fb",border:`1px solid ${n.created_at > notifLastSeen ? T.accent : "#e8ecf0"}`'), "unread notification uses the accent tint + accent border");
+    assert.ok(src.includes('background:n.created_at > notifLastSeen ? T.accentTint : "#f9f9f9",border:`1px solid ${n.created_at > notifLastSeen ? T.accent : "#ebeceb"}`'), "unread notification uses the accent tint + accent border");
   });
 
   // ---- Review fixes 2 (RF2, 9/23 overnight): app safety ----
@@ -5369,7 +5369,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes('<span data-testid="legend-lock" style={{display:"inline-flex",alignItems:"center",gap:3}}><Padlock/> locked slot{isScheduler ? "" : " (ask the scheduler)"}</span>}') && src.includes('{!isPublicMode && (isScheduler || gridDays.some(gd => { const g = schedule[gd]; return !!g && slotIsOpen(gd, null, todayStr) &&'), "its legend line when the grid can show one (today onward for a non-scheduler)");
     assert.ok(src.includes('data-testid="legend-vac"') && !src.includes("<span>dots = vacations</span>"), "the legend names the bar, not dots");
     const st = fs.readFileSync(path.join(ROOT, "app-styles.js"), "utf8");
-    assert.ok(st.includes('vacBar: "#D3DAE3", vacText: "#2F3C4F",') && st.includes('vacBar: "#2A3A5C", vacText: "#D2DCEA",'), "the bar's colours in both themes (test/ui/contrast.mjs measures them)");
+    assert.ok(st.includes('vacBar: "#D8DAD9", vacText: "#393C3B",') && st.includes('vacBar: "#373C3B", vacText: "#D9DCDB",'), "the bar's colours in both themes (test/ui/contrast.mjs measures them)");
   });
 
   /* ---------------- P15 part 4: docs pins (E4) ---------------- */
@@ -6307,7 +6307,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(/entered_by\s*:|source\s*:\s*"/.test(prdBlock), false, "the client never sends entered_by / source - the SQL stamps them from the caller identity");
       assert.ok(src.includes("setGenOpts(o => ({ ...o, start, end }));\n    runGenerate({ ...genOpts, start, end });"), "Generate this period = the existing runGenerate with the period's range (same options, confirmations and writes)");
     });
-    check("U3b review pins (9/23): Remind spells the freeze like the heads-up e-mails (Prompt 26: helpers.offerFreezeDay, 'Mon 11/23'); the section paints its own text in the remapped muted token (no #3a4a58 outside the pill); the scheduler's own row reads 'Paint my offers'; a Start change keeps hand-edited fields; the New-period draft is CallSchedule state; the copy says Generate places by the rules today", () => {
+    check("U3b review pins (9/23): Remind spells the freeze like the heads-up e-mails (Prompt 26: helpers.offerFreezeDay, 'Mon 11/23'); the section paints its own text in the remapped muted token (no #464948 outside the pill); the scheduler's own row reads 'Paint my offers'; a Start change keeps hand-edited fields; the New-period draft is CallSchedule state; the copy says Generate places by the rules today", () => {
       // pin moved deliberately 9/30 (Prompt 26): prdDayWords mirrored the cron's fmtDay ("Friday, Oct 2") for the old Remind
       // words; the heads-up spells the freeze "Mon 11/23" (Faraz 9/30's subject) through helpers.offerFreezeDay, so the
       // mirror and its function left the app - the spelling is pinned on the helper instead (offers.test.js E10 too)
@@ -6316,8 +6316,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes('const PRD_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];'), "PRD_MON stays (prdLabelFor names the period)");
       const sec = src.slice(src.indexOf("\nfunction PeriodsSection("), src.indexOf("\nfunction GeneratePanel("));
       assert.ok(sec.length > 2000, "PeriodsSection body not found");
-      assert.strictEqual((sec.match(/#3a4a58/g) || []).length, 1, "only the status pill (its own light background) may use #3a4a58 - the dark sheet does not remap it");
-      assert.ok(src.includes('const PRD_MUTED = "#5B6B82";') && sec.includes("color: PRD_MUTED }}>{day(p.start_day)} - {day(p.end_day)}") && sec.includes("fontSize: 12, color: PRD_MUTED, marginBottom: 6"), "the range and the timeline line take the muted token the dark sheet remaps");
+      assert.strictEqual((sec.match(/#464948/g) || []).length, 1, "only the status pill (its own light background) may use #464948 - the dark sheet does not remap it");
+      assert.ok(src.includes('const PRD_MUTED = "#676B6A";') && sec.includes("color: PRD_MUTED }}>{day(p.start_day)} - {day(p.end_day)}") && sec.includes("fontSize: 12, color: PRD_MUTED, marginBottom: 6"), "the range and the timeline line take the muted token the dark sheet remaps");
       assert.ok(sec.includes('{r.id === selfId ? "Paint my offers" : "Enter for " + nameOf(r.id)}') && src.includes("selfId={mySurgeon} draft={prdDraft} setDraft={setPrdDraft}"), "the scheduler's own row reads 'Paint my offers' (his own offers: entered_by him, source app), every other row 'Enter for <name>'");
       assert.ok(sec.includes('["end_day", "offers_close_at", "publish_by", "label"].forEach(f => { if (touched[f]) n[f] = d[f]; });') && sec.includes("touched: { ...touched, [k]: true }"), "a Start change re-derives only the fields the scheduler has not edited");
       assert.ok(src.includes("const [prdDraft, setPrdDraft] = useState(null);") && !sec.includes("React.useState(null)"), "the New-period draft lives in CallSchedule (the collapsed card / a tab change unmounts the section)");
@@ -7901,7 +7901,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const fu = A5SRC.slice(A5SRC.indexOf("{forceUpdate && !paintSheet && !offerSheet && ("), A5SRC.indexOf("This app version ({APP_VERSION}) is below the required minimum"));
       assert.ok(fu.includes('<div role="alert" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#7a2a2a",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(updateAvailable ? 1 : 0, bannerLift),fontSize:12.5'), "the minimum-version banner");
       const ua = A5SRC.slice(A5SRC.indexOf("{updateAvailable && !paintSheet && !offerSheet && ("), A5SRC.indexOf("New version available ({updateAvailable})"));
-      assert.ok(ua.includes('<div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#1F2A3A",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5'), "the update-available banner");
+      assert.ok(ua.includes('<div role="status" aria-live="polite" style={{position:"fixed",left:0,right:0,zIndex:9200,background:"#282A29",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:10,padding:"9px 14px",...css.bottomBanner(0, bannerLift),fontSize:12.5'), "the update-available banner");
       assert.strictEqual(A5count(A5SRC, "css.bottomBanner("), 3, "exactly the three banners");
       for (const gone of ["bottom:updateAvailable?44:0", "bottom:(forceUpdate?44:0)+(updateAvailable?44:0)", "bottom:0,zIndex:9998"]) assert.strictEqual(A5count(A5SRC, gone), 0, "literal offset left: " + gone);
       // Review 9/27 Do first 8 - pin moved deliberately: the positioned box is data-testid "toast-box" now; "toast" is the
@@ -7957,7 +7957,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(st6.css.bottomBanner(0, 56), { bottom: "calc(56px + env(safe-area-inset-bottom, 0px))" });
       assert.deepStrictEqual(st6.css.bottomBanner(2, 56), { bottom: "calc(144px + env(safe-area-inset-bottom, 0px))" });
       for (const n of [0, 1, 2]) assert.deepStrictEqual(st6.css.bottomBanner(n, 0), st6.css.bottomBanner(n));
-      assert.strictEqual(st6.THEME.light.onOpen, "#FFFFFF"); assert.strictEqual(st6.THEME.dark.onOpen, "#0B1A33");
+      assert.strictEqual(st6.THEME.light.onOpen, "#FFFFFF"); assert.strictEqual(st6.THEME.dark.onOpen, "#181C1A");
     });
     check("N6: what sits on the bar is lifted onto it (banners, toast between the A5 position and toastLift, the sheets), the page's scroll padding, print", () => {
       assert.strictEqual(n6c("const bannerLift = tabBarShown ? TABBAR_H : 0;"), 1);
@@ -8468,7 +8468,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const chev = SD.slice(SD.indexOf("  const settingsChevron = "), SD.indexOf("  const moreToggle = "));
       assert.ok(chev.includes("&#9654;") && chev.includes("color:T.muted") && chev.includes('rotate(90deg)'), "the same right-pointing chevron, turned when open, in T.muted");
       const col = SD.slice(SD.indexOf("function Collapsible("), SD.indexOf("// --- Rules-context helpers"));
-      assert.ok(col.includes('className="cardtoggle"') && col.includes('color: "#5B6B82"') && col.includes('data-testid={"card-summary-" + ck}'), "Collapsible: the cardtoggle class, the muted chevron (the dark sheet maps it to #9FB0C8), the summary line's test id");
+      assert.ok(col.includes('className="cardtoggle"') && col.includes('color: "#676B6A"') && col.includes('data-testid={"card-summary-" + ck}'), "Collapsible: the cardtoggle class, the muted chevron (the dark sheet maps it to #ACAFAE), the summary line's test id");
       assert.ok(col.includes("readCollapseFlag(ck)") && col.includes("writeCollapseFlag(ck, n)"), "Collapsible's persistence is unchanged");
       const mq = SD.indexOf("@media (max-width: 600px) {"), ct = SD.indexOf(".cardtoggle { min-height: 36px; }");
       assert.ok(mq > 0 && ct > SD.indexOf("button { min-height: 36px; }", mq) && ct < SD.indexOf(".cal-grid {", mq), "a title row is a 36 px phone tap target (the first phone block, beside the button rule)");
@@ -8603,7 +8603,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         [103, "h2", "#ffffff", "#ffffff", false, null, 24, 400, true],
         [105, "td", "#1a8040", "#1a8040", false, null, null, 400, false],
       ]);
-      assert.deepStrictEqual(hits.map(REG.darkPaintOf), ["#3a4a58", "#c8d2dc", "#F06060", "#ffffff", "#C9D6E8"], "unmapped grey stays; conditional takes its dark arm; span #c04040 -> the sheet's #F06060; td -> the td rule");
+      assert.deepStrictEqual(hits.map(REG.darkPaintOf), ["#3a4a58", "#c8d2dc", "#F06060", "#ffffff", "#D3D5D4"], "unmapped grey stays; conditional takes its dark arm; span #c04040 -> the sheet's #F06060; td -> the td rule");
       assert.throws(() => REG.extractRegion("x", REG.REGIONS[0]), /start anchor not found/);
       assert.throws(() => REG.extractRegion("<span>Notification settings</span> <span>Notification settings</span>", REG.REGIONS[0]), /not unique/);
     });
@@ -8623,9 +8623,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(countIn(regionText("openshifts-board"), "color:T.open") === 3 && countIn(regionText("openshifts-board"), "color:T.muted") >= 6 && countIn(regionText("openshifts-board"), "color:T.success") === 1, "open-shifts board: OPEN + 'nobody' + the empty row's 'Schedule not loaded' in T.open, the notes in T.muted, the empty row in T.success");
       assert.strictEqual(countIn(regionText("claim-sheet"), "color:T.muted"), 3, "claim sheet + e-mail dialog: three T.muted notes");
       const sheet = B2SRC.slice(B2SRC.indexOf("{darkMode && <style>{`"), B2SRC.indexOf("`}</style>}"));
-      assert.ok(/label\[style\*="color: rgb\(31, 42, 58\)"\]\s*\{ color: #E6ECF5 !important; \}/.test(sheet), "the dark sheet must keep repainting label rgb(31, 42, 58) -> #E6ECF5 (SuCheck depends on it)");
+      // pin moved deliberately 12/15 (Storm and Illini orange): the light text token rgb(31, 42, 58) / #E6ECF5 became rgb(40, 42, 41) / #EAECEB
+      assert.ok(/label\[style\*="color: rgb\(40, 42, 41\)"\]\s*\{ color: #EAECEB !important; \}/.test(sheet), "the dark sheet must keep repainting label rgb(40, 42, 41) -> #EAECEB (SuCheck depends on it)");
     });
-    check("THEME.light.success #1A8040 / THEME.dark.success #40C060 (the green the dark sheet already gave spans) exist in both token sets; css.suCheck is the light text token (rgb(31, 42, 58) for the dark sheet's label rule)", () => {
+    check("THEME.light.success #1A8040 / THEME.dark.success #40C060 (the green the dark sheet already gave spans) exist in both token sets; css.suCheck is the light text token (rgb(40, 42, 41) for the dark sheet's label rule; rgb(31, 42, 58) before 12/15)", () => {
       const styles = require(path.join(ROOT, "app-styles.js"));
       assert.strictEqual(styles.THEME.light.success, "#1A8040"); assert.strictEqual(styles.THEME.dark.success, "#40C060");
       assert.ok(styles.css && styles.css.suCheck, "app-styles.js css.suCheck missing");
@@ -8644,7 +8645,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(countIn(gd, "color: LIGHT.warnText") === 2 && !/[^A-Z]T\.warnText/.test(gd) && !/#7a5a20|#8a5a10/i.test(gd), "GenDiagnostics: the Warnings heading + list are LIGHT.warnText");
       assert.ok(B2SRC.includes('data-testid="gen-preview" style={{ border: "2px dashed #7a4fbf", borderRadius: 8, padding: "10px 12px", background: "#faf7ff" }}'), "the generator preview box is still #faf7ff (if it gets a themed background, GenDiagnostics' Warnings should move to T.warnText)");
     });
-    check("the contrast gate is in the deploy chain (package.json + a build.yml step run `node test/ui/contrast.mjs`) and its region table fails a tree that puts #3a4a58 back on the SuCheck label (1.59:1 dark) while passing this one", () => {
+    check("the contrast gate is in the deploy chain (package.json + a build.yml step run `node test/ui/contrast.mjs`) and its region table fails a tree that puts #3a4a58 back on the SuCheck label (1.62:1 dark since 12/15's Storm card; 1.59:1 on the navy card) while passing this one", () => {
       const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
       assert.ok(pkg.scripts.test.split("&&").map(s => s.trim()).includes("node test/ui/contrast.mjs"), "package.json test chain lacks `node test/ui/contrast.mjs`");
       const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "build.yml"), "utf8");
@@ -8666,7 +8667,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(r.status, 0, "contrast probe crashed: " + String(r.stderr || "").slice(0, 400));
       const out = JSON.parse(String(r.stdout || "").trim().split("\n").pop());
       assert.strictEqual(out.goodRows, 0, "this tree still has literal text colours in the six regions: " + JSON.stringify(out.goodBad));
-      assert.deepStrictEqual(out.badBad, [["sucheck", "dark", "label", "#3a4a58", "#3a4a58", "#13294B", 1.59]], "the old literal must fail the region table in dark mode at 1.59:1 (light 9.13:1 passes)");
+      assert.deepStrictEqual(out.badBad, [["sucheck", "dark", "label", "#3a4a58", "#3a4a58", "#242927", 1.62]], "the old literal must fail the region table in dark mode at 1.62:1 on the Storm card (light 9.13:1 passes)");
     });
     check("B2 review: the empty open-shifts row's T.success sits on an inner <span>, never on the <td> (the dark sheet's `td { color: #C9D6E8 !important }` beats an inline td colour, so a td-level token paints only in light mode); the smoke's b2 screenshots are fullPage (at 390 px the notification and snapshot cards sit below the fold)", () => {
       const board = regionText("openshifts-board");
@@ -9296,7 +9297,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual((src.match(/"\(unlinked account\)"/g) || []).length, 1, "the '(unlinked account)' literal lives in cvAccountLabel only");
       assert.ok(src.includes("{surgeons.map(p => line(p.id, p.name, p.id, byPerson(p.id), (cvProfiles || []).some(pr => pr.person_id === p.id)))}"), "linked roster rows unchanged");
       assert.ok(src.includes("data-cv-row={key}") && src.includes("data-cv-name") && src.includes("data-cv-id"), "row attributes for the smoke");
-      assert.ok(src.includes('<span data-cv-id="" style={{flexShrink:0,fontSize:10,color:"#9aa4ae",fontFamily:mono,minWidth:id?22:0,display:id?undefined:"none"}}>{id}</span>'), "a named account's EMPTY id column takes no width (display none, minWidth 0) so no hole opens between the name and the status chips; a real id8 keeps minWidth 22");
+      assert.ok(src.includes('<span data-cv-id="" style={{flexShrink:0,fontSize:10,color:"#a1a3a2",fontFamily:mono,minWidth:id?22:0,display:id?undefined:"none"}}>{id}</span>'), "a named account's EMPTY id column takes no width (display none, minWidth 0) so no hole opens between the name and the status chips; a real id8 keeps minWidth 22");
     });
   }
 
@@ -9385,11 +9386,11 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(!reads.some(r => /follows/.test(r)), "no user_profiles read names follows explicitly: " + JSON.stringify(reads));
       assert.ok(!/[^\x00-\x7f]/.test(uc), "UsersCard is ASCII");
     });
-    check("P20 F2 fix (review): toggleFollow keeps its own guard (no save while the column is absent or a save is in flight - the disabled attribute is not the only stop); the surgeon / scheduler / admin placeholder is the muted token #5B6B82 (the dark sheet remaps it; #b0b8c0 read about 2.0:1 on the light card) with its own testid; the build guide names the Follows column, the select=* read with followsColumnState, users-follows-pending and the clear-on-role-change rule", () => {
+    check("P20 F2 fix (review): toggleFollow keeps its own guard (no save while the column is absent or a save is in flight - the disabled attribute is not the only stop); the surgeon / scheduler / admin placeholder is the muted token #676B6A (the dark sheet remaps it; #b0b8c0 read about 2.0:1 on the light card) with its own testid; the build guide names the Follows column, the select=* read with followsColumnState, users-follows-pending and the clear-on-role-change rule", () => {
       const a = src.indexOf("\nfunction UsersCard("), b = src.indexOf("\n}\n", a);
       const uc = src.slice(a, b);
       assert.ok(uc.includes('    if (followsState !== "present" || busy[p.id]) return;\n    setBusy(b => ({ ...b, [p.id]: true }));'), "toggleFollow's guard precedes the busy flag and the save");
-      assert.ok(uc.includes(') : <span data-testid={"user-nofollow-" + p.id} title="Follows applies to viewer and coordinator accounts only" style={{ color: "#5B6B82", fontSize: 11 }}>-</span>}</td>'), "the placeholder in the muted token, with a testid");
+      assert.ok(uc.includes(') : <span data-testid={"user-nofollow-" + p.id} title="Follows applies to viewer and coordinator accounts only" style={{ color: "#676B6A", fontSize: 11 }}>-</span>}</td>'), "the placeholder in the muted token, with a testid");
       assert.ok(!uc.includes('<span style={{ color: "#b0b8c0", fontSize: 11 }}>-</span>'), "no #b0b8c0 placeholder left in UsersCard");
       const g = fs.readFileSync(path.join(ROOT, "docs", "SILVIS-BUILD-GUIDE.md"), "utf8");
       const i = g.indexOf("- **Setup > Users: Follows (Prompt 20 F2");
@@ -15220,23 +15221,23 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return out;
     };
     check("PD B/E: the dark sheet's active-navy rule skips [data-surface] through :where() (zero specificity: every other button meets it exactly as before); the navy-gradient and light-raised rules are unchanged; no dark-sheet button rule matches another painter / My APP days background", () => {
-      assert.ok(sheet.includes('button[style*="background: rgb(19, 41, 75)"]:where(:not([data-surface])) { background: #2E5090 !important; border-color: #2E5090 !important; color: #fff !important; }'), "the active-navy rule with its data-surface exemption");
-      assert.strictEqual(cntP(sheet, 'button[style*="background: rgb(19, 41, 75)"]'), 1, "one active-navy rule");
-      assert.ok(sheet.includes('button[style*="linear-gradient(135deg, rgb(19, 41, 75)"] { background: linear-gradient(135deg,#1F3A6B,#2E5090) !important; border-color: #2E5090 !important; }'), "the navy-gradient rule unchanged");
-      assert.ok(sheet.includes('button[style*="background: rgb(238, 242, 247)"] { background: #0F2140 !important; border-color: #24406B !important; }'), "the light raised rule unchanged");
+      assert.ok(sheet.includes('button[style*="background: rgb(36, 41, 39)"]:where(:not([data-surface])) { background: #4B5552 !important; border-color: #4B5552 !important; color: #fff !important; }'), "the active-navy rule with its data-surface exemption");
+      assert.strictEqual(cntP(sheet, 'button[style*="background: rgb(36, 41, 39)"]'), 1, "one active-navy rule");
+      assert.ok(sheet.includes('button[style*="linear-gradient(135deg, rgb(36, 41, 39)"] { background: linear-gradient(135deg,#363E3B,#4B5552) !important; border-color: #4B5552 !important; }'), "the navy-gradient rule unchanged");
+      assert.ok(sheet.includes('button[style*="background: rgb(241, 242, 241)"] { background: #1E2322 !important; border-color: #3B4240 !important; }'), "the light raised rule unchanged");
       const btnBg = (sheet.match(/button\[style\*="background: (rgb\([^)]*\))"\]/g) || []).map(s => s.match(/rgb\([^)]*\)/)[0]).sort();
-      assert.deepStrictEqual(btnBg, ["rgb(19, 41, 75)", "rgb(238, 242, 247)"], "the dark sheet's flat-background button rules");
+      assert.deepStrictEqual(btnBg, ["rgb(241, 242, 241)", "rgb(36, 41, 39)"], "the dark sheet's flat-background button rules (sorted as strings)");
       const PR = STY.PAINT_ROWS.dark;
       for (const hex of [D.weekend, D.raised, D.appTint, PR.blocked, PR.pending, PR.draft, PR.vacDraft, PR.vacWeekend]) assert.ok(!btnBg.includes(rgbP(hex)), hex + " (a painter / My APP days background) is caught by a dark-sheet button rule");
-      assert.strictEqual(D.surface, "#13294B", "T.surface in dark is the navy the rule matches - the reason for data-surface");
+      assert.strictEqual(D.surface, "#242927", "T.surface in dark is the navy the rule matches - the reason for data-surface");
     });
-    check("PD B/E sweep: every <button> whose dark background can be T.surface (#13294B) carries data-surface - the offer painter's and the vacation painter's day rows, My APP days' day cells and its month arrow - and nothing else does", () => {
+    check("PD B/E sweep: every <button> whose dark background can be T.surface (#242927) carries data-surface - the offer painter's and the vacation painter's day rows, My APP days' day cells and its month arrow - and nothing else does", () => {
       const tags = buttonTags();
       assert.ok(tags.length > 200, "the scan found " + tags.length + " buttons");
       // T.navy is left out on purpose (review of fix/painter-dark-mode): a dark-aware button ON T.navy is an active-navy button and
       // should keep the lift to #2E5090 - adding data-surface would erase its active state. The mechanism is opt-out: a new button
       // on T.surface written through another variable name escapes this scan (the build guide says so).
-      const onSurface = tags.filter(t => /(?<![A-Za-z-])background\s*:\s*[^,}]*(T\.surface|panelBg|#13294B|rowBg|lk\.bg|dkHdr)/i.test(t.tag));
+      const onSurface = tags.filter(t => /(?<![A-Za-z-])background\s*:\s*[^,}]*(T\.surface|panelBg|#242927|rowBg|lk\.bg|dkHdr)/i.test(t.tag));
       assert.deepStrictEqual(onSurface.filter(t => !/data-surface="1"/.test(t.tag)).map(t => "line " + t.line), [], "buttons drawn on the dark surface without data-surface");
       const marked = tags.filter(t => /data-surface="1"/.test(t.tag));
       assert.strictEqual(marked.length, 4, "four button tags carry data-surface: " + marked.map(t => t.line).join(", "));
@@ -15260,8 +15261,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
           assert.strictEqual(dkS.background, on ? (b.dkGradient || b.gradient) : "transparent", k + " dark background");
         }
       }
-      assert.ok(!/#13294B/i.test(STY.OFFER_BRUSH.primary.dkGradient), "the dark armed primary does not start with #13294B (the sheet's navy-gradient rule would force border-color #2E5090, 1.84:1)");
-      assert.ok(ratioP("#2E5090", D.surface) < 3, "(why: #2E5090 on the dark panel is " + ratioP("#2E5090", D.surface).toFixed(2) + ":1)");
+      assert.ok(!/#242927/i.test(STY.OFFER_BRUSH.primary.dkGradient), "the dark armed primary does not start with #242927 (the sheet's navy-gradient rule would force border-color #4B5552, 1.91:1; #2E5090 at 1.84:1 before 12/15)");
+      assert.ok(ratioP("#4B5552", D.surface) < 3, "(why: #4B5552 on the dark panel is " + ratioP("#4B5552", D.surface).toFixed(2) + ":1)");
     });
     check("PD D: the two painter regions carry no hex colour at all outside comments (not only the scanner's plain / dk-conditional forms - 'cond ? \"#hex\" : muted' too); T.paintText = the light literal they wrote (#A05010) / the dark accent text; css.errBox carries their error box; data-pill keeps the Primary pill's navy text in dark", () => {
       const noComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -15272,22 +15273,25 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(cntP(offer, "T.paintText") === 11 && cntP(vac, "T.paintText") === 4, "the orange words read T.paintText (offer painter 11 places, vacation painter 4)");
       assert.ok(offer.includes('color: T.open, border: "1px solid " + T.open }}>x cancel start</button>') && vac.includes('color: T.open, border: "1px solid " + T.open }}>cancel start</button>'), "cancel start reads T.open");
       assert.strictEqual(cntP(offer, 'data-pill="1"'), 3, "the offer pill, the own and the range No primary pills");
-      assert.ok(sheet.includes('span[style*="color: rgb(19, 41, 75)"]:where(:not([data-pill]))'), "the dark sheet's navy-text rule skips a data-pill span");
+      assert.ok(sheet.includes('span[style*="color: rgb(36, 41, 39)"]:where(:not([data-pill]))'), "the dark sheet's navy-text rule skips a data-pill span");
       assert.ok(offer.includes("const rowBg = grey ? PR.blocked : isPending ? PR.pending : drafted ? PR.draft : r.weekend ? T.weekend : panelBg;") && vac.includes("const rowBg = isPending ? PR.pending : coveredAll.length > 0 ? PR.vacDraft : isWknd ? PR.vacWeekend : panelBg;"), "the row tints come from PAINT_ROWS");
-      assert.deepStrictEqual({ light: STY.PAINT_ROWS.light, dark: STY.PAINT_ROWS.dark }, { light: { blocked: "#F1F3F6", pending: "#DEEDF8", draft: "#EAF3FB", vacDraft: "#E6F2EA", vacWeekend: "#F6F8FA" }, dark: { blocked: "#0F1B33", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#0F2140" } }, "the tints the sheets wrote as literals");
+      assert.deepStrictEqual({ light: STY.PAINT_ROWS.light, dark: STY.PAINT_ROWS.dark }, { light: { blocked: "#F2F3F3", pending: "#DEEDF8", draft: "#EAF3FB", vacDraft: "#E6F2EA", vacWeekend: "#F7F8F8" }, dark: { blocked: "#191D1C", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#1E2322" } }, "the tints the sheets wrote as literals");
     });
-    check("PD contrast review: contrast.mjs passes or fails on the UNROUNDED ratio (WCAG does not round) - the old light range-start tint #DCECF8 fails 'painter muted text on the pending row' (4.495:1, printed 4.50); #DEEDF8 passes; the region table compares unrounded too", () => {
+    // pin moved deliberately 12/15 (Storm and Illini orange): the muted token is #676B6A now, which reads 4.47:1 on the 9/22 theme's
+    // near-miss tint #DCECF8 (no longer a 4.50 print); #DFECF8 is the near miss for the new muted. Kept intent: a pair that prints
+    // 4.50 but is below 4.5 unrounded fails the gate.
+    check("PD contrast review: contrast.mjs passes or fails on the UNROUNDED ratio (WCAG does not round) - a light range-start tint #DFECF8 fails 'painter muted text on the pending row' (4.499:1 under the Storm muted #676B6A, printed 4.50; the 9/22 navy theme's case was #DCECF8 at 4.495:1); #DEEDF8 passes; the region table compares unrounded too", () => {
       const { pathToFileURL } = require("url");
       const cmUrl = pathToFileURL(path.join(ROOT, "test", "ui", "contrast.mjs")).href;
       const script = `import { createRequire } from "node:module"; import { contrastTable, contrastRatio, contrastRatioExact } from ${JSON.stringify(cmUrl)};
         const m = createRequire(${JSON.stringify(cmUrl)})(${JSON.stringify(path.join(ROOT, "app-styles.js"))});
-        const old = { ...m, PAINT_ROWS: { ...m.PAINT_ROWS, light: { ...m.PAINT_ROWS.light, pending: "#DCECF8" } } };
+        const old = { ...m, PAINT_ROWS: { ...m.PAINT_ROWS, light: { ...m.PAINT_ROWS.light, pending: "#DFECF8" } } };
         const pick = (rows) => rows.filter(r => !r.ok).map(r => [r.theme, r.pair, r.ratio]);
-        console.log(JSON.stringify({ old: pick(contrastTable(old)), now: pick(contrastTable(m)), exact: contrastRatioExact("#5B6B82", "#DCECF8"), shown: contrastRatio("#5B6B82", "#DCECF8") }));`;
+        console.log(JSON.stringify({ old: pick(contrastTable(old)), now: pick(contrastTable(m)), exact: contrastRatioExact("#676B6A", "#DFECF8"), shown: contrastRatio("#676B6A", "#DFECF8") }));`;
       const r = require("child_process").spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
       assert.strictEqual(r.status, 0, "contrast probe crashed: " + String(r.stderr || "").slice(0, 400));
       const out = JSON.parse(String(r.stdout || "").trim().split("\n").pop());
-      assert.ok(out.exact < 4.5 && out.shown === 4.5, "the pair is 4.495:1 and prints 4.50: " + out.exact);
+      assert.ok(out.exact < 4.5 && out.shown === 4.5, "the pair is 4.499:1 and prints 4.50: " + out.exact);
       assert.deepStrictEqual(out.old, [["light", "painter muted text on the pending row", 4.5]], "the old tint must fail on the unrounded ratio");
       assert.deepStrictEqual(out.now, [], "this tree's token table passes");
       const cm = fs.readFileSync(path.join(ROOT, "test", "ui", "contrast.mjs"), "utf8");
@@ -15331,7 +15335,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(out.nNames >= 40 && JSON.stringify(out.names) === JSON.stringify(["text true false"]), "every pill / name row is the text class and meets 4.5:1 outright: " + JSON.stringify(out));
       assert.deepStrictEqual(out.knownKeys, [], "KNOWN_BELOW is empty - Faraz 12/6 18:03 \"You can darken\": the eight rows it listed meet 4.5:1 now");
       assert.deepStrictEqual(out.known, [], "...and no row of this tree's table is a KNOWN row");
-      assert.deepStrictEqual({ ends: out.ends, opening: out.opening }, { ends: { backup: "#917127", either: "#11847A", clear: "#677785" }, opening: ["#CC4C04", "#C34508"] }, "the darkened stops (4.57 / 4.56 / 4.61 and 4.56 / 5.03 under white)");
+      assert.deepStrictEqual({ ends: out.ends, opening: out.opening }, { ends: { backup: "#917127", either: "#11847A", clear: "#737574" }, opening: ["#CC4C04", "#C34508"] }, "the darkened stops (4.57 / 4.56 / 4.64 - clear is Storm since 12/15, #677785 at 4.61 before - and 4.56 / 5.03 under white)");
       assert.deepStrictEqual(out.failsNow, [], "this tree's table passes");
       assert.deepStrictEqual(out.oldS2, ["light | pill s2 name on its tint", "light | name s2 on page", "light | name s2 on card", "light | held pill s2 name on the weekend tint", "light | held pill s2 name on the holiday tint", "dark | pill s2 name on its tint"], "Burchett's old #D9561A fails every row it is drawn on (3.43-3.96:1)");
       assert.deepStrictEqual(out.asWas, ["light | brush backup armed label on its gradient end", "light | brush either armed label on its gradient end", "light | brush clear armed label on its gradient end", "dark | brush backup armed label on its gradient end", "dark | brush either armed label on its gradient end", "dark | brush clear armed label on its gradient end", "opening | white SSC / button label on the orange gradient start", "opening | white SSC / button label on the orange gradient end"], "the eight looks as they were (3.05-3.72:1) fail with nothing listed");
@@ -15869,21 +15873,23 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // review of spec H: the APP line fits the 66 px phone cell (no top margin, a 9.5 px line) - the smoke compares whole weeks
       assert.ok(phone.includes("      .cal-line.cal-app { margin-top: 0; line-height: 9.5px; }") && phone.includes("      .cal-cell { min-height: 66px;"), "the phone APP line is tightened; the cell keeps 66 px");
     });
-    check("PD smoke pins: the smoke measures the dark painter (free weekday row = the dark surface, weekend T.weekend, every brush outline idle + armed >= 3:1, 'unsaved' >= 4.5:1, the Primary pill, the legend, css.mini(true) / css.btn(true) still #2E5090), the dark vacation painter row, dark My APP days (E / G / F's confirm and beforeunload) and the 390 px APP names (H)", () => {
+    check("PD smoke pins: the smoke measures the dark painter (free weekday row = the dark surface, weekend T.weekend, every brush outline idle + armed >= 3:1, 'unsaved' >= 4.5:1, the Primary pill, the legend, css.mini(true) / css.btn(true) still #4B5552), the dark vacation painter row, dark My APP days (E / G / F's confirm and beforeunload) and the 390 px APP names (H)", () => {
       const smoke = fs.readFileSync(path.join(ROOT, "test", "ui", "smoke.mjs"), "utf8");
+      // pins moved deliberately 12/15 (Storm and Illini orange): the dark sheet's active-navy lift #2E5090 / rgb(46, 80, 144)
+      // became #4B5552 / rgb(75, 85, 82), and the dark Primary pill's text #13294B / rgb(19, 41, 75) became #242927 / rgb(36, 41, 39)
       for (const t of [
         'const PDK = "Painter dark (fix/painter-dark-mode)";',
-        "m1.wkBg === \"rgb(46, 80, 144)\" || m1.wkBg !== SURF || m1.wkSurface !== \"1\"",
+        "m1.wkBg === \"rgb(75, 85, 82)\" || m1.wkBg !== SURF || m1.wkSurface !== \"1\"",
         "if (m1.weBg !== WKND)",
         "const lowB = m1.brushes.filter(b => !(b.ratio >= 3));",
         "if (!(a.armed === \"1\" && a.ratio >= 3)) armedLow.push(a);",
         "d1.unsaved.color !== pdRgb(pdTheme.THEME.dark.paintText) || !(d1.unsaved.ratio >= 4.5)",
-        "d1.pill.color !== \"rgb(19, 41, 75)\"",
-        "nav.pasteBg !== \"rgb(46, 80, 144)\"",
-        "!/rgb\\(46, 80, 144\\)/.test(nav.saveImg) || nav.saveBorder !== \"rgb(46, 80, 144)\"",
+        "d1.pill.color !== \"rgb(36, 41, 39)\"",
+        "nav.pasteBg !== \"rgb(75, 85, 82)\"",
+        "!/rgb\\(75, 85, 82\\)/.test(nav.saveImg) || nav.saveBorder !== \"rgb(75, 85, 82)\"",
         "range only the scheduler can change\\.$/.test(lg)",
         "the vacation painter's free weekday row should be the dark surface",
-        "free12.bg === \"rgb(46, 80, 144)\" || free12.bg !== SURF",
+        "free12.bg === \"rgb(75, 85, 82)\" || free12.bg !== SURF",
         "add12.borderStyle !== \"dashed\" || add12.border !== rgbOf(themeMod.THEME.dark.appText) || !(add12.borderRatio >= 3)",
         "add12.mark.color !== PAINT || !(add12.mark.ratio >= 4.5)",
         "todayT.border !== rgbOf(themeMod.THEME.dark.accent) || !(todayT.borderRatio >= 3)",
@@ -17122,7 +17128,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(efc.includes('data-testid="east-refresh-status"'), "the line");
       // pinned 10/20 (the first scheduled run's record step): east-feed-refresh is deployed and scheduled (cron 10:30 UTC) and ran,
       // so the fallback no longer waits on a deploy; it names what was read - the loader's 10 newest rows - never "on record yet"
-      assert.ok(efc.includes('<div data-testid="east-refresh-server" style={{ color: "#5B6B82" }}>No server refresh in the 10 newest refresh records (the daily job runs at 10:30 UTC).</div>'), "the fallback when no row read is the server's");
+      assert.ok(efc.includes('<div data-testid="east-refresh-server" style={{ color: "#676B6A" }}>No server refresh in the 10 newest refresh records (the daily job runs at 10:30 UTC).</div>'), "the fallback when no row read is the server's");
       assert.ok(src.includes('readAuthOnlyTable("audit_log", { eq: { action: "east.refresh" }, order: "created_at.desc", limit: 10 })'), "the 10 it names is the read's limit");
       assert.ok(!/once east-feed-refresh is deployed|deployed and scheduled|no server refresh on record/i.test(src), "never the pre-deploy words (the line or its comment)");
       assert.ok(src.includes('useEffect(() => { if (view === "setup" && isScheduler && !isPublicMode) loadEastRefreshAudit(); }, [view, isScheduler, isPublicMode, authUser && authUser.id]);'), "read when Setup opens (pin moved deliberately 11/27, Prompt 38 review: and for a new account)");
@@ -19497,7 +19503,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(r.listeners.map(([type]) => type), ["DOMContentLoaded"], "one DOMContentLoaded listener");
       assert.strictEqual(r.body.length, 1, "the body is ONE notice: " + JSON.stringify(r.body));
       const [box] = r.body;
-      assert.ok(box.tag === "DIV" && /color: #1a2a3a/.test(box.css) && /background: #ffffff/.test(box.css), "a div, dark text on white: " + box.css);
+      assert.ok(box.tag === "DIV" && /color: #262928/.test(box.css) && /background: #ffffff/.test(box.css), "a div, dark text on white: " + box.css);
       assert.deepStrictEqual(box.kids, [{ tag: "P", text: NOTICE, href: undefined, target: undefined, rel: undefined }, { tag: "A", text: LINK, href: HREF, target: "_blank", rel: "noopener noreferrer" }]);
       assert.ok(r.hiddenBeforeLoad, "hidden until the notice is in place");
       assert.deepStrictEqual(r.removed, ["display"], "then shown");

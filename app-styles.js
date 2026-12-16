@@ -2,15 +2,23 @@
 // Ported from the Davenport app. appBadge (APPs) and backupBanner (Fierce
 // backup weeks) were removed in Prompt 6 Slice A with the features they styled.
 //
-// Theme (Prompt 12 items O + R, Faraz 9/22): University of Illinois navy and
-// orange, softened. THEME.light / THEME.dark name every colour the app uses;
-// index-source.html reads them as T = THEME[dk ? "dark" : "light"] and the
-// css object below is the light set (the dark sheet in index-source.html
-// re-paints the light literals). Navy #13294B is the structure (header bar,
-// nav, primary buttons, card titles); orange #FF5F05 is an ACCENT only (count
-// badges, the active tab underline, the today ring), #C2410C wherever orange is
-// text on white, #FFECE2 as its tint; OPEN stays red #B91C1C so it never
-// competes with the accent. The opening screens (sign-in / sign-up / reset /
+// Theme (Prompt 12 items O + R, Faraz 9/22; re-coloured 12/15): Illini Orange
+// on Storm, the University of Illinois brand's own neutral - Faraz picked
+// "Storm and Illini orange" from the 12/15 colour review (brand palette:
+// brand.illinois.edu/visual-identity/color). THEME.light / THEME.dark name every
+// colour the app uses; index-source.html reads them as
+// T = THEME[dk ? "dark" : "light"] and the css object below is the light set (the
+// dark sheet in index-source.html re-paints the light literals). Charcoal
+// #242927, a deep Storm, is the structure (header bar, nav, primary buttons,
+// card titles; its tokens keep their old name, navy); Illini Orange #FF5F05 is
+// an ACCENT only (count badges, the active tab underline, the today ring),
+// #C2410C wherever orange is text on white, #FFECE2 as its tint; OPEN stays red
+// #B91C1C so it never competes with the accent. 12/15: every navy and blue-grey
+// of the 9/22 theme (Illini Blue #13294B and its greys) moved to Storm's hue at
+// the same OKLab lightness, so the ratios older comments quote for those values
+// stay close (test/ui/contrast.mjs measures the live ones); the orange, the
+// meaning colours, the surgeon colours and the painters' two highlight rows
+// (PAINT_ROWS pending / draft) did not move. The opening screens (sign-in / sign-up / reset /
 // set-password card, biometric "Welcome back", loading, crash) and their call
 // to action are the orange OPENING gradient with white text - a step darker
 // than the accent since 12/6, so the white meets 4.5:1 (see OPENING). The
@@ -28,21 +36,21 @@
 // rosterColors; nothing in this file touches config.js's older code-keyed
 // surgeonColors. Primary / backup stay text weight (P bold, B regular), never
 // colour. The count badges (Alerts / Time off) write onAccent digits on the
-// accent: navy in light mode, the page navy in dark, both >= 4.5:1.
+// accent: the charcoal in light mode, the dark page in dark, both >= 4.5:1.
 
 const font = "'Outfit', sans-serif";
 const mono = "'JetBrains Mono', monospace";
 
 const THEME = {
   light: {
-    bg: "#F6F8FB", surface: "#FFFFFF", raised: "#EEF2F7", text: "#1F2A3A", muted: "#5B6B82", border: "#DCE3EC",
-    inputBg: "#FFFFFF", inputBorder: "#C9D3E0",
-    navy: "#13294B", onNavy: "#FFFFFF", navyMuted: "#B8C6DC", navTab: "#DCE5F2", title: "#13294B", badge: "#13294B",
-    primaryStart: "#13294B", primaryEnd: "#1F3A6B", onPrimary: "#FFFFFF",
+    bg: "#F7F8F8", surface: "#FFFFFF", raised: "#F1F2F1", text: "#282A29", muted: "#676B6A", border: "#E1E3E2",
+    inputBg: "#FFFFFF", inputBorder: "#D0D2D2",
+    navy: "#242927", onNavy: "#FFFFFF", navyMuted: "#C2C6C5", navTab: "#E3E5E4", title: "#242927", badge: "#242927",
+    primaryStart: "#242927", primaryEnd: "#363E3B", onPrimary: "#FFFFFF",
     // accentTint #FFECE2 (12/6, SEC 1410 #4: one shade lighter than #FFE8DB) - under the bold "newer" version chip's
     // accentText it read 4.39:1, now 4.52 (contrast.mjs holds that chip to WCAG's 4.5:1 text class since 12/6).
-    accent: "#FF5F05", onAccent: "#13294B", accentText: "#C2410C", accentTint: "#FFECE2",
-    open: "#B91C1C", weekend: "#EEF2F7", holiday: "#FDF6DC", skeleton: "#E4E8EE",
+    accent: "#FF5F05", onAccent: "#242927", accentText: "#C2410C", accentTint: "#FFECE2",
+    open: "#B91C1C", weekend: "#F1F2F1", holiday: "#FDF6DC", skeleton: "#E7E8E8",
     // The phone tab bar's Open shifts count (11/1 item 6): its digits on the OPEN red - light white 6.47:1; dark the page navy
     // 5.41:1 on #F06060 (white would read 3.21:1 there). contrast.mjs measures both; the wide nav's badge keeps #e04040 / #fff.
     onOpen: "#FFFFFF",
@@ -55,7 +63,7 @@ const THEME = {
     // Light #7A5A20 = the backup role colour; dark #D4A84A = 6.57:1 card / 7.24:1 raised / 7.85:1 page.
     backupText: "#7A5A20", warnText: "#7A5A20",
     // Fairness bars (TotalsCard): the fill gradient against its track, both stops >= 3:1.
-    barTrack: "#EEF1F4", barStart: "#13294B", barEnd: "#1F3A6B",
+    barTrack: "#F0F1F0", barStart: "#242927", barEnd: "#363E3B",
     // Offer deadline notice (9/27, My schedule / Calendar): amber text on its own amber tint, the css.warnBox look in
     // light mode and a dark amber box in dark mode (the dark sheet repaints neither) - 5.64:1 light, 10.1:1 dark.
     noticeText: "#7A5A20", noticeBg: "#FBF1D8", noticeBorder: "#E8D090",
@@ -66,7 +74,7 @@ const THEME = {
     appText: "#86506A", appTint: "#F6EAF0",
     // The calendar's vacation bar (10/21): who is off that day, at the bottom of the day cell (Davenport's look). Light vacText
     // 7.93:1 on vacBar; dark 8.16 (test/ui/contrast.mjs measures both).
-    vacBar: "#D3DAE3", vacText: "#2F3C4F",
+    vacBar: "#D8DAD9", vacText: "#393C3B",
     // Item 2 (Faraz 11/1): the ring around the signed-in surgeon's own P / B pills on the month grid - the pill's own 1 px border
     // (mineRim) and a box-shadow outside it (mineRing; 1 px in light, 1.5 px in dark). A pill keeps its light tint in both themes,
     // so light rings it in one ink and dark in a light ring with a dark rim between (a light ring alone melts into the tint, 1.0:1).
@@ -74,7 +82,7 @@ const THEME = {
     // border-color, so it must never be a light literal the dark <style> sheet repaints (its color-substring match would repaint the
     // pill's text) - data-layer [I2]. WCAG 1.4.11 (test/ui/contrast.mjs): light 14.48:1 on the card, 12.88 weekend, 13.37 holiday,
     // >= 12.32 on every pill tint; dark ring 12.22 / 13.48 / 10.50 and 14.62 on its rim, the rim >= 14.78 on every tint.
-    mineRing: "#1F2A3A", mineRim: "#1F2A3A",
+    mineRing: "#282A29", mineRim: "#282A29",
     // The painters' orange words (fix/painter-dark-mode, 10/3): "unsaved", "will clear", "will lift No primary", a one-role
     // reason ("backup only - ..."), the hint, the paste preview, the weekend day name, "range starts here", the unsaved count - in
     // the offer painter, the vacation painter and on My APP days (its unsaved mark). The light value is the literal the painters
@@ -89,20 +97,20 @@ const THEME = {
     paintOpen: "#B91C1C",
   },
   dark: {
-    bg: "#0B1A33", surface: "#13294B", raised: "#0F2140", text: "#E6ECF5", muted: "#9FB0C8", border: "#24406B",
-    inputBg: "#0F2140", inputBorder: "#24406B",
-    navy: "#13294B", onNavy: "#E6ECF5", navyMuted: "#9FB0C8", navTab: "#C9D6E8", title: "#C9D6E8", badge: "#2E5090",
-    primaryStart: "#1F3A6B", primaryEnd: "#2E5090", onPrimary: "#FFFFFF",
-    accent: "#FF8A4C", onAccent: "#0B1A33", accentText: "#FF8A4C", accentTint: "#3A2418",
-    open: "#F06060", weekend: "#0F2140", holiday: "#3A3418", skeleton: "#243250",
-    onOpen: "#0B1A33",
+    bg: "#181C1A", surface: "#242927", raised: "#1E2322", text: "#EAECEB", muted: "#ACAFAE", border: "#3B4240",
+    inputBg: "#1E2322", inputBorder: "#3B4240",
+    navy: "#242927", onNavy: "#EAECEB", navyMuted: "#ACAFAE", navTab: "#D3D5D4", title: "#D3D5D4", badge: "#4B5552",
+    primaryStart: "#363E3B", primaryEnd: "#4B5552", onPrimary: "#FFFFFF",
+    accent: "#FF8A4C", onAccent: "#181C1A", accentText: "#FF8A4C", accentTint: "#3A2418",
+    open: "#F06060", weekend: "#1E2322", holiday: "#3A3418", skeleton: "#303432",
+    onOpen: "#181C1A",
     success: "#40C060",
     backupText: "#D4A84A", warnText: "#D4A84A",
-    barTrack: "#0F2140", barStart: "#4A78D0", barEnd: "#5B8DEF",
+    barTrack: "#1E2322", barStart: "#727F7A", barEnd: "#869490",
     noticeText: "#F2D08A", noticeBg: "#2E2612", noticeBorder: "#7A5A20",
     appText: "#DDAFC2", appTint: "#3A2232",
-    vacBar: "#2A3A5C", vacText: "#D2DCEA",
-    mineRing: "#E6ECF5", mineRim: "#0B1A33",
+    vacBar: "#373C3B", vacText: "#D9DCDB",
+    mineRing: "#EAECEB", mineRim: "#181C1A",
     paintText: "#FF8A4C",
     paintOpen: "#FF8A8A",
   },
@@ -117,8 +125,8 @@ const LIGHT = THEME.light;
 // "OPEN" is T.paintOpen since 10/4: T.open's dark red read 4.12 / 3.62:1 on the drafted / range-start rows. The light range-start
 // row is #DEEDF8 (review 10/3: the literal #DCECF8 put T.muted at 4.495:1, which only a rounded comparison passed).
 const PAINT_ROWS = {
-  light: { blocked: "#F1F3F6", pending: "#DEEDF8", draft: "#EAF3FB", vacDraft: "#E6F2EA", vacWeekend: "#F6F8FA" },
-  dark:  { blocked: "#0F1B33", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#0F2140" },
+  light: { blocked: "#F2F3F3", pending: "#DEEDF8", draft: "#EAF3FB", vacDraft: "#E6F2EA", vacWeekend: "#F7F8F8" },
+  dark:  { blocked: "#191D1C", pending: "#1A3A5E", draft: "#1C3050", vacDraft: "#1C3050", vacWeekend: "#1E2322" },
 };
 
 // Opening screens (item R.3): orange gradient, white text, in both themes. The SSC tiles (15-18 px / 800) and the button
@@ -238,11 +246,11 @@ const css = {
 // darken") - the three ends below it a step darker in the same hue, the starts, outlines, tints and pill text unchanged:
 // backup #B08A30 -> #917127 (3.22 -> 4.57:1), either #149C90 -> #11847A (3.39 -> 4.56), clear #7A8A98 -> #677785 (3.55 -> 4.61).
 const OFFER_BRUSH = {
-  primary: { gradient: "linear-gradient(135deg,#13294B,#1F3A6B)", border: "#13294B", text: "#13294B", tint: "#E8EEF8", label: "Primary", short: "P", dkBorder: "#6F93D6", dkGradient: "linear-gradient(135deg,#1F3A6B,#2E5090)" },
+  primary: { gradient: "linear-gradient(135deg,#242927,#363E3B)", border: "#242927", text: "#242927", tint: "#ECEEED", label: "Primary", short: "P", dkBorder: "#8C9693", dkGradient: "linear-gradient(135deg,#363E3B,#4B5552)" },
   backup:  { gradient: "linear-gradient(135deg,#8A6A20,#917127)", border: "#8A6A20", text: "#7A5A20", tint: "#FBF1D8", label: "Backup", short: "B", dkBorder: "#D4A84A" },
   either:  { gradient: "linear-gradient(135deg,#0F766E,#11847A)", border: "#0F766E", text: "#0F766E", tint: "#E3F4F1", label: "Either", short: "P+B", dkBorder: "#2EB8AA" },
   noprimary: { gradient: "linear-gradient(135deg,#5B2E8C,#7A4BB0)", border: "#5B2E8C", text: "#5B2E8C", tint: "#F1EAFA", label: "No primary", short: "NP", dkBorder: "#A982DB" },
-  clear:   { gradient: "linear-gradient(135deg,#5B6B82,#677785)", border: "#7A8A98", text: "#5B6B82", tint: "#EEF2F7", label: "Clear", short: "-", dkBorder: "#7A8A98" },
+  clear:   { gradient: "linear-gradient(135deg,#676B6A,#737574)", border: "#868887", text: "#676B6A", tint: "#F1F2F1", label: "Clear", short: "-", dkBorder: "#868887" },
 };
 
 // East-vacation marker (Prompt 15 part 3, 9/23): the person's Davenport vacation
@@ -272,8 +280,8 @@ function eastVacMarkStyle(state, dark, personColor) {
 // active segment keeps white-on-tone in both themes without a data-pill
 // exception. 32px tall at least (phone tap target).
 const EASTVAC_SEG_TONES = {
-  light: { unreviewed: "#B45309", away: "#13294B", home: "#15803D" },
-  dark:  { unreviewed: "#92400E", away: "#2E5090", home: "#166534" },
+  light: { unreviewed: "#B45309", away: "#242927", home: "#15803D" },
+  dark:  { unreviewed: "#92400E", away: "#4B5552", home: "#166534" },
 };
 function eastVacSegStyle(active, state, dark) {
   const T = THEME[dark ? "dark" : "light"];
