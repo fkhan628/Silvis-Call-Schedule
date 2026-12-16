@@ -525,6 +525,34 @@ console.log("\n[J] source pins - who sees pay, where the tables are named, what 
 const SRC = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8");
 const CFG = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
 const HLP = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8");
+check("A7: an unread schedule cannot reach either pay model, orphan Delete or the Pay CSV", () => {
+  const page = SRC.replace(/\r\n/g, "\n");
+  for (const [fn, model] of [["PayCard", "payForMonth("], ["PayTotalsPanel", "payTotalsRows("]]) {
+    const body = page.slice(page.indexOf("function " + fn + "("));
+    const wait = body.indexOf("if (!daysShown) return ");
+    assert.ok(wait > 0 && wait < body.indexOf(model), fn + " must wait before calculating");
+    assert.ok(body.slice(wait, body.indexOf(model)).includes("{payScheduleWait}"));
+  }
+  assert.match(page, /<PayCard .*daysShown=\{daysShown\}/);
+  assert.match(page, /<TotalsCard .*payData=\{\{ daysShown, payScheduleWait,/);
+  assert.match(page, /<PayTotalsPanel .*daysShown=\{payData && payData.daysShown\}/);
+  assert.match(page, /const payScheduleWait = [\s\S]{0,400}onClick=\{retryDaysLoad\} disabled=\{daysRetrying\}/);
+  const del = page.slice(page.indexOf("const deletePayLog = async"));
+  assert.ok(del.indexOf("if (!daysShown)") > 0 && del.indexOf("if (!daysShown)") < del.indexOf("window.confirm("));
+});
+check("A7: calling exportPay directly is inert until days are shown, even with a paid year ready", () => {
+  const page = SRC.replace(/\r\n/g, "\n"), a = page.indexOf("  const exportPay = () => {");
+  const code = page.slice(a, page.indexOf("\n  };", a) + 5);
+  for (const daysShown of [false, true]) {
+    const seen = [];
+    require("vm").runInNewContext(code + "\nexportPay()", {
+      daysShown, state: { loadedYear: 2026 }, year: 2026, month0: 11, rows: [], payStipendKnown: () => true,
+      payCsv: () => { seen.push("built"); return { text: "", name: "fake.csv" }; },
+      downloadTextFile: () => seen.push("downloaded"), showToast() {},
+    });
+    assert.deepStrictEqual(seen, daysShown ? ["built", "downloaded"] : []);
+  }
+});
 check("payVisible: never on the public page, never while the profile failed to load; the scheduler, the office coordinator (read-only, 9/27 item 5a), or a surgeon-role account linked to a roster id", () => {
   // 9/27 item 5a: `isCoordinator ||` joins the expression (deliberate pin change - the office reads pay, read-only)
   assert.ok(SRC.includes('const payVisible = !isPublicMode && !profileLoadFailed && (isScheduler || isCoordinator || (userProfile?.role === "surgeon" && !!mySurgeon));'), "the payVisible expression changed");

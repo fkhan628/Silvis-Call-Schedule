@@ -628,6 +628,81 @@ const LC = require(path.join(REPO, "scripts", "live-ctx.js"));
 const G = require(path.join(REPO, "generator.js"));
 const { spawnSync } = require("child_process");
 async function p41() {
+  // A4: two devices, with a second change before Send and a third during delivery.
+  {
+    const page = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const code = page.slice(page.indexOf("  const publishedAsSchedule = "), page.indexOf("  const triggerDigestTest = "));
+    const d = "2027-02-12", other = "2027-02-13", later = "2027-02-14";
+    const map = { [d]: { primary: "s1" } }, posts = [], notes = [];
+    let mark = null, confirms = 0;
+    const ctx = {
+      ...require(path.join(REPO, "helpers.js")), schedule: map, scheduleRef: { current: map }, lastPublished: null,
+      tradeRequests: [], tradeIsGiveProposal: () => false, rulesCtx: null, nameOf: x => x,
+      officeContacts: [{ active: true }], EDGE_FN_BASE: "offline", publishRef: {}, publishReviewRef: {},
+      useRef: current => ({ current }), confirm: () => { confirms++; return true; },
+      parse: d => new Date(d + "T12:00:00"), MO: Array(12).fill("Feb"),
+      setPublishChanges: v => { ctx.publishChanges = v; }, setPublishOverSoft() {}, setPublishLabel: v => { ctx.publishLabel = v; },
+      setShowPublishDialog() {}, setOfficeNotifBusy() {}, setLastPublished: v => { mark = v; },
+      logAudit() {}, addNotification() {}, sendEmailNotif: async () => ({ ok: true, sent: 1, failed: 0 }),
+      announceOpenShiftsAfterPublish: async () => null, showToast: (m, t) => notes.push([m, t]),
+      authFetch: async (_, opts) => {
+        posts.push(JSON.parse(opts.body));
+        ctx.schedule = ctx.scheduleRef.current = { ...ctx.schedule, [later]: { primary: "s3" } };
+        return { ok: true, json: async () => ({ sent: 1, failed: 0 }) };
+      },
+    };
+    const app = require("vm").runInNewContext(code + "\n({ openPublishDialog, triggerPublishNotify, publishedAsSchedule })", ctx);
+    app.openPublishDialog();
+    eq(ctx.publishChanges.length, 1, "one reviewed day");
+    ctx.schedule = ctx.scheduleRef.current = { ...map, [other]: { primary: "s2" } };
+    await app.triggerPublishNotify();
+    eq(posts.length, 0, "A4: changed schedule needs review again");
+    eq(ctx.publishChanges.length, 2, "new day listed");
+    ctx.lastPublished = { at: "another run", days: { [d]: { primary: "s1" } } };
+    await app.triggerPublishNotify();
+    eq(confirms, 0, "a moved baseline also stops before confirmation");
+    eq(ctx.publishChanges.length, 1, "only the unannounced day remains");
+    await app.triggerPublishNotify();
+    eq(posts.length, 1, "one reviewed publish");
+    eq(posts[0].changes.map(c => c.day), [other], "only reviewed items in the office request");
+    eq(Object.keys(mark.days), [d, other], "only reviewed days in the watermark");
+    eq(ctx.diffScheduleDays(app.publishedAsSchedule(mark), ctx.schedule).map(c => c.day), [later], "the next publish retains the in-flight edit");
+  }
+  // A19: exercise the page with recording functions only. An HTTP success can
+  // still mean nobody got mail, some failed, or the counts were unreadable.
+  {
+    const page = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const code = page.slice(page.indexOf("  const closePublishDialog = "), page.indexOf("  const triggerDigestTest = "));
+    for (const [body, expected] of [
+      [{ sent: 0, failed: 1 }, /0 sent.*1 failed/], [{ sent: 2, failed: 1 }, /2 sent.*1 failed/],
+      [{ sent: 0, message: "No active office contacts" }, /no active office contacts/i],
+      [{ sent: 0, failed: 0 }, /0 sent/], [{}, /unconfirmed/i], [null, /unconfirmed/i],
+      [{ sent: 1, failed: 0 }, null],
+    ]) {
+      const calls = [], notes = [], ref = { current: true };
+      const ctx = {
+        officeContacts: [{ active: true }], publishChanges: [{ day: "2027-02-15" }], publishLabel: "Feb", confirm: () => true,
+        publishSendingRef: { current: false }, pendingOpenShiftsNoticeRef: ref, setOfficeNotifBusy() {}, setShowPublishDialog() {},
+        nameOf: id => id, formatDayChange: () => "change", publishedAsSchedule: () => ({}), lastPublished: null,
+        schedule: {}, officePublishChange: v => v, describePublishDiff: () => [], EDGE_FN_BASE: "offline",
+        authFetch: async () => ({ ok: true, status: 200, json: async () => body }), snapshotForPublish: () => ({}),
+        setLastPublished: () => calls.push("mark"), logAudit() {}, schedulePublishedMsg: () => "",
+        addNotification: async () => calls.push("feed"), sendEmailNotif: async () => { calls.push("mail"); return { ok: true, sent: 1, failed: 0 }; },
+        announceOpenShiftsAfterPublish: async () => { calls.push("slots"); return null; },
+        showToast: (s, tone) => notes.push([s, tone]),
+      };
+      ctx.scheduleRef = { current: ctx.schedule };
+      ctx.publishReviewRef = { current: { changes: ctx.publishChanges, days: {}, was: {}, baseline: "null" } };
+      const app = require("vm").runInNewContext(code + "\n({ triggerPublishNotify, closePublishDialog })", ctx);
+      await app.triggerPublishNotify();
+      app.closePublishDialog();
+      eq(calls.join(","), expected ? "" : "mark,feed,mail,slots", "A19 office result gates the watermark and group, including a later close");
+      eq(notes.length, 1, "one outcome");
+      eq(notes[0][1], expected ? "error" : "success", "delivery tone");
+      if (expected) ok(expected.test(notes[0][0]), "counts or reason in " + notes[0][0]);
+      eq(ctx.publishSendingRef.current, false, "publish released");
+    }
+  }
   const blob = { roster: seed.roster, surgeonRules: SA.seedToSurgeonRules(seed), groupRules: seed.groupRules, holidays: seed.holidays };
   const feedWeek = (monday, vacations) => ({ week_monday: monday, data: { vacations: vacations || [], dayCall: {}, nights: {}, off: {}, isBackup: false, isFierceBackup: false, holidayCoverage: {} } });
   const DAY = "2027-03-08"; // a Monday: Khan's weekday, no Tue/Thu rule

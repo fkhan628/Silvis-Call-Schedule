@@ -775,6 +775,7 @@ function CallSchedule() {
   const previewGenRef = useRef(null);
   previewGenRef.current = previewGen;
   const [genBusy, setGenBusy] = useState(false);
+  const previewActionRef = useRef(null);
   // Prompt 41 (11/30): "Fill open slots only" is ON by default - every held day of the range stays as it is; a full
   // regenerate (unlocked held days replaced) is the explicit untick, and Accept then takes REPLACE typed (acceptPreview)
   const [genOpts, setGenOpts] = useState({ start: "", end: "", bestOf: 200, seed: "", respectLocks: true, fillOpenOnly: true });
@@ -802,6 +803,19 @@ function CallSchedule() {
   const [daysReadOk, setDaysReadOk] = useState(false);
   const [daysLoadFailed, setDaysLoadFailed] = useState(false);
   const [daysRetrying, setDaysRetrying] = useState(false);
+  // A24: keep the good map on a missed read, but stop promising it is current.
+  // Completion order can differ from start order (poll, Retry and Realtime).
+  const scheduleCheckRef = useRef({ started: 0, latest: 0, good: 0 });
+  const [scheduleCheck, setScheduleCheck] = useState({ checkedAt: null, failed: false });
+  const beginScheduleCheck = () => {
+    const check = scheduleCheckRef.current, seq = ++check.started, at = Date.now();
+    return ok => {
+      if (seq < check.latest && (!ok || seq <= check.good)) return;
+      if (seq >= check.latest) { check.latest = seq; check.failed = !ok; }
+      if (ok) { check.good = seq; check.checkedAt = at; }
+      setScheduleCheck({ checkedAt: check.checkedAt, failed: check.failed });
+    };
+  };
   const daysReadOkRef = useRef(false); // the Retry handler reads it after its awaited refreshAll
   const markDaysRead = () => { daysReadOkRef.current = true; setDaysReadOk(true); setDaysLoadFailed(false); clearLoadFailedStatus(); };
   const daysShown = loaded && daysReadOk; // the map is the table: counts, OPEN and "none" may be shown
@@ -1006,6 +1020,7 @@ function CallSchedule() {
   const [showPublishDialog, setShowPublishDialog] = useState(false);
   const [publishLabel, setPublishLabel] = useState("");
   const [publishChanges, setPublishChanges] = useState([]); // diffScheduleDays output (primary / backup / day cover only)
+  const publishReviewRef = useRef(null);
   const [publishOverSoft, setPublishOverSoft] = useState([]); // Prompt 32 step 4: the over-soft-limit days this publish gave a primary (listed first)
 
   // --- Shift Trade Requests (by day + role) ---
@@ -1855,6 +1870,7 @@ function CallSchedule() {
     } finally { setPayBusy(false); }
   };
   const deletePayLog = async (prev) => {
+    if (!daysShown) { showToast("Wait for the schedule before deleting a call-in.", "error"); return false; }
     if (!prev || !payMayWrite(prev.person_id)) return false;
     if (!window.confirm("Delete the call-in on " + fmtMD(String(prev.day).slice(0, 10)) + " (" + Number(prev.hours) + " h)?")) return false;
     setPayBusy(true);
@@ -3185,6 +3201,7 @@ function CallSchedule() {
         }
       };
       const legB = async () => {
+        const finishRead = beginScheduleCheck();
         try {
           // Leg B - the schedule itself: schedule_days (throws on failure -> the
           // catch arms loadFailedRef, which suppresses autosave until a read
@@ -3195,14 +3212,17 @@ function CallSchedule() {
           // expired, Prompt 16 A3): MERGE like the background refresh so an edit made while expired survives, then
           // re-sync it (a no-op when nothing is pending). A different account adopts the table wholesale.
           // Review of Do first 4 (10/1): the merge's empty-read tripwire sentence goes to the load's one toast (daysEmpty).
-          if (loadedAtRef.current && !switchedUserRef.current) { mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);
+          let adopted = true;
+          if (loadedAtRef.current && !switchedUserRef.current) { adopted = mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);
           // Review 9/27 Do first 1: the read was taken in. A merge that tripped (0 rows over N > 0) kept a map an
           // earlier read of this session already took in (lastDaysCountRef > 0 only after one), so the map is the
           // table's either way.
           daysReadThisRun = true;
           markDaysRead();
-          markBackupRead("schedule", readEpoch);
+          finishRead(adopted !== false);
+          if (adopted !== false) markBackupRead("schedule", readEpoch);
         } catch (e) {
+          finishRead(false);
           console.error("Supabase load error (schedule_days):", e);
           loadFailedRef.current = true; // read threw - suppress autosave until a read succeeds
           // Review 9/27 Do first 1: a toast does not stay, so the schedule's own failure also raises the persistent
@@ -3282,6 +3302,7 @@ function CallSchedule() {
       } catch(e) { console.warn("Background config refresh failed:", e); }
     };
     const refreshDays = async () => {
+      const finishRead = beginScheduleCheck();
       try {
         const readEpoch = backupReadEpoch();
         const fresh = await loadScheduleDays();
@@ -3294,7 +3315,8 @@ function CallSchedule() {
         if (adopted !== false) loadFailedRef.current = false;
         if (adopted !== false) markDaysRead(); // review 9/27 Do first 1: a poll / Retry that lands clears the banner
         if (adopted !== false) markBackupRead("schedule", readEpoch);
-      } catch(e) { console.warn("Background schedule refresh failed:", e); }
+        finishRead(adopted !== false);
+      } catch(e) { finishRead(false); console.warn("Background schedule refresh failed:", e); }
     };
     // Authenticated-read tables: skipped (list kept) without a fresh token - see readAuthOnlyTable.
     // R1b (12/6): as the load's two reads - nothing lands once the session has moved (sessionEpochRef)
@@ -4792,6 +4814,17 @@ function CallSchedule() {
   // whose worker failed once this session (genWorkerBroken), runs inline as before - the inline run still paints
   // the busy indicator first. GeneratePanel's busy line names the mode that will really run (busyMode).
   const genWorkerOk = genWorkerSupported() && !genWorkerBroken;
+  // A11: our own landed writes can replace the preview wrapper to advance
+  // its pins. The generated schedule object and run time stay the same.
+  const samePreview = pv => {
+    const live = previewGenRef.current;
+    return live === pv || !!(live && pv && live.schedule === pv.schedule && live.ranAt === pv.ranAt);
+  };
+  const beginPreviewAction = (action, pv) => {
+    if (previewActionRef.current || !samePreview(pv)) return false;
+    previewActionRef.current = action;
+    return true;
+  };
   const runGenerate = async (o) => {
     if (!isScheduler) return;
     const start = o.start, end = o.end;
@@ -4811,12 +4844,14 @@ function CallSchedule() {
     const ov = offersLoadVerdict(offersLoad);
     if (ov.verdict === "refuse") { showToast("Not run: the offers and periods were not loaded (" + ov.why + "), so this run would place nobody's offered days first. Sign in again or reload, wait for the load, then generate. Nothing was run.", "error"); return; }
     const offersStale = ov.verdict === "stale" ? ov.why : null;
+    if (!beginPreviewAction("generate", previewGen)) return;
     setGenBusy(true);
     try {
       // S2 (12/6): generator.js loads on demand - the run waits for it (the worker imports it itself; the inline run and the
       // presets need it on the page). A failed load throws into the catch below: "Generate failed: generator.js did not
       // load - check the connection and try again", nothing generated.
       await loadScriptOnce("generator.js");
+      if (!samePreview(previewGen)) return;
       setGenModuleReady(true);
       // Prompt 34 (the 11/11 review): Generate reads the derived East weeks from the cache alone. When a surgeon's weeks
       // derive from East and no cached week carries the two East week lists (a refresh by an older writer drops them; so
@@ -4833,10 +4868,12 @@ function CallSchedule() {
       let res = null;
       if (genWorkerOk) {
         try { res = await generateInWorker(inputs, start, end, runOpts); }
-        catch (e) { console.warn("Generate worker failed - this device runs Generate inline on the page from now on:", e); setGenWorkerBroken(true); res = null; }
+        catch (e) { if (!samePreview(previewGen)) return; console.warn("Generate worker failed - this device runs Generate inline on the page from now on:", e); setGenWorkerBroken(true); res = null; }
+        if (!samePreview(previewGen)) return;
       }
       if (!res) {
         await new Promise(r => setTimeout(r, 40)); // let the busy indicator paint before the synchronous run
+        if (!samePreview(previewGen)) return;
         const built = safeBuildContext(inputs);
         if (!built.ctx) throw new Error(built.error || "rules context unavailable");
         res = generate(built.ctx, start, end, runOpts);
@@ -4852,10 +4889,17 @@ function CallSchedule() {
     } catch (e) {
       console.warn("generate failed", e);
       showToast("Generate failed: " + errText(e).slice(0, 160), "error");
-    } finally { setGenBusy(false); }
+    } finally { previewActionRef.current = null; setGenBusy(false); }
   };
-  const rerollGenerate = () => { if (!previewGen) return; runGenerate({ start: previewGen.start, end: previewGen.end, bestOf: previewGen.bestOf, seed: "", fillOpenOnly: previewGen.fillOpenOnly === true, respectLocks: previewGen.respectLocks }); };
-  const discardPreview = () => { if (!previewGen) return; setPreviewGen(null); showToast("Preview discarded - nothing was written.", "info"); };
+  const rerollGenerate = () => { if (!previewGen) return; return runGenerate({ start: previewGen.start, end: previewGen.end, bestOf: previewGen.bestOf, seed: "", fillOpenOnly: previewGen.fillOpenOnly === true, respectLocks: previewGen.respectLocks }); };
+  const discardPreview = () => {
+    if (!previewGen || !beginPreviewAction("discard", previewGen)) return;
+    try {
+      previewGenRef.current = null;
+      setPreviewGen(null);
+      showToast("Preview discarded - nothing was written.", "info");
+    } finally { previewActionRef.current = null; }
+  };
   // Latest-closure bridge (conventions item 1): acceptPreview awaits the CAS
   // sync, then opens the publish dialog through the CURRENT render's
   // openPublishDialog so the diff is computed on the merged schedule.
@@ -4863,6 +4907,13 @@ function CallSchedule() {
   const acceptPreview = async () => {
     if (!isScheduler || !previewGen) return;
     const pv = previewGen;
+    if (!beginPreviewAction("accept", pv)) return;
+    // SIL on review (12/15): the lock holds from here; the buttons go busy only from the snapshot on (acceptCurrentPreview),
+    // so the confirm dialog can hand the focus back to an enabled Accept when it is cancelled (the smoke's C3 check)
+    try { await acceptCurrentPreview(pv); }
+    finally { previewActionRef.current = null; setGenBusy(false); }
+  };
+  const acceptCurrentPreview = async pv => {
     const cur = scheduleRef.current || schedule;
     // Prompt 41 review (11/30, S1): a preview is a decision over the rows of its run. A claim, a trade, a hand edit or another
     // device's write that landed on those days since is never overwritten by it - dialog or not (the dialog lists holder
@@ -4918,6 +4969,7 @@ function CallSchedule() {
       const ans = await askConfirm(replacing
         ? { title: "Replace held slots?", message: msg, word: "REPLACE", okLabel: "Replace and write" }
         : { title: "Accept this preview?", message: msg, okLabel: "Continue" });
+      if (!samePreview(pv)) return;
       if (replacing) {
         const typed = ans.ok ? ans.typed : null;
         if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }
@@ -4931,8 +4983,10 @@ function CallSchedule() {
         if (staleD === null || staleD.length) { showToast(previewStaleText(staleD, "while the dialog was open", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }
       }
     }
+    setGenBusy(true);
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("generate_publish");
+    if (!samePreview(pv)) { setSaveStatus(""); return; }
     if (!snap.ok) {
       showToast("Couldn't save a backup snapshot - NOTHING was published; the preview is kept. (" + (snap.error || "unknown") + ")", "error");
       setSaveStatus("");
@@ -4963,10 +5017,12 @@ function CallSchedule() {
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
     // the day-sync release (S18): the pins come from the preview as it stands now - its versions moved with this session's own
     // writes that landed since the run (previewGenRef, before setPreviewGen(null) below clears it)
-    const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;
+    if (!samePreview(pv)) return;
+    const pvNow = previewGenRef.current;
     pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
+    previewGenRef.current = null;
     setPreviewGen(null);
     noteSnapshotTaken();
     setSaveStatus("Saving generated days");
@@ -4978,6 +5034,7 @@ function CallSchedule() {
     // or failed write must not leave a row saying the schedule was accepted.
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";
     logAudit("schedule.generate_accept", `Accepted a generated schedule ${fmtMD(pv.start)} - ${fmtMD(pv.end)} (seed ${pv.seed}, best of ${pv.bestOf}): ${changes.length} slot change(s), ${(pv.diagnostics.uncovered || []).length} open slot(s)${outcome === "ok" ? "" : " - write " + outcome.toUpperCase()}`, { start: pv.start, end: pv.end, seed: String(pv.seed), bestOf: pv.bestOf, respectLocks: pv.respectLocks, fillOpenOnly: pv.fillOpenOnly === true, changes: changes.length, uncovered: (pv.diagnostics.uncovered || []).length, overSoftLimit: overSoftLimitAudit(pv.diagnostics.overSoftLimit), ...(covers.kept.length || covers.dropped.length ? { dayCovers: { kept: covers.kept.length, dropped: covers.dropped.map(x => ({ day: x.day, id: x.id })) } } : {}), snapshot: snap.counts || null, outcome, error: r && r.error ? String(r.error).slice(0, 160) : null });
+    if (!samePreview(null)) return; // a different preview must not inherit this publish dialog
     if (r && r.ok) {
       setSaveStatus("Generated days saved"); setTimeout(() => setSaveStatus(""), 2000);
       // WHY IS IT OPEN (Prompt 13 part 4): the generator's reasons, rendered to
@@ -6302,7 +6359,7 @@ function CallSchedule() {
   };
   const snapshotForPublish = (sched) => {
     const days = {};
-    Object.keys(sched).forEach(d => {
+    Object.keys(sched).sort().forEach(d => {
       const a = sched[d];
       if (a && (a.primary || a.backup || a.externalCover)) days[d] = { primary: a.primary || null, backup: a.backup || null, externalCover: a.externalCover || null };
       // Prompt 43: a day cover rides in the watermark only when one is set (helpers.dayCoverOf - the ONE reading), with the
@@ -6312,7 +6369,7 @@ function CallSchedule() {
     });
     return days;
   };
-  const computePeriodLabel = () => {
+  const computePeriodLabel = (schedule) => {
     try {
       const days = Object.keys(schedule).filter(d => schedule[d] && (schedule[d].primary || schedule[d].backup)).sort();
       if (days.length === 0) return "";
@@ -6322,17 +6379,20 @@ function CallSchedule() {
     } catch(e) { console.warn("computePeriodLabel failed - the publish dialog opens with a blank period label:", e); return ""; }
   };
   const openPublishDialog = () => {
+    const schedule = scheduleRef.current;
     // Prompt 19 S4: a change a give made reads "10/10 P Acton -> Burchett (give)" - schedule_days only says source 'trade',
     // so helpers.labelGiveChanges finds the latest applied shift_trade_requests leg that put the holder there.
     // Prompt 43: a day cover set, changed or taken off since the last publish is a change of who is on call - its "D" line
     // rides in the list, after its day's primary line
     const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup" || c.role === "dayCover"), schedule, tradeRequests, tradeIsGiveProposal);
+    // Keep the office-visible rows, including cover hours, with their reviewed baseline.
+    publishReviewRef.current = { changes, days: snapshotForPublish(schedule), was: publishedAsSchedule(lastPublished), baseline: JSON.stringify(lastPublished) };
     setPublishChanges(changes);
     // Prompt 32 step 4 (Faraz 10/11 decision 5): the days this publish puts over a holder's soft limit - the ONE helper over the
     // schedule, trimmed to the (holder, month) pairs these changes gave a primary - listed FIRST in the dialog
     // (Prompt 43: the schedule rides along - a day cover taken off gives the half back to that day's primary, read there)
     setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === "function" ? overSoftLimitDays(rulesCtx, schedule) : [], changes, schedule));
-    setPublishLabel(computePeriodLabel());
+    setPublishLabel(computePeriodLabel(schedule));
     setShowPublishDialog(true);
   };
   publishRef.current = openPublishDialog; // latest closure for acceptPreview (conventions item 1)
@@ -6355,6 +6415,14 @@ function CallSchedule() {
     announceOpenShiftsAfterPublish(false);
   };
   const triggerPublishNotify = async () => {
+    if (publishSendingRef.current) return;
+    const review = publishReviewRef.current;
+    if (!review || review.changes !== publishChanges || review.baseline !== JSON.stringify(lastPublished) ||
+        JSON.stringify(review.days) !== JSON.stringify(snapshotForPublish(scheduleRef.current))) {
+      openPublishDialog();
+      showToast("The schedule or last publication changed. Review the updated list before sending. Nothing was sent.", "error");
+      return;
+    }
     const active = officeContacts.filter(c => c.active).length;
     if (!confirm(`Send the publish notice (${publishChanges.length} change(s)) to ${active} active office contact(s) and post it in the app?`)) return;
     publishSendingRef.current = true; // S74: Skip and the backdrop wait for this Send
@@ -6363,13 +6431,13 @@ function CallSchedule() {
       const lines = publishChanges.map(c => formatDayChange(c, nameOf));
       // Prompt 43: the office function prints primary and backup items only - a day cover change goes out as a primary
       // item with display strings (helpers.officePublishChange), so the office reads it without a deploy
-      const was = publishedAsSchedule(lastPublished);
+      const was = review.was;
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, {
         method: "POST", // scheduler JWT through authFetch (Prompt 16 A3)
         body: JSON.stringify({
           mode: "publish",
           period_label: publishLabel || "",
-          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], schedule[c.day])).filter(Boolean),
+          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean),
           change_lines: lines,
           groups: describePublishDiff(publishChanges, nameOf),
         }),
@@ -6379,8 +6447,19 @@ function CallSchedule() {
         showToast(res.status === 404 ? "office-notifications is not deployed yet (Prompt 10) - nothing sent, watermark unchanged." : "Publish failed: " + JSON.stringify(body).slice(0, 200), "error");
         return;
       }
+      // A19: a completed office request can still have zero or partial delivery.
+      // Do not announce to the group on Send or a later close in that case.
+      const sent = body?.sent, failed = body?.failed;
+      const countsKnown = Number.isSafeInteger(sent) && sent >= 0 && Number.isSafeInteger(failed) && failed >= 0;
+      if (!countsKnown || sent === 0 || failed > 0) {
+        pendingOpenShiftsNoticeRef.current = false;
+        const status = countsKnown ? sent + " sent, " + failed + " failed" :
+          sent === 0 && body.message === "No active office contacts" ? "no active office contacts, 0 sent" : "delivery unconfirmed";
+        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. Check delivery before resending.", "error");
+        return;
+      }
       const ts = new Date().toISOString();
-      setLastPublished({ at: ts, days: snapshotForPublish(schedule) }); // autosaved into the blob
+      setLastPublished({ at: ts, days: review.days }); // autosaved into the blob
       logAudit("schedule.publish", `Published ${publishChanges.length} change(s) to the office (${publishLabel || "no label"})`, { count: publishChanges.length, sent: body.sent ?? null });
       await addNotification("schedule_published", "Schedule published", publishLabel ? `Call schedule ${publishLabel} was published.` : "The call schedule was published.", {});
       // Broadcast (no targetIds): the period plus the change lines, composed here.
@@ -7088,7 +7167,8 @@ function CallSchedule() {
     setDaysRetrying(true);
     try { await refreshAllRef.current(); } catch (e) { console.warn("Retry (schedule not loaded): the refresh failed:", e); }
     setDaysRetrying(false);
-    if (daysReadOkRef.current) showToast("Schedule loaded.", "info");
+    if (daysReadOkRef.current && scheduleCheckRef.current.failed) showToast("Refresh failed. Still showing the last checked schedule.", "error");
+    else if (daysReadOkRef.current) showToast("Schedule loaded.", "info");
     else showToast("Still couldn't load the schedule - check your connection and try again. Nothing was changed.", "error");
   };
   const [copied, setCopied] = useState(false);
@@ -8010,6 +8090,10 @@ function CallSchedule() {
   const label = { fontSize:10, color:"#676B6A", fontWeight:600, textTransform:"uppercase", letterSpacing:0.5, display:"block", marginBottom:2 };
   const muted = { fontSize:12, color:"#676B6A" };
   const sectionNote = { fontSize:12, color:"#676B6A", margin:"0 0 10px", lineHeight:1.5 };
+  const payScheduleWait = !daysShown && <div role="status" style={sectionNote}>
+    {loaded ? "Schedule not loaded. Pay figures need the schedule." : "Loading schedule for pay..."}{" "}
+    {loaded && <button type="button" onClick={retryDaysLoad} disabled={daysRetrying} style={css.btn(false)}>{daysRetrying ? "Retrying..." : "Retry"}</button>}
+  </div>;
   // Settings / Setup declutter (9/27): a quiet group heading (small caps, muted, a hairline to its right) - never a
   // collapsible, so every card below it stays mounted on entry; the Collapsible chevron for the three Settings toggles
   // that stay IN MEMORY (openSettingsCards - never persisted: the smoke's role pages share one localStorage, and a
@@ -8541,8 +8625,12 @@ function CallSchedule() {
         td[data-flag="ok"], span[data-flag="ok"] { color: #40c060 !important; }
         /* Prompt 13 fix round: the .table-wrap swipe-hint covers are painted in the light card white (#ffffff)
            in the <head> rule; under dark mode they repaint in the dark card colour so the first column stays
-           readable at 390 px (positions / sizes / attachment come from the light rule - only the images change) */
+           readable at 390 px (positions / sizes / attachment come from the light rule - only the images change).
+           12/15: inside the same max-width: 600px query as the light rule - outside it the images had no sizes, so at desktop width
+           they stretched over the whole table and darkened it (the light page has no covers there) */
+        @media (max-width: 600px) {
         .table-wrap { background-image: linear-gradient(90deg, #202422 30%, rgba(32,36,34,0)), linear-gradient(90deg, rgba(32,36,34,0), #202422 70%), radial-gradient(farthest-side at 0 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)), radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,0.55), rgba(0,0,0,0)) !important; }
+        }
       `}</style>}
 
       {/* --- Auth Gate --- */}
@@ -8681,7 +8769,7 @@ function CallSchedule() {
                   {/* Review 9/27 Do first 1: "Synced" only once the schedule was read; "Schedule not loaded" otherwise (no
                       wording that contains "synced" - the smoke waits on the substring text=Synced). Faraz 9/29: while
                       unread the header keeps "Schedule not loaded" whatever else the status line says. */}
-                  {loaded && !saveStatus && !syncFail && daysReadOk && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}
+                  {loaded && !saveStatus && !syncFail && daysReadOk && !scheduleCheck.failed && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}
                   {loaded && !daysReadOk && <span data-testid="hdr-days-unread" style={{marginLeft:8,color:T.onNavy,fontWeight:700,fontSize:10}}>Schedule not loaded</span>}
                   {!loaded && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Connecting</span>}
                 </>
@@ -8729,6 +8817,12 @@ function CallSchedule() {
 
       <div data-testid="app-main" style={{maxWidth:1020,margin:"0 auto",padding:"18px 14px 60px",position:"relative"}}>
 
+        {daysShown && scheduleCheck.failed && (
+          <div role="status" data-testid="days-refresh-failed" style={{...css.warnBox,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+            <span style={{flex:"1 1 220px",lineHeight:1.5}}>{scheduleCheck.checkedAt ? "Showing schedule checked at " + new Date(scheduleCheck.checkedAt).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) + "." : "Showing the schedule this device last read."} Refresh failed.</span>
+            <button type="button" data-testid="days-refresh-retry" onClick={retryDaysLoad} disabled={daysRetrying} style={{...css.btn(true),minHeight:44}}>{daysRetrying ? "Retrying..." : "Retry"}</button>
+          </div>
+        )}
         {/* Review 9/27 Do first 1: the schedule_days read failed and none has landed since - a persistent alert (the
             error toast is replaced by the next one within milliseconds) with a Retry that runs the poll's full
             refreshAll. Every role and ?public=1; it goes away the moment a read lands (Retry or the 60 s poll). */}
@@ -8831,7 +8925,7 @@ function CallSchedule() {
             {/* Prompt 14 part 3b: Periods - create from the presets, per-surgeon status, Remind, Close now, Enter for someone, Generate over the period. */}
             <PeriodsSection css={css} periods={periodRows} offers={offerRows} timeOff={timeOffRows} roster={surgeons} groupRules={groupRules} today={todayStr} nameOf={nameOf} notifPrefs={notifPrefs} busy={prdBusy || genBusy} remindState={prdRemind} selfId={mySurgeon} draft={prdDraft} setDraft={setPrdDraft}
               openCounts={prdOpenCounts} onCreate={createPeriod} onCloseNow={closePeriodNow} onRemind={remindOffers} onEnterFor={enterOffersFor} onGenerate={generatePeriod}/>
-            <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
+            <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} accepting={genBusy && previewActionRef.current === "accept"} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
           </Collapsible>
 
           <Collapsible css={css} ck="setup_vacations" defaultOpen={false} title="Vacations (everyone)"
@@ -9146,7 +9240,7 @@ function CallSchedule() {
                 <span>{fmtMD(previewGen.start)} - {fmtMD(previewGen.end)}, seed <span style={{fontFamily:mono}}>{String(previewGen.seed)}</span>, best of {previewGen.bestOf}: {Object.keys(previewGen.schedule || {}).length} day(s) drawn with a dashed outline. NOT saved.</span>
                 <span style={{flex:1}}/>
                 {isScheduler && <button data-testid="preview-accept" onClick={acceptPreview} disabled={genBusy} style={{...css.btn(true),padding:"4px 12px",fontSize:11}}>Accept &amp; Publish</button>}
-                <button data-testid="preview-discard" onClick={discardPreview} style={css.danger}>Discard</button>
+                <button data-testid="preview-discard" onClick={discardPreview} disabled={genBusy} style={css.danger}>Discard</button>
                 <button onClick={()=>setView("setup")} style={css.mini(false)}>Diagnostics</button>
               </div>
             )}
@@ -9727,7 +9821,7 @@ function CallSchedule() {
             {/* Call pay (Faraz 9/27): a linked surgeon's own pay (not rendered when he is switched off the call stipend -
                 payMyCardHidden); the scheduler's for the person picked above (one line for a switched-off surgeon). Never for
                 the office coordinator (Totals > Pay only), a viewer, a follower or ?public=1 (payVisible). */}
-            {payVisible && !isCoordinator && !payMyCardHidden && (pid === mySurgeon || isScheduler) && pid && <PayCard key={pid} css={css} dk={dk} personId={pid} nameOf={nameOf} isSelf={pid === mySurgeon} schedule={schedule} holidays={holidays} settingsRow={paySettingsRow} logs={payLogRows} state={payState} today={todayStr} year={payYear} onYear={setPayYear} canEdit={isScheduler || pid === mySurgeon} busy={payBusy} onAdd={addPayLog} onUpdate={updatePayLog} onDelete={deletePayLog} onRefresh={() => loadPay(payYear, true)}/>}
+            {payVisible && !isCoordinator && !payMyCardHidden && (pid === mySurgeon || isScheduler) && pid && <PayCard key={pid} css={css} dk={dk} personId={pid} nameOf={nameOf} isSelf={pid === mySurgeon} schedule={schedule} holidays={holidays} settingsRow={paySettingsRow} logs={payLogRows} state={payState} today={todayStr} year={payYear} onYear={setPayYear} canEdit={isScheduler || pid === mySurgeon} busy={payBusy} onAdd={addPayLog} onUpdate={updatePayLog} onDelete={deletePayLog} daysShown={daysShown} payScheduleWait={payScheduleWait} onRefresh={() => loadPay(payYear, true)}/>}
             {/* Prompt 31 Part B: "My call - Silvis + Davenport" - the signed-in East-code surgeon's own page only. Published rows
                 only (the schedule map and the east_feed cache rows - never the Generate preview, a forecast or an override),
                 counted by call-totals.js (the Davenport app's counter, ported verbatim) to this device's date. */}
@@ -9990,7 +10084,7 @@ function CallSchedule() {
 
         {/* ================ TOTALS (Prompt 6 Slice F) - counts only, never $ ================ */}
         {view==="totals" && !isPublicMode && (
-          <TotalsCard css={css} dk={dk} roster={surgeons} schedule={schedule} ctx={rulesCtx} surgeonRules={surgeonRules} preview={previewGen} today={todayStr} nameOf={nameOf} Badge={Badge} showToast={showToast} ytdFloors={TOTALS_YTD_FLOORS} payVisible={payVisible} payTotalsRole={payTotalsRole} payData={{ settingsRow: paySettingsRow, logs: payLogRows, state: payState }} holidays={holidays} payYear={payYear} onPayYear={setPayYear} onPayRefresh={() => loadPay(payYear, true)} daysUnread={loaded && !daysReadOk} loaded={loaded} eastDetailsVisible={eastDetailsVisible}/>
+          <TotalsCard css={css} dk={dk} roster={surgeons} schedule={schedule} ctx={rulesCtx} surgeonRules={surgeonRules} preview={previewGen} today={todayStr} nameOf={nameOf} Badge={Badge} showToast={showToast} ytdFloors={TOTALS_YTD_FLOORS} payVisible={payVisible} payTotalsRole={payTotalsRole} payData={{ daysShown, payScheduleWait, settingsRow: paySettingsRow, logs: payLogRows, state: payState }} holidays={holidays} payYear={payYear} onPayYear={setPayYear} onPayRefresh={() => loadPay(payYear, true)} daysUnread={loaded && !daysReadOk} loaded={loaded} eastDetailsVisible={eastDetailsVisible}/>
         )}
 
         {/* ================ SETTINGS ================ */}
@@ -13387,7 +13481,7 @@ function TotalsCard({ css, dk, roster, schedule, ctx, surgeonRules, preview, tod
       {tableMode && <details data-testid="totals-how" style={{ fontSize: 11.5, color: T.muted, margin: "-4px 0 8px", lineHeight: 1.5 }}><summary className="cardtoggle" style={{ cursor: "pointer", color: T.accentText, fontWeight: 600, padding: "4px 0" }}>How these are counted</summary>One 24-hour day = one shift (holiday days included); a day with a day cover counts half for the primary and half for the cover (a month can read 6.5 - the runs and the holiday units still count it as a day); in Holidays maj/min a unit counts once. Max consec. is the longest run touching the period, in real days (a holiday unit is one day only for a surgeon who opted in); the number in brackets is the limit - P: primary days against the hard limit, any: either role against the soft limit.</details>}
       {!ctx && <div style={{ ...css.warnBox, marginBottom: 8 }}>Rules context unavailable - caps, targets{eastDetailsVisible ? ", holiday units and East days" : " and holiday units"} show as '-' until the setup loads.</div>}
       {modeEff === "pay" ? (
-        <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} office={payTotalsRole === "office"}/>
+        <PayTotalsPanel css={css} dk={dk} roster={roster} schedule={schedule} holidays={holidays} settingsRow={payData && payData.settingsRow} logs={payData ? payData.logs : []} state={payData && payData.state} today={today} year={year} month0={month0} Badge={Badge} showToast={showToast} onRefresh={onPayRefresh} daysShown={payData && payData.daysShown} payScheduleWait={payData && payData.payScheduleWait} office={payTotalsRole === "office"}/>
       ) : modeEff !== "fairness" ? (
         <div className="table-wrap" style={css.tableWrap}>
           <table data-testid="totals-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
@@ -13521,11 +13615,12 @@ function payRatesNote(view, T, forCard) {
     : "Some rates are not set yet - amounts that need them show '-'." + (forCard ? " The scheduler enters them in Setup > Pay rates." : "");
   return <div data-testid={view === "failed" ? "pay-rates-failed" : "pay-rates-unset"} style={{ fontSize: 12, color: view === "failed" ? T.open : T.accentText, marginBottom: 8 }}>{text}</div>;
 }
-function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settingsRow, logs, state, today, year, onYear, canEdit, busy, onAdd, onUpdate, onDelete, onRefresh }) {
+function PayCard({ css, dk, personId, nameOf, isSelf, schedule, holidays, settingsRow, logs, state, today, year, onYear, canEdit, busy, onAdd, onUpdate, onDelete, onRefresh, daysShown, payScheduleWait }) {
   const T = THEME[dk ? "dark" : "light"];
   const [month0, setMonth0] = React.useState(() => parse(today).getMonth());
   const [draft, setDraft] = React.useState({ day: "", hours: "", note: "" });
   const [editing, setEditing] = React.useState(null);   // the log row being edited, or null
+  if (!daysShown) return <div style={css.card} data-testid="pay-card" data-state="schedule"><div style={css.cardT}>{isSelf ? "My pay" : "Pay - " + nameOf(personId)}</div>{payScheduleWait}</div>;
   const settings = paySettingsFromRow(settingsRow);
   const logsState = state && state.logs, setState = state && state.settings;
   const unavailable = logsState === "unavailable" || setState === "unavailable";
@@ -13721,7 +13816,7 @@ function PayRatesCard({ css, dk, row, state, busy, onSave, showToast, onRefresh,
     </div>
   );
 }
-function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs, state, today, year, month0, Badge, showToast, onRefresh, office }) {
+function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs, state, today, year, month0, Badge, showToast, onRefresh, office, daysShown, payScheduleWait }) {
   const T = THEME[dk ? "dark" : "light"];
   // payViewState: totals (and the pay CSV) only when the call-ins held ARE this year's - never another year's rows as none
   const vs = payViewState(state, year);
@@ -13735,12 +13830,14 @@ function PayTotalsPanel({ css, dk, roster, schedule, holidays, settingsRow, logs
     const rv0 = payRatesView(state, settingsRow) === "failed" ? "failed" : "loading";
     return <div data-testid="pay-totals" data-state={"settings-" + rv0} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6 }}>{payRatesNote(rv0, T, false)}{refreshBtn}</div>;
   }
+  if (!daysShown) return <div data-testid="pay-totals" data-state="schedule">{payScheduleWait}</div>;
   const settings = paySettingsFromRow(settingsRow);
   const ratesView = payRatesView(state, settingsRow);
   const rows = payTotalsRows(roster || [], year, month0, { schedule: schedule || {}, holidays, logs: logs || [], settings, today });
   const offRows = payStipendOffRows(roster || [], settings);   // switched off the call stipend: left out of the table and the CSV
   const exportPay = () => {
     if (!payStipendKnown(state)) return;   // never a CSV before the stipend switches are known (the button is disabled too)
+    if (!daysShown || state.loadedYear !== Number(year)) return;
     try {
       const c = payCsv(rows, year, month0);
       const real = downloadTextFile(c.text, c.name, "text/csv");
@@ -15613,7 +15710,7 @@ function PeriodsSection({ css, periods, offers, timeOff, roster, groupRules, tod
   );
 }
 
-function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, preview, onRun, onReroll, onAccept, onDiscard, nameOf, roster, rulesImported, lastPublishedDay, genStart, genFirstOpenDay, laterRanges, holidayNames }) {
+function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, accepting, preview, onRun, onReroll, onAccept, onDiscard, nameOf, roster, rulesImported, lastPublishedDay, genStart, genFirstOpenDay, laterRanges, holidayNames }) {
   const inp = { ...css.inp, padding: "3px 6px", fontSize: 12 };
   const p0 = presets && presets[0];
   const start = opts.start || (p0 ? p0.start : "");
@@ -15634,9 +15731,9 @@ function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, preview, o
         <SuField label="Seed" hint="blank = random; the run toast and the preview line show the seed used - type it here to reproduce a run"><input data-testid="gen-seed" type="text" value={opts.seed} onChange={e => setOpts(o => ({ ...o, seed: e.target.value }))} placeholder="random - the toast shows the seed" style={{ ...inp, width: 200, fontFamily: mono }} /></SuField>
         <SuCheck testid="gen-respect-locks" label="respect locks" title="Off (with 'Fill open slots only' off too): locked, already-published slots in the range are regenerated as well - Accept lists every one and asks you to type REPLACE before anything is written. With 'Fill open slots only' on (the default) every held slot stays, locked or not." checked={opts.respectLocks !== false} onChange={v => setOpts(o => ({ ...o, respectLocks: v }))} />
         <SuCheck testid="gen-fill-open-only" label="Fill open slots only (keep every held day)" title="On: every slot that already has a holder - locked or not - stays exactly as it is and only OPEN slots are filled (the mode the command-line preview used). Off: unlocked held slots inside the range are regenerated - Accept lists every one and asks you to type REPLACE before anything is written. On by default." checked={opts.fillOpenOnly === true} onChange={v => setOpts(o => ({ ...o, fillOpenOnly: v }))} />
-        <button data-testid="gen-run" onClick={() => onRun({ ...opts, start, end })} disabled={busy || !rulesImported} style={{ ...css.btn(true), padding: "6px 16px", marginBottom: 8, opacity: (busy || !rulesImported) ? 0.6 : 1 }}>{busy ? "Generating" : "Run"}</button>
+        <button data-testid="gen-run" onClick={() => onRun({ ...opts, start, end })} disabled={busy || !rulesImported} style={{ ...css.btn(true), padding: "6px 16px", marginBottom: 8, opacity: (busy || !rulesImported) ? 0.6 : 1 }}>{accepting ? "Accepting..." : busy ? "Generating" : "Run"}</button>
         {/* Prompt 16 B9 (a): the busy line says where the run is - the worker keeps the page usable; the inline run blocks it. */}
-        {busy && <span data-testid="gen-busy" role="status" style={{ fontSize: 12, color: LIGHT.title, fontWeight: 700, marginBottom: 8 }}>{busyMode === "worker" ? `Running best-of-${opts.bestOf} in a background worker - the page stays usable while it runs` : `Running best-of-${opts.bestOf} on this page - it may pause for a few seconds until the run finishes`}</span>}
+        {busy && !accepting && <span data-testid="gen-busy" role="status" style={{ fontSize: 12, color: LIGHT.title, fontWeight: 700, marginBottom: 8 }}>{busyMode === "worker" ? `Running best-of-${opts.bestOf} in a background worker - the page stays usable while it runs` : `Running best-of-${opts.bestOf} on this page - it may pause for a few seconds until the run finishes`}</span>}
       </div>
       {preview && (
         <div data-testid="gen-preview" style={{ border: "2px dashed #7a4fbf", borderRadius: 8, padding: "10px 12px", background: "#faf7ff" }}>
