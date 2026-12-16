@@ -737,6 +737,70 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const mkLoaders15 = (st) => new Function("db", "adoptTimeOffRows", "setAvailabilityRows", "setAvailabilityReadOk", "everHadRealDataRef", "showToast", "console", "useRef", "backupReadEpoch", "markBackupRead", LOADERS15 + "\nreturn { loadTimeOff, loadAvailability };")(
       Q.db, (rows) => st.sets.push(rows), (rows) => st.sets.push(rows), (v) => st.readOk.push(v), st.ref, (m, k) => st.toasts.push([m, k]), { warn: () => {} }, (v) => ({ current: v }),
       () => st.epoch, (name, epoch) => { if (st.mark) st.mark(name, epoch); });
+    await acheck("A11: Accept, Discard and Re-roll share a lock through confirm, snapshot and sync", async () => {
+      const lift = (a, b) => {
+        const i = SRC15.indexOf(a), j = SRC15.indexOf(b, i + 1);
+        assert.ok(i >= 0 && j > i, a);
+        return SRC15.slice(i, j);
+      };
+      const code = lift("  const runGenerate = async", "  // Latest-closure bridge") +
+        lift("  const acceptPreview = async", "  // --- Holiday plan (Prompt 25");
+      const wait = () => { let done; const p = new Promise(resolve => { done = resolve; }); return { p, done }; };
+      const make = () => {
+        const events = [], snap = wait(), confirm = wait(), sync = wait(), script = wait();
+        const pv = { schedule: {}, diagnostics: {}, ranAt: "x", base: {}, start: "2027-02-15", end: "2027-02-16", respectLocks: true };
+        const c = {
+          isScheduler: true, previewGen: pv, previewGenRef: { current: pv }, previewActionRef: { current: null },
+          setGenBusy: b => events.push(b ? "busy" : "free"), setPreviewGen: v => { c.previewGenRef.current = v; },
+          setSaveStatus() {}, scheduleRef: { current: {} }, showToast: m => events.push(m), nameOf: id => id,
+          suPreviewStaleDays: () => [], suMergePreview: () => ({}), suLockedSlotChanges: () => [],
+          suHeldUnlockedSlotChanges: () => [], suLockDropChanges: () => [], suDayCoverFate: () => ({ kept: [], dropped: [] }),
+          snapshots: { capture: () => { events.push("snapshot"); return snap.p; } }, askConfirm: () => confirm.p,
+          diffScheduleDays: () => [], noteSnapshotTaken() {}, pushUndo() {}, setSchedule() {}, suPreviewPins: () => ({}),
+          syncScheduleDays: () => { events.push("sync"); return sync.p; }, logAudit() {}, fmtMD: d => d, overSoftLimitAudit: () => [],
+          suIsIso: () => true, suDaysBetween: () => 1, rulesImported: true, daysReadOkRef: { current: true },
+          timeOffReadSeqRef: { current: { adopted: 1 } }, availabilityReadSeqRef: { current: { adopted: 1 } },
+          offersLoadVerdict: () => ({ verdict: "ok" }), offersLoad: {}, loadScriptOnce: () => { events.push("load"); return script.p; },
+          console: { warn() {} }, errText: String,
+        };
+        const begin = SRC15.indexOf("  const samePreview = ");
+        const guards = begin < 0 ? "" : SRC15.slice(begin, SRC15.indexOf("  const runGenerate = async", begin));
+        const actions = vm.runInNewContext(guards + code + "\n({ acceptPreview, discardPreview, rerollGenerate })", c);
+        return { c, pv, events, snap, confirm, sync, script, ...actions };
+      };
+      const race = make();
+      const first = race.acceptPreview();
+      race.discardPreview(); race.rerollGenerate(); race.acceptPreview();
+      assert.strictEqual(race.c.previewGenRef.current, race.pv, "discard cannot acknowledge cancellation");
+      assert.strictEqual(race.events.filter(e => e === "snapshot").length, 1);
+      assert.ok(!race.events.includes("load"));
+      race.c.previewGenRef.current = { ...race.pv, base: { advanced: true } }; // S18 pin update
+      race.snap.done({ ok: true }); await new Promise(resolve => setImmediate(resolve));
+      assert.ok(race.events.includes("sync") && race.c.previewActionRef.current, "held through the write");
+      race.sync.done({ ok: false, conflict: true }); await first;
+      assert.ok(!race.c.previewActionRef.current && race.events.at(-1) === "free");
+      for (const stage of ["confirm", "snapshot"]) {
+        const a = make(); a.pv.respectLocks = stage !== "confirm";
+        const p = a.acceptPreview();
+        a.c.previewGenRef.current = stage === "confirm" ? null : { ...a.pv, schedule: {} };
+        a.confirm.done({ ok: true }); a.snap.done({ ok: true }); a.sync.done({ ok: false, conflict: true }); await p;
+        assert.ok(!a.events.includes("sync") && !a.c.previewActionRef.current);
+        if (stage === "confirm") assert.ok(!a.events.includes("snapshot"));
+      }
+      const b = make(), running = b.rerollGenerate();
+      b.discardPreview(); b.acceptPreview();
+      assert.ok(b.events.includes("load") && !b.events.includes("snapshot") && b.c.previewGenRef.current === b.pv);
+      b.script.done(); b.c.previewGenRef.current = null;
+      await running;
+      assert.ok(!b.c.previewActionRef.current);
+      const failed = make(); failed.snap.done({ ok: false }); await failed.acceptPreview();
+      assert.ok(!failed.c.previewActionRef.current && failed.c.previewGenRef.current === failed.pv);
+      failed.discardPreview();
+      assert.strictEqual(failed.c.previewGenRef.current, null);
+      for (const id of ["preview-accept", "preview-discard", "gen-reroll", "gen-accept", "gen-discard"]) {
+        assert.match(SRC15.split('data-testid="' + id + '"')[1].split("style=")[0], /disabled=\{(genBusy|busy)\}/);
+      }
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -4697,7 +4761,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // pin moved deliberately 12/6 (the day-sync release - the 12/5 review's S18): the pins are read from the preview as it stands
     // at Accept (previewGenRef) - its versions followed this session's own writes that landed after the run; a foreign write
     // still misses
-    assert.ok(am.includes("const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;") && am.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });") && am.split("syncScheduleDays(").length === 2, "the 11/30 re-review: acceptMerged's one sync goes out against the versions the run read (moved only by our own landed writes - S18)");
+    // pin moved deliberately 12/15 (Astra A11): the preview's identity is checked first (samePreview - the same run, its pins
+    // may have moved), then the pins come from the live preview (it read "const pvNow = previewGenRef.current &&
+    // previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;"); kept intent: the pins follow our landed writes
+    assert.ok(am.includes("if (!samePreview(pv)) return;\n    const pvNow = previewGenRef.current;") && am.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });") && am.split("syncScheduleDays(").length === 2, "the 11/30 re-review: acceptMerged's one sync goes out against the versions the run read (moved only by our own landed writes - S18)");
     const sn = src.slice(src.indexOf("const syncScheduleDaysNow = async (nextSchedule, wipeGranted, pins) => {"), src.indexOf("  const scheduleDaySyncRetry = () => {"));
     assert.ok(sn.includes("const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);") && sn.includes("const ver = pinned ? (pins[day] === null ? undefined : pins[day]) : dayVersionsRef.current[day];") && sn.includes("if (r.duplicate && pinned) {\n            r = { conflict: true };"), "...the sync reads a pinned day's version from its pin, and a pinned row-less day that gained a row is a conflict");
     assert.ok(src.includes("const reroll = keepsHeld ? \"Re-roll it (it runs over the rows on file now and keeps every held day)\" : \"Re-roll it with 'Fill open slots only' ticked to keep every held day\";"), "the 11/30 re-review: the refusal's re-roll advice follows the preview's own mode");
@@ -11565,9 +11632,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const gen = async (daysRead, loaded, taRead) => {
         const st = { toasts: [], verdict: 0 };
         const ta = taRead || [true, true];
-        const fn = new Function("isScheduler", "suIsIso", "suDaysBetween", "rulesImported", "showToast", "daysReadOkRef", "loaded", "GEN_DAYS_UNREAD_MSG", "GEN_DAYS_LOADING_MSG", "offersLoadVerdict", "offersLoad", "timeOffReadSeqRef", "availabilityReadSeqRef", "GEN_TA_UNREAD_MSG",
+        const fn = new Function("isScheduler", "suIsIso", "suDaysBetween", "rulesImported", "showToast", "daysReadOkRef", "loaded", "GEN_DAYS_UNREAD_MSG", "GEN_DAYS_LOADING_MSG", "offersLoadVerdict", "offersLoad", "timeOffReadSeqRef", "availabilityReadSeqRef", "GEN_TA_UNREAD_MSG", "beginPreviewAction", "previewGen",
           head + "    return \"ran\";\n  };\n  return runGenerate;")(true, (s) => /^\d{4}-\d{2}-\d{2}$/.test(s), () => 30, true, (m, tone) => st.toasts.push(tone + " " + m), ref(daysRead), loaded, UNREAD, LOADING, () => { st.verdict++; return { verdict: "ok" }; }, {},
-          ref({ started: 3, adopted: ta[0] ? 2 : 0 }), ref({ started: 3, adopted: ta[1] ? 3 : 0 }), TA);
+          ref({ started: 3, adopted: ta[0] ? 2 : 0 }), ref({ started: 3, adopted: ta[1] ? 3 : 0 }), TA, () => true, null);
         st.r = await fn({ start: "2026-11-02", end: "2026-11-30", bestOf: 10 });
         return st;
       };
@@ -19517,7 +19584,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes("const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a));") && src.includes("if (m.takeVersion) { dayVersionsRef.current[day] = nw.version; ds.stamp(day, nw.updated_at); ds.settle(day, nw.version); }"), "the realtime merge: the ledger's own verdict, the version moved only on takeVersion");
       assert.ok(src.includes("if (typeof held === \"number\" && typeof nw.version === \"number\" && nw.version < held) return;"), "the realtime merge: a frame below the version held is ignored");
       assert.ok(src.includes("const p = previewGenRef.current, q = suPreviewNoteWrite(p, day, from, to);\n    if (q !== p) { previewGenRef.current = q; setPreviewGen(cur => suPreviewNoteWrite(cur, day, from, to)); }"), "S18: onLanded moves the open preview");
-      assert.ok(src.includes("const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;") && src.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });"), "S18: Accept pins from the preview as it stands now");
+      // pin moved deliberately 12/15 (Astra A11): it read "const pvNow = previewGenRef.current && previewGenRef.current.ranAt ===
+      // pv.ranAt ? previewGenRef.current : pv;" - the identity check now comes first; kept intent: Accept pins from the live preview
+      assert.ok(src.includes("if (!samePreview(pv)) return;\n    const pvNow = previewGenRef.current;") && src.includes("const r = await syncScheduleDays(next, { pins: suPreviewPins(pvNow.base, pv.start, pv.end) });"), "S18: Accept pins from the preview as it stands now");
     });
     return dsList;
     };

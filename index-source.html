@@ -775,6 +775,7 @@ function CallSchedule() {
   const previewGenRef = useRef(null);
   previewGenRef.current = previewGen;
   const [genBusy, setGenBusy] = useState(false);
+  const previewActionRef = useRef(null);
   // Prompt 41 (11/30): "Fill open slots only" is ON by default - every held day of the range stays as it is; a full
   // regenerate (unlocked held days replaced) is the explicit untick, and Accept then takes REPLACE typed (acceptPreview)
   const [genOpts, setGenOpts] = useState({ start: "", end: "", bestOf: 200, seed: "", respectLocks: true, fillOpenOnly: true });
@@ -4793,6 +4794,17 @@ function CallSchedule() {
   // whose worker failed once this session (genWorkerBroken), runs inline as before - the inline run still paints
   // the busy indicator first. GeneratePanel's busy line names the mode that will really run (busyMode).
   const genWorkerOk = genWorkerSupported() && !genWorkerBroken;
+  // A11: our own landed writes can replace the preview wrapper to advance
+  // its pins. The generated schedule object and run time stay the same.
+  const samePreview = pv => {
+    const live = previewGenRef.current;
+    return live === pv || !!(live && pv && live.schedule === pv.schedule && live.ranAt === pv.ranAt);
+  };
+  const beginPreviewAction = (action, pv) => {
+    if (previewActionRef.current || !samePreview(pv)) return false;
+    previewActionRef.current = action;
+    return true;
+  };
   const runGenerate = async (o) => {
     if (!isScheduler) return;
     const start = o.start, end = o.end;
@@ -4812,12 +4824,14 @@ function CallSchedule() {
     const ov = offersLoadVerdict(offersLoad);
     if (ov.verdict === "refuse") { showToast("Not run: the offers and periods were not loaded (" + ov.why + "), so this run would place nobody's offered days first. Sign in again or reload, wait for the load, then generate. Nothing was run.", "error"); return; }
     const offersStale = ov.verdict === "stale" ? ov.why : null;
+    if (!beginPreviewAction("generate", previewGen)) return;
     setGenBusy(true);
     try {
       // S2 (12/6): generator.js loads on demand - the run waits for it (the worker imports it itself; the inline run and the
       // presets need it on the page). A failed load throws into the catch below: "Generate failed: generator.js did not
       // load - check the connection and try again", nothing generated.
       await loadScriptOnce("generator.js");
+      if (!samePreview(previewGen)) return;
       setGenModuleReady(true);
       // Prompt 34 (the 11/11 review): Generate reads the derived East weeks from the cache alone. When a surgeon's weeks
       // derive from East and no cached week carries the two East week lists (a refresh by an older writer drops them; so
@@ -4834,10 +4848,12 @@ function CallSchedule() {
       let res = null;
       if (genWorkerOk) {
         try { res = await generateInWorker(inputs, start, end, runOpts); }
-        catch (e) { console.warn("Generate worker failed - this device runs Generate inline on the page from now on:", e); setGenWorkerBroken(true); res = null; }
+        catch (e) { if (!samePreview(previewGen)) return; console.warn("Generate worker failed - this device runs Generate inline on the page from now on:", e); setGenWorkerBroken(true); res = null; }
+        if (!samePreview(previewGen)) return;
       }
       if (!res) {
         await new Promise(r => setTimeout(r, 40)); // let the busy indicator paint before the synchronous run
+        if (!samePreview(previewGen)) return;
         const built = safeBuildContext(inputs);
         if (!built.ctx) throw new Error(built.error || "rules context unavailable");
         res = generate(built.ctx, start, end, runOpts);
@@ -4853,10 +4869,17 @@ function CallSchedule() {
     } catch (e) {
       console.warn("generate failed", e);
       showToast("Generate failed: " + errText(e).slice(0, 160), "error");
-    } finally { setGenBusy(false); }
+    } finally { previewActionRef.current = null; setGenBusy(false); }
   };
-  const rerollGenerate = () => { if (!previewGen) return; runGenerate({ start: previewGen.start, end: previewGen.end, bestOf: previewGen.bestOf, seed: "", fillOpenOnly: previewGen.fillOpenOnly === true, respectLocks: previewGen.respectLocks }); };
-  const discardPreview = () => { if (!previewGen) return; setPreviewGen(null); showToast("Preview discarded - nothing was written.", "info"); };
+  const rerollGenerate = () => { if (!previewGen) return; return runGenerate({ start: previewGen.start, end: previewGen.end, bestOf: previewGen.bestOf, seed: "", fillOpenOnly: previewGen.fillOpenOnly === true, respectLocks: previewGen.respectLocks }); };
+  const discardPreview = () => {
+    if (!previewGen || !beginPreviewAction("discard", previewGen)) return;
+    try {
+      previewGenRef.current = null;
+      setPreviewGen(null);
+      showToast("Preview discarded - nothing was written.", "info");
+    } finally { previewActionRef.current = null; }
+  };
   // Latest-closure bridge (conventions item 1): acceptPreview awaits the CAS
   // sync, then opens the publish dialog through the CURRENT render's
   // openPublishDialog so the diff is computed on the merged schedule.
@@ -4864,6 +4887,12 @@ function CallSchedule() {
   const acceptPreview = async () => {
     if (!isScheduler || !previewGen) return;
     const pv = previewGen;
+    if (!beginPreviewAction("accept", pv)) return;
+    setGenBusy(true);
+    try { await acceptCurrentPreview(pv); }
+    finally { previewActionRef.current = null; setGenBusy(false); }
+  };
+  const acceptCurrentPreview = async pv => {
     const cur = scheduleRef.current || schedule;
     // Prompt 41 review (11/30, S1): a preview is a decision over the rows of its run. A claim, a trade, a hand edit or another
     // device's write that landed on those days since is never overwritten by it - dialog or not (the dialog lists holder
@@ -4919,6 +4948,7 @@ function CallSchedule() {
       const ans = await askConfirm(replacing
         ? { title: "Replace held slots?", message: msg, word: "REPLACE", okLabel: "Replace and write" }
         : { title: "Accept this preview?", message: msg, okLabel: "Continue" });
+      if (!samePreview(pv)) return;
       if (replacing) {
         const typed = ans.ok ? ans.typed : null;
         if (String(typed == null ? "" : typed).trim() !== "REPLACE") { showToast("Nothing was written - the preview is kept" + (typed === null ? "." : " (REPLACE was not typed)."), "info"); return; }
@@ -4934,6 +4964,7 @@ function CallSchedule() {
     }
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("generate_publish");
+    if (!samePreview(pv)) { setSaveStatus(""); return; }
     if (!snap.ok) {
       showToast("Couldn't save a backup snapshot - NOTHING was published; the preview is kept. (" + (snap.error || "unknown") + ")", "error");
       setSaveStatus("");
@@ -4964,10 +4995,12 @@ function CallSchedule() {
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
     // the day-sync release (S18): the pins come from the preview as it stands now - its versions moved with this session's own
     // writes that landed since the run (previewGenRef, before setPreviewGen(null) below clears it)
-    const pvNow = previewGenRef.current && previewGenRef.current.ranAt === pv.ranAt ? previewGenRef.current : pv;
+    if (!samePreview(pv)) return;
+    const pvNow = previewGenRef.current;
     pushUndo(cur, next);
     setSchedule(next);
     scheduleRef.current = next;
+    previewGenRef.current = null;
     setPreviewGen(null);
     noteSnapshotTaken();
     setSaveStatus("Saving generated days");
@@ -4979,6 +5012,7 @@ function CallSchedule() {
     // or failed write must not leave a row saying the schedule was accepted.
     const outcome = r && r.ok ? "ok" : r && r.blocked ? "blocked" : r && r.conflict ? "conflict" : "failed";
     logAudit("schedule.generate_accept", `Accepted a generated schedule ${fmtMD(pv.start)} - ${fmtMD(pv.end)} (seed ${pv.seed}, best of ${pv.bestOf}): ${changes.length} slot change(s), ${(pv.diagnostics.uncovered || []).length} open slot(s)${outcome === "ok" ? "" : " - write " + outcome.toUpperCase()}`, { start: pv.start, end: pv.end, seed: String(pv.seed), bestOf: pv.bestOf, respectLocks: pv.respectLocks, fillOpenOnly: pv.fillOpenOnly === true, changes: changes.length, uncovered: (pv.diagnostics.uncovered || []).length, overSoftLimit: overSoftLimitAudit(pv.diagnostics.overSoftLimit), ...(covers.kept.length || covers.dropped.length ? { dayCovers: { kept: covers.kept.length, dropped: covers.dropped.map(x => ({ day: x.day, id: x.id })) } } : {}), snapshot: snap.counts || null, outcome, error: r && r.error ? String(r.error).slice(0, 160) : null });
+    if (!samePreview(null)) return; // a different preview must not inherit this publish dialog
     if (r && r.ok) {
       setSaveStatus("Generated days saved"); setTimeout(() => setSaveStatus(""), 2000);
       // WHY IS IT OPEN (Prompt 13 part 4): the generator's reasons, rendered to
@@ -8851,7 +8885,7 @@ function CallSchedule() {
             {/* Prompt 14 part 3b: Periods - create from the presets, per-surgeon status, Remind, Close now, Enter for someone, Generate over the period. */}
             <PeriodsSection css={css} periods={periodRows} offers={offerRows} timeOff={timeOffRows} roster={surgeons} groupRules={groupRules} today={todayStr} nameOf={nameOf} notifPrefs={notifPrefs} busy={prdBusy || genBusy} remindState={prdRemind} selfId={mySurgeon} draft={prdDraft} setDraft={setPrdDraft}
               openCounts={prdOpenCounts} onCreate={createPeriod} onCloseNow={closePeriodNow} onRemind={remindOffers} onEnterFor={enterOffersFor} onGenerate={generatePeriod}/>
-            <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
+            <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} accepting={previewActionRef.current === "accept"} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
           </Collapsible>
 
           <Collapsible css={css} ck="setup_vacations" defaultOpen={false} title="Vacations (everyone)"
@@ -9166,7 +9200,7 @@ function CallSchedule() {
                 <span>{fmtMD(previewGen.start)} - {fmtMD(previewGen.end)}, seed <span style={{fontFamily:mono}}>{String(previewGen.seed)}</span>, best of {previewGen.bestOf}: {Object.keys(previewGen.schedule || {}).length} day(s) drawn with a dashed outline. NOT saved.</span>
                 <span style={{flex:1}}/>
                 {isScheduler && <button data-testid="preview-accept" onClick={acceptPreview} disabled={genBusy} style={{...css.btn(true),padding:"4px 12px",fontSize:11}}>Accept &amp; Publish</button>}
-                <button data-testid="preview-discard" onClick={discardPreview} style={css.danger}>Discard</button>
+                <button data-testid="preview-discard" onClick={discardPreview} disabled={genBusy} style={css.danger}>Discard</button>
                 <button onClick={()=>setView("setup")} style={css.mini(false)}>Diagnostics</button>
               </div>
             )}
@@ -15636,7 +15670,7 @@ function PeriodsSection({ css, periods, offers, timeOff, roster, groupRules, tod
   );
 }
 
-function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, preview, onRun, onReroll, onAccept, onDiscard, nameOf, roster, rulesImported, lastPublishedDay, genStart, genFirstOpenDay, laterRanges, holidayNames }) {
+function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, accepting, preview, onRun, onReroll, onAccept, onDiscard, nameOf, roster, rulesImported, lastPublishedDay, genStart, genFirstOpenDay, laterRanges, holidayNames }) {
   const inp = { ...css.inp, padding: "3px 6px", fontSize: 12 };
   const p0 = presets && presets[0];
   const start = opts.start || (p0 ? p0.start : "");
@@ -15657,9 +15691,9 @@ function GeneratePanel({ css, presets, opts, setOpts, busy, busyMode, preview, o
         <SuField label="Seed" hint="blank = random; the run toast and the preview line show the seed used - type it here to reproduce a run"><input data-testid="gen-seed" type="text" value={opts.seed} onChange={e => setOpts(o => ({ ...o, seed: e.target.value }))} placeholder="random - the toast shows the seed" style={{ ...inp, width: 200, fontFamily: mono }} /></SuField>
         <SuCheck testid="gen-respect-locks" label="respect locks" title="Off (with 'Fill open slots only' off too): locked, already-published slots in the range are regenerated as well - Accept lists every one and asks you to type REPLACE before anything is written. With 'Fill open slots only' on (the default) every held slot stays, locked or not." checked={opts.respectLocks !== false} onChange={v => setOpts(o => ({ ...o, respectLocks: v }))} />
         <SuCheck testid="gen-fill-open-only" label="Fill open slots only (keep every held day)" title="On: every slot that already has a holder - locked or not - stays exactly as it is and only OPEN slots are filled (the mode the command-line preview used). Off: unlocked held slots inside the range are regenerated - Accept lists every one and asks you to type REPLACE before anything is written. On by default." checked={opts.fillOpenOnly === true} onChange={v => setOpts(o => ({ ...o, fillOpenOnly: v }))} />
-        <button data-testid="gen-run" onClick={() => onRun({ ...opts, start, end })} disabled={busy || !rulesImported} style={{ ...css.btn(true), padding: "6px 16px", marginBottom: 8, opacity: (busy || !rulesImported) ? 0.6 : 1 }}>{busy ? "Generating" : "Run"}</button>
+        <button data-testid="gen-run" onClick={() => onRun({ ...opts, start, end })} disabled={busy || !rulesImported} style={{ ...css.btn(true), padding: "6px 16px", marginBottom: 8, opacity: (busy || !rulesImported) ? 0.6 : 1 }}>{accepting ? "Accepting..." : busy ? "Generating" : "Run"}</button>
         {/* Prompt 16 B9 (a): the busy line says where the run is - the worker keeps the page usable; the inline run blocks it. */}
-        {busy && <span data-testid="gen-busy" role="status" style={{ fontSize: 12, color: LIGHT.title, fontWeight: 700, marginBottom: 8 }}>{busyMode === "worker" ? `Running best-of-${opts.bestOf} in a background worker - the page stays usable while it runs` : `Running best-of-${opts.bestOf} on this page - it may pause for a few seconds until the run finishes`}</span>}
+        {busy && !accepting && <span data-testid="gen-busy" role="status" style={{ fontSize: 12, color: LIGHT.title, fontWeight: 700, marginBottom: 8 }}>{busyMode === "worker" ? `Running best-of-${opts.bestOf} in a background worker - the page stays usable while it runs` : `Running best-of-${opts.bestOf} on this page - it may pause for a few seconds until the run finishes`}</span>}
       </div>
       {preview && (
         <div data-testid="gen-preview" style={{ border: "2px dashed #7a4fbf", borderRadius: 8, padding: "10px 12px", background: "#faf7ff" }}>
