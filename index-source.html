@@ -1064,6 +1064,14 @@ function CallSchedule() {
   // otherwise put that account's rows back after the clears (and the signed-out poll, which reads nothing, would keep them).
   // A ref, not authUserRef: that one follows authUser only after the next render.
   const sessionEpochRef = useRef(0);
+  // A15: the three shared tables stay on screen across sign-ins. Only a read made
+  // and taken in during this session qualifies a table for the JSON download.
+  const [backupReads, setBackupReads] = useState({});
+  const backupReadEpoch = () => authUserRef.current ? sessionEpochRef.current : null;
+  const markBackupRead = (key, epoch) => {
+    if (epoch === null || epoch !== backupReadEpoch()) return;
+    setBackupReads(prev => prev[key] === epoch ? prev : { ...prev, [key]: epoch });
+  };
   useEffect(() => { authUserRef.current = authUser; }, [authUser]);
   useEffect(() => { userProfileRef.current = userProfile; }, [userProfile]);
   const [biometricAvail, setBiometricAvail] = useState(false);
@@ -2285,11 +2293,13 @@ function CallSchedule() {
   const availabilityReadSeqRef = useRef({ started: 0, adopted: 0 });
   const loadTimeOff = async (quiet) => {
     const seq = ++timeOffReadSeqRef.current.started;
+    const readEpoch = backupReadEpoch();
     try {
       const rows = await db.queryAll("time_off", { order: "start_date.asc,id.asc" });
       if (seq < timeOffReadSeqRef.current.adopted) return true;
       timeOffReadSeqRef.current.adopted = seq;
       adoptTimeOffRows(Array.isArray(rows) ? rows : []);
+      markBackupRead("vacations", readEpoch);
       return true;
     } catch (e) {
       console.warn("time_off load failed", e);
@@ -2300,6 +2310,7 @@ function CallSchedule() {
   };
   const loadAvailability = async (quiet) => {
     const seq = ++availabilityReadSeqRef.current.started;
+    const readEpoch = backupReadEpoch();
     try {
       const rows = await db.queryAll("availability", { order: "start_date.asc,id.asc" });
       if (seq < availabilityReadSeqRef.current.adopted) return true;
@@ -2307,6 +2318,7 @@ function CallSchedule() {
       const list = Array.isArray(rows) ? rows : [];
       setAvailabilityRows(list);
       setAvailabilityReadOk(true);
+      markBackupRead("availability", readEpoch);
       if (list.length > 0) everHadRealDataRef.current = true;
       return true;
     } catch (e) {
@@ -3165,6 +3177,7 @@ function CallSchedule() {
           // Leg B - the schedule itself: schedule_days (throws on failure -> the
           // catch arms loadFailedRef, which suppresses autosave until a read
           // succeeds).
+          const readEpoch = backupReadEpoch();
           const loadedDays = await loadScheduleDays();
           // First load: adopt the table. A re-run (reloadTrigger - a sign-in of the SAME account after the session
           // expired, Prompt 16 A3): MERGE like the background refresh so an edit made while expired survives, then
@@ -3176,6 +3189,7 @@ function CallSchedule() {
           // table's either way.
           daysReadThisRun = true;
           markDaysRead();
+          markBackupRead("schedule", readEpoch);
         } catch (e) {
           console.error("Supabase load error (schedule_days):", e);
           loadFailedRef.current = true; // read threw - suppress autosave until a read succeeds
@@ -3257,6 +3271,7 @@ function CallSchedule() {
     };
     const refreshDays = async () => {
       try {
+        const readEpoch = backupReadEpoch();
         const fresh = await loadScheduleDays();
         // Adopt only days that differ from what we last persisted AND that we
         // have not edited locally since (an unsaved local edit is the truth) -
@@ -3266,6 +3281,7 @@ function CallSchedule() {
         const adopted = mergeLoadedDays(fresh);
         if (adopted !== false) loadFailedRef.current = false;
         if (adopted !== false) markDaysRead(); // review 9/27 Do first 1: a poll / Retry that lands clears the banner
+        if (adopted !== false) markBackupRead("schedule", readEpoch);
       } catch(e) { console.warn("Background schedule refresh failed:", e); }
     };
     // Authenticated-read tables: skipped (list kept) without a fresh token - see readAuthOnlyTable.
@@ -6964,7 +6980,17 @@ function CallSchedule() {
     setTimeout(() => setSaveStatus(""), 3000);
     afterPayloadApplied(r, "Import");
   };
+  const backupWaitReason = () => {
+    const epoch = backupReadEpoch(), missing = [];
+    if (!daysShown || backupReads.schedule !== epoch) missing.push("schedule");
+    if (backupReads.vacations !== epoch) missing.push("vacations");
+    if (backupReads.availability !== epoch) missing.push("availability");
+    return missing.length ? "Backup unavailable. Still waiting for " + missing.join(", ") + ". Check your connection and reload." : "";
+  };
+  const backupWait = backupWaitReason();
   const exportBackup = () => {
+    const reason = backupWaitReason();
+    if (reason) { showToast(reason, "error"); return; }
     try {
       const backup = {
         _app: "Silvis Call Schedule",
@@ -10309,10 +10335,11 @@ function CallSchedule() {
             <p style={sectionNote}>Download a full JSON backup of the schedule and setup, or import one.{moreToggle("dataMore")}</p>
             {openSettingsCards.dataMore && <p style={moreNote}>The backup holds the config (roster, rules, holidays, settings), every schedule day, and the vacation and availability rows; it can also rebuild the database. Import validates the shape, snapshots the current state first, then restores through the same compare-and-swap path as a snapshot restore. It never deletes vacation or availability rows.</p>}
             <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-              <button data-testid="export-backup" onClick={exportBackup} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Export backup (JSON)</button>
+              <button data-testid="export-backup" onClick={exportBackup} disabled={!!backupWait} aria-describedby={backupWait ? "backup-wait" : undefined} style={{...css.btn(true),padding:"8px 16px",fontSize:13,borderRadius:7}}>Export backup (JSON)</button>
               <input ref={importFileRef} data-testid="import-file" type="file" accept="application/json,.json" style={{display:"none"}} onChange={e=>{ const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) importBackupFile(f); }}/>
               <button onClick={()=>importFileRef.current && importFileRef.current.click()} style={{...css.btn(false),padding:"8px 16px",fontSize:13,borderRadius:7}}>Import backup (JSON)</button>
             </div>
+            {backupWait && <p id="backup-wait" role="status" style={sectionNote}>{backupWait}</p>}
             <div style={{borderTop:"1px solid #f0d8d8",marginTop:16,paddingTop:12}}>
               <div style={{fontSize:11,fontWeight:700,color:"#a05050",letterSpacing:1,textTransform:"uppercase",marginBottom:6}}>Danger zone</div>
               <p style={{fontSize:11,color:"#a06868",marginBottom:10,lineHeight:1.4}}>Deletes every schedule day and resets the config blob for everyone. A snapshot is saved automatically first (if it can't be, nothing happens). Requires typing <strong>RESET</strong>.</p>

@@ -734,8 +734,55 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       if (at < 0 || from < 0 || to < 0) throw new Error("D15: the time_off / availability loaders not found");
       return SRC15.slice(from + "\n  };\n".length, to);
     })();
-    const mkLoaders15 = (st) => new Function("db", "adoptTimeOffRows", "setAvailabilityRows", "setAvailabilityReadOk", "everHadRealDataRef", "showToast", "console", "useRef", LOADERS15 + "\nreturn { loadTimeOff, loadAvailability };")(
-      Q.db, (rows) => st.sets.push(rows), (rows) => st.sets.push(rows), (v) => st.readOk.push(v), st.ref, (m, k) => st.toasts.push([m, k]), { warn: () => {} }, (v) => ({ current: v }));
+    const mkLoaders15 = (st) => new Function("db", "adoptTimeOffRows", "setAvailabilityRows", "setAvailabilityReadOk", "everHadRealDataRef", "showToast", "console", "useRef", "backupReadEpoch", "markBackupRead", LOADERS15 + "\nreturn { loadTimeOff, loadAvailability };")(
+      Q.db, (rows) => st.sets.push(rows), (rows) => st.sets.push(rows), (v) => st.readOk.push(v), st.ref, (m, k) => st.toasts.push([m, k]), { warn: () => {} }, (v) => ({ current: v }),
+      () => st.epoch, (name, epoch) => { if (st.mark) st.mark(name, epoch); });
+    await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
+      for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
+        const start = SRC15.indexOf("const " + fn + " = async () => {");
+        const body = SRC15.slice(start, SRC15.indexOf(end, start) + end.length);
+        let epoch = 7, failRead = true, adopt = true;
+        const marks = [];
+        const read = vm.runInNewContext(body + "\n" + fn, {
+          backupReadEpoch: () => epoch, markBackupRead: (...v) => marks.push(v),
+          loadScheduleDays: async () => { if (failRead) throw Error("down"); return { sched: {}, count: 0 }; },
+          loadFailedRef: {}, loadedAtRef: {}, markDaysRead() {}, setDaysLoadFailed() {}, adoptLoadedDays() {},
+          daysReadThisRun: false, sayLoadFail: () => () => {}, console: { error() {}, warn() {} }, mergeLoadedDays: () => adopt,
+        });
+        await read();
+        assert.deepEqual(marks, []);
+        failRead = false;
+        const pending = read();
+        epoch++;
+        await pending;
+        assert.deepEqual(marks, [["schedule", 7]]);
+        if (fn === "refreshDays") {
+          adopt = false;
+          await read();
+          assert.deepEqual(marks, [["schedule", 7]], "a rejected empty refresh never qualifies");
+        }
+      }
+    });
+    await acheck("A15: a failed read cannot qualify a backup, an empty success can, a later failure keeps it", async () => {
+      const marks = [], st = { epoch: 7, mark: (...v) => marks.push(v), sets: [], readOk: [], toasts: [], ref: {} };
+      const reads = mkLoaders15(st);
+      for (const [fn, key] of [[reads.loadTimeOff, "vacations"], [reads.loadAvailability, "availability"]]) {
+        marks.length = 0;
+        setFetch(() => resp(500, "down"));
+        assert.strictEqual(await fn(true), false);
+        assert.deepEqual(marks, []);
+        setFetch(() => resp(200, []));
+        st.epoch = 7;
+        const pending = fn(true);
+        st.epoch = 8;
+        assert.strictEqual(await pending, true);
+        assert.deepEqual(marks, [[key, 7]], "credit only the session that started the read");
+        assert.strictEqual(await fn(true), true);
+        setFetch(() => resp(500, "down"));
+        assert.strictEqual(await fn(true), false);
+        assert.deepEqual(marks, [[key, 7], [key, 8]]);
+      }
+    });
     const mkLoadAvailability = () => {
       const la = SRC15.slice(SRC15.indexOf("const loadAvailability = async (quiet) => {"), SRC15.indexOf("// Prompt 14 part 3a: offers and periods."));
       const st = { sets: [], toasts: [], readOk: [], ref: { current: false }, src: la };
@@ -862,6 +909,56 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
   const src = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
   const count = (needle) => src.split(needle).length - 1;
   const rxCount = (rx) => (src.match(rx) || []).length;
+
+  // A15: drive the actual click handler, even for clicks the DOM ordinarily prevents.
+  const backupAt = src.indexOf("  const exportBackup = () => {");
+  const reasonAt = src.indexOf("  const backupWaitReason = ");
+  const exportCode = src.slice(reasonAt < 0 ? backupAt : reasonAt, src.indexOf("\n  };", backupAt) + 5);
+  const backupButton = src.match(/<button data-testid="export-backup".*?<\/button>/)[0];
+  const keys = ["schedule", "vacations", "availability"];
+  for (let mask = 0; mask < 8; mask++) check("A15: export handler and button, successful reads " + mask, () => {
+    const missing = keys.filter((_, i) => !(mask & (1 << i)));
+    const files = [], warnings = [], sessionEpochRef = { current: 5 };
+    const ctx = {
+      backupReads: Object.fromEntries(keys.map(k => [k, missing.includes(k) ? 4 : 5])),
+      daysShown: !!(mask & 1), sessionEpochRef, backupReadEpoch: () => sessionEpochRef.current,
+      schedule: {}, availabilityRows: [], timeOffRows: mask === 6 ? [{ person_id: "s1" }] : [],
+      blobFromBundle: x => x, buildStateBundle: () => ({}), setSaveStatus() {}, setTimeout() {},
+      showToast: (s, tone) => warnings.push([s, tone]), downloadJSON: data => files.push(data),
+    };
+    const click = vm.runInNewContext(exportCode + "\nexportBackup", ctx);
+    click();
+    assert.strictEqual(files.length, missing.length ? 0 : 1, "no download before every read");
+    const disabled = backupButton.match(/disabled=\{([^}]+)\}/);
+    assert.ok(disabled && backupButton.includes("onClick={exportBackup}"));
+    assert.strictEqual(vm.runInNewContext(disabled[1], ctx), !!missing.length);
+    if (missing.length) {
+      assert.strictEqual(warnings[0][1], "error");
+      assert.deepEqual(keys.filter(k => warnings[0][0].toLowerCase().includes(k)), missing);
+      assert.strictEqual(vm.runInNewContext("backupWait", ctx), warnings[0][0]);
+    } else {
+      assert.deepEqual(files[0].schedule_days, []); assert.deepEqual(files[0].time_off, []); assert.deepEqual(files[0].availability, []);
+      sessionEpochRef.current++;
+      click();
+      assert.strictEqual(files.length, 1, "a stale click after an account change cannot export");
+      assert.match(warnings[0][0], /schedule.*vacations.*availability/i);
+    }
+  });
+  check("A15: a previous session or signed-out read cannot qualify a download", () => {
+    const a = src.indexOf("  const backupReadEpoch = "), b = src.indexOf("\n  };", a);
+    let reads = {};
+    const ctx = { authUserRef: { current: {} }, sessionEpochRef: { current: 0 }, setBackupReads: f => { reads = f(reads); } };
+    const { markBackupRead, backupReadEpoch } = vm.runInNewContext(src.slice(a, b + 5) + "\n({ markBackupRead, backupReadEpoch })", ctx);
+    const first = backupReadEpoch();
+    markBackupRead("schedule", first);
+    ctx.sessionEpochRef.current++;
+    markBackupRead("schedule", backupReadEpoch());
+    markBackupRead("schedule", first);
+    assert.strictEqual(reads.schedule, 1);
+    ctx.authUserRef.current = null;
+    markBackupRead("vacations", backupReadEpoch());
+    assert.strictEqual(reads.vacations, undefined);
+  });
 
   check("exactly one text/babel block; loader order config.js then helpers.js", () => {
     assert.strictEqual(rxCount(/<script\s+type=["']text\/babel["']\s*>/g), 1);
@@ -3365,8 +3462,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
           query: async () => { throw new Error("an unpaged read"); },
         };
         const q = quiet === "sink" ? (m) => got.push(m) : quiet;
-        const both = new Function("db", "adoptTimeOffRows", "setAvailabilityRows", "setAvailabilityReadOk", "everHadRealDataRef", "showToast", "console", "useRef", plainRegion + "\nreturn { timeOff: loadTimeOff, availability: loadAvailability };")(
-          db, () => {}, () => {}, () => {}, { current: false }, (m, t) => toasts.push(t + " " + m), { warn: (m) => warns.push(String(m)) }, (v) => ({ current: v }));
+        const both = new Function("db", "adoptTimeOffRows", "setAvailabilityRows", "setAvailabilityReadOk", "everHadRealDataRef", "showToast", "console", "useRef", "backupReadEpoch", "markBackupRead", plainRegion + "\nreturn { timeOff: loadTimeOff, availability: loadAvailability };")(
+          db, () => {}, () => {}, () => {}, { current: false }, (m, t) => toasts.push(t + " " + m), { warn: (m) => warns.push(String(m)) }, (v) => ({ current: v }), () => 0, () => {});
         const r = await both[which](q);
         return { toasts, warns, got, r };
       };
@@ -11058,7 +11155,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // console line only - the display keeps today's picture without them); one more read in flight from the start
       "loadDerivedVacations",
       // R1b (12/6): the bell and trades reads take the session epoch (sessionEpochRef) - a constant session here
-      "sessionEpochRef"];
+      "sessionEpochRef", "backupReadEpoch", "markBackupRead"];
     const READS = ["blob", "days", "shift_trade_requests", "notifications", "call_offers", "call_periods", "client_versions", "time_off", "availability", "east", "east_vacation_reviews", "app_call_days", "derived_vacations"];
     const LOUD = ["time_off", "availability", "east", "east_vacation_reviews", "app_call_days"]; // the loaders that hand a sentence to the collector (the APP-day read since the merge with main, 10/2)
     const FAILMSG = {
@@ -11103,7 +11200,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         H.combinedLoadToast, (m, tone) => st.toasts.push(tone + " " + m),
         (v) => st.loaded.push({ v, pending: READS.filter(n => !st.settled.includes(n)) }),
         refs.daysReadOkRef, refs.isSchedulerRef, refs.resyncPendingRef, ref(loader("app_call_days")),
-        (q) => { st.quiet.derived_vacations = q; return defer("derived_vacations"); }, ref(0));
+        (q) => { st.quiet.derived_vacations = q; return defer("derived_vacations"); }, ref(0), () => 0, () => {});
       const OK = { blob: { data: { data: { roster: [] }, updated_at: opt.rowTs || "t-blob" } }, days: { sched: {}, vers: {}, count: 0 }, shift_trade_requests: [], notifications: [], call_offers: true, call_periods: true, client_versions: [] };
       st.ok = (name) => st.d[name].res(OK[name] !== undefined ? OK[name] : {});
       st.failRead = (name) => (LOUD.includes(name) ? st.d[name].res({ fail: true }) : st.d[name].rej(new Error("HTTP 500 harness")));
