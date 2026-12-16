@@ -952,6 +952,28 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual((await commit([{ ...input[0], start: "2027-02-07" }])).ok, false);
       assert.strictEqual(posts, 1);
     });
+    await acheck("A21: date paste accepts complete ranges and holds every writer on unresolved text", async () => {
+      const five = ["08", "09", "10", "11", "12"].map(d => "2027-02-" + d);
+      for (const glue of ["-", " -", "- ", " .. ", " TO ", " thru ", " Through ", " \u2013 ", "\u2014", "\u2212"]) {
+        for (const [a, b] of [["2/8", "2/12"], ["2027-02-08", "2027-02-12"], ["2/8/27", "2/12/2027"]]) {
+          assert.deepStrictEqual(H.suParseDateList(a + glue + b, 2027), { dates: five, bad: [] }, glue);
+        }
+      }
+      for (const tok of ["2/8..2/12..2/15", "2/8 - 2/12 - 2/15", "2/29", "2/12-2/8", "2/8..", "2/8-12"]) {
+        const r = H.suParseDateList(tok, 2027);
+        assert.ok(r.bad.length > 0 && !r.dates.length, tok);
+      }
+      assert.deepStrictEqual(H.suParseDateList("2/12, 2/8 2/8; 2027-02-09", 2027).dates, [five[0], five[1], five[4]]);
+      const parsed = H.suParseDateList("2/8 until 2/12", 2027);
+      let writes = 0;
+      const submit = vm.runInNewContext(SRC15.slice(SRC15.indexOf("const submitPaste = async"), SRC15.indexOf("const years = [];", SRC15.indexOf("const submitPaste = async"))) + "\nsubmitPaste", {
+        paste: { person_id: "s1" }, parsed, pasteRows: parsed.dates, contactNote: () => false, onAdd: () => writes++
+      });
+      await submit();
+      assert.strictEqual(writes, 0);
+      assert.ok(SRC15.includes("if (pasteParsed.bad.length || !pasteParsed.dates.length) return;"));
+      assert.ok(SRC15.includes('if (r.bad.length) { setHint("Paste: fix these first'));
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");

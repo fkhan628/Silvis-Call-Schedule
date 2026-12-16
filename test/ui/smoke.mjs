@@ -10680,7 +10680,10 @@ try {
       await page.fill("[data-testid=paste-text]", "1/5, 1/6, 1/7, 1/12, bogus");
       await page.waitForTimeout(200);
       const prev = await page.$eval("[data-testid=paste-preview]", el => el.innerText.replace(/\s+/g, " "));
-      if (!/4 date\(s\) in 2 range\(s\): 1\/5-1\/7, 1\/12/.test(prev) || !/Not understood: bogus/.test(prev)) fail("Availability paste preview wrong: " + prev); else ok("Availability paste: '1/5, 1/6, 1/7, 1/12, bogus' -> 4 dates in 2 ranges (1/5-1/7, 1/12), 'bogus' reported");
+      // pin moved deliberately 12/15 (Astra A21): require full years and corrections (it read 1/5-1/7, 1/12 and allowed bogus); kept intent: preview both collapsed ranges and report bad text.
+      if (!prev.includes(`4 date(s) in 2 range(s): ${PASTE_Y}-01-05 to ${PASTE_Y}-01-07, ${PASTE_Y}-01-12`) || !/Not understood: bogus/.test(prev) || !await page.isDisabled("[data-testid=paste-insert]")) fail("Availability paste preview or hold wrong: " + prev);
+      else ok("Availability paste shows both ranges and waits for correction");
+      await page.fill("[data-testid=paste-text]", "1/5, 1/6, 1/7, 1/12");
       const before = writes.length;
       await page.click("[data-testid=paste-insert]");
       await page.waitForTimeout(1200);
@@ -14920,10 +14923,13 @@ try {
       await A.pg.click("[data-testid=appdays-paste-toggle]");
       await A.pg.fill("[data-testid=appdays-paste]", `${appMd(D20)}, x`);
       await A.pg.click("[data-testid=appdays-paste-add]");
+      // pin moved deliberately 12/15 (Astra A21): require correction first (it read one add despite x); kept intent: name the bad token and draft the valid shift without saving.
       const h3 = await hintOf();
-      const c20 = await cellOf(A.pg, D20);
-      if (h3 !== "Paste: 1 shift added to your changes - not a date: x" || c20.state !== "add" || (await countOf()) !== "4 changes") fail(`${P} 3b: Paste '${appMd(D20)}, x' should draft ${D20} and say 'not a date: x': hint '${h3}', ${D20} ${c20.state}, count '${await countOf()}'`);
-      else ok(`${P} 3b: Paste dates drafts ${D20} and names the bad token - '${h3}'`);
+      if (h3 !== "Paste: fix these first - x" || (await cellOf(A.pg, D20)).state !== "free" || (await countOf()) !== "3 changes") fail(`${P} 3b: unresolved paste changed the draft or omitted x: '${h3}'`);
+      await A.pg.fill("[data-testid=appdays-paste]", appMd(D20));
+      await A.pg.click("[data-testid=appdays-paste-add]");
+      if ((await hintOf()) !== "Paste: 1 shift added to your changes" || (await cellOf(A.pg, D20)).state !== "add" || (await countOf()) !== "4 changes") fail(`${P} 3b: corrected paste should draft ${D20}`);
+      else ok(`${P} 3b: corrected paste drafts ${D20} after naming the bad token`);
       await A.pg.click("[data-testid=appdays-discard]");
       const back = (await Promise.all([D11, D12, D13, D20].map(d => cellOf(A.pg, d)))).map(c => c.state).join(",");
       if (appSaves().length !== s0) fail(`${P} 3b: Range / Paste / Discard sent ${appSaves().length - s0} save(s) - they only draft`);

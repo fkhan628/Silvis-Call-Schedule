@@ -2833,11 +2833,14 @@ function suParseDateList(text, defaultYear) {
     if (!a || !b || b < a || suDaysBetween(a, b) > 366) { bad.push(tok); return; }
     for (let d = a; d <= b; d = suAddDays(d, 1)) out.add(d);
   };
-  const norm = String(text || "").replace(/(\d)\s+(?:-|to)\s+(\d)/g, "$1-$2").replace(/(\d)\s*\.\.\s*(\d)/g, "$1..$2");
+  // Normalize range connectors without consuming the first digit of the next date.
+  // Full ISO dates still own their internal hyphens. Match the whole token, never a prefix.
+  const norm = String(text || "").replace(/(\d)\s*(?:[-\u2010-\u2014\u2212]|\.\.|to|thru|through)\s*(?=\d)/gi, "$1-");
+  const date = "(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)";
+  const pair = new RegExp("^(" + date + ")-(" + date + ")$");
   norm.split(/[,\s;]+/).map(t => t.trim()).filter(Boolean).forEach(tok => {
-    let m;
-    if (tok.indexOf("..") > 0) { const p = tok.split(".."); addRange(one(p[0]), one(p[1]), tok); return; }
-    if ((m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)-(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)$/.exec(tok))) { addRange(one(m[1]), one(m[2]), tok); return; }
+    const m = pair.exec(tok);
+    if (m) { addRange(one(m[1]), one(m[2]), tok); return; }
     const d = one(tok);
     if (d) out.add(d); else bad.push(tok);
   });

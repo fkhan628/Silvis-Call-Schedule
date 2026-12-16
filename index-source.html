@@ -11178,7 +11178,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
   const pasteParsed = React.useMemo(() => suParseDateList(pasteText, pasteYear), [pasteText, pasteYear]);
   const addPaste = () => {
     if (savingRef.current || busy) return;
-    if (!pasteParsed.dates.length) return;
+    if (pasteParsed.bad.length || !pasteParsed.dates.length) return;
     const brush = armed === "clear" ? "either" : armed;
     // the paste box may name days outside the shown month: evaluate each against its own month's picture
     const byMonth = {};
@@ -11403,8 +11403,8 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
             </div>
             <textarea data-testid="ofp-paste-text" value={pasteText} onChange={e => setPasteText(e.target.value)} placeholder="11/3, 11/5, 11/16-11/20" style={{ ...css.inp, width: "100%", minHeight: 48, fontFamily: mono, boxSizing: "border-box" }} />
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
-              <span data-testid="ofp-paste-preview" style={{ fontSize: 11, color: pasteParsed.bad.length ? T.paintText : muted }}>{pasteParsed.dates.length} date(s){pasteParsed.bad.length ? " - not understood: " + pasteParsed.bad.slice(0, 5).join(", ") : ""}</span>
-              <button data-testid="ofp-paste-add" onClick={addPaste} disabled={!pasteParsed.dates.length} style={{ ...css.btn(true), minHeight: 36, opacity: pasteParsed.dates.length ? 1 : 0.5 }}>Add {pasteParsed.dates.length} day(s) to the draft</button>
+              <span data-testid="ofp-paste-preview" style={{ overflowWrap: "anywhere", fontSize: 11, color: pasteParsed.bad.length ? T.paintText : muted }}>{pasteParsed.dates.length} date(s){pasteParsed.bad.length ? " - not understood: " + pasteParsed.bad.join(", ") : ""}</span>
+              <button data-testid="ofp-paste-add" onClick={addPaste} disabled={!!pasteParsed.bad.length || !pasteParsed.dates.length} style={{ ...css.btn(true), minHeight: 36, opacity: !pasteParsed.bad.length && pasteParsed.dates.length ? 1 : 0.5 }}>Add {pasteParsed.dates.length} day(s) to the draft</button>
             </div>
           </div>
         )}
@@ -12241,6 +12241,7 @@ function AppDaysCard({ css, dk, profileId, byDay, types, holidayDays, myVacs, st
     setSaved(""); setError("");
     const y = Number(pasteYear !== null ? pasteYear : ym.y);
     const r = suParseDateList(pasteText, y >= 2000 && y <= 2100 ? y : ym.y);
+    if (r.bad.length) { setHint("Paste: fix these first - " + r.bad.join(", ")); return; }
     applyPlan(r.dates, "Paste", r.bad);
     if (r.dates.length && !r.bad.length) setPasteText("");
   };
@@ -14846,7 +14847,7 @@ function AvailabilityCard({ css, rows, roster, nameOf, onAdd, onDelete, busy, to
     if (r && r.ok) setForm(f => ({ ...f, note: "" }));
   };
   const submitPaste = async () => {
-    if (!paste.person_id || !pasteRows.length) return;
+    if (parsed.bad.length || !paste.person_id || !pasteRows.length) return;
     if (contactNote(paste.note)) return;
     const r = await onAdd(pasteRows);
     if (r && r.ok) setPaste(p => ({ ...p, text: "" }));
@@ -14877,12 +14878,12 @@ function AvailabilityCard({ css, rows, roster, nameOf, onAdd, onDelete, busy, to
         <textarea data-testid="paste-text" value={paste.text} onChange={e => setPaste(p => ({ ...p, text: e.target.value }))} placeholder="10/6, 10/10, 10/11, 10/19-10/24 or 2026-12-01, 2026-12-03" style={{ ...inp, width: "100%", minHeight: 54, fontFamily: mono }} />
         <div data-testid="paste-preview" style={{ fontSize: 11.5, color: "#464948", marginTop: 6, lineHeight: 1.5 }}>
           {parsed.dates.length === 0 ? <span style={{ color: "#676B6A" }}>Nothing parsed yet.</span> : <>
-            <strong>{parsed.dates.length} date(s)</strong> in <strong>{ranges.length} range(s)</strong>: <span style={{ fontFamily: mono }}>{ranges.map(r => r.start === r.end ? fmtMD(r.start) : fmtMD(r.start) + "-" + fmtMD(r.end)).join(", ")}</span>
+            <strong>{parsed.dates.length} date(s)</strong> in <strong>{ranges.length} range(s)</strong>: <span style={{ fontFamily: mono }}>{ranges.map(r => r.start === r.end ? r.start : r.start + " to " + r.end).join(", ")}</span>
             {paste.person_id ? <span> - {pasteNew} new row(s), {pasteRows.length - pasteNew} already exist (skipped)</span> : <span> - pick a person</span>}
           </>}
-          {parsed.bad.length > 0 && <div style={{ color: "#a83232" }}>Not understood: {parsed.bad.join(", ")}</div>}
+          {parsed.bad.length > 0 && <div role="alert" style={{ overflowWrap: "anywhere", color: "#a83232" }}>Not understood: {parsed.bad.join(", ")}</div>}
         </div>
-        <button data-testid="paste-insert" onClick={submitPaste} disabled={busy || !paste.person_id || !pasteNew || contactNote(paste.note)} style={{ ...css.btn(true), padding: "5px 12px", marginTop: 6, opacity: (busy || !paste.person_id || !pasteNew) ? 0.5 : 1 }}>Insert {pasteNew} row(s)</button>
+        <button data-testid="paste-insert" onClick={submitPaste} disabled={busy || !!parsed.bad.length || !paste.person_id || !pasteNew || contactNote(paste.note)} style={{ ...css.btn(true), padding: "5px 12px", marginTop: 6, opacity: (busy || !!parsed.bad.length || !paste.person_id || !pasteNew) ? 0.5 : 1 }}>Insert {pasteNew} row(s)</button>
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
         <span style={{ fontSize: 11, color: "#676B6A" }}>Show:</span>
