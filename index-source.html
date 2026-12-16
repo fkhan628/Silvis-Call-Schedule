@@ -1017,6 +1017,7 @@ function CallSchedule() {
   const intentionalScheduleWipeRef = useRef(false);
   const scheduleRef = useRef({});
   useEffect(() => { scheduleRef.current = schedule; }, [schedule]);
+  useEffect(() => { daySyncRef.current.retainEdits(schedule); }, [schedule]); // Undo and replacement cancel superseded notices.
 
   // --- Undo History (in-memory, this device; Prompt 16 B1: per edit and per day) ---
   // An entry is the set of days ONE action changed, each with the assignment it had before and the schedule_days
@@ -2825,6 +2826,7 @@ function CallSchedule() {
       if (localChanged) {
         // S2: the edit keeps its version - unless the row is ours, or already holds the edit
         if (typeof got === "number" && got !== held && (ds.own(day, got, fresh.sched[day]) || sameAssignment(day, fresh.sched[day], local[day]))) {
+          ds.readEdit(day, got, fresh.sched[day], base[day]);
           base[day] = JSON.parse(JSON.stringify(fresh.sched[day]));
           vers[day] = got;
           ds.stamp(day, stamps[day]);
@@ -2986,6 +2988,7 @@ function CallSchedule() {
       // out as two compare-and-swap writes - the primary with the cover cleared, then the cover (helpers.dayCoverWriteSteps).
       const steps = dayCoverWriteSteps(day, prev[day], a);
       const row = steps[0].row;
+      const manual = ds.editFor(day, a);
       // Prompt 41 (the 11/30 re-review): a pinned day (an Accept's) goes out against the version its run read - a write that
       // landed since, even one whose version was adopted mid-loop, fails the compare-and-swap into the conflict reload below
       const pinned = !!pins && Object.prototype.hasOwnProperty.call(pins, day);
@@ -3029,6 +3032,7 @@ function CallSchedule() {
         failed++; failMsg = writeFailToast(r.status, r.error);
         if (r.status === 401 || r.status === 403) authFail = r.status;
         if (r.status >= 400 && r.status < 500) ds.drop(day, sentAgainst, steps[0].state); // a refusal: it did not land (a 5xx / network error may have)
+        if (r.status >= 400 && r.status < 500) ds.dropEdit(day, manual);
         console.warn("schedule_days write failed", day, r.status, String(r.error).slice(0, 200));
         continue; // this day stays un-advanced in lastSyncRef -> retried next pass
       }
@@ -3055,6 +3059,7 @@ function CallSchedule() {
           failed++; failMsg = writeFailToast(r2.status, r2.error);
           if (r2.status === 401 || r2.status === 403) authFail = r2.status;
           if (r2.status >= 400 && r2.status < 500) ds.drop(day, r.version, steps[1].state);
+          if (r2.status >= 400 && r2.status < 500) ds.dropEdit(day, manual);
           console.warn("schedule_days write failed (day cover step)", day, r2.status, String(r2.error).slice(0, 200));
           continue;
         }
@@ -3065,6 +3070,7 @@ function CallSchedule() {
         persisted[day] = JSON.parse(JSON.stringify(steps[1].state));
         ds.landed(day, r.version, r2.version, ts);
       }
+      ds.finishEdit(day, manual, prev[day]);
       written++;
     }
     lastSyncRef.current = persisted;
@@ -3137,10 +3143,11 @@ function CallSchedule() {
           const missed = missedDays.includes(day);
           // S78: our own earlier write of the day had landed - no conflict. An edit made since (the map differs from that row)
           // is still owed: it goes out on the next pass, against this row's version.
-          if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) { ownMissed++; if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++; merged[day] = local[day]; continue; }
+          if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) { ds.readEdit(day, fresh.vers[day], fresh.sched[day], persisted[day]); ownMissed++; if (!sameAssignment(day, fresh.sched[day], local[day])) ownOwed++; merged[day] = local[day]; continue; }
           if (localChanged && !serverChanged) { merged[day] = local[day]; kept++; }
           else if (localChanged && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
         }
+        ds.retainEdits(merged);
         Object.keys(fresh.vers).forEach(d => { ds.stamp(d, (fresh.stamps || {})[d]); ds.settle(d, fresh.vers[d]); });
         dayVersionsRef.current = fresh.vers;
         lastSyncRef.current = JSON.parse(JSON.stringify(fresh.sched));
@@ -3460,6 +3467,7 @@ function CallSchedule() {
           if (typeof held === "number" && typeof nw.version === "number" && nw.version < held) return;
           const base = lastSyncRef.current || {};
           const m = mergeRealtimeDay(day, (scheduleRef.current || {})[day], base[day], a, ds.own(day, nw.version, a));
+          if (m.takeVersion) ds.readEdit(day, nw.version, a, base[day]);
           if (m.takeVersion) { dayVersionsRef.current[day] = nw.version; ds.stamp(day, nw.updated_at); ds.settle(day, nw.version); }
           if (lastSyncRef.current && m.takeVersion) lastSyncRef.current[day] = JSON.parse(JSON.stringify(m.lastSync));
           if (m.localChanged) {
@@ -4210,40 +4218,43 @@ function CallSchedule() {
     if (sameAssignment(day, before, after)) return true; // nothing changed - nothing to write
     pushUndo(schedule, { ...schedule, [day]: after });
     setSchedule(p => ({ ...p, [day]: after }));
-    const lines = diffScheduleDays({ [day]: before }, { [day]: after }).map(c => formatDayChange(c, nameOf));
-    const dayEditLogged = logAudit("schedule.day_edit", fmtMD(day) + ": " + (lines.join("; ") || "edited"), {
-      day, before: assignmentToDayRow(day, before), after: assignmentToDayRow(day, after), overrides,
-    });
-    // Item E3 review (9/25): the two audit rows are the ONLY record of an override's reasons now (the note carries none),
-    // so when BOTH are refused / fail the scheduler is told, with the reasons - never left to the console (one row
-    // written still keeps them: schedule.day_edit detail.overrides or schedule.override). Also while the session has
-    // expired (unlike a save-error toast, Prompt 16 A3): audit rows are never re-sent after the sign-in, so this line is
-    // the last place the reasons exist. (As before E3, the audit rows go out before the autosave's CAS sync; a sync
-    // conflict still leaves them standing for an override that did not land.)
-    if (overrides.length) {
-      const overrideText = overrides.map(o => nameOf(o.id) + " " + (o.role === "dayCover" ? "day cover" : o.role) + " despite " + o.reasons.join(", ")).join("; "); // Prompt 43: a cover set over a rule is an override like a pick
-      const overrideLogged = logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, { day, overrides });
-      Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {
-        if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");
-        else if (!de || !ov) console.warn("override audit: one of the two rows was refused; the " + (de ? "schedule.day_edit" : "schedule.override") + " row keeps the reasons", day);
+    // Debounced edits can coalesce. Compare the final row with the actual prior
+    // row and release the audit and notices once, on confirmation by this session.
+    daySyncRef.current.stageEdit(day, after, before => {
+      const lines = diffScheduleDays({ [day]: before }, { [day]: after }).map(c => formatDayChange(c, nameOf));
+      const dayEditLogged = logAudit("schedule.day_edit", fmtMD(day) + ": " + (lines.join("; ") || "edited"), {
+        day, before: assignmentToDayRow(day, before), after: assignmentToDayRow(day, after), overrides,
       });
-    }
-    // A lock change gets its own row (Prompt 11): the day_edit row carries it
-    // too, but "who locked what" must be searchable by action.
-    const lockChanges = ["primary", "backup"].filter(r => !!before[r + "Locked"] !== !!after[r + "Locked"]).map(r => ({ role: r, locked: !!after[r + "Locked"] }));
-    if (lockChanges.length) logAudit("schedule.lock", fmtMD(day) + ": " + lockChanges.map(c => c.role + (c.locked ? " locked" : " unlocked")).join(", "), { day, changes: lockChanges });
-    // Prompt 43: a day cover set, cleared or changed is a change of who is on call - its "D" line rides in the notice,
-    // and the cover before and after is told like the two holders
-    const coverBefore = dayCoverOf(before), coverAfter = dayCoverOf(after);
-    const roleChanged = before.primary !== after.primary || before.backup !== after.backup || (before.externalCover || null) !== (after.externalCover || null) || dayCoverKey(before) !== dayCoverKey(after);
-    const affected = [...new Set([before.primary, before.backup, after.primary, after.backup, coverBefore && coverBefore.id, coverAfter && coverAfter.id].filter(Boolean))];
-    if (roleChanged && affected.length) {
-      // '10/12 P Philip -> Fierce (by Khan)': the in-app note and the email share one composed text.
-      const msg = manualEditMsg(lines.filter(l => / [PDB] /.test(l)), userProfile?.display_name || nameOf(mySurgeon));
-      addNotification("manual_edit", "Schedule changed", msg, { surgeon_id: after.primary || after.backup || before.primary || before.backup, day, affected });
-      // Prompt 30: `day` rides along so the phone notification opens the calendar on the edited day (the e-mail ignores it)
-      sendEmailNotif("manual_edit", { message: msg, subject: "Schedule changed - " + fmtMD(day), day }, affected);
-    }
+      // Item E3 review (9/25): the two audit rows are the ONLY record of an override's reasons now (the note carries none),
+      // so when BOTH are refused / fail the scheduler is told, with the reasons - never left to the console (one row
+      // written still keeps them: schedule.day_edit detail.overrides or schedule.override). Also while the session has
+      // expired (unlike a save-error toast, Prompt 16 A3): audit rows are never re-sent after the sign-in, so this line is
+      // the last place the reasons exist. (The write has already landed when these audit rows are attempted.)
+      if (overrides.length) {
+        const overrideText = overrides.map(o => nameOf(o.id) + " " + (o.role === "dayCover" ? "day cover" : o.role) + " despite " + o.reasons.join(", ")).join("; "); // Prompt 43: a cover set over a rule is an override like a pick
+        const overrideLogged = logAudit("schedule.override", "Override on " + fmtMD(day) + ": " + overrideText, { day, overrides });
+        Promise.all([dayEditLogged, overrideLogged]).then(([de, ov]) => {
+          if (!de && !ov) showToast("Override on " + fmtMD(day) + ": the audit log refused both rows, so its reasons are recorded nowhere - note them: " + overrideText + ".", "error");
+          else if (!de || !ov) console.warn("override audit: one of the two rows was refused; the " + (de ? "schedule.day_edit" : "schedule.override") + " row keeps the reasons", day);
+        });
+      }
+      // A lock change gets its own row (Prompt 11): the day_edit row carries it
+      // too, but "who locked what" must be searchable by action.
+      const lockChanges = ["primary", "backup"].filter(r => !!before[r + "Locked"] !== !!after[r + "Locked"]).map(r => ({ role: r, locked: !!after[r + "Locked"] }));
+      if (lockChanges.length) logAudit("schedule.lock", fmtMD(day) + ": " + lockChanges.map(c => c.role + (c.locked ? " locked" : " unlocked")).join(", "), { day, changes: lockChanges });
+      // Prompt 43: a day cover set, cleared or changed is a change of who is on call - its "D" line rides in the notice,
+      // and the cover before and after is told like the two holders
+      const coverBefore = dayCoverOf(before), coverAfter = dayCoverOf(after);
+      const roleChanged = before.primary !== after.primary || before.backup !== after.backup || (before.externalCover || null) !== (after.externalCover || null) || dayCoverKey(before) !== dayCoverKey(after);
+      const affected = [...new Set([before.primary, before.backup, after.primary, after.backup, coverBefore && coverBefore.id, coverAfter && coverAfter.id].filter(Boolean))];
+      if (roleChanged && affected.length) {
+        // '10/12 P Philip -> Fierce (by Khan)': the in-app note and the email share one composed text.
+        const msg = manualEditMsg(lines.filter(l => / [PDB] /.test(l)), userProfile?.display_name || nameOf(mySurgeon));
+        addNotification("manual_edit", "Schedule changed", msg, { surgeon_id: after.primary || after.backup || before.primary || before.backup, day, affected });
+        // Prompt 30: `day` rides along so the phone notification opens the calendar on the edited day (the e-mail ignores it)
+        sendEmailNotif("manual_edit", { message: msg, subject: "Schedule changed - " + fmtMD(day), day }, affected);
+      }
+    });
     return true;
   };
   // Land on the Propose card after a shortcut switched to Time off & Trades (on a phone it sits below the vacation card):
