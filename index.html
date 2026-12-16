@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-TJaZqpx7tURoENk/dTSNiCWDifeYE13kFAIXbLSVdrQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-P8zyX+pvExAxF86guviXDcpc+BZchfsP9EWj+fT7JyU=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-U1xJnFXo9vgi1pbCf1k9VLiH7Ta7KfD1BAO+0ZB+6Ec=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-tFm1e4heDG5FDYpSlzxwll1seHv13T6B6zvT2XWChow=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -325,7 +325,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15c";
+    var APP_VERSION = "2026.12.15d";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -24274,6 +24274,9 @@ function CallSchedule() {
   const [obWeekend, setObWeekend] = useState(false);
   const [claimSheet, setClaimSheet] = useState(null);
   const [claimBusy, setClaimBusy] = useState(false);
+  const claimPostRef = useRef(false);
+  const [claimChecks, setClaimChecks] = useState([]);
+  const claimCheckBusyRef = useRef(new Set());
   const [obNotice, setObNotice] = useState(null);
   const [obNoticeBusy, setObNoticeBusy] = useState(false);
   useEffect(() => {
@@ -24516,15 +24519,75 @@ function CallSchedule() {
         result: body
       };
     } catch (e) {
-      console.warn("claim_open_slot call failed:", e);
+      console.warn("claim_open_slot reply lost:", e);
       return {
         ok: false,
-        error: "network error - nothing was changed; check your connection and try again"
+        unknown: true
       };
+    }
+  };
+  const currentClaimCheck = c => {
+    var _userProfileRef$curre, _authUserRef$current;
+    return c.epoch === sessionEpochRef.current && c.person === mySurgeon && c.person === ((_userProfileRef$curre = userProfileRef.current) === null || _userProfileRef$curre === void 0 ? void 0 : _userProfileRef$curre.person_id) && c.uid === ((_authUserRef$current = authUserRef.current) === null || _authUserRef$current === void 0 ? void 0 : _authUserRef$current.id);
+  };
+  const hasClaimCheck = (day, role) => claimChecks.some(c => currentClaimCheck(c) && c.day === day && c.role === role);
+  const recheckClaim = async c => {
+    if (!currentClaimCheck(c) || claimCheckBusyRef.current.has(c.key)) return;
+    claimCheckBusyRef.current.add(c.key);
+    const update = next => setClaimChecks(prev => {
+      const rest = prev.filter(x => x.key !== c.key);
+      return next ? [...rest, next] : rest;
+    });
+    const label = c.day + " " + c.role;
+    update(_objectSpread(_objectSpread({}, c), {}, {
+      checking: true
+    }));
+    showToast("Checking whether you took this shift (" + label + ")", "info");
+    let mine;
+    try {
+      var _rows$, _rows$2;
+      const field = c.role + "_id";
+      const rows = await db.query("schedule_days", {
+        eq: {
+          day: c.day
+        },
+        select: "day," + field
+      });
+      if (!currentClaimCheck(c)) {
+        update(null);
+        return;
+      }
+      if (!Array.isArray(rows) || rows.length > 1) throw new Error("Unexpected schedule result");
+      const owner = rows.length ? (_rows$ = rows[0]) === null || _rows$ === void 0 ? void 0 : _rows$[field] : null;
+      if (rows.length && (((_rows$2 = rows[0]) === null || _rows$2 === void 0 ? void 0 : _rows$2.day) !== c.day || owner !== null && (typeof owner !== "string" || !owner.trim()))) {
+        throw new Error("Incomplete shift assignment");
+      }
+      mine = owner === c.person;
+    } catch (e) {
+      if (!currentClaimCheck(c)) {
+        update(null);
+        return;
+      }
+      console.warn("Could not check shift assignment:", e);
+      update(_objectSpread(_objectSpread({}, c), {}, {
+        checking: false
+      }));
+      showToast("Couldn't check " + label + ". Use Retry check in Open shifts.", "error");
+      return;
+    } finally {
+      claimCheckBusyRef.current.delete(c.key);
+    }
+    update(null);
+    showToast((mine ? "You are currently assigned to " : "You are not currently assigned to ") + label + ".", mine ? "success" : "info");
+    try {
+      if (refreshDaysRef.current) await refreshDaysRef.current();
+    } catch (e) {
+      console.warn("Schedule refresh after claim check failed:", e);
     }
   };
   const openClaimSheet = (slot, opener) => {
     if (!mySurgeon) return;
+    if (hasClaimCheck(slot.day, slot.role)) return;
     const me = (boardElig[openSlotKey(slot.day, slot.role)] || []).find(o => o.id === mySurgeon);
     claimReturnRef.current = opener || null;
     setClaimSheet({
@@ -24576,29 +24639,60 @@ function CallSchedule() {
     }
   };
   const runClaim = async () => {
+    var _authUserRef$current2;
     const s = claimSheet;
     if (!s || claimBusy || !mySurgeon) return;
+    if (claimPostRef.current) return;
+    if (hasClaimCheck(s.day, s.role)) {
+      closeClaimSheet();
+      return;
+    }
     const gate = (boardElig[openSlotKey(s.day, s.role)] || []).find(o => o.id === mySurgeon);
     if (!gate || !gate.ok) {
       showToast("Not eligible any more: " + (gate ? reasonsText(gate.hard) : reasonLabel("unknown-surgeon")), "error");
       closeClaimSheet();
       return;
     }
+    const epoch = sessionEpochRef.current,
+      uid = (_authUserRef$current2 = authUserRef.current) === null || _authUserRef$current2 === void 0 ? void 0 : _authUserRef$current2.id;
+    const check = {
+      epoch,
+      uid,
+      person: mySurgeon,
+      day: s.day,
+      role: s.role,
+      key: [epoch, uid, mySurgeon, s.day, s.role].join("|")
+    };
+    claimPostRef.current = true;
     setClaimBusy(true);
     const label = `${DAY_HDR[parse(s.day).getDay()]} ${fmtMD(s.day)} ${s.role}`;
     const a = await claimOpenSlotRpc(s.day, s.role);
-    if (!a.ok) {
-      console.warn("claim_open_slot refused:", a.error);
-      showToast(`Couldn't take ${label}: ${a.error}`, "error");
-      logAudit("schedule.claim", `claim refused: ${label}`, {
-        day: s.day,
-        role: s.role,
-        person: mySurgeon,
-        outcome: "failed",
-        error: String(a.error).slice(0, 300)
-      });
+    claimPostRef.current = false;
+    if (!currentClaimCheck(check)) {
       setClaimBusy(false);
       closeClaimSheet();
+      return;
+    }
+    if (!a.ok) {
+      const summary = (a.unknown ? "claim unknown: " : "claim refused: ") + label;
+      logAudit("schedule.claim", summary, _objectSpread({
+        day: s.day,
+        role: s.role,
+        person: mySurgeon
+      }, a.unknown ? {
+        outcome: "unknown"
+      } : {
+        outcome: "failed",
+        error: String(a.error).slice(0, 300)
+      }));
+      setClaimBusy(false);
+      closeClaimSheet();
+      if (a.unknown) {
+        await recheckClaim(check);
+        return;
+      }
+      console.warn("claim_open_slot refused:", a.error);
+      showToast(`Couldn't take ${label}: ${a.error}`, "error");
       try {
         if (refreshDaysRef.current) await refreshDaysRef.current();
       } catch (e) {
@@ -29380,7 +29474,18 @@ function CallSchedule() {
     return React.createElement("div", {
       style: css.card,
       "data-testid": "openshifts-card"
-    }, React.createElement("div", {
+    }, claimChecks.filter(currentClaimCheck).map(c => React.createElement("div", {
+      key: c.key,
+      role: "status",
+      "data-testid": "claim-check",
+      style: _objectSpread(_objectSpread({}, css.warnBox), {}, {
+        marginBottom: 8
+      })
+    }, React.createElement("strong", null, sheetDate(c.day), " - ", c.role), " ", c.checking ? "Checking whether you took this shift" : React.createElement(React.Fragment, null, "Couldn't confirm who holds this shift.", " ", React.createElement("button", {
+      type: "button",
+      onClick: () => recheckClaim(c),
+      style: css.btn(false)
+    }, "Retry check")))), React.createElement("div", {
       style: {
         display: "flex",
         justifyContent: "space-between",
@@ -29559,6 +29664,7 @@ function CallSchedule() {
         type: "button",
         "data-testid": "ob-take",
         onClick: e => openClaimSheet(s, e.currentTarget),
+        disabled: hasClaimCheck(s.day, s.role),
         style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
           padding: "6px 10px",
           fontSize: 11
