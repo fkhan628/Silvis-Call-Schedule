@@ -12,7 +12,7 @@
        props) + Google Fonts; fonts: gstatic; connect: this Supabase project (REST, Auth, Functions,
        Realtime over wss) and the Davenport project's read-only East feed. frame-ancestors is not here
        because a <meta> policy cannot carry it (browsers ignore it and warn). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-GC2HQb+mMMhV2XXiP0TkuwE0AiIpYcZTD0MihYiU2kQ=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-APnITR5ZLZnqkOBHMqZ87ljJg1odflw2ORFnRG9hV+I=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-BTyYmVQ98/IV7mm/oTIjOtSA2EF5vW8qf9go/yXgtLU=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-sffPqYauGBdJidyNvgrNvmrw6pEiGIvIU5WoHzufps0=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src https://fkhan628.github.io/Silvis-Call-Schedule/ 'sha256-LyFqFZD3H4qMiQ1uZH160i3yQiDWmRqx7mV21bgEz2M=' 'sha256-VxKxr/wULxdIGCSyzZWZA0KSCvkxIx8UBOI4v9a34MQ=' 'sha256-UYmO5ypivH5n2a/tVykOtr+CkvBo3U5grN4zBw+42Ro=' 'sha256-gTkg1PeHXAizQJRP7d/Gcj/NVK/FOf5wIzVTZbMdcS4=' 'sha256-usaKMS/SiBoZrYhUP9RGuuvE7LTuPjrp1XV1szfvbA8=' 'sha256-x21/x8gV87sMn/Eczd0+1egSLRA/fFez9GOMjh19nyQ=' 'sha256-RSYdXTovSr1swskYYTn/5N9XcMoY3q8isiHTotTms30=' 'sha256-+gm9TKac1Dva4oGQiRDedyRVj0h+eyuZ268WAOARXg0=' 'sha256-RSGRhIhmVMOYEDMO6FWsKc2IqSgvNTqQ01LCvvPYaNw=' 'sha256-nrWhnoVRaW/Hijv6mrXIi9J7RY8HEpakfFrcMDj8e+s='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; worker-src https://fkhan628.github.io/Silvis-Call-Schedule/ blob:; connect-src 'self' https://bzhsroegtagqhutbnsrp.supabase.co wss://bzhsroegtagqhutbnsrp.supabase.co https://xqongyahdnkozqunpwmu.supabase.co; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- Pinch-zoom allowed (Faraz 2026-12-06 14:52, "5 yes": WCAG 1.4.4 - maximum-scale and user-scalable=no are gone; Android
        Chrome honoured them, so nobody could pinch the calendar bigger). Every field a phone or tablet types into stays at 16 px
        (the rule below), so iOS doesn't zoom the page in when one takes focus. viewport-fit=cover stays (A5, the safe areas). -->
@@ -41,6 +41,7 @@
       button, select, input { display: none !important; }
       [style*="position: absolute"] { display: none !important; } /* hide notification panel */
       .tabbar, .tabbar-spacer, .more-sheet, .sheet-backdrop, .notif-panel { display: none !important; } /* 11/1 item 6: the phone tab bar, its spacer and sheets, the phone Alerts sheet (fixed - the rule above misses them) */
+      .notice-stack, .notice-space { display: none !important; }
       div[style*="maxWidth"] { max-width: 100% !important; padding: 0 !important; }
       @page { margin: 0.5cm; size: landscape; }
     }
@@ -58,11 +59,16 @@
       select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"],
       input[type="date"], input[type="time"], input[type="search"], input[type="tel"], input[type="url"] { font-size: 16px !important; min-height: 38px; }
     }
+    button.cardtoggle { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+    button.cardtoggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .card-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .card-heading > .cardtoggle { flex: 1 1 120px; }
+    .card-heading > button, [data-testid="theme-choice"] button, button[data-testid^="week-start-"] { min-height: 44px; min-width: 44px; }
     /* Mobile improvements */
     @media (max-width: 600px) {
       button { min-height: 36px; }
       /* A card's open/close title row (Collapsible and the Settings toggles) is a phone tap target too. */
-      .cardtoggle { min-height: 36px; }
+      .cardtoggle { min-height: 44px; }
       /* An inline More / Less / Details toggle: 36 px wide too, and its negative vertical margins keep the 36 px height
          from stretching the sentence's line box. */
       .moretoggle { min-width: 36px; margin-top: -11px; margin-bottom: -11px; }
@@ -85,6 +91,19 @@
        inline so dark mode's selectors keep working. */
     .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
     .cal-hdr { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; text-align: center; padding: 4px 0; }
+    .notice-stack { max-height: 45vh; max-height: 45dvh; overflow-wrap: anywhere; }
+    .notice-stack:not(.lifted) > div:last-child { padding-bottom: var(--notice-pad) !important; }
+    .notice-stack button { color: #fff !important; }
+    .publish-frame { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px;
+      padding: calc(10px + var(--pub-top)) calc(10px + var(--cal-right)) calc(10px + var(--pub-bottom)) calc(10px + var(--cal-left)); }
+    .publish-frame > [role="dialog"] { display: flex; flex-direction: column; max-height: 100%; min-width: 0; overflow-wrap: anywhere; }
+    .publish-review { overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+    .publish-review input { font-size: 16px; min-height: 44px; }
+    .publish-actions { display: flex; flex: none; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 8px 16px 12px; }
+    .publish-actions button { min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; }
+    /* With very little height the actions follow the text in the same scroller. */
+    .publish-frame[data-short="1"] > [role="dialog"] { display: block; overflow-y: auto; }
+    .publish-frame[data-short="1"] .publish-review { overflow: visible; }
     .cal-cell { display: flex; flex-direction: column; min-height: 84px; border: 1px solid #E1E3E2; border-radius: 6px; padding: 4px 5px 3px; position: relative; font-size: 11.5px; line-height: 1.3; overflow: hidden; cursor: pointer; background: #fff; }
     .cal-cell:focus-visible { outline: 2px solid #FF5F05; outline-offset: 1px; }
     .cal-line { display: flex; align-items: center; gap: 3px; margin-top: 2px; min-width: 0; }
@@ -103,6 +122,8 @@
        display: contents - their children sit in the row exactly as before - and the phone's title toggle and caret are not
        drawn; the phone block below makes prev / the title / next / Today one row of 44 px targets whose title opens the pickers. */
     .cal-title, .cal-picks { display: contents; }
+    .cal-codes, .cal-filter-actions { display: contents; }
+    .cal-chip, .cal-chip-all, .cal-onlyopen { min-width: 44px; min-height: 44px; }
     .cal-title-btn, .cal-caret { display: none; }
     /* 10/21 (Faraz: "put the people on vacation in the bottom of each day ... similar to how the Davenport calendar looks"):
        the vacation bar - one grey bar at the bottom of the day, the names inside (codes on a phone), joined to the next
@@ -153,6 +174,20 @@
     /* My schedule / Following's 90-day list (review 9/27 Do first 9, 10/1): a 420 px scroller on a wide screen; the phone
        block below drops it (the page scrolls) and gives a row's Trade + Give away (mine-acts) a line of their own. */
     .mine-upcoming { max-height: 420px; overflow-y: auto; }
+    .mine-pair { display: contents; }
+    .totals-scroll { max-width: 100%; }
+    .totals-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .totals-scroll tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--totals-surface); border-right: 1px solid var(--totals-rule); }
+    /* break-word, never anywhere (SIL 12/16): anywhere lets the auto table layout shrink this column to one letter -
+       "Burchet / t" at 1180 px, every name split at 390 px. A name wraps at its spaces; one word breaks only past 108 px. */
+    .totals-scroll td:first-child > span { max-width: 108px; white-space: normal !important; overflow-wrap: break-word; }
+    .totals-scroll tbody td { border-top: 1px solid var(--totals-rule); }
+    .totals-hint { display: none; }
+    .totals-scroll[data-overflow="1"] + .totals-hint { display: block; padding: 4px 0; font-size: 12px; }
+    @media print {
+      .totals-scroll tr > :first-child { position: static; border-right: 0; }
+      .totals-hint { display: none !important; }
+    }
     /* ... and none on a short screen either (review of Do first 9, 10/2): a phone in landscape (wider than 600 px, about
        375-430 px tall) would get a 420 px box inside a shorter window */
     @media (max-height: 500px) {
@@ -173,6 +208,19 @@
        harness asserts no pill is clipped), the padlock shrinks to 7px. */
     @media (max-width: 600px) {
       .cal-grid { gap: 2px; }
+      /* Only the grid borrows from the 14px page and 19px card gutters.
+         Leave 33px per side wherever seven 44px days and six gaps fit. */
+      .cal-fit { margin: 0 -33px; padding: 0 var(--cal-right) 0 var(--cal-left); container: weeks / inline-size; }
+      .cal-grid { margin-inline: clamp(0px, 50% - 160px, 33px); }
+      .cal-grid .cal-cell:focus-visible { outline-offset: -3px; outline-style: solid; opacity: 1 !important; }
+      @container weeks (width < 320px) { .cal-grid { column-gap: 1px; } }
+      @container weeks (width < 314px) { .cal-grid { column-gap: 0; } }
+      @container weeks (width < 308px) {
+        .cal-grid { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 2px; }
+        .cal-hdr { display: none; }
+        .cal-cell[data-new-week] { grid-column-start: 1; }
+        .cal-cell::before { content: attr(data-weekday); font-weight: 700; }
+      }
       .cal-cell { min-height: 66px; padding: 3px 2px 2px; font-size: 10px; border-radius: 4px; }
       .cal-vac { margin-bottom: -2px; padding: 1px 2px; font-size: 8.5px; border-radius: 4px; }
       .cal-vac.cal-vac-l { margin-left: -2px; }
@@ -188,6 +236,12 @@
       .cal-hol { display: none; }
       .cal-mobile-note { display: inline; }
       .cal-badges { top: 2px; right: 2px; }
+      @container weeks (width < 386px) {
+        .cal-cell > div:first-child { padding-right: 0 !important; }
+        .cal-badges { position: static; flex-wrap: wrap; }
+        .cal-line { flex-wrap: wrap; }
+        .cal-line .cal-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+      }
       .cal-os-long { display: none; }
       .cal-os-short { display: inline; }
       .ob-role-long { display: none; }
@@ -202,8 +256,7 @@
       .ocn-until, .ocn-share-long { display: none; }
       .ocn-share { margin-top: -4px; margin-bottom: -4px; }
       /* ... the month controls one row of 44 px targets - prev, the title (cal-month-toggle over it opens the month select and
-         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today - and the six code chips
-         + only OPEN one row (equal chips, 28 px at least: about 276 px, one row at 360 px) */
+         the year field on a row of their own, cal-picks-open; a second tap closes them), next, Today. */
       .cal-navrow, .cal-chips { flex: 1 1 100%; }
       .cal-navbtn { min-height: 44px; min-width: 44px !important; }
       .cal-navarrow { font-size: 18px !important; line-height: 1; }
@@ -215,8 +268,14 @@
       .cal-picks.cal-picks-open { display: flex; flex: 1 1 100%; gap: 6px; align-items: center; }
       .cal-picks-open > select { flex: 1 1 auto; min-height: 44px; }
       .cal-picks-open > input { min-height: 44px; font-size: 16px !important; }
-      .cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px; padding-left: 2px !important; padding-right: 2px !important; }
-      .cal-chip-all { min-height: 44px; }
+      .cal-chips { container: filters / inline-size; min-width: 0; }
+      .cal-codes { display: grid; gap: 5px; grid-template-columns: repeat(3, minmax(44px, 1fr)); flex: 1 1 289px; min-width: 0; }
+      @container filters (min-width: 289px) {
+        .cal-codes { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
+      }
+      .cal-filter-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+      .cal-chip { min-width: 44px; min-height: 44px; overflow-wrap: anywhere; padding-left: 2px !important; padding-right: 2px !important; }
+      .cal-chip-all { min-width: 44px; min-height: 44px; }
       .cal-onlyopen { min-height: 44px; margin-left: 0 !important; white-space: nowrap; }
       .cal-app { font-size: 9px; }
       /* spec H review (10/3): the APP line fits the 66 px cell (no top margin, a 9.5 px line) - the name line never grows its
@@ -263,9 +322,18 @@
          Following view the badges sat right after it and left it 11-68 px at 360-390 px ("bac...", the colleague's
          name lost), and at 320 px every row clipped; now badges that do not fit wrap under the name, and a name that
          does not fit beside the date and role takes a line of its own (max-width 100%: a whole row at most). */
-      .mine-upcoming { max-height: none; overflow-y: visible; }
+      .mine-upcoming { max-height: none; overflow-y: visible; container: duties / inline-size; }
       .mine-acts { flex-basis: 100%; justify-content: flex-end; }
       .mine-holder { flex: 1 0 auto; max-width: 100%; }
+      .mine-upcoming [data-testid="mine-day"] { column-gap: 6px !important; }
+      .mine-upcoming [data-testid="mine-role"] { flex-shrink: 0; }
+      .mine-holder[title], .mine-upcoming [data-testid="mine-cover-note"],
+      .mine-upcoming [data-testid="mine-swap-cover"] { white-space: normal !important; overflow-wrap: anywhere; max-width: 100%; }
+      .mine-pair { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+      .mine-pair button { min-height: 44px; min-width: 44px; }
+      @container duties (width < 280px) {
+        .mine-holder[title] { flex-basis: 100%; }
+      }
       .mine-hol-name { display: none; }
       .mine-hol-letter { display: inline; }
     }
@@ -325,7 +393,7 @@
     // SINGLE SOURCE OF TRUTH for the app version. CI (bump-version.js) bumps it
     // on every push to main; never edit it by hand. The cache-bust loader below
     // reads APP_VERSION directly - do not duplicate.
-    var APP_VERSION = "2026.12.15f";
+    var APP_VERSION = "2026.12.16c";
     (function() {
       // The key carries the documented silvis- prefix; the underscore spelling was inherited from Davenport
       // (dsg_app_version) and is read through here so the rename deploy still sees the previous version and runs
@@ -3523,6 +3591,7 @@ function makeDaySync() {
     const key = dayAssignmentKey(day, a);
     return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);
   };
+  s.ownRow = (day, row) => row && row.day === day && s.own(day, row.version, dayRowToAssignment(row));
   s.settle = (day, version) => {
     if (typeof version !== "number" || !s.sent[day]) return;
     const list = s.sent[day].filter(e => e.ver + 1 > version);
@@ -5142,11 +5211,14 @@ function suParseDateList(text, defaultYear) {
     if (!a || !b || b < a || suDaysBetween(a, b) > 366) { bad.push(tok); return; }
     for (let d = a; d <= b; d = suAddDays(d, 1)) out.add(d);
   };
-  const norm = String(text || "").replace(/(\d)\s+(?:-|to)\s+(\d)/g, "$1-$2").replace(/(\d)\s*\.\.\s*(\d)/g, "$1..$2");
+   
+   
+  const norm = String(text || "").replace(/(\d)\s*(?:[-\u2010-\u2014\u2212]|\.\.|to|thru|through)\s*(?=\d)/gi, "$1-");
+  const date = "(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)";
+  const pair = new RegExp("^(" + date + ")-(" + date + ")$");
   norm.split(/[,\s;]+/).map(t => t.trim()).filter(Boolean).forEach(tok => {
-    let m;
-    if (tok.indexOf("..") > 0) { const p = tok.split(".."); addRange(one(p[0]), one(p[1]), tok); return; }
-    if ((m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)-(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)$/.exec(tok))) { addRange(one(m[1]), one(m[2]), tok); return; }
+    const m = pair.exec(tok);
+    if (m) { addRange(one(m[1]), one(m[2]), tok); return; }
     const d = one(tok);
     if (d) out.add(d); else bad.push(tok);
   });
@@ -8950,6 +9022,18 @@ function authLinkError(hash, search) {
  
 const NOTIF_VIEWER_TYPES = ["schedule_published", "open_shifts"];
 const NOTIF_GROUP_TYPES = ["schedule_published", "schedule_changed", "manual_edit", "open_shifts"];
+ 
+ 
+function notifRowKey(n) { return String(n.created_at || "") + "/" + String(n.id); }
+function notifIsNew(n, mark) {
+  const before = typeof mark === "string" ? mark : (mark && mark.before) || "";
+  return (n.created_at || "") > before && !(mark && Array.isArray(mark.keys) && mark.keys.includes(notifRowKey(n)));
+}
+function notifObserved(rows, previous) {
+  const before = typeof previous === "string" ? previous : previous.before;
+  const keys = rows.map(notifRowKey).concat(previous.keys || []);
+  return { before, keys: Array.from(new Set(keys)).slice(0, 200) };
+}
 function notifVisibleTo(rows, who) {
   const list = (Array.isArray(rows) ? rows : []).filter(n => n && typeof n === "object");
   const w = who || {};
@@ -8967,7 +9051,7 @@ function notifVisibleTo(rows, who) {
   if (w.isViewer) base = follows.length ? readsAs(follows) : list.filter(n => NOTIF_VIEWER_TYPES.includes(n.type));
   else if (w.isScheduler || !w.mySurgeon) base = list;
   else base = readsAs([w.mySurgeon]);
-  return base.filter(n => (n.created_at || "") > cleared);
+  return base.filter(n => notifIsNew(n, cleared));
 }
 
  
@@ -10540,7 +10624,7 @@ if (typeof module !== "undefined" && module.exports) {
     TOAST_MS, TOAST_ERROR_MIN_MS, TOAST_ERROR_MS_PER_CHAR, TOAST_ERROR_LOG_MAX, toastDurationMs, toastNext, toastErrorLogPush,
     reviewStateFor, derivedEastVacations,
     authLinkError, AUTH_LINK_ERROR_MESSAGE, SESSION_UNREACHED_MESSAGE, SESSION_STILL_UNREACHED_MESSAGE,
-    notifVisibleTo, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
+    notifVisibleTo, notifObserved, notifIsNew, NOTIF_VIEWER_TYPES, NOTIF_GROUP_TYPES, notifPopupStep, notifSeenAdd,
     profilePollMerge, PROFILE_POLL_KEYS,
     FOLLOWER_ROLES, followsOf, followsColumnState, followsToggle, followsAuditText, followsPatch, followedIdsOf,
     notifPrefSaveRequest, notifPrefReadFailureState,
@@ -14939,6 +15023,8 @@ const TABBAR_H = 56;
 const TABBAR_CLEAR = `calc(${TABBAR_H}px + ${SAFE_AREA.bottom})`;
 
 const css = {
+  calInsets: { "--cal-left": "env(safe-area-inset-left, 0px)", "--cal-right": "env(safe-area-inset-right, 0px)" },
+  publishInsets: { "--pub-top": SAFE_AREA.top, "--pub-bottom": SAFE_AREA.bottom },
   root: { fontFamily:font, background:LIGHT.bg, color:LIGHT.text, minHeight:"100vh" },
   hdr: { background:LIGHT.navy, borderBottom:`1px solid ${LIGHT.navy}`, padding:"14px 20px", paddingTop:`calc(${SAFE_AREA.top} + 14px)`, display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:10 },
   h1: { fontSize:21, fontWeight:700, color:LIGHT.onNavy, margin:0, letterSpacing:-0.5 },
@@ -15597,6 +15683,109 @@ const {
   useEffect,
   useLayoutEffect
 } = React;
+function fitPublishReview(frame) {
+  if (!frame) return;
+  const vv = window.visualViewport;
+  const target = vv || window;
+  const resize = () => {
+    const fit = vv && vv.scale === 1;
+    frame.style.height = fit ? Math.floor(vv.height) + "px" : "";
+    frame.style.top = fit ? vv.offsetTop + "px" : "";
+    frame.dataset.short = (fit ? vv.height : window.innerHeight) < 340 ? "1" : "0";
+  };
+  resize();
+  target.addEventListener("resize", resize);
+  if (vv) vv.addEventListener("scroll", resize);
+  return () => {
+    target.removeEventListener("resize", resize);
+    if (vv) vv.removeEventListener("scroll", resize);
+  };
+}
+function watchNoticeStack(node, space, page, bar) {
+  if (!node || !space) return;
+  const viewport = typeof window !== "undefined" && window.visualViewport;
+  const measure = () => {
+    if (viewport) {
+      const normal = viewport.scale === 1;
+      node.style.maxHeight = normal ? Math.floor(viewport.height * 0.45) + "px" : "";
+      const obscured = normal ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+      node.style.transform = obscured ? "translateY(-" + obscured + "px)" : "";
+    }
+    const height = Math.ceil(node.getBoundingClientRect().height);
+    space.style.height = height + "px";
+    page.style.scrollPaddingBottom = height ? "calc(" + (bar || "0px") + " + " + height + "px)" : bar;
+  };
+  measure();
+  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+  if (observer) observer.observe(node);else window.addEventListener("resize", measure);
+  if (viewport) for (const name of ["resize", "scroll"]) viewport.addEventListener(name, measure);
+  return () => {
+    if (viewport) for (const name of ["resize", "scroll"]) viewport.removeEventListener(name, measure);
+    if (observer) observer.disconnect();else window.removeEventListener("resize", measure);
+    page.style.scrollPaddingBottom = "";
+  };
+}
+function reviewDialogKeys(root, state) {
+  const opener = document.activeElement;
+  const focusStart = () => (root.querySelector("[data-dialog-start],button:enabled") || root).focus();
+  focusStart();
+  const key = e => {
+    var _active$closest;
+    const active = document.activeElement;
+    if (!root.contains(active) && active !== null && active !== void 0 && (_active$closest = active.closest) !== null && _active$closest !== void 0 && _active$closest.call(active, '[aria-modal="true"]')) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!state.current.busy) state.current.close();
+    } else if (e.key === "Tab") {
+      const items = Array.from(root.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled,a[href],[tabindex="0"]')).filter(el => {
+        var _el$matches;
+        return el.tabIndex !== -1 && el.getClientRects().length && !((_el$matches = el.matches) !== null && _el$matches !== void 0 && _el$matches.call(el, ":disabled"));
+      });
+      const next = items.length ? focusTrapNext(e.shiftKey, items, active) : root;
+      if (next) {
+        e.preventDefault();
+        next.focus();
+      }
+    }
+  };
+  document.addEventListener("keydown", key, true);
+  return () => {
+    document.removeEventListener("keydown", key, true);
+    const back = opener && opener.isConnected && opener !== document.body && !opener.disabled ? opener : document.querySelector('button[data-tab][aria-selected="true"],button[data-tab]');
+    if (back) back.focus();
+  };
+}
+function ReviewDialog({
+  label,
+  description,
+  close,
+  busy,
+  style,
+  children
+}) {
+  const ref = React.useRef(null),
+    state = React.useRef(null);
+  state.current = {
+    close,
+    busy
+  };
+  React.useLayoutEffect(() => reviewDialogKeys(ref.current, state), []);
+  return React.createElement("div", {
+    ref: ref,
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": label,
+    "aria-describedby": description,
+    tabIndex: -1,
+    onClick: e => e.stopPropagation(),
+    style: style || {
+      position: "fixed",
+      inset: 0,
+      zIndex: 9300
+    }
+  }, children);
+}
 const silvisCrashSub = () => {
   try {
     const s = typeof auth !== "undefined" && auth && typeof auth.getSession === "function" ? auth.getSession() : null;
@@ -15722,6 +15911,7 @@ function CallSchedule() {
   const [schedule, setSchedule] = useState({});
   const [vacations, setVacations] = useState({});
   const [timeOffRows, setTimeOffRows] = useState([]);
+  const timeOffRowsRef = useRef([]);
   const [availabilityRows, setAvailabilityRows] = useState([]);
   const [availabilityReadOk, setAvailabilityReadOk] = useState(false);
   const [offerRows, setOfferRows] = useState([]);
@@ -15901,8 +16091,8 @@ function CallSchedule() {
   };
   const DAYS_UNREAD_DAY_MSG = "The schedule has not loaded - retry first (the banner above); days cannot be opened until it loads.";
   const refuseUnreadDay = () => {
-    if (!loaded || daysReadOkRef.current) return false;
-    showToast(DAYS_UNREAD_DAY_MSG, "error");
+    if (loaded && daysReadOkRef.current) return false;
+    showToast(loaded ? DAYS_UNREAD_DAY_MSG : "The schedule is still loading. Wait for it before opening a day.", "error");
     return true;
   };
   const GEN_DAYS_UNREAD_MSG = "Not run: the schedule has not loaded, so this run would treat every day as open and ignore the locks on file. Retry the load (the banner above), then generate. Nothing was run.";
@@ -16016,6 +16206,8 @@ function CallSchedule() {
   const [newOfficeRole, setNewOfficeRole] = useState("");
   const [officeNotifBusy, setOfficeNotifBusy] = useState(false);
   const [showPublishDialog, setShowPublishDialog] = useState(false);
+  const publishFrame = useRef(null);
+  useLayoutEffect(() => fitPublishReview(publishFrame.current), [showPublishDialog]);
   const [publishLabel, setPublishLabel] = useState("");
   const [publishChanges, setPublishChanges] = useState([]);
   const publishReviewRef = useRef(null);
@@ -16191,22 +16383,19 @@ function CallSchedule() {
   const [notifications, setNotifications] = useState([]);
   const [notifsRead, setNotifsRead] = useState("unread");
   const [showNotifs, setShowNotifs] = useState(false);
-  const [notifLastSeen, setNotifLastSeen] = useState(() => {
+  const readNotifMark = key => {
     try {
-      return localStorage.getItem("silvis-notif-seen") || "2000-01-01T00:00:00Z";
+      const mark = JSON.parse(localStorage.getItem(key + "-rows") || "null");
+      if (mark && Array.isArray(mark.keys) && typeof mark.before === "string") return mark;
+      return localStorage.getItem(key) || "2000-01-01T00:00:00Z";
     } catch (e) {
-      console.warn("Couldn't read the notifications-seen marker (every alert reads as unread):", e);
+      console.warn("Couldn't read the alert marker:", e);
       return "2000-01-01T00:00:00Z";
     }
-  });
-  const [notifClearedBefore, setNotifClearedBefore] = useState(() => {
-    try {
-      return localStorage.getItem("silvis-notif-cleared") || "2000-01-01T00:00:00Z";
-    } catch (e) {
-      console.warn("Couldn't read the notifications-cleared marker:", e);
-      return "2000-01-01T00:00:00Z";
-    }
-  });
+  };
+  const [notifLastSeen, setNotifLastSeen] = useState(() => readNotifMark("silvis-notif-seen"));
+  const [notifOpenMark, setNotifOpenMark] = useState(notifLastSeen);
+  const [notifClearedBefore, setNotifClearedBefore] = useState(() => readNotifMark("silvis-notif-cleared"));
   const [browserNotifPermission, setBrowserNotifPermission] = useState(() => {
     try {
       return typeof Notification !== "undefined" && Notification.permission || "unsupported";
@@ -16271,7 +16460,7 @@ function CallSchedule() {
     follows: myFollows,
     clearedBefore: notifClearedBefore
   }) : [], [userProfile, notifications, isScheduler, isViewer, mySurgeon, myFollows, notifClearedBefore]);
-  const myUnreadCount = useMemo(() => myNotifications.filter(n => n.created_at > notifLastSeen).length, [myNotifications, notifLastSeen]);
+  const myUnreadCount = useMemo(() => myNotifications.filter(n => notifIsNew(n, notifLastSeen)).length, [myNotifications, notifLastSeen]);
   const myTradeRequests = useMemo(() => {
     if (isScheduler || !mySurgeon) return tradeRequests;
     return tradeRequests.filter(r => r.from_surgeon_id === mySurgeon || r.to_surgeon_id === mySurgeon);
@@ -17446,6 +17635,7 @@ function CallSchedule() {
     if (lift !== toastLift) setToastLift(lift);
   });
   const adoptTimeOffRows = rows => {
+    timeOffRowsRef.current = rows;
     setTimeOffRows(rows);
     setVacations(buildTimeOffMaps(rows));
     if (rows.length > 0) everHadRealDataRef.current = true;
@@ -17465,6 +17655,7 @@ function CallSchedule() {
       const rows = await db.queryAll("time_off", {
         order: "start_date.asc,id.asc"
       });
+      if (seq <= (timeOffReadSeqRef.current.invalidThrough || 0)) return false;
       if (seq < timeOffReadSeqRef.current.adopted) return true;
       timeOffReadSeqRef.current.adopted = seq;
       adoptTimeOffRows(Array.isArray(rows) ? rows : []);
@@ -17498,6 +17689,16 @@ function CallSchedule() {
       if (typeof quiet === "function") quiet(msg);else if (!quiet) showToast(msg, "error");
       return false;
     }
+  };
+  const invalidateTimeOffReads = () => {
+    timeOffReadSeqRef.current.invalidThrough = timeOffReadSeqRef.current.started;
+  };
+  const commitTimeOffChange = (saved, removedId) => {
+    invalidateTimeOffReads();
+    const latest = new Map(timeOffRowsRef.current.map(row => [row.id, row]));
+    if (saved) latest.set(saved.id, saved);else latest.delete(removedId);
+    adoptTimeOffRows(Array.from(latest.values()));
+    loadTimeOff(true);
   };
   const loadOffers = async quiet => {
     try {
@@ -17813,7 +18014,7 @@ function CallSchedule() {
           error: why
         };
       }
-      adoptTimeOffRows([...timeOffRows, data]);
+      commitTimeOffChange(data);
       logAudit("timeoff.add", `Added vacation for ${nameOf(personId)}: ${start}${start !== end ? " -> " + end : ""}` + (override ? " - scheduler override, " + vacationGuardOverrideText(override) : ""), _objectSpread({
         person_id: personId,
         start,
@@ -17891,7 +18092,7 @@ function CallSchedule() {
     }
     const r = await deleteTimeOffRow(rowId);
     if (!r.ok) return r;
-    adoptTimeOffRows(timeOffRows.filter(x => x.id !== rowId));
+    commitTimeOffChange(null, rowId);
     if (row) logAudit("timeoff.remove", `Removed vacation for ${nameOf(personId)}: ${row.start_date}${row.start_date !== row.end_date ? " -> " + row.end_date : ""}`, {
       person_id: personId,
       row_id: rowId,
@@ -18010,7 +18211,7 @@ function CallSchedule() {
           ok: false
         };
       }
-      adoptTimeOffRows(timeOffRows.map(r => r.id === rowId ? rows[0] : r));
+      commitTimeOffChange(rows[0]);
       logAudit("timeoff.edit", `Changed vacation for ${nameOf(personId)}: ${old ? old.start_date + "->" + old.end_date : "?"} to ${newStart}->${newEnd}` + (override ? " - scheduler override, " + vacationGuardOverrideText(override) : ""), _objectSpread({
         person_id: personId,
         row_id: rowId,
@@ -18315,21 +18516,21 @@ function CallSchedule() {
         if (ver === undefined) {
           ds.note(day, 0, steps[0].state);
           r = await postDayRow(row, by, ts);
+          if (r.duplicate) ds.drop(day, 0, steps[0].state);
           if (r.duplicate && pinned) {
             r = {
               conflict: true
             };
           } else if (r.duplicate) {
             const cur = await fetchDayRow(day);
-            if (cur && typeof cur.version === "number") {
+            if (ds.ownRow(day, cur)) {
               ds.note(day, cur.version, steps[0].state);
               dayVersionsRef.current[day] = cur.version;
               sentAgainst = cur.version;
               r = await patchDayRow(row, cur.version, by, ts);
             } else {
               r = {
-                error: "duplicate day and re-read failed",
-                status: 409
+                conflict: true
               };
             }
           }
@@ -18448,8 +18649,8 @@ function CallSchedule() {
           ownOwed = 0;
         const dropped = [];
         for (const day of Object.keys(local)) {
-          const localChanged = !sameAssignment(day, local[day], prev[day]);
-          const serverChanged = !sameAssignment(day, fresh.sched[day], prev[day]);
+          const localChanged = !sameAssignment(day, local[day], persisted[day]);
+          const serverChanged = !sameAssignment(day, fresh.sched[day], persisted[day]);
           const missed = missedDays.includes(day);
           if (missed && ds.own(day, fresh.vers[day], fresh.sched[day])) {
             ownMissed++;
@@ -18460,7 +18661,7 @@ function CallSchedule() {
           if (localChanged && !serverChanged) {
             merged[day] = local[day];
             kept++;
-          } else if (localChanged && missed && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
+          } else if (localChanged && !sameAssignment(day, fresh.sched[day], local[day])) dropped.push(day);
         }
         Object.keys(fresh.vers).forEach(d => {
           ds.stamp(d, (fresh.stamps || {})[d]);
@@ -18471,7 +18672,7 @@ function CallSchedule() {
         scheduleRef.current = merged;
         setSchedule(merged);
         ds.bump();
-        if (ownMissed === missedDays.length) {
+        if (!dropped.length && ownMissed === missedDays.length) {
           console.warn(`schedule_days: ${ownMissed} write(s) matched no row because this session's own earlier write of the day had already landed - taken as ours, no conflict` + (ownOwed ? `; ${ownOwed} day(s) edited since go out on the next pass.` : "."));
           return failed ? {
             ok: false,
@@ -18482,7 +18683,7 @@ function CallSchedule() {
             changed: written + ownMissed - ownOwed
           };
         }
-        const named = dropped.slice(0, 4).map(fmtMD).join(", ") + (dropped.length > 4 ? ", ..." : "");
+        const named = dropped.map(fmtMD).join(", ");
         showToast("Changed by someone else - reloaded" + (dropped.length ? `; your change to ${named} was not saved - the newer change stands` : "") + (kept ? ` (kept ${kept} of your edits)` : "") + ".", "error");
       } catch (e) {
         console.warn("conflict reload failed", e);
@@ -19016,7 +19217,7 @@ function CallSchedule() {
   useEffect(() => {
     if (!loaded) return;
     if (isPublicMode) return;
-    if (loadedAtRef.current && Date.now() - loadedAtRef.current < 3000) return;
+    const hydrationMs = loadedAtRef.current ? Math.max(0, 3000 - (Date.now() - loadedAtRef.current)) : 0;
     if (loadFailedRef.current) {
       if (daysReadOkRef.current) {
         setSaveError(true);
@@ -19026,6 +19227,11 @@ function CallSchedule() {
     }
     if (switchedUserRef.current) return;
     const payload = buildStateBundle();
+    if (hydrationMs > 0) {
+      const base = lastSyncRef.current || {},
+        next = payload.schedule || {};
+      if (!Object.keys(_objectSpread(_objectSpread({}, base), next)).some(day => !sameAssignment(day, base[day], next[day]))) return;
+    }
     pendingSaveRef.current = payload;
     if (!payloadLooksWiped(payload)) everHadRealDataRef.current = true;
     const timer = setTimeout(() => {
@@ -19040,7 +19246,7 @@ function CallSchedule() {
       syncScheduleDays(payload.schedule).then(r => {
         if (r && r.ok && pendingSaveRef.current === payload) pendingSaveRef.current = null;
       });
-    }, 800);
+    }, Math.max(800, hydrationMs));
     return () => clearTimeout(timer);
   }, [loaded, schedule, vacations, availabilityRows, saveTick]);
   useEffect(() => {
@@ -19499,6 +19705,8 @@ function CallSchedule() {
       eastVacationReviews: eastVacationReviewRows
     };
   }, [surgeons, surgeonRules, groupRules, holidays, timeOffRows, availabilityRows, schedule, eastFeedRows, eastForecastRows, eastOverrideRows, eastIdByCode, eastVacationReviewRows, offerRows, periodRows]);
+  const previewInputsRef = useRef(ctxInputs);
+  previewInputsRef.current = ctxInputs;
   const rulesCtxState = useMemo(() => safeBuildContext(ctxInputs), [ctxInputs]);
   const rulesCtx = rulesCtxState.ctx;
   const eastConflictRows = useMemo(() => {
@@ -20555,6 +20763,39 @@ function CallSchedule() {
     const live = previewGenRef.current;
     return live === pv || !!(live && pv && live.schedule === pv.schedule && live.ranAt === pv.ranAt);
   };
+  const previewVacationKey = (rows, start, end) => {
+    const through = suAddDays(end, 1);
+    return JSON.stringify(rows.filter(r => r.start_date <= through && (r.end_date || r.start_date) >= start).map(r => [r.person_id, r.start_date, r.end_date || r.start_date]).sort());
+  };
+  const previewVacationProblem = (pv, cur, next) => {
+    const rows = timeOffRowsRef.current;
+    if (previewVacationKey(rows, pv.start, pv.end) !== pv.vacationKey) return "Vacations changed since this preview was generated.";
+    const listed = new Set(((pv.diagnostics || {}).lockViolations || []).map(v => v.day + "|" + v.role + "|" + v.id));
+    let ctx;
+    for (const day of Object.keys(pv.schedule || {})) {
+      for (const role of ["primary", "backup"]) {
+        var _next$day, _cur$day;
+        const id = (_next$day = next[day]) === null || _next$day === void 0 ? void 0 : _next$day[role];
+        if (!id || id === ((_cur$day = cur[day]) === null || _cur$day === void 0 ? void 0 : _cur$day[role]) || listed.has(day + "|" + role + "|" + id)) continue;
+        if (!ctx) {
+          ctx = safeBuildContext(_objectSpread(_objectSpread({}, previewInputsRef.current), {}, {
+            schedule: cur,
+            timeOffRows: rows,
+            rangeStart: pv.start,
+            rangeEnd: pv.end
+          })).ctx;
+          if (!ctx) return "Could not recheck vacation rules.";
+        }
+        const vacationGate = eligibility(ctx, day, role, id, {
+          ignoreLocks: true
+        });
+        if (eastMaskedReasons(vacationGate.hard, eastDetailsVisible).some(reason => reason.startsWith("time-off:") || reason === "day-before-vacation")) {
+          return "A vacation blocks the new " + role + " on " + day + ".";
+        }
+      }
+    }
+    return "";
+  };
   const beginPreviewAction = (action, pv) => {
     if (previewActionRef.current || !samePreview(pv)) return false;
     previewActionRef.current = action;
@@ -20647,6 +20888,7 @@ function CallSchedule() {
         bestOf,
         respectLocks: o.respectLocks !== false,
         fillOpenOnly: o.fillOpenOnly === true,
+        vacationKey: previewVacationKey(inputs.timeOffRows, start, end),
         ranAt: new Date().toISOString(),
         ms,
         offersStale
@@ -20784,6 +21026,17 @@ function CallSchedule() {
       setSaveStatus("");
       return;
     }
+    setSaveStatus("Checking vacations");
+    const vacationsRead = await loadTimeOff(true);
+    if (!samePreview(pv)) {
+      setSaveStatus("");
+      return;
+    }
+    if (!vacationsRead) {
+      setSaveStatus("");
+      showToast("Could not refresh vacations. No schedule day was written. Check your connection and try again.", "error");
+      return;
+    }
     const cur2 = scheduleRef.current || schedule;
     if (cur2 !== cur) {
       const stale2 = suPreviewStaleDays(pv.base, cur2);
@@ -20801,6 +21054,18 @@ function CallSchedule() {
     return stale === null ? written + " - this preview carries no record of the rows it was generated over. " + reroll + ", or Discard it." : `${written} - this preview is out of date: ${stale.length} day(s) changed ${when}: ${stale.slice(0, 6).map(c => suStaleDayText(c, nameOf)).join("; ")}${stale.length > 6 ? "; and " + (stale.length - 6) + " more" : ""}. ${reroll}, or Discard it.`;
   };
   const acceptMerged = async (pv, cur, next, snap) => {
+    let problem;
+    try {
+      problem = previewVacationProblem(pv, cur, next);
+    } catch (e) {
+      console.warn("Preview vacation check failed", e);
+      problem = "Could not check vacations.";
+    }
+    if (problem) {
+      setSaveStatus("");
+      showToast(problem + " No schedule day was written. Re-roll or discard this preview.", "error");
+      return;
+    }
     const changes = diffScheduleDays(cur, next).filter(c => c.role === "primary" || c.role === "backup");
     const covers = suDayCoverFate(cur, next, Object.keys(pv.schedule || {}));
     const coversWord = (covers.kept.length ? " " + covers.kept.length + " day cover(s) kept as on file." : "") + (covers.dropped.length ? " " + covers.dropped.length + " day cover(s) REMOVED with their primary." : "");
@@ -21384,6 +21649,7 @@ function CallSchedule() {
           counts.time_off_failed.push(`${nameOf(r.person_id)} ${r.start_date}..${r.end_date}: ${describeDbError(t)}`);
           continue;
         }
+        invalidateTimeOffReads();
         counts.time_off_inserted++;
       } catch (e) {
         counts.time_off_failed.push(`${nameOf(r.person_id)} ${r.start_date}..${r.end_date}: ${errText(e)}`);
@@ -22396,10 +22662,12 @@ function CallSchedule() {
     }
   };
   const markNotifsSeen = () => {
-    const now = new Date().toISOString();
-    setNotifLastSeen(now);
+    setNotifOpenMark(notifLastSeen);
+    if (notifsRead !== "ok" || !myNotifications.length) return;
+    const seen = notifObserved(myNotifications, notifLastSeen);
+    setNotifLastSeen(seen);
     try {
-      localStorage.setItem("silvis-notif-seen", now);
+      localStorage.setItem("silvis-notif-seen-rows", JSON.stringify(seen));
     } catch (e) {
       console.warn("Couldn't persist notifications-seen marker:", e);
     }
@@ -22409,17 +22677,17 @@ function CallSchedule() {
   const pendingProposalCount = useMemo(() => countPendingProposals(myTradeRequests, tradeUnitTag), [myTradeRequests]);
   const auditGiveIds = useMemo(() => auditGiveTradeIds(auditEntries, tradeRequests, tradeIsGiveProposal), [auditEntries, tradeRequests]);
   const clearAllNotifications = useCallback(() => {
+    if (notifsRead !== "ok" || !myNotifications.length) return;
     if (!confirm("Clear notifications from this view? Only this device is affected - the shared feed and other devices are untouched.")) return;
-    const now = new Date().toISOString();
-    setNotifClearedBefore(now);
-    setNotifLastSeen(now);
+    const cleared = notifObserved(myNotifications, notifClearedBefore);
+    setNotifClearedBefore(cleared);
+    markNotifsSeen();
     try {
-      localStorage.setItem("silvis-notif-cleared", now);
-      localStorage.setItem("silvis-notif-seen", now);
+      localStorage.setItem("silvis-notif-cleared-rows", JSON.stringify(cleared));
     } catch (e) {
       console.warn("Couldn't persist notifications-cleared marker:", e);
     }
-  }, []);
+  }, [notifsRead, myNotifications, notifClearedBefore, notifLastSeen]);
   const sendBrowserNotif = useCallback((title, body, tag, forceShow) => {
     try {
       if (browserNotifPermission !== "granted") return false;
@@ -22963,6 +23231,36 @@ function CallSchedule() {
   const [paintSheet, setPaintSheet] = useState(false);
   const commitTimeOffPaint = async entries => {
     try {
+      if (entries.some((en, i) => entries.slice(0, i).some(r => r.personId === en.personId && r.start <= en.end && en.start <= r.end))) {
+        return {
+          ok: false,
+          error: "Two drafted vacations overlap. Remove one range first."
+        };
+      }
+      if (!(await loadTimeOff(true))) return {
+        ok: false,
+        error: "Could not check saved vacations. Check your connection and try Save again."
+      };
+      let matches = 0;
+      for (const en of entries) {
+        const overlap = timeOffRowsRef.current.filter(r => r.person_id === en.personId && r.start_date <= en.end && en.start <= r.end_date);
+        if (!overlap.length) continue;
+        if (overlap.length !== 1 || overlap[0].start_date !== en.start || overlap[0].end_date !== en.end) {
+          return {
+            ok: false,
+            error: nameOf(en.personId) + " has an overlapping vacation. Check the saved dates and adjust the draft."
+          };
+        }
+        matches++;
+      }
+      if (matches === entries.length) return {
+        ok: true,
+        alreadySaved: true
+      };
+      if (matches) return {
+        ok: false,
+        error: "Some dates are already saved. Remove those ranges from this draft before saving the rest."
+      };
       for (const en of entries) {
         const conflictItems = vacationConflictItems(en.personId, en.start, en.end);
         if (conflictItems.length) return {
@@ -23021,7 +23319,7 @@ function CallSchedule() {
       if (!res.ok) {
         const t = await res.text().catch(() => "");
         console.warn("Paint vacations: time_off bulk insert failed", res.status, t.slice(0, 300));
-        showToast("Paint vacations: nothing was saved - " + vacationGuardWords(describeDbError(t)), "error");
+        showToast("Paint vacations: save unconfirmed - " + vacationGuardWords(describeDbError(t)), "error");
         return {
           ok: false,
           error: vacationGuardWords(describeDbError(t))
@@ -23038,16 +23336,19 @@ function CallSchedule() {
         vacation_guard_override: paintOverride
       } : {}));
       if (paintOverride) showToast("Saved " + overrideWords + " - your override is in the audit log.", "success");
+      invalidateTimeOffReads();
       loadTimeOff();
       return {
         ok: true
       };
     } catch (e) {
       console.warn("Paint vacations: commit threw", e);
-      showToast("Paint vacations: nothing was saved - check your connection and try again.", "error");
+      invalidateTimeOffReads();
+      const error = "Save unconfirmed. Save again to check which vacations are on file before retrying.";
+      showToast(error, "error");
       return {
         ok: false,
-        error: String((e === null || e === void 0 ? void 0 : e.message) || e)
+        error
       };
     }
   };
@@ -23661,6 +23962,7 @@ function CallSchedule() {
           counts
         };
       }
+      if (table === "time_off") invalidateTimeOffReads();
       counts[table + "_upserted"] = rows.length;
     }
     await loadTimeOff();
@@ -24190,7 +24492,7 @@ function CallSchedule() {
     personId,
     start,
     end,
-    timeOffRows: extraRows && extraRows.length ? timeOffRows.concat(extraRows) : timeOffRows,
+    timeOffRows: extraRows ? timeOffRowsRef.current.concat(extraRows) : timeOffRows,
     eastAway: vacEastAway,
     roster: surgeons,
     surgeonRules,
@@ -24394,7 +24696,7 @@ function CallSchedule() {
     if (!claimBusy) setClaimSheet(null);
     if (!obNoticeBusy) setObNotice(null);
   }, [view, claimBusy, obNoticeBusy]);
-  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && (!loaded || daysReadOk);
+  const editorUp = (view === "calendar" || view === "openshifts") && !!editorDay && loaded && daysReadOk;
   const claimSheetUp = view === "openshifts" && !!claimSheet;
   const obCancelRef = useRef(null);
   const obEmailBtnRef = useRef(null);
@@ -24754,6 +25056,16 @@ function CallSchedule() {
     if (!s || claimBusy || !mySurgeon) return;
     if (claimPostRef.current) return;
     if (hasClaimCheck(s.day, s.role)) {
+      closeClaimSheet();
+      return;
+    }
+    if (!boardKeys.has(openSlotKey(s.day, s.role))) {
+      showToast("This shift is no longer open. Refresh the board.", "error");
+      closeClaimSheet();
+      return;
+    }
+    if (!rulesCtx) {
+      showToast(reasonLabel("rules-unavailable"), "error");
       closeClaimSheet();
       return;
     }
@@ -25586,6 +25898,8 @@ function CallSchedule() {
     }, "Remove"))))))), derivedFailed());
   };
   const renderVacationForm = personChoices => React.createElement("div", {
+    role: "group",
+    "aria-label": vacSurgeon ? "Vacation for " + nameOf(vacSurgeon) : "Add vacation",
     style: {
       display: "flex",
       gap: 8,
@@ -25594,8 +25908,10 @@ function CallSchedule() {
       marginBottom: 12
     }
   }, React.createElement("div", null, React.createElement("label", {
+    htmlFor: "vac-person",
     style: label
   }, "Person"), React.createElement("select", {
+    id: "vac-person",
     value: vacSurgeon,
     onChange: e => setVacSurgeon(e.target.value),
     style: _objectSpread(_objectSpread({}, inp), {}, {
@@ -25608,8 +25924,10 @@ function CallSchedule() {
     key: s.id,
     value: s.id
   }, s.name)))), React.createElement("div", null, React.createElement("label", {
+    htmlFor: "vac-start",
     style: label
   }, "Start"), React.createElement("input", {
+    id: "vac-start",
     type: "date",
     value: vacStart,
     onChange: e => setVacStart(e.target.value),
@@ -25617,8 +25935,10 @@ function CallSchedule() {
       width: 145
     })
   })), React.createElement("div", null, React.createElement("label", {
+    htmlFor: "vac-end",
     style: label
   }, "End"), React.createElement("input", {
+    id: "vac-end",
     type: "date",
     value: vacEnd,
     onChange: e => setVacEnd(e.target.value),
@@ -25627,12 +25947,16 @@ function CallSchedule() {
     })
   })), React.createElement("div", {
     style: {
-      flex: "1 1 160px"
+      flex: "1 1 230px",
+      minWidth: 0
     }
   }, React.createElement("label", {
+    htmlFor: "vac-note",
     style: label
   }, "Note (optional, operational)"), React.createElement("input", {
     "data-testid": "vac-note",
+    id: "vac-note",
+    "aria-describedby": "vac-note-help",
     value: vacNote,
     onChange: e => setVacNote(e.target.value),
     placeholder: "e.g. conference - notes are visible to the whole group",
@@ -25640,7 +25964,15 @@ function CallSchedule() {
     style: _objectSpread(_objectSpread({}, inp), {}, {
       width: "100%"
     })
-  })), React.createElement("button", {
+  }), React.createElement("div", {
+    id: "vac-note-help",
+    style: {
+      fontSize: 12,
+      lineHeight: 1.45,
+      color: T.muted,
+      marginTop: 4
+    }
+  }, "Shared schedule note. Visible to the group and the shareable page. Leave personal reasons and contact details out. This may appear in Alerts and scheduler email.")), React.createElement("button", {
     "data-testid": "vac-add",
     onClick: addVac,
     disabled: vacAddBusy,
@@ -25898,6 +26230,20 @@ function CallSchedule() {
   const moreTabs = navTabs.filter(([k]) => !barTabs.some(([b]) => b === k));
   const viewInMore = moreTabs.some(([k]) => k === view);
   const bannerLift = tabBarShown ? TABBAR_H : 0;
+  const requestRefresh = async () => {
+    const work = [];
+    if (pendingSaveRef.current || daySyncBusyRef.current || daySyncFailKindRef.current || daySyncFail) work.push("schedule changes");
+    if (blobSaveBusyRef.current || blobDirtyRef.current || blobFailKindRef.current || blobSyncFail) work.push("Setup changes");
+    if (editorDirtyRef.current) work.push("day editor draft");
+    if (offerSheet || paintSheet) work.push("painter drafts");
+    if (work.length && !(await askConfirm({
+      title: "Changes may be lost",
+      message: "Check your " + work.join(", ") + ". Stay to finish saving or retry a failed save. Reloading can discard changes this device has not saved.",
+      cancelLabel: "Stay and retry",
+      okLabel: "Reload anyway"
+    })).ok) return false;
+    return reloadForUpdate();
+  };
   const scrollTopNow = () => {
     try {
       window.scrollTo(0, 0);
@@ -25971,13 +26317,9 @@ function CallSchedule() {
     });
     return () => cancelAnimationFrame(id);
   }, [tabBarShown, moreOpen, showNotifs]);
-  useEffect(() => {
-    try {
-      document.documentElement.style.scrollPaddingBottom = tabBarShown ? TABBAR_CLEAR : "";
-    } catch (e) {
-      console.warn("tab bar: could not set the page's scroll padding", e);
-    }
-  }, [tabBarShown]);
+  const noticeStackRef = useRef(null),
+    noticeSpaceRef = useRef(null);
+  useLayoutEffect(() => watchNoticeStack(noticeStackRef.current, noticeSpaceRef.current, document.documentElement, tabBarShown ? TABBAR_CLEAR : ""), [tabBarShown, sessionExpired, authUser, forceUpdate, updateAvailable, paintSheet, offerSheet]);
   const tabBtn = on => ({
     flex: "1 1 0",
     minWidth: 0,
@@ -26414,25 +26756,32 @@ function CallSchedule() {
       position: "fixed",
       inset: 0,
       background: "rgba(0,0,0,0.45)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      zIndex: 9999,
-      padding: 20
+      zIndex: 9999
     }
   }, React.createElement("div", {
-    onClick: e => e.stopPropagation(),
+    ref: publishFrame,
+    className: "publish-frame",
+    style: _objectSpread(_objectSpread({}, css.calInsets), css.publishInsets)
+  }, React.createElement(ReviewDialog, {
+    label: "Publish schedule changes",
+    description: "publish-open-notice",
+    close: closePublishDialog,
+    busy: officeNotifBusy,
     style: {
       background: "#fff",
       borderRadius: 12,
-      padding: 24,
       maxWidth: 520,
       width: "100%",
-      maxHeight: "85vh",
-      overflowY: "auto",
       boxShadow: "0 8px 32px rgba(0,0,0,0.2)"
     }
+  }, React.createElement("div", {
+    className: "publish-review",
+    role: "region",
+    "aria-label": "Review changes",
+    tabIndex: 0
   }, React.createElement("h3", {
+    "data-dialog-start": "1",
+    tabIndex: -1,
     style: {
       margin: "0 0 8px",
       fontSize: 16,
@@ -26474,8 +26823,6 @@ function CallSchedule() {
     }
   }, overSoftLimitLine(o, nameOf)))), publishChanges.length > 0 && React.createElement("div", {
     style: {
-      maxHeight: 260,
-      overflowY: "auto",
       border: "1px solid " + T.border,
       borderRadius: 6,
       padding: "8px 10px",
@@ -26504,8 +26851,10 @@ function CallSchedule() {
       lineHeight: 1.5
     }
   }, l.replace(" -> ", " \u2192 ")))))), React.createElement("label", {
+    htmlFor: "publish-subject",
     style: label
   }, "Period label (subject line)"), React.createElement("input", {
+    id: "publish-subject",
     value: publishLabel,
     onChange: e => setPublishLabel(e.target.value),
     placeholder: "e.g. Nov 2 - Jan 3",
@@ -26515,17 +26864,29 @@ function CallSchedule() {
     })
   }), React.createElement("p", {
     style: {
-      fontSize: 11.5,
+      fontSize: 12,
       color: T.muted,
+      margin: "0 0 8px",
+      lineHeight: 1.5
+    }
+  }, "The changes listed above are already saved for every viewer. Skipping does not undo them. Use Undo or restore a snapshot to reverse them."), React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.text,
+      margin: "0 0 8px",
+      lineHeight: 1.5
+    }
+  }, "Send emails ", officeContacts.filter(c => c.active).length, " active office contact(s). After successful delivery, the group gets an in-app update and email according to preferences."), React.createElement("p", {
+    id: "publish-open-notice",
+    "data-testid": "publish-open-notice",
+    style: {
+      fontSize: 12,
+      color: T.text,
       margin: "0 0 10px",
       lineHeight: 1.5
     }
-  }, "The changes listed above are already saved for every viewer; this dialog only sends the office notice. Skipping it does not undo anything (use Undo or a snapshot restore for that). After an Accept & Publish the group's open-shifts note (in-app + e-mail to those who accept schedule updates) goes out either way when the published range leaves a slot open."), React.createElement("div", {
-    style: {
-      display: "flex",
-      justifyContent: "flex-end",
-      gap: 8
-    }
+  }, !boardSlots.some(s => s.day >= todayStr && s.day <= lastPublishedDay) ? "No open shifts in the published range. No separate open-shifts notice is due." : pendingOpenShiftsNoticeRef.current ? "Skipping or closing also sends the group a separate open-shifts notice, as does a successful Send." : "Only a successful Send also announces open shifts to the group. Skipping or closing sends nothing.")), React.createElement("div", {
+    className: "publish-actions"
   }, React.createElement("button", {
     "data-testid": "publish-skip",
     onClick: closePublishDialog,
@@ -26535,7 +26896,7 @@ function CallSchedule() {
       fontSize: 12,
       opacity: officeNotifBusy ? 0.6 : 1
     })
-  }, "Skip the notice"), React.createElement("button", {
+  }, "Skip office notice"), React.createElement("button", {
     "data-testid": "publish-send",
     onClick: triggerPublishNotify,
     disabled: officeNotifBusy || publishChanges.length === 0,
@@ -26544,20 +26905,33 @@ function CallSchedule() {
       fontSize: 12,
       opacity: officeNotifBusy || publishChanges.length === 0 ? 0.6 : 1
     })
-  }, officeNotifBusy ? "Sending" : "Send")))), confirmAsk && React.createElement(ConfirmDialog, {
+  }, officeNotifBusy ? "Sending" : "Send office and group update"))))), confirmAsk && React.createElement(ConfirmDialog, {
     key: confirmAsk.id,
     ask: confirmAsk,
     onDone: finishConfirm,
     T: T,
     dk: dk
-  }), sessionExpired && !!authUser && !isPublicMode && !paintSheet && !offerSheet && React.createElement("div", {
-    role: "alert",
-    "data-testid": "session-expired",
+  }), React.createElement("div", {
+    ref: noticeStackRef,
+    "data-testid": "notice-stack",
+    className: bannerLift ? "notice-stack lifted" : "notice-stack",
     style: _objectSpread(_objectSpread({
       position: "fixed",
       left: 0,
       right: 0,
       zIndex: 9200,
+      display: "flex",
+      flexDirection: "column",
+      overflowY: "auto"
+    }, css.bottomBanner(0, bannerLift)), {}, {
+      paddingBottom: 0,
+      "--notice-pad": css.bottomBanner(0).paddingBottom
+    })
+  }, sessionExpired && !!authUser && !isPublicMode && !paintSheet && !offerSheet && React.createElement("div", {
+    role: "alert",
+    "data-testid": "session-expired",
+    style: {
+      flexShrink: 0,
       background: "#7a2a2a",
       color: "#fff",
       display: "flex",
@@ -26565,18 +26939,18 @@ function CallSchedule() {
       justifyContent: "center",
       flexWrap: "wrap",
       gap: 10,
-      padding: "9px 14px"
-    }, css.bottomBanner((forceUpdate ? 1 : 0) + (updateAvailable ? 1 : 0), bannerLift)), {}, {
+      padding: "9px 14px",
       fontSize: 12.5,
       fontWeight: 600,
       fontFamily: font
-    })
+    }
   }, React.createElement("span", null, "Your session expired - sign in again"), React.createElement("button", {
     "data-testid": "session-expired-signin",
     onClick: openSignInAgain,
     style: {
-      background: "#2a8a5a",
-      border: "none",
+      minHeight: 44,
+      background: "#7a2a2a",
+      border: "1px solid #fff",
       color: "#fff",
       borderRadius: 6,
       padding: "5px 14px",
@@ -26587,11 +26961,8 @@ function CallSchedule() {
     }
   }, "Sign in")), forceUpdate && !paintSheet && !offerSheet && React.createElement("div", {
     role: "alert",
-    style: _objectSpread(_objectSpread({
-      position: "fixed",
-      left: 0,
-      right: 0,
-      zIndex: 9200,
+    style: {
+      flexShrink: 0,
       background: "#7a2a2a",
       color: "#fff",
       display: "flex",
@@ -26599,17 +26970,17 @@ function CallSchedule() {
       justifyContent: "center",
       flexWrap: "wrap",
       gap: 10,
-      padding: "9px 14px"
-    }, css.bottomBanner(updateAvailable ? 1 : 0, bannerLift)), {}, {
+      padding: "9px 14px",
       fontSize: 12.5,
       fontWeight: 600,
       fontFamily: font
-    })
+    }
   }, React.createElement("span", null, "This app version (", APP_VERSION, ") is below the required minimum (", forceUpdate.min_version, "). ", forceUpdate.message), React.createElement("button", {
-    onClick: reloadForUpdate,
+    onClick: requestRefresh,
     style: {
-      background: "#2a8a5a",
-      border: "none",
+      minHeight: 44,
+      background: "#7a2a2a",
+      border: "1px solid #fff",
       color: "#fff",
       borderRadius: 6,
       padding: "5px 14px",
@@ -26621,11 +26992,8 @@ function CallSchedule() {
   }, "Reload now")), updateAvailable && !paintSheet && !offerSheet && React.createElement("div", {
     role: "status",
     "aria-live": "polite",
-    style: _objectSpread(_objectSpread({
-      position: "fixed",
-      left: 0,
-      right: 0,
-      zIndex: 9200,
+    style: {
+      flexShrink: 0,
       background: "#282A29",
       color: "#fff",
       display: "flex",
@@ -26633,18 +27001,18 @@ function CallSchedule() {
       justifyContent: "center",
       flexWrap: "wrap",
       gap: 10,
-      padding: "9px 14px"
-    }, css.bottomBanner(0, bannerLift)), {}, {
+      padding: "9px 14px",
       fontSize: 12.5,
       fontWeight: 600,
       fontFamily: font,
       boxShadow: "0 -2px 12px rgba(0,0,0,0.25)"
-    })
+    }
   }, React.createElement("span", null, "New version available (", updateAvailable, ")"), React.createElement("button", {
-    onClick: reloadForUpdate,
+    onClick: requestRefresh,
     style: {
-      background: "#2a8a5a",
-      border: "none",
+      minHeight: 44,
+      background: "#7a2a2a",
+      border: "1px solid #fff",
       color: "#fff",
       borderRadius: 6,
       padding: "5px 14px",
@@ -26662,12 +27030,14 @@ function CallSchedule() {
     style: {
       background: "none",
       border: "none",
-      color: "#969897",
+      color: "#fff",
+      minWidth: 44,
+      minHeight: 44,
       cursor: "pointer",
       fontSize: 14,
       padding: "2px 6px"
     }
-  }, "x")), darkMode && React.createElement("style", null, `
+  }, "x"))), darkMode && React.createElement("style", null, `
         /* Dark theme (Prompt 12 item O.2; Storm since 12/15): dark Storm page #181C1A, surface #242927, text #EAECEB,
            muted #ACAFAE, accent #FF8A4C. React serialises inline colours as rgb(), so the selectors below match the LIGHT
            token literals in that form and re-paint them; the dk* variables / T tokens handle the rest. */
@@ -27482,6 +27852,7 @@ function CallSchedule() {
       alignItems: "center"
     }
   }, myNotifications.length > 0 && React.createElement("button", {
+    disabled: notifsRead !== "ok",
     onClick: clearAllNotifications,
     style: {
       background: "none",
@@ -27545,31 +27916,54 @@ function CallSchedule() {
       const giveN = giveT ? tradeGroupOf(giveT).length : 0;
       const tradeT = giveT ? null : notifTradeProposal(n);
       const tradeN = tradeT ? tradeGroupOf(tradeT).length : 0;
+      const isNew = notifIsNew(n, notifOpenMark);
+      const AlertBody = targetTab ? "button" : "div";
       return React.createElement("div", {
         "data-testid": "notif-row",
         "data-type": n.type,
-        onClick: () => {
+        style: {
+          padding: "8px 10px",
+          marginBottom: 6,
+          borderRadius: 6,
+          background: isNew ? T.accentTint : "#f9f9f9",
+          border: `1px solid ${isNew ? T.accent : "#ebeceb"}`
+        }
+      }, React.createElement(AlertBody, {
+        type: targetTab ? "button" : undefined,
+        onClick: targetTab ? () => {
           if (targetTab && setView(targetTab)) {
             setShowNotifs(false);
             markNotifsSeen();
             if (tabBarShown) scrollTopNow();
           }
-        },
+        } : undefined,
         style: {
-          padding: "8px 10px",
-          marginBottom: 6,
-          borderRadius: 6,
+          display: "block",
+          width: "100%",
+          border: 0,
+          background: "transparent",
+          textAlign: "left",
+          padding: 0,
+          fontFamily: font,
           cursor: targetTab ? "pointer" : "default",
-          background: n.created_at > notifLastSeen ? T.accentTint : "#f9f9f9",
-          border: `1px solid ${n.created_at > notifLastSeen ? T.accent : "#ebeceb"}`
+          minHeight: targetTab ? 44 : undefined
         }
-      }, React.createElement("div", {
+      }, React.createElement("span", {
         style: {
           display: "flex",
           justifyContent: "space-between",
-          alignItems: "center"
+          alignItems: "center",
+          gap: 4,
+          flexWrap: "wrap"
         }
-      }, React.createElement("span", {
+      }, isNew && React.createElement("span", {
+        "data-testid": "notif-new",
+        style: {
+          fontSize: 11,
+          fontWeight: 800,
+          color: T.accentText
+        }
+      }, "New"), React.createElement("span", {
         style: {
           fontSize: 12,
           fontWeight: 600,
@@ -27580,22 +27974,31 @@ function CallSchedule() {
           fontSize: 10,
           color: "#a6a7a7"
         }
-      }, new Date(n.created_at).toLocaleDateString())), giveT ? React.createElement("p", {
+      }, new Date(n.created_at).toLocaleDateString())), giveT ? React.createElement("span", {
         "data-testid": "notif-give-line",
         style: {
+          display: "block",
           fontSize: 12,
           color: "#676B6A",
           margin: "3px 0 0",
           lineHeight: 1.4
         }
-      }, tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)) : React.createElement("p", {
+      }, tradeGiveLine(tradeNamed(giveT), tradeUnitTag(giveT), mySurgeon)) : React.createElement("span", {
         style: {
+          display: "block",
           fontSize: 12,
           color: "#676B6A",
           margin: "3px 0 0",
           lineHeight: 1.4
         }
-      }, displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)), giveT && React.createElement("div", {
+      }, displayText(n.type === "open_shifts" ? openSlotsMessageCurrent(n.message) : n.message)), targetTab && React.createElement("span", {
+        style: {
+          fontSize: 10,
+          color: T.accentText,
+          marginTop: 3,
+          display: "inline-block"
+        }
+      }, "Tap to view")), giveT && React.createElement("div", {
         style: {
           display: "flex",
           gap: 6,
@@ -27659,14 +28062,7 @@ function CallSchedule() {
           fontSize: 12,
           minHeight: 36
         })
-      }, tradeN > 1 ? `Decline (${tradeN} days)` : "Decline")), targetTab && React.createElement("span", {
-        style: {
-          fontSize: 10,
-          color: T.accentText,
-          marginTop: 3,
-          display: "inline-block"
-        }
-      }, "Tap to view"));
+      }, tradeN > 1 ? `Decline (${tradeN} days)` : "Decline")));
     }
   })))), !isPublicMode && isUnlinked && !isCoordinator && !isViewer && React.createElement("div", {
     "data-testid": "unlinked-banner",
@@ -28715,6 +29111,8 @@ function CallSchedule() {
         gap: 5,
         flexWrap: "wrap"
       }
+    }, React.createElement("div", {
+      className: "cal-codes"
     }, activeSurgeons.map(s => {
       const on = calSurgeonFilters.includes(s.id);
       return React.createElement("button", {
@@ -28726,7 +29124,9 @@ function CallSchedule() {
         onClick: () => toggleCalFilter(s.id),
         style: chipStyle(on, colorOf(s.id))
       }, s.code);
-    }), calSurgeonFilters.length > 0 && React.createElement("button", {
+    })), React.createElement("div", {
+      className: "cal-filter-actions"
+    }, calSurgeonFilters.length > 0 && React.createElement("button", {
       className: "cal-chip-all",
       onClick: () => setCalSurgeonFilters([]),
       style: _objectSpread(_objectSpread({}, css.btn(false)), {}, {
@@ -28749,7 +29149,7 @@ function CallSchedule() {
       "data-testid": "cal-only-open",
       checked: calOnlyOpen,
       onChange: e => setCalOnlyOpen(e.target.checked)
-    }), " only OPEN"))), !loaded && React.createElement("p", {
+    }), " only OPEN")))), !loaded && React.createElement("p", {
       style: muted
     }, "Loading schedule"), loaded && !daysReadOk && React.createElement("p", {
       "data-testid": "cal-days-unread",
@@ -28777,7 +29177,7 @@ function CallSchedule() {
       style: {
         flex: 1
       }
-    }), isScheduler && React.createElement("button", {
+    }), isScheduler && React.createElement("span", null, "Saves for everyone. Review notifications next."), isScheduler && React.createElement("button", {
       "data-testid": "preview-accept",
       onClick: acceptPreview,
       disabled: genBusy,
@@ -28803,6 +29203,9 @@ function CallSchedule() {
         marginBottom: 8
       })
     }, "Rules not imported yet: holiday units", eastDetailsVisible ? " (and the day editor's East status)" : "", " appear once Setup imports the seed (Slice E)."), React.createElement("div", {
+      className: "cal-fit",
+      style: css.calInsets
+    }, React.createElement("div", {
       className: "cal-grid",
       "data-testid": "cal-grid",
       "data-week-start": weekStartsOn
@@ -28881,6 +29284,8 @@ function CallSchedule() {
         "data-ext": a && a.externalCover || "",
         "data-open": (openP ? "P" : "") + (openB ? "B" : ""),
         "data-held": (heldP ? "P" : "") + (heldB ? "B" : ""),
+        "data-new-week": col === 0 ? "1" : undefined,
+        "data-weekday": DAY_HDR[dow],
         onClick: () => openCellDay(d),
         onKeyDown: e => {
           if (e.key === "Enter" || e.key === " ") {
@@ -29040,7 +29445,7 @@ function CallSchedule() {
         className: "cal-preview-tag",
         title: "Generated preview - not saved"
       }, "PREVIEW"));
-    })), React.createElement("div", {
+    }))), React.createElement("div", {
       className: "cal-legend",
       style: {
         display: "flex",
@@ -29530,7 +29935,7 @@ function CallSchedule() {
         __html: erPanelHtml
       }
     })))));
-  })(), (view === "calendar" || view === "openshifts") && editorDay && (!loaded || daysReadOk) && React.createElement(DayEditor, {
+  })(), (view === "calendar" || view === "openshifts") && editorDay && loaded && daysReadOk && React.createElement(DayEditor, {
     key: editorDay,
     day: editorDay,
     entry: schedule[editorDay] || null,
@@ -30230,8 +30635,14 @@ function CallSchedule() {
     const syncUrl = `${EDGE_FN_BASE}/calendar-sync?surgeon=${codeOf(pid)}`;
     const pidVacs = groupVacationRows(vacations, [pid], todayStr, false, vacListExtra).reduce((n, g) => n + g.upcoming, 0);
     const daysBlock = (who, own) => {
+      var _duties$;
       const upcoming = upcomingDaysOf(who, 90);
-      const next = upcomingDaysOf(who, null)[0] || null;
+      const duties = upcomingDaysOf(who, null);
+      const duty = myNextCallLine(onCall, who, duties, null);
+      const next = (duty === null || duty === void 0 ? void 0 : duty.kind) === "now" && ((_duties$ = duties[0]) === null || _duties$ === void 0 ? void 0 : _duties$.day) === onCall.shiftDay ? duties[0] : duties.find(row => {
+        var _duty$next;
+        return row.day === (duty === null || duty === void 0 || (_duty$next = duty.next) === null || _duty$next === void 0 ? void 0 : _duty$next.day);
+      }) || null;
       const coverNoteOf = x => {
         const c = x.role !== "dayCover" ? dayCoverOf(x.a) : null;
         if (!c) return "";
@@ -30256,6 +30667,7 @@ function CallSchedule() {
       }, b.text), React.createElement("span", {
         className: "mine-hol-letter"
       }, "H")) : b.text));
+      const backupOnly = (next === null || next === void 0 ? void 0 : next.role) === "backup" && !next.swapCover;
       return React.createElement(React.Fragment, null, React.createElement("div", {
         "data-testid": "next-call",
         "data-next-day": next ? next.day : "",
@@ -30264,8 +30676,9 @@ function CallSchedule() {
           padding: "12px 14px",
           borderRadius: 8,
           marginBottom: 12,
-          background: next ? next.role !== "backup" || next.swapCover ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : "linear-gradient(135deg,#8a6a20,#b08a30)" : T.raised,
-          color: next ? "#fff" : dkText
+          background: backupOnly ? T.noticeBg : next ? `linear-gradient(135deg,${T.primaryStart},${T.primaryEnd})` : T.raised,
+          border: backupOnly ? "1px solid " + T.noticeBorder : undefined,
+          color: backupOnly ? T.noticeText : next ? T.onPrimary : dkText
         }
       }, !loaded ? React.createElement("span", {
         style: {
@@ -30281,8 +30694,7 @@ function CallSchedule() {
           fontSize: 11,
           fontWeight: 700,
           letterSpacing: 1,
-          textTransform: "uppercase",
-          opacity: 0.85
+          textTransform: "uppercase"
         }
       }, "Next call - ", countdown(next.day)), React.createElement("div", {
         "data-testid": "next-call-role",
@@ -30296,13 +30708,13 @@ function CallSchedule() {
         style: {
           fontSize: 12.5,
           marginTop: 4,
-          opacity: 0.95
+          color: backupOnly ? T.text : T.onPrimary
         }
       }, "For ", holderLabel(next.other, nameOf), ", who keeps the rest of the 07:00 to 07:00 shift", badgesFor(next.day, who).map(b => " - " + b.title).join("")) : React.createElement("div", {
         style: {
           fontSize: 12.5,
           marginTop: 4,
-          opacity: 0.95
+          color: backupOnly ? T.text : T.onPrimary
         }
       }, next.role === "primary" ? "Backup" : "Primary", ": ", holderLabel(next.other, nameOf), " - 07:00 to 07:00 next day", next.locked && isScheduler ? " - locked" : "", coverNoteOf(next) ? " - " + coverNoteOf(next) : "", badgesFor(next.day, who).map(b => " - " + b.title).join("")))), React.createElement("div", {
         style: {
@@ -30474,7 +30886,9 @@ function CallSchedule() {
             whiteSpace: "nowrap"
           }
         }, t.text) : null;
-      })(), own && React.createElement("button", {
+      })(), React.createElement("span", {
+        className: "mine-pair"
+      }, own && React.createElement("button", {
         "data-testid": "mine-trade",
         onClick: () => proposeTradeForDay(x.day, x.role),
         title: "Propose a trade for this day",
@@ -30489,7 +30903,7 @@ function CallSchedule() {
           color: T.text,
           borderColor: T.border
         })
-      }, "Give away"))))));
+      }, "Give away")))))));
     };
     const followingCards = () => following.map(fid => React.createElement("div", {
       key: fid,
@@ -30981,9 +31395,13 @@ function CallSchedule() {
       style: _objectSpread(_objectSpread({}, css.warnBox), {}, {
         flex: "1 1 100%"
       })
-    }, "Rules unavailable - the setup has not loaded, so nobody's eligibility can be checked. Members cannot propose or accept until it does; the scheduler is asked to confirm each step."), React.createElement("div", null, React.createElement("label", {
+    }, "Rules unavailable - the setup has not loaded, so nobody's eligibility can be checked. Members cannot propose or accept until it does; the scheduler is asked to confirm each step."), React.createElement("div", null, isScheduler ? React.createElement("label", {
+      htmlFor: "trade-from",
+      style: label
+    }, "From") : React.createElement("span", {
       style: label
     }, "From"), isScheduler ? React.createElement("select", {
+      id: "trade-from",
       "data-testid": "trade-from",
       value: fromId,
       onChange: e => {
@@ -31005,8 +31423,10 @@ function CallSchedule() {
     }))), React.createElement("div", {
       className: "trade-pick-wrap"
     }, React.createElement("label", {
+      htmlFor: "trade-mine-pick",
       style: label
     }, "My day + role"), React.createElement("select", {
+      id: "trade-mine-pick",
       "data-testid": "trade-mine-pick",
       className: "trade-pick",
       value: dayOk && holder === fromId ? tradeDay + "|" + tradeRole : "",
@@ -31027,8 +31447,10 @@ function CallSchedule() {
       key: x.day + x.role,
       value: x.day + "|" + x.role
     }, slotLabel(x.day, x.role), unitOfDay(x.day) ? " - " + unitOfDay(x.day).name + " unit" : "")))), React.createElement("div", null, React.createElement("label", {
+      htmlFor: "trade-day",
       style: label
-    }, "or date"), React.createElement("input", {
+    }, "My call date"), React.createElement("input", {
+      id: "trade-day",
       "data-testid": "trade-day",
       type: "date",
       value: tradeDay,
@@ -31037,8 +31459,10 @@ function CallSchedule() {
         width: 145
       })
     })), React.createElement("div", null, React.createElement("label", {
+      htmlFor: "trade-role",
       style: label
     }, "Role"), React.createElement("select", {
+      id: "trade-role",
       "data-testid": "trade-role",
       value: tradeRole,
       onChange: e => setTradeRole(e.target.value),
@@ -31130,8 +31554,10 @@ function CallSchedule() {
     })(), React.createElement("div", {
       className: "trade-pick-wrap"
     }, React.createElement("label", {
+      htmlFor: "trade-to",
       style: label
     }, give ? "Give to" : "Trade with"), React.createElement("select", {
+      id: "trade-to",
       "data-testid": "trade-to",
       className: "trade-pick",
       value: tradeTo,
@@ -31171,8 +31597,10 @@ function CallSchedule() {
     }, "Allowed with a note: ", toNotes.map(softTag).join(", "), "."), !give && React.createElement(React.Fragment, null, React.createElement("div", {
       className: "trade-pick-wrap"
     }, React.createElement("label", {
+      htmlFor: "trade-theirs-pick",
       style: label
     }, "Their day + role (return)"), React.createElement("select", {
+      id: "trade-theirs-pick",
       "data-testid": "trade-theirs-pick",
       className: "trade-pick",
       value: suIsIso(tradeReturnDay) && schedule[tradeReturnDay] && schedule[tradeReturnDay][tradeReturnRole] === tradeTo ? tradeReturnDay + "|" + tradeReturnRole : "",
@@ -31194,8 +31622,10 @@ function CallSchedule() {
       key: x.day + x.role,
       value: x.day + "|" + x.role
     }, slotLabel(x.day, x.role), unitOfDay(x.day) ? " - " + unitOfDay(x.day).name + " unit" : "")))), React.createElement("div", null, React.createElement("label", {
+      htmlFor: "trade-return-day",
       style: label
-    }, "or date"), React.createElement("input", {
+    }, "Return call date"), React.createElement("input", {
+      id: "trade-return-day",
       "data-testid": "trade-return-day",
       type: "date",
       value: tradeReturnDay,
@@ -31204,8 +31634,10 @@ function CallSchedule() {
         width: 145
       })
     })), React.createElement("div", null, React.createElement("label", {
+      htmlFor: "trade-return-role",
       style: label
     }, "Return role"), React.createElement("select", {
+      id: "trade-return-role",
       "data-testid": "trade-return-role",
       value: tradeReturnRole,
       onChange: e => setTradeReturnRole(e.target.value),
@@ -31392,13 +31824,21 @@ function CallSchedule() {
     }
   }, "For this device's month grids; the week rows always run Monday to Sunday."))), React.createElement("div", {
     style: css.card
-  }, React.createElement("div", {
+  }, React.createElement("button", {
+    type: "button",
     className: "cardtoggle",
+    id: "toggle-notifSettings",
+    "aria-controls": "panel-notifSettings",
     "data-testid": "notif-settings-toggle",
     "aria-expanded": !!openSettingsCards.notifSettings,
     onClick: () => toggleSettingsCard("notifSettings"),
     style: settingsToggleRow(openSettingsCards.notifSettings)
-  }, settingsChevron(openSettingsCards.notifSettings), React.createElement("span", null, "Notification settings")), openSettingsCards.notifSettings && React.createElement(React.Fragment, null, (() => {
+  }, settingsChevron(openSettingsCards.notifSettings), React.createElement("span", null, "Notification settings")), React.createElement("div", {
+    role: "group",
+    id: "panel-notifSettings",
+    "aria-labelledby": "toggle-notifSettings",
+    hidden: !openSettingsCards.notifSettings
+  }, openSettingsCards.notifSettings && React.createElement(React.Fragment, null, (() => {
     const info = pushInfo;
     const st = info ? info.state : null;
     const words = st ? pushStateWords(st, {
@@ -31840,7 +32280,7 @@ function CallSchedule() {
       color: T.success,
       fontWeight: 600
     }
-  }, notifTestSent))))), React.createElement("div", {
+  }, notifTestSent)))))), React.createElement("div", {
     style: css.card
   }, React.createElement("div", {
     style: css.cardT
@@ -32220,16 +32660,16 @@ function CallSchedule() {
     style: css.cardT
   }, "Refresh app"), React.createElement("p", {
     style: sectionNote
-  }, "If the app looks stuck or out of date, refresh it; no data is lost."), React.createElement("button", {
+  }, "If the app looks stuck or out of date, save your changes before refreshing. Unsaved work can be lost."), React.createElement("button", {
     "data-testid": "settings-refresh",
     onClick: async () => {
       if (!(await askConfirm({
         title: "Refresh app",
-        message: "Refresh the app? This clears the local cache and reloads the latest version. No data is lost.",
+        message: "Refresh the app? This clears the local cache and reloads the latest version. Unsaved work can be lost.",
         okLabel: "Refresh now",
         session: false
       })).ok) return;
-      if (typeof window.__silvisHardReset === "function") window.__silvisHardReset();else window.location.reload();
+      await requestRefresh();
     },
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
       padding: "8px 16px",
@@ -32529,11 +32969,20 @@ function CallSchedule() {
     }));
   })())), isScheduler && React.createElement("div", {
     style: css.card
-  }, React.createElement("div", {
+  }, React.createElement("button", {
+    type: "button",
     className: "cardtoggle",
+    id: "toggle-officeNotif",
+    "aria-controls": "panel-officeNotif",
+    "aria-expanded": !!openSettingsCards.officeNotif,
     onClick: () => toggleSettingsCard("officeNotif"),
     style: settingsToggleRow(openSettingsCards.officeNotif)
-  }, settingsChevron(openSettingsCards.officeNotif), React.createElement("span", null, "Office notifications")), openSettingsCards.officeNotif && React.createElement(React.Fragment, null, React.createElement("p", {
+  }, settingsChevron(openSettingsCards.officeNotif), React.createElement("span", null, "Office notifications")), React.createElement("div", {
+    role: "group",
+    id: "panel-officeNotif",
+    "aria-labelledby": "toggle-officeNotif",
+    hidden: !openSettingsCards.officeNotif
+  }, openSettingsCards.officeNotif && React.createElement(React.Fragment, null, React.createElement("p", {
     style: sectionNote
   }, React.createElement("strong", null, "Publish"), " e-mails the changes since the last publish to the ", officeContacts.filter(c => c.active).length, " active office contact(s) and posts a notice in the app.", (lastPublished === null || lastPublished === void 0 ? void 0 : lastPublished.at) && React.createElement(React.Fragment, null, " Last published ", fmtAuditTime(lastPublished.at), "."), moreToggle("officeMore")), openSettingsCards.officeMore && React.createElement("p", {
     style: moreNote
@@ -32559,7 +33008,7 @@ function CallSchedule() {
       fontSize: 12,
       opacity: officeNotifBusy || officeContacts.filter(c => c.active).length === 0 ? 0.5 : 1
     })
-  }, "Test the weekly digest now")))), isScheduler && React.createElement("div", {
+  }, "Test the weekly digest now"))))), isScheduler && React.createElement("div", {
     style: css.card
   }, React.createElement("div", {
     style: css.cardT
@@ -32645,11 +33094,20 @@ function CallSchedule() {
     }
   }, "Reset all data"))), isScheduler && React.createElement("div", {
     style: css.card
-  }, React.createElement("div", {
+  }, React.createElement("button", {
+    type: "button",
     className: "cardtoggle",
+    id: "toggle-restoreSnap",
+    "aria-controls": "panel-restoreSnap",
+    "aria-expanded": !!openSettingsCards.restoreSnap,
     onClick: () => toggleSettingsCard("restoreSnap"),
     style: settingsToggleRow(openSettingsCards.restoreSnap)
-  }, settingsChevron(openSettingsCards.restoreSnap), React.createElement("span", null, "Restore from snapshot")), openSettingsCards.restoreSnap && React.createElement(React.Fragment, null, React.createElement("p", {
+  }, settingsChevron(openSettingsCards.restoreSnap), React.createElement("span", null, "Restore from snapshot")), React.createElement("div", {
+    role: "group",
+    id: "panel-restoreSnap",
+    "aria-labelledby": "toggle-restoreSnap",
+    hidden: !openSettingsCards.restoreSnap
+  }, openSettingsCards.restoreSnap && React.createElement(React.Fragment, null, React.createElement("p", {
     style: sectionNote
   }, "Restoring replaces the schedule and setup for everyone with the chosen copy; the current state is snapshotted first, so a restore can be undone.", moreToggle("snapMore")), openSettingsCards.snapMore && React.createElement("p", {
     style: moreNote
@@ -32731,7 +33189,7 @@ function CallSchedule() {
       padding: "8px 0 0",
       fontWeight: 600
     }
-  }, "Refresh list"))))), isPhone && !isPublicMode && React.createElement("div", {
+  }, "Refresh list")))))), isPhone && !isPublicMode && React.createElement("div", {
     className: "tabbar-spacer",
     "aria-hidden": "true",
     style: css.tabBarSpacer
@@ -33008,7 +33466,11 @@ function CallSchedule() {
     }
   }, React.createElement(NavIcon, {
     name: "undo"
-  }), "Undo the last change")))));
+  }), "Undo the last change")))), React.createElement("div", {
+    ref: noticeSpaceRef,
+    className: "notice-space",
+    "aria-hidden": "true"
+  }));
 }
 const thS = {
   textAlign: "left",
@@ -33041,6 +33503,7 @@ function MonthPainterSheet({
   const [armedPerson, setArmedPerson] = React.useState(surgeons.length === 1 ? surgeons[0].id : "");
   const [draftEntries, setDraftEntries] = React.useState([]);
   const [pendingStart, setPendingStart] = React.useState(null);
+  const savingRef = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [commitError, setCommitError] = React.useState(null);
   const [savedNote, setSavedNote] = React.useState("");
@@ -33086,6 +33549,7 @@ function MonthPainterSheet({
   })).filter(x => x.en.start <= ds && ds <= x.en.end);
   const draftCoveringArmed = ds => draftEntries.findIndex(en => en.personId === armedPerson && en.start <= ds && ds <= en.end);
   const tapDay = ds => {
+    if (savingRef.current || busy) return;
     setCommitError(null);
     if (!armedPerson) return;
     const covered = draftCoveringArmed(ds);
@@ -33098,6 +33562,14 @@ function MonthPainterSheet({
       return;
     }
     const [s, e] = pendingStart <= ds ? [pendingStart, ds] : [ds, pendingStart];
+    if (draftEntries.some(en => en.personId === armedPerson && en.start <= e && s <= en.end)) {
+      setPendingStart(null);
+      setCommitError({
+        msg: "This range would overlap a drafted vacation. Remove the earlier range first.",
+        items: describeDraft()
+      });
+      return;
+    }
     setDraftEntries(p => [...p, {
       personId: armedPerson,
       start: s,
@@ -33107,7 +33579,8 @@ function MonthPainterSheet({
   };
   const describeDraft = () => draftEntries.map(en => `${personName(en.personId)} ${en.start}${en.end !== en.start ? " - " + en.end : ""}`);
   const doSave = async () => {
-    if (!dirtyCount || busy) return;
+    if (!dirtyCount || busy || savingRef.current) return;
+    savingRef.current = true;
     setBusy(true);
     setCommitError(null);
     setSavedNote("");
@@ -33122,12 +33595,13 @@ function MonthPainterSheet({
         error: String((e === null || e === void 0 ? void 0 : e.message) || e)
       };
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
     if (r && r.ok) {
       setDraftEntries([]);
       setPendingStart(null);
-      setSavedNote(`Saved ${items.length} entr${items.length === 1 ? "y" : "ies"}`);
+      setSavedNote(r.alreadySaved ? "Already saved - confirmed on file" : `Saved ${items.length} entr${items.length === 1 ? "y" : "ies"}`);
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000);
     } else {
@@ -33138,6 +33612,7 @@ function MonthPainterSheet({
     }
   };
   const doDiscard = () => {
+    if (savingRef.current || busy) return;
     if (!dirtyCount) return;
     if (!confirm(`Discard ${dirtyCount} unsaved entr${dirtyCount === 1 ? "y" : "ies"}?`)) return;
     setDraftEntries([]);
@@ -33146,7 +33621,7 @@ function MonthPainterSheet({
     setSavedNote("");
   };
   const doClose = () => {
-    if (busy) return;
+    if (busy || savingRef.current) return;
     if (dirtyCount && !confirm(`Discard ${dirtyCount} unsaved entr${dirtyCount === 1 ? "y" : "ies"} and close?`)) return;
     onClose();
   };
@@ -33160,8 +33635,19 @@ function MonthPainterSheet({
     border = T.border,
     text = T.text,
     muted = T.muted;
-  return React.createElement("div", {
+  return React.createElement(ReviewDialog, {
+    label: "Paint vacations",
+    close: doClose,
+    busy: busy
+  }, React.createElement("fieldset", {
+    disabled: busy,
+    "aria-busy": busy,
     style: {
+      border: 0,
+      margin: 0,
+      padding: 0,
+      minWidth: 0,
+      minHeight: 0,
       position: "fixed",
       inset: 0,
       zIndex: 9300,
@@ -33447,7 +33933,7 @@ function MonthPainterSheet({
       fontSize: 12,
       fontWeight: 800
     }
-  }, "Nothing was saved - ", commitError.items.length, " entr", commitError.items.length === 1 ? "y is" : "ies are", " still unsaved:"), commitError.items.map((it, i) => React.createElement("div", {
+  }, "Draft kept for review (", commitError.items.length, ")"), commitError.items.map((it, i) => React.createElement("div", {
     key: i,
     style: {
       fontSize: 11,
@@ -33490,7 +33976,7 @@ function MonthPainterSheet({
       minWidth: 110,
       opacity: dirtyCount && !busy ? 1 : 0.55
     })
-  }, busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`))));
+  }, busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`)))));
 }
 function readCollapseFlag(ck) {
   const v = localStorage.getItem("silvis-collapse-" + ck);
@@ -33542,6 +34028,7 @@ function OfferPainterSheet({
   const [draft, setDraft] = React.useState({});
   const [npDraft, setNpDraft] = React.useState({});
   const [modeDraft, setModeDraft] = React.useState(null);
+  const savingRef = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [commitError, setCommitError] = React.useState(null);
   const [savedNote, setSavedNote] = React.useState("");
@@ -33739,6 +34226,7 @@ function OfferPainterSheet({
   }).skip || "";
   const canTap = r => armed === "noprimary" ? !r.past && !r.frozen && !r.npRange && (effNp(r.ds) || !r.grey && !r.holdsPrimary) : !r.grey || armed === "clear" && clearable(r);
   const paintDays = (list, brush, opts) => {
+    if (savingRef.current || busy) return;
     setCommitError(null);
     const single = !!(opts && opts.single);
     const skipped = [],
@@ -33838,6 +34326,7 @@ function OfferPainterSheet({
     setHint(hintParts.join(" - "));
   };
   const tapDay = ds => {
+    if (savingRef.current || busy) return;
     const r = rowByDay[ds];
     if (!r || !canTap(r)) return;
     if (!rangeMode) {
@@ -33861,7 +34350,8 @@ function OfferPainterSheet({
   };
   const pasteParsed = React.useMemo(() => suParseDateList(pasteText, pasteYear), [pasteText, pasteYear]);
   const addPaste = () => {
-    if (!pasteParsed.dates.length) return;
+    if (savingRef.current || busy) return;
+    if (pasteParsed.bad.length || !pasteParsed.dates.length) return;
     const brush = armed === "clear" ? "either" : armed;
     const byMonth = {};
     pasteParsed.dates.forEach(d => {
@@ -33893,7 +34383,7 @@ function OfferPainterSheet({
   };
   const describeDraft = () => dirtyDays.slice().sort().map(ds => dayText(ds) + ": " + (ds in draft ? [draft[ds] ? brushWord(draft[ds]) : "clear"] : []).concat(ds in npDraft ? [npDraft[ds] ? "no primary" : "lift no primary"] : []).join(", ")).concat(modeDirty ? ["mode for " + periodLabel + ": " + modeDraft] : []);
   const doSave = async () => {
-    if (!dirtyCount || busy) return;
+    if (!dirtyCount || busy || savingRef.current) return;
     setBusy(true);
     setCommitError(null);
     setSavedNote("");
@@ -33926,6 +34416,7 @@ function OfferPainterSheet({
       savedTimerRef.current = setTimeout(() => setSavedNote(""), 3000);
       return;
     }
+    savingRef.current = true;
     let r;
     try {
       r = await onCommit({
@@ -33946,6 +34437,7 @@ function OfferPainterSheet({
         error: String((e === null || e === void 0 ? void 0 : e.message) || e)
       };
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
     if (r && r.ok) {
@@ -33965,12 +34457,13 @@ function OfferPainterSheet({
     }
   };
   const doRulesOnly = async () => {
-    if (!period || !periodOpen || busy) return;
+    if (!period || !periodOpen || busy || savingRef.current) return;
     if (dirtyDays.some(ds => draft[ds] && inPeriod(ds))) {
       setHint("You have drafted days inside " + periodLabel + " - discard them first to go by your rules.");
       return;
     }
     if (!confirm(`Go by your rules for ${periodLabel}?\n\nThe generator places you from your rules alone and you hear nothing more about this period:\n- ${rulesWords.join("\n- ")}\n\nYou can still paint days later (that takes you off the rules-only list).`)) return;
+    savingRef.current = true;
     setBusy(true);
     setCommitError(null);
     setSavedNote("");
@@ -33996,6 +34489,7 @@ function OfferPainterSheet({
         error: String((e === null || e === void 0 ? void 0 : e.message) || e)
       };
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
     if (r && r.ok) {
@@ -34010,6 +34504,7 @@ function OfferPainterSheet({
     });
   };
   const doDiscard = () => {
+    if (savingRef.current || busy) return;
     if (!dirtyCount) return;
     if (!confirm(`Discard ${dirtyCount} unsaved change${dirtyCount === 1 ? "" : "s"}?`)) return;
     setDraft({});
@@ -34022,7 +34517,7 @@ function OfferPainterSheet({
     setPeriodOpenBox(false);
   };
   const doClose = () => {
-    if (busy) return;
+    if (busy || savingRef.current) return;
     if (dirtyCount && !confirm(`Discard ${dirtyCount} unsaved change${dirtyCount === 1 ? "" : "s"} and close?`)) return;
     onClose();
   };
@@ -34057,7 +34552,11 @@ function OfferPainterSheet({
   const npHint = npExh ? `Tap a day to mark ${npWho} No primary ("Only these days" is on: paint Backup too for backup); tap again to take it back.` : `Tap a day to mark ${npWho} No primary (backup is still fine); tap again to take it back.`;
   const npLegend = npExh ? "No primary = not on primary. \"Only these days\" is on: paint Backup too for backup that day. Primary or Either lifts it; Clear takes back both. A \"No primary (set by the scheduler)\" range only the scheduler can change." : "No primary = not on primary, backup still fine. Primary or Either lifts it; Clear takes back both. A \"No primary (set by the scheduler)\" range only the scheduler can change.";
   if (!person) {
-    return React.createElement("div", {
+    return React.createElement(ReviewDialog, {
+      label: "Paint offers",
+      close: onClose,
+      busy: busy
+    }, React.createElement("div", {
       "data-testid": "ofp-sheet",
       style: {
         position: "fixed",
@@ -34077,13 +34576,24 @@ function OfferPainterSheet({
         minHeight: 44,
         alignSelf: "flex-start"
       })
-    }, "Close"));
+    }, "Close")));
   }
-  return React.createElement("div", {
+  return React.createElement(ReviewDialog, {
+    label: asScheduler ? "Paint offers for " + person.name : "Paint my offers",
+    close: doClose,
+    busy: busy
+  }, React.createElement("fieldset", {
+    disabled: busy,
+    "aria-busy": busy,
     "data-testid": "ofp-sheet",
     "data-person": pid,
     "data-month": fmt(new Date(ym.y, ym.m, 1)).slice(0, 7),
     style: {
+      border: 0,
+      margin: 0,
+      padding: 0,
+      minWidth: 0,
+      minHeight: 0,
       position: "fixed",
       inset: 0,
       zIndex: 9300,
@@ -34644,16 +35154,17 @@ function OfferPainterSheet({
   }, React.createElement("span", {
     "data-testid": "ofp-paste-preview",
     style: {
+      overflowWrap: "anywhere",
       fontSize: 11,
       color: pasteParsed.bad.length ? T.paintText : muted
     }
-  }, pasteParsed.dates.length, " date(s)", pasteParsed.bad.length ? " - not understood: " + pasteParsed.bad.slice(0, 5).join(", ") : ""), React.createElement("button", {
+  }, pasteParsed.dates.length, " date(s)", pasteParsed.bad.length ? " - not understood: " + pasteParsed.bad.join(", ") : ""), React.createElement("button", {
     "data-testid": "ofp-paste-add",
     onClick: addPaste,
-    disabled: !pasteParsed.dates.length,
+    disabled: !!pasteParsed.bad.length || !pasteParsed.dates.length,
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
       minHeight: 36,
-      opacity: pasteParsed.dates.length ? 1 : 0.5
+      opacity: !pasteParsed.bad.length && pasteParsed.dates.length ? 1 : 0.5
     })
   }, "Add ", pasteParsed.dates.length, " day(s) to the draft"))), period && rulesOpen && React.createElement("div", {
     "data-testid": "ofp-rules-words",
@@ -34809,7 +35320,7 @@ function OfferPainterSheet({
       minWidth: 110,
       opacity: dirtyCount && !busy ? 1 : 0.55
     })
-  }, busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`))));
+  }, busy ? "Saving" : `Save${dirtyCount ? ` (${dirtyCount})` : ""}`)))));
 }
 function Collapsible({
   title,
@@ -34855,17 +35366,17 @@ function Collapsible({
     "data-open": open ? "1" : "0",
     style: style ? _objectSpread(_objectSpread({}, css.card), style) : css.card
   }, React.createElement("div", {
+    className: "card-heading"
+  }, React.createElement("button", {
+    type: "button",
     "data-testid": "card-toggle-" + ck,
     className: "cardtoggle",
-    onClick: toggle,
-    style: {
-      display: "flex",
-      alignItems: "center",
-      gap: 8,
-      cursor: "pointer",
-      userSelect: "none"
-    }
+    id: "toggle-" + ck,
+    "aria-expanded": open,
+    "aria-controls": "panel-" + ck,
+    onClick: toggle
   }, React.createElement("span", {
+    "aria-hidden": "true",
     style: {
       fontSize: 11,
       color: "#676B6A",
@@ -34875,25 +35386,30 @@ function Collapsible({
       width: 10,
       flexShrink: 0
     }
-  }, "▶"), React.createElement("div", {
+  }, "▶"), React.createElement("span", {
     style: _objectSpread(_objectSpread({}, css.cardT), {}, {
       marginBottom: 0,
       flex: 1
     })
-  }, title), right), !open && summary != null && React.createElement("div", {
+  }, title)), right), !open && summary != null && React.createElement("div", {
     "data-testid": "card-summary-" + ck,
     style: {
       marginTop: 4,
       paddingLeft: 18
     }
-  }, summary), open && React.createElement(CardGuard, {
+  }, summary), React.createElement("div", {
+    role: "group",
+    id: "panel-" + ck,
+    "aria-labelledby": "toggle-" + ck,
+    hidden: !open
+  }, open && React.createElement(CardGuard, {
     ck: ck,
     css: css
   }, React.createElement("div", {
     style: {
       marginTop: 12
     }
-  }, children))));
+  }, children)))));
 }
 const SETUP_UNSAVED = {
   drafts: new Map(),
@@ -36161,6 +36677,10 @@ function AppDaysCard({
     setError("");
     const y = Number(pasteYear !== null ? pasteYear : ym.y);
     const r = suParseDateList(pasteText, y >= 2000 && y <= 2100 ? y : ym.y);
+    if (r.bad.length) {
+      setHint("Paste: fix these first - " + r.bad.join(", "));
+      return;
+    }
     applyPlan(r.dates, "Paste", r.bad);
     if (r.dates.length && !r.bad.length) setPasteText("");
   };
@@ -37461,13 +37981,26 @@ function DayEditor(props) {
       console.warn("focusExternal: could not focus the external-cover input", e);
     }
   }, [focusExternal, day]);
-  const opened = React.useMemo(() => _objectSpread(_objectSpread({}, emptyDayAssignment()), entry || {}), [day]);
-  const [draft, setDraft] = React.useState(opened);
+  const liveDay = React.useMemo(() => _objectSpread(_objectSpread({}, emptyDayAssignment()), entry || {}), [day, entry]);
+  const initialDay = React.useMemo(() => liveDay, [day]);
+  const [editDraft, setDraft] = React.useState(initialDay);
+  const opened = canEdit ? initialDay : liveDay;
+  const draft = canEdit ? editDraft : liveDay;
   const [overrides, setOverrides] = React.useState([]);
   const [pending, setPending] = React.useState(null);
   const pendingPanelRef = React.useRef(null);
+  const overridePickerRef = React.useRef(null);
   React.useEffect(() => {
-    if (!pending || !pendingPanelRef.current) return;
+    var _pendingPanelRef$curr;
+    if (!pending) {
+      const back = overridePickerRef.current;
+      overridePickerRef.current = null;
+      if (back && back.isConnected) back.focus();
+      return;
+    }
+    if (!pendingPanelRef.current) return;
+    const role = pending.role === "dayCover" ? "daycover" : pending.role;
+    overridePickerRef.current = document.querySelector('[data-testid="editor-' + role + '"]');
     try {
       pendingPanelRef.current.scrollIntoView({
         block: "nearest"
@@ -37475,6 +38008,7 @@ function DayEditor(props) {
     } catch (e) {
       console.warn("Override panel: scrollIntoView failed", e);
     }
+    (_pendingPanelRef$curr = pendingPanelRef.current.querySelector('[data-testid="override-keep"]')) === null || _pendingPanelRef$curr === void 0 || _pendingPanelRef$curr.focus();
   }, [pending]);
   const [hint, setHint] = React.useState("");
   const [info, setInfo] = React.useState("");
@@ -37885,6 +38419,7 @@ function DayEditor(props) {
         if (pending) setPending(null);else requestClose();
         return;
       }
+      if (pending && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const tag = (e.target && e.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -38922,6 +39457,8 @@ function DayEditor(props) {
     "data-testid": "override-confirm",
     ref: pendingPanelRef,
     role: "alertdialog",
+    "aria-labelledby": "override-title",
+    "aria-describedby": "override-reasons override-note",
     style: {
       border: "1px solid #c05050",
       background: dk ? "#3a1a1a" : "#fdeaea",
@@ -38930,13 +39467,15 @@ function DayEditor(props) {
       marginBottom: 10
     }
   }, React.createElement("div", {
+    id: "override-title",
     style: {
       fontSize: 13,
       fontWeight: 800,
-      color: "#a83232",
+      color: dk ? T.text : "#a83232",
       marginBottom: 4
     }
   }, nameOf(pending.id), " is not eligible ", pending.role === "dayCover" ? "as the day cover" : "for " + pending.role, " on ", fmtMD(day)), React.createElement("ul", {
+    id: "override-reasons",
     style: {
       margin: "0 0 8px",
       paddingLeft: 18,
@@ -38952,6 +39491,7 @@ function DayEditor(props) {
     }
   }, r), " - ", reasonLabel(r, nameOf)))), React.createElement("div", {
     "data-testid": "override-note",
+    id: "override-note",
     style: {
       fontSize: 11,
       color: sub,
@@ -38960,13 +39500,16 @@ function DayEditor(props) {
   }, "Overriding assigns anyway; the audit log records it with these reasons. The day's note gets no reasons (anyone can read it)."), React.createElement("div", {
     style: {
       display: "flex",
+      flexWrap: "wrap",
       gap: 8,
       justifyContent: "flex-end"
     }
   }, React.createElement("button", {
     type: "button",
+    "data-testid": "override-keep",
     onClick: () => setPending(null),
     style: _objectSpread(_objectSpread({}, css.btn(false)), {}, {
+      minHeight: 44,
       padding: "5px 12px",
       fontSize: 12
     })
@@ -38975,6 +39518,7 @@ function DayEditor(props) {
     "data-testid": "override-accept",
     onClick: confirmOverride,
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
+      minHeight: 44,
       padding: "5px 12px",
       fontSize: 12,
       background: "linear-gradient(135deg,#a83232,#c04a4a)",
@@ -39223,6 +39767,21 @@ const TOTALS_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 const TOTALS_YTD_FLOORS = {
   "2026": "2026-09-14"
 };
+function watchTotalsWidth(region) {
+  if (!region) return;
+  const measure = () => {
+    region.dataset.overflow = region.scrollWidth > region.clientWidth ? "1" : "0";
+  };
+  measure();
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(measure);
+    observer.observe(region);
+    observer.observe(region.firstElementChild);
+    return () => observer.disconnect();
+  }
+  window.addEventListener("resize", measure);
+  return () => window.removeEventListener("resize", measure);
+}
 function TotalsCard({
   css,
   dk,
@@ -39259,6 +39818,8 @@ function TotalsCard({
   }, [modeEff, year, payYear]);
   const rangeMode = modeEff === "fairness" || modeEff === "pay" ? "month" : modeEff;
   const tableMode = modeEff !== "pay" && modeEff !== "fairness";
+  const totalsScroll = useRef(null);
+  useEffect(() => watchTotalsWidth(totalsScroll.current), [tableMode, modeEff, month0, year, withPreview, eastDetailsVisible, roster, schedule, preview]);
   const range = ttRangeFor(rangeMode, year, month0, {
     floors: ytdFloors || {}
   });
@@ -39449,6 +40010,15 @@ function TotalsCard({
   };
   const th = {
     textAlign: "right",
+    padding: "7px 4px",
+    color: T.muted,
+    fontWeight: 600,
+    fontSize: 11,
+    lineHeight: 1.25,
+    whiteSpace: "normal"
+  };
+  const extTh = {
+    textAlign: "right",
     padding: "7px 8px",
     color: "#676B6A",
     fontWeight: 600,
@@ -39457,15 +40027,30 @@ function TotalsCard({
     letterSpacing: 0.5,
     whiteSpace: "nowrap"
   };
-  const thL = _objectSpread(_objectSpread({}, th), {}, {
+  const extThL = _objectSpread(_objectSpread({}, extTh), {}, {
     textAlign: "left"
   });
-  const td = {
+  const extTd = {
     padding: "6px 8px",
     fontFamily: mono,
     fontSize: 12.5,
     textAlign: "right",
     color: dk ? "#EAECEB" : "#282A29",
+    whiteSpace: "nowrap"
+  };
+  const extTdL = _objectSpread(_objectSpread({}, extTd), {}, {
+    textAlign: "left",
+    fontFamily: font
+  });
+  const thL = _objectSpread(_objectSpread({}, th), {}, {
+    textAlign: "left"
+  });
+  const td = {
+    padding: "6px 4px",
+    fontFamily: mono,
+    fontSize: 12.5,
+    textAlign: "right",
+    color: T.text,
     whiteSpace: "nowrap"
   };
   const tdL = _objectSpread(_objectSpread({}, td), {}, {
@@ -39562,6 +40147,7 @@ function TotalsCard({
       opacity: daysUnread ? 0.5 : 1
     })
   }, "Export CSV")), React.createElement("div", {
+    id: "totals-period",
     "data-testid": "totals-period",
     style: {
       fontSize: 12.5,
@@ -39611,15 +40197,24 @@ function TotalsCard({
     daysShown: payData && payData.daysShown,
     payScheduleWait: payData && payData.payScheduleWait,
     office: payTotalsRole === "office"
-  }) : modeEff !== "fairness" ? React.createElement("div", {
-    className: "table-wrap",
-    style: css.tableWrap
+  }) : modeEff !== "fairness" ? React.createElement(React.Fragment, null, React.createElement("div", {
+    ref: totalsScroll,
+    className: "totals-scroll",
+    "data-testid": "totals-scroll",
+    tabIndex: 0,
+    role: "region",
+    "aria-label": "Surgeon totals",
+    "aria-describedby": "totals-period",
+    style: _objectSpread(_objectSpread({}, css.tableWrap), {}, {
+      "--totals-surface": T.surface,
+      "--totals-rule": border
+    })
   }, React.createElement("table", {
     "data-testid": "totals-table",
     style: {
       width: "100%",
-      borderCollapse: "collapse",
-      minWidth: 760
+      borderCollapse: "separate",
+      borderSpacing: 0
     }
   }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", {
     style: thL
@@ -39682,8 +40277,6 @@ function TotalsCard({
     "data-weighted": r.weighted === null ? undefined : r.weighted,
     "data-over-soft": r.overSoft.length ? r.overSoft.map(x => x.month).join(",") : undefined,
     style: {
-      borderTop: "1px solid " + border,
-      opacity: r.src === "preview" ? 0.85 : 1,
       fontStyle: r.src === "preview" ? "italic" : "normal"
     }
   }, React.createElement("td", {
@@ -39693,7 +40286,7 @@ function TotalsCard({
   })), sources.length > 1 && React.createElement("td", {
     style: _objectSpread(_objectSpread({}, tdL), {}, {
       fontSize: 11,
-      color: r.src === "preview" ? "#7a4fbf" : "#676B6A"
+      color: r.src === "preview" ? dk ? T.text : "#7a4fbf" : T.muted
     })
   }, r.srcLabel), React.createElement("td", {
     "data-col": "primary",
@@ -39754,7 +40347,7 @@ function TotalsCard({
     "data-col": "deviation",
     "data-flag": devFlag(r),
     style: _objectSpread(_objectSpread({}, td), {}, {
-      color: devColor(r),
+      color: r.target === null ? T.muted : devColor(r),
       fontWeight: 600
     })
   }, r.deviation), React.createElement("td", {
@@ -39764,10 +40357,15 @@ function TotalsCard({
     "data-col": "deviationb",
     "data-flag": devFlagB(r),
     style: _objectSpread(_objectSpread({}, td), {}, {
-      color: devColorB(r),
+      color: r.targetB === null ? T.muted : devColorB(r),
       fontWeight: 600
     })
-  }, r.deviationB))))))) : React.createElement("div", {
+  }, r.deviationB))))))), React.createElement("div", {
+    className: "totals-hint",
+    style: {
+      color: T.muted
+    }
+  }, "Swipe or use the arrow keys for more columns.")) : React.createElement("div", {
     "data-testid": "fairness-view"
   }, React.createElement("p", {
     style: {
@@ -39961,15 +40559,15 @@ function TotalsCard({
       minWidth: 360
     }
   }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", {
-    style: thL
+    style: extThL
   }, "Surgeon"), sources.length > 1 && React.createElement("th", {
-    style: thL
+    style: extThL
   }, "Source"), React.createElement("th", {
-    style: th
+    style: extTh
   }, "Primary"), React.createElement("th", {
-    style: th
+    style: extTh
   }, "Backup"), React.createElement("th", {
-    style: th
+    style: extTh
   }, "Total"))), React.createElement("tbody", null, outside.map(o => o.rows.map(r => React.createElement("tr", {
     key: r.id + o.src.key,
     "data-testid": "totals-ext-row-" + r.id,
@@ -39983,7 +40581,7 @@ function TotalsCard({
       fontStyle: o.src.key === "preview" ? "italic" : "normal"
     }
   }, React.createElement("td", {
-    style: tdL
+    style: extTdL
   }, React.createElement(Badge, {
     id: r.id
   }), !r.active && React.createElement("span", {
@@ -39993,16 +40591,16 @@ function TotalsCard({
       marginLeft: 6
     }
   }, "inactive")), sources.length > 1 && React.createElement("td", {
-    style: _objectSpread(_objectSpread({}, tdL), {}, {
+    style: _objectSpread(_objectSpread({}, extTdL), {}, {
       fontSize: 11,
       color: o.src.key === "preview" ? "#7a4fbf" : "#676B6A"
     })
   }, o.src.label), React.createElement("td", {
-    style: td
+    style: extTd
   }, r.primary), React.createElement("td", {
-    style: td
+    style: extTd
   }, r.backup), React.createElement("td", {
-    style: _objectSpread(_objectSpread({}, td), {}, {
+    style: _objectSpread(_objectSpread({}, extTd), {}, {
       fontWeight: 700
     })
   }, r.total)))))))), anyImplied && React.createElement("div", {
@@ -43732,7 +44330,7 @@ function AvailabilityCard({
     }));
   };
   const submitPaste = async () => {
-    if (!paste.person_id || !pasteRows.length) return;
+    if (parsed.bad.length || !paste.person_id || !pasteRows.length) return;
     if (contactNote(paste.note)) return;
     const r = await onAdd(pasteRows);
     if (r && r.ok) setPaste(p => _objectSpread(_objectSpread({}, p), {}, {
@@ -43969,18 +44567,20 @@ function AvailabilityCard({
     style: {
       fontFamily: mono
     }
-  }, ranges.map(r => r.start === r.end ? fmtMD(r.start) : fmtMD(r.start) + "-" + fmtMD(r.end)).join(", ")), paste.person_id ? React.createElement("span", null, " - ", pasteNew, " new row(s), ", pasteRows.length - pasteNew, " already exist (skipped)") : React.createElement("span", null, " - pick a person")), parsed.bad.length > 0 && React.createElement("div", {
+  }, ranges.map(r => r.start === r.end ? r.start : r.start + " to " + r.end).join(", ")), paste.person_id ? React.createElement("span", null, " - ", pasteNew, " new row(s), ", pasteRows.length - pasteNew, " already exist (skipped)") : React.createElement("span", null, " - pick a person")), parsed.bad.length > 0 && React.createElement("div", {
+    role: "alert",
     style: {
+      overflowWrap: "anywhere",
       color: "#a83232"
     }
   }, "Not understood: ", parsed.bad.join(", "))), React.createElement("button", {
     "data-testid": "paste-insert",
     onClick: submitPaste,
-    disabled: busy || !paste.person_id || !pasteNew || contactNote(paste.note),
+    disabled: busy || !!parsed.bad.length || !paste.person_id || !pasteNew || contactNote(paste.note),
     style: _objectSpread(_objectSpread({}, css.btn(true)), {}, {
       padding: "5px 12px",
       marginTop: 6,
-      opacity: busy || !paste.person_id || !pasteNew ? 0.5 : 1
+      opacity: busy || !!parsed.bad.length || !paste.person_id || !pasteNew ? 0.5 : 1
     })
   }, "Insert ", pasteNew, " row(s)")), React.createElement("div", {
     style: {
@@ -46893,7 +47493,7 @@ function GeneratePanel({
     onClick: onReroll,
     disabled: busy,
     style: css.mini(false)
-  }, "Re-roll (new seed)"), React.createElement("button", {
+  }, "Re-roll (new seed)"), React.createElement("span", null, "Saves for everyone. Review notifications next."), React.createElement("button", {
     "data-testid": "gen-accept",
     onClick: onAccept,
     disabled: busy,

@@ -105,6 +105,12 @@ const AD_FILE = "2026-12-03-day-cover.sql";
 const AE_FILE = "2026-12-04-day-cover-swap.sql";
 // Revision an (12/7, gap 5 of the 2027 project): the vacation guard counts only the surgeons who take call that day - prepared, not applied
 const AN_FILE = "2026-12-07-vacation-guard-call-dates.sql";
+// Revision ao (2026-12-15, the security review's database fixes; applied 2026-12-16 08:20Z by SIL): the newest for trade_update_guard,
+// and the one file that creates silvis_scheduler_person_ids and silvis_note_guard
+const AO_FILE = "2026-12-15-security-review.sql";
+const AO_MIGRATION = path.join(ROOT, "sql", "migrations", AO_FILE);
+// sha256 of revision y's trade_update_guard (the trade-offer file), frozen as applied 2026-10-18 - live until revision ao's apply
+const Y_UPDATE_GUARD_SHA256 = "1f2096719d14e726807c22a0811d8650f3933f761bc5c23a881c14145be89b2e";
 // when revision ae was applied (the end of the migration call, 01:15:42Z - 01:15:58Z; by Claude Code through the Supabase connector on
 // Faraz's go in chat the evening of 12/4) - defined here because revision ad's block, which runs first, pins schema.sql's pay guard line
 const AE_APPLIED_AT = "2026-12-05 01:15:58Z";
@@ -134,11 +140,15 @@ function read(p) {
 // Revision af (12/6, the security pass): the SCHEMA-REVIEW.md sections that follow revision ae's, in order. Every "the last
 // section" pin of an earlier revision lets exactly these follow it, after revision ae's. The eighth (12/6, the C record step) is
 // the pass's one data change, not a revision: SEC's raise of the minimum version to the frame guard's build (its pins at the end).
-const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)", "## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision)", "## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions)", "## 2026-12-07 - the vacation guard counts call dates and windows (revision an)", "## 2026-12-15 - the security review's fixes (revision ao)"];
+const SECURITY_PASS_HEADINGS = ["## 2026-12-06 - a fixed search_path (revision af)", "## 2026-12-06 - trigger functions off the RPC route (revision ag)", "## 2026-12-06 - anon loses its table write grants (revision ah)", "## 2026-12-06 - MAINTAIN goes too (revision ai)", "## 2026-12-06 - the policy helpers off anon (revision aj)", "## 2026-12-06 - anon off the private tables (revision ak)", "## 2026-12-06 - new tables give anon nothing (revision al)", "## 2026-12-06 - the minimum version raised to 2026.12.06e (a data change, not a revision)", "## 2026-12-06 - the crash line (revision am)", "## 2026-12-07 - the 9/24 invite tool removed (a data change, not a revision)", "## 2026-12-07 - the minimum version raised to 2026.12.07c (a data change, not a revision)", "## 2026-12-07 - Dr. Fierce's call dates entered and his 41 slots of 2027 released (data changes, not revisions)", "## 2026-12-07 - the vacation guard counts call dates and windows (revision an)", "## 2026-12-15 - the security review's fixes (revision ao)", "## 2026-12-16 - the minimum version raised to 2026.12.15e (a data change, not a revision)"];
 // The text of one `create or replace function public.<name>(...)` statement up to
 // and including its closing `end $$;` (all our plpgsql bodies are $$-quoted).
 function functionText(sql, name) {
-  const re = new RegExp("create or replace function public\\." + name + "\\([^)]*\\)[\\s\\S]*?\\nend \\$\\$;", "");
+  // pin moved deliberately 12/16 (revision ao's record step): a body may also close with `end $function$;` - revision ao's two plpgsql
+  // bodies (trade_update_guard, silvis_note_guard), mirrored into schema.sql byte for byte from the migration as applied (it read only
+  // `\nend \$\$;`, so the slice of a $function$ body ran on into the next function); kept intent: the slice ends at the function's
+  // own closing line
+  const re = new RegExp("create or replace function public\\." + name + "\\([^)]*\\)[\\s\\S]*?\\nend \\$(?:function)?\\$;", "");
   const m = sql.match(re);
   return m ? m[0] : null;
 }
@@ -401,8 +411,13 @@ ok(!/drop function|drop table|create table|drop policy|create policy/.test(pastM
   // by sha256 and is y's with the stamp block undone (the revision y step)
   eq(sha(functionText(read(GIVE_MIGRATION), "trade_update_guard")), N_UPDATE_GUARD_SHA256,
     "2026-09-24-give-kind.sql trade_update_guard() must stay byte-for-byte what was applied live on 2026-09-25 (revision y re-creates it in a NEW migration);");
-  const a = functionText(schema, "trade_update_guard"), b = functionText(read(TRADE_OFFER_MIGRATION), "trade_update_guard");
-  ok(a && b && a === b, "trade_update_guard(): schema.sql differs from sql/migrations/" + TRADE_OFFER_FILE + " (revision y, the newest migration touching it; keep them identical)");
+  // pin moved deliberately 12/16 (revision ao's record step): revision ao (applied 2026-12-16 08:20Z) is the newest migration touching
+  // trade_update_guard, so schema.sql mirrors its body and revision y's is frozen by sha256 (it read: schema.sql = revision y's body);
+  // kept intent: schema.sql equals the newest migration touching the guard, and every older body stays as it was applied
+  eq(sha(functionText(read(TRADE_OFFER_MIGRATION), "trade_update_guard")), Y_UPDATE_GUARD_SHA256,
+    TRADE_OFFER_FILE + " trade_update_guard() must stay byte-for-byte what was applied live on 2026-10-18 (revision ao re-creates it in a NEW migration);");
+  const a = functionText(schema, "trade_update_guard"), b = functionText(read(AO_MIGRATION), "trade_update_guard");
+  ok(a && b && a === b, "trade_update_guard(): schema.sql differs from sql/migrations/" + AO_FILE + " (revision ao, the newest migration touching it; keep them identical)");
 })();
 ok(/-- Revision 2026-09-23 e \(audit RLS-6, sql\/migrations\/2026-09-23-trade-past-guard\.sql\)/.test(schema), "schema.sql header must record revision e (TRADE_PAST)");
 
@@ -751,9 +766,10 @@ const supersedes = (later, earlier) => new RegExp("^--\\s*supersedes:?\\s+sql/mi
 // only while the file says it is not applied and schema.sql's header records it as NOT MIRRORED. The follow-up's record step
 // (applied 2026-09-27 00:43:01Z) mirrored its body, added Revision 2026-09-25 p and emptied this list; the pin below compares
 // schema.sql with it like any other file.
-// 2026-12-15: revision ao, the security review's database fixes, waits for Faraz's go on its apply (report-first) - mirrored into
-// schema.sql, and taken off this list, by its record step.
-const PREPARED_NOT_MIRRORED = ["2026-12-15-security-review.sql"];
+// 2026-12-15: revision ao, the security review's database fixes, waited here for Faraz's go on its apply (report-first).
+// pin moved deliberately 12/16 (revision ao's record step): applied 2026-12-16 08:20Z by SIL - its bodies are mirrored into schema.sql
+// and the list is empty again (it read ["2026-12-15-security-review.sql"]); kept intent: a file is exempt only while it waits
+const PREPARED_NOT_MIRRORED = [];
 const PREPARED_MARKER = /^-- PREPARED FOLLOW-UP - REPORT-FIRST, NOT APPLIED\. NOT MIRRORED in sql\/schema\.sql until its apply is recorded\.$/m;
 PREPARED_NOT_MIRRORED.forEach((f) => {
   ok(migFiles.includes(f), "sql/migrations/" + f + " is listed as PREPARED_NOT_MIRRORED but does not exist");
@@ -1255,7 +1271,10 @@ const PRELAUNCH_CASES = ["S1", "S2", "S3", "S4", "L1", "L2", "L3", "L4", "L5", "
 const PRELAUNCH_SUPERSEDED_BY_A7 = ["notif_insert", "audit_insert"];
 // Prompt 20 F1 (2026-09-24-followers.sql) re-creates user_profiles_self_update with the follows pin: schema.sql mirrors the F1
 // text for it (pinned in the F1 block below); the A1 migration file keeps its own text.
-const PRELAUNCH_SUPERSEDED = PRELAUNCH_SUPERSEDED_BY_A7.concat(["user_profiles_self_update"]);
+// pin moved deliberately 12/16 (revision ao's record step): revision ao (sql/migrations/2026-12-15-security-review.sql, applied
+// 2026-12-16 08:20Z) re-creates user_profiles_read without the "or role in ('admin','scheduler')" arm - schema.sql mirrors ao's text
+// (pinned in the revision ao block); it read the self_update entry only; kept intent: the A1 migration file keeps its own texts.
+const PRELAUNCH_SUPERSEDED = PRELAUNCH_SUPERSEDED_BY_A7.concat(["user_profiles_self_update", "user_profiles_read"]);
 function checkPrelaunchPolicies(n, s, superseded) {
   Object.keys(PRELAUNCH_POLICIES).forEach((p) => {
     ok(s.indexOf("drop policy if exists " + p + " on public." + PRELAUNCH_TABLE_OF[p] + ";") >= 0, n + ": `drop policy if exists " + p + " on public." + PRELAUNCH_TABLE_OF[p] + ";` missing (idempotency)");
@@ -1372,9 +1391,9 @@ const fullProfileReads = client.match(/rest\/v1\/user_profiles\?select=\*[^`]*`/
 eq(fullProfileReads.length, 2, "exactly two whole-table user_profiles reads (loadClientVersions, loadAllProfilesLoud);");
 ok(/if \(view === "settings" && isScheduler\) \{ loadAudit\(\); loadSnapshots\(\); loadClientVersions\(\); \}/.test(client), "loadClientVersions (user_profiles?select=*) runs only for a scheduler on the Settings view");
 ok(/if \(view === "setup" && isAdmin\) loadAllProfilesLoud\(\);/.test(client), "loadAllProfilesLoud (user_profiles?select=*) runs only for the admin on Setup");
-ok(/rest\/v1\/user_profiles\?select=person_id,role&role=in\.\(scheduler,admin\)&person_id=not\.is\.null/.test(client), "schedulerIdsLoud's fallback reads scheduler/admin rows only - the rows user_profiles_read keeps readable for every signed-in user until revision ao is applied");
-// 12/15 (revision ao, prepared): the roster ids come from silvis_scheduler_person_ids() first; the table read above answers only
-// while the function is missing (404) - after the apply a member reads his own row only, so the read would answer nothing.
+ok(/rest\/v1\/user_profiles\?select=person_id,role&role=in\.\(scheduler,admin\)&person_id=not\.is\.null/.test(client), "schedulerIdsLoud's fallback reads scheduler/admin rows only - the rows user_profiles_read kept readable for every signed-in user until revision ao (applied 2026-12-16 08:20Z); the fallback serves a rollback (a 404)");
+// 12/15 (revision ao, applied 2026-12-16 08:20Z): the roster ids come from silvis_scheduler_person_ids() first; the table read above
+// answers only while the function is missing (404) - since the apply a member reads his own row only, so the read would answer nothing.
 (() => {
   const at = client.indexOf("const schedulerIdsLoud = async (opts) => {");
   const body = at < 0 ? "" : client.slice(at, client.indexOf("\n  };", at));
@@ -1450,10 +1469,10 @@ const COORD_HELPER = "create or replace function public.silvis_is_coord() return
 const COORD_FLAG_ON = "if coord then perform set_config('silvis.office_relay', 'on', true); end if;";
 const COORD_FLAG_OFF = "if coord then perform set_config('silvis.office_relay', '', true); end if;";
 const COORD_CASES = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12", "C13", "C14", "C15", "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23", "C24", "C25", "C26", "C27", "L1", "L2", "L3", "A1", "A2", "A3"];
-function checkCoordPolicies(n, s) {
+function checkCoordPolicies(n, s, superseded) {
   Object.keys(COORD_POLICIES).forEach((p) => {
     ok(s.indexOf("drop policy if exists " + p + " on public." + COORD_TABLE_OF[p] + ";") >= 0, n + ": `drop policy if exists " + p + " on public." + COORD_TABLE_OF[p] + ";` missing (idempotency)");
-    ok(s.indexOf(COORD_POLICIES[p]) >= 0, n + ": policy " + p + " must read exactly:\n" + COORD_POLICIES[p]);
+    if (!(superseded || []).includes(p)) ok(s.indexOf(COORD_POLICIES[p]) >= 0, n + ": policy " + p + " must read exactly:\n" + COORD_POLICIES[p]);
     eq((s.match(new RegExp("create policy " + p + " on public\\.", "g")) || []).length, 1, n + ": policy " + p + " must be created exactly once;");
   });
   COORD_DDL.forEach((d) => ok(s.indexOf(d) >= 0, n + ": missing DDL line:\n" + d));
@@ -1493,8 +1512,12 @@ ok(/REPORT-FIRST|report-first/.test(coordMig), "the coordinator migration header
 ok(!/directory of the six|home addresses/.test(coordMig), "no review phrasing in the migration");
 
 step("P16 A7: schema.sql mirrors the coordinator migration byte for byte (policies, DDL, helper, both RPCs), the inline checks read the new lists, the header records revision k");
-checkCoordPolicies("schema.sql", schema);
-Object.keys(COORD_POLICIES).forEach((p) => ok(policyText(schema, p) === policyText(coordMig, p), "policy " + p + ": schema.sql differs from the coordinator migration"));
+// pin moved deliberately 12/16 (revision ao's record step): revision ao (applied 2026-12-16 08:20Z) re-creates notif_insert - each role
+// adds only the alerts the page writes for it - and schema.sql mirrors ao's text, pinned in the revision ao block (it checked every
+// coordinator policy here); kept intent: the coordinator migration keeps its own texts, and schema.sql mirrors every other one of them
+const COORD_SUPERSEDED_BY_AO = ["notif_insert"];
+checkCoordPolicies("schema.sql", schema, COORD_SUPERSEDED_BY_AO);
+Object.keys(COORD_POLICIES).filter((p) => !COORD_SUPERSEDED_BY_AO.includes(p)).forEach((p) => ok(policyText(schema, p) === policyText(coordMig, p), "policy " + p + ": schema.sql differs from the coordinator migration"));
 // pin moved deliberately 10/1 (Prompt 28): save_offers leaves this list - sql/migrations/2026-10-01-no-primary-days.sql re-creates it
 // (seven arguments) and is now the newest migration touching it; schema.sql's save_offers / save_no_primary are pinned against that
 // file in the Prompt 28 block below. Kept intent: set_offer_mode still mirrors the coordinator migration byte for byte.
@@ -1786,10 +1809,13 @@ ok(!/public\.apply_trade\(|claim_open_slot|call_offers_guard|time_off_no_call_co
 eq((giveMig.match(/^create trigger /gm) || []).length, 2, "the give-kind migration re-creates exactly its two triggers;");
 ok(/^-- supersedes: sql\/migrations\/2026-09-24-definer-locks\.sql$/m.test(giveMig), "the give-kind migration must declare `-- supersedes: sql/migrations/2026-09-24-definer-locks.sql` (same day; it re-creates B6's trade_insert_guard after B6)");
 {
-  // since revision y (2026-10-18) schema.sql mirrors y's trade_update_guard; this file's is frozen by sha256 (N_UPDATE_GUARD_SHA256, the trade-past
+  // since revision y (2026-10-18) schema.sql mirrored y's trade_update_guard; this file's is frozen by sha256 (N_UPDATE_GUARD_SHA256, the trade-past
   // step) and is y's with the stamp block undone (the revision y step)
-  const a = functionText(schema, "trade_update_guard"), b = functionText(read(TRADE_OFFER_MIGRATION), "trade_update_guard");
-  ok(a && b && a === b, "trade_update_guard(): schema.sql differs from sql/migrations/" + TRADE_OFFER_FILE + " (revision y, the newest touching it; keep them identical)");
+  // pin moved deliberately 12/16 (revision ao's record step): schema.sql mirrors revision ao's trade_update_guard (the newest touching
+  // it, applied 2026-12-16 08:20Z), and y's is frozen by Y_UPDATE_GUARD_SHA256 (it read: schema.sql = revision y's); kept intent:
+  // schema.sql carries the newest body, never this file's
+  const a = functionText(schema, "trade_update_guard"), b = functionText(read(AO_MIGRATION), "trade_update_guard");
+  ok(a && b && a === b && a !== functionText(giveMig, "trade_update_guard"), "trade_update_guard(): schema.sql differs from sql/migrations/" + AO_FILE + " (revision ao, the newest touching it; keep them identical)");
   // the follow-up's record step (2026-09-27): schema.sql's trade_insert_guard is the follow-up's, and this file's stays frozen as applied
   eq(crypto.createHash("sha256").update(functionText(giveMig, "trade_insert_guard") || "").digest("hex"), GIVE_INSERT_GUARD_SHA256, "the give-kind file's trade_insert_guard must stay byte-for-byte what was applied live on 2026-09-25 (the member return-leg refusal belongs to sql/migrations/" + RETURN_LEG_FILE + ");");
   ok(functionText(schema, "trade_insert_guard") === functionText(read(TRADE_OFFER_MIGRATION), "trade_insert_guard") && functionText(schema, "trade_insert_guard") !== functionText(giveMig, "trade_insert_guard"), "trade_insert_guard(): schema.sql mirrors revision y (the newest touching it, after the member return-leg follow-up), not the give-kind file");
@@ -4094,7 +4120,10 @@ eq(apStmts.map((st) => st.split("\n")[0].replace(/ is '.*$/, " is ...")), [
 function checkAppDays(n, s, superseded) {
   AP_COLUMN_LINES.forEach((l) => ok(s.indexOf(l) >= 0, n + ": missing the is_app line:\n" + l));
   ok(s.indexOf(AP_SELF_INSERT) >= 0, n + ": user_profiles_self_insert must read exactly:\n" + AP_SELF_INSERT);
-  ok(s.indexOf(AP_SELF_UPDATE) >= 0, n + ": user_profiles_self_update must read exactly:\n" + AP_SELF_UPDATE);
+  // pin moved deliberately 12/16 (revision ao's record step): revision ao (applied 2026-12-16 08:20Z) re-creates user_profiles_self_update
+  // - every member keeps display_name - so schema.sql carries ao's text, pinned in the revision ao block (it read AP_SELF_UPDATE in
+  // schema.sql too); kept intent: the APP call days file keeps its own text
+  if (!superseded) ok(s.indexOf(AP_SELF_UPDATE) >= 0, n + ": user_profiles_self_update must read exactly:\n" + AP_SELF_UPDATE);
   ok(s.indexOf(AP_TABLE) >= 0, n + ": the app_call_days table must read exactly:\n" + AP_TABLE);
   ok(s.indexOf(AP_INDEX) >= 0 && s.indexOf(AP_PRIVS) >= 0 && s.indexOf(AP_READ_POLICY) >= 0 && s.indexOf("drop policy if exists app_call_days_read on public.app_call_days;\n" + AP_READ_POLICY) >= 0, n + ": the index, the three privilege lines (anon and authenticated revoked, SELECT granted back) and app_call_days_read (drop if exists first)");
   ok(s.indexOf(AP_IS_APP_FN) >= 0, n + ": silvis_is_app() must read exactly:\n" + AP_IS_APP_FN);
@@ -4154,7 +4183,11 @@ ok(sqlFunctionText(schema, "silvis_is_app") === sqlFunctionText(apMig, "silvis_i
 ok(!schema.includes(AP_SAVE_SIG) && sqlFunctionText(schema, "app_call_names") !== sqlFunctionText(apMig, "app_call_names"), "schema.sql carries revision ac's save_app_days and app_call_names (Prompt 29's are superseded - never both)");
 const AP_SUPERSEDED_BY_AC = (st) => /public\.save_app_days\(|public\.app_call_names\(\)/.test(st);
 eq(apStmts.filter(AP_SUPERSEDED_BY_AC).length, 10, "Prompt 29's statements superseded by revision ac: app_call_names and save_app_days, each with its two revokes, its grant and its comment;");
-apStmts.filter((st) => !/^notify pgrst/.test(st) && st !== AP_ENABLE && !AP_SUPERSEDED_BY_AC(st)).forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this APP call days statement byte for byte:\n" + st.slice(0, 300)));
+// pin moved deliberately 12/16 (revision ao's record step): the self_update policy statement is revision ao's in schema.sql (it was
+// mirrored from this file); kept intent: every other Prompt 29 statement stays byte for byte
+const AP_SUPERSEDED_BY_AO = (st) => /^create policy user_profiles_self_update on public\.user_profiles /.test(st);
+eq(apStmts.filter(AP_SUPERSEDED_BY_AO).length, 1, "Prompt 29's statements superseded by revision ao: the self_update policy;");
+apStmts.filter((st) => !/^notify pgrst/.test(st) && st !== AP_ENABLE && !AP_SUPERSEDED_BY_AC(st) && !AP_SUPERSEDED_BY_AO(st)).forEach((st) => ok(schemaCode.indexOf(st) >= 0, "schema.sql does not mirror this APP call days statement byte for byte:\n" + st.slice(0, 300)));
 ok(/^alter table public\.app_call_days +enable row level security;$/m.test(schema), "schema.sql enables RLS on app_call_days (in the RLS list)");
 {
   const at = (t) => schema.indexOf(t);
@@ -4166,7 +4199,10 @@ ok(/^alter table public\.app_call_days +enable row level security;$/m.test(schem
   ok(at(AP_ENABLE) < 0 && at("alter table public.app_call_days           enable row level security;") > rls, "the enable line sits in the RLS list (not in the table block)");
   ok(at(AP_READ_POLICY) > at("create policy call_pay_logs_delete on public.call_pay_logs") && at(AP_READ_POLICY) < at("-- Seed rows"), "app_call_days_read sits after the call pay policies");
   const upRead = at("create policy user_profiles_read on public.user_profiles"), upAdmin = at("create policy user_profiles_admin on public.user_profiles");
-  ok(upRead < at(AP_SELF_INSERT) && at(AP_SELF_INSERT) < at(AP_SELF_UPDATE) && at(AP_SELF_UPDATE) < upAdmin, "the two self policies are replaced in place (between user_profiles_read and user_profiles_admin)");
+  // pin moved deliberately 12/16 (revision ao's record step): schema.sql's self_update is ao's text, so its place is found by its
+  // create line (it read at(AP_SELF_UPDATE)); kept intent: both self policies sit between user_profiles_read and user_profiles_admin
+  const upSelfUpdate = at("create policy user_profiles_self_update on public.user_profiles for update to authenticated\n");
+  ok(upRead < at(AP_SELF_INSERT) && at(AP_SELF_INSERT) < upSelfUpdate && upSelfUpdate < upAdmin, "the two self policies are replaced in place (between user_profiles_read and user_profiles_admin)");
   ok(AP_SELF_INSERT === FOLLOW_POLICIES.user_profiles_self_insert.replace("follows = '[]'::jsonb);", "follows = '[]'::jsonb and not is_app);") && AP_SELF_UPDATE === FOLLOW_POLICIES.user_profiles_self_update.replace("p.id = auth.uid()));", "p.id = auth.uid())\n    and is_app is not distinct from (select is_app from public.user_profiles p where p.id = auth.uid())\n    and (not is_app or display_name is not distinct from (select display_name from public.user_profiles p where p.id = auth.uid())));"), "the two self policies are the followers texts plus the is_app clause (and, in self_update, the APP display_name clause), byte for byte otherwise");
   ok(AP_SELF_UPDATE.endsWith("\n    and (not is_app or display_name is not distinct from (select display_name from public.user_profiles p where p.id = auth.uid())));") && !/display_name/.test(AP_SELF_INSERT), "review 10/2: an APP may not rename itself (its name reaches every signed-in user through app_call_names); every other account still may - the clause binds is_app rows only");
   const loop = schema.slice(schema.indexOf("-- Anon-readable tables"), schema.indexOf("end $$;", schema.indexOf("-- Anon-readable tables")));
@@ -6035,7 +6071,11 @@ eq(yStmts.map((st) => st.split("\n")[0].replace(/ is '.*$/, " is ...")), [
 ], "the migration is exactly: the two columns and their comments, the insert guard + its trigger, the update guard + its trigger, apply_trade + its grants, the reload;");
 // since revision ab (2026-10-25) schema.sql's apply_trade is ab's - y's body with check (c) replaced, pinned in the ab step - so y's apply_trade
 // statement is compared there, not here
-yStmts.filter((st) => st !== "notify pgrst, 'reload schema';" && !st.startsWith("create or replace function public.apply_trade(")).forEach((st) => ok(schemaCode.includes(st), "schema.sql must carry the migration's statement byte for byte (comment lines aside; the reload is the migration's alone): " + st.split("\n")[0]));
+// pin moved deliberately 12/16 (revision ao's record step): since revision ao (applied 2026-12-16 08:20Z) schema.sql's trade_update_guard
+// is ao's - y's body plus the four lines that keep a trade's words, pinned in the trade-past and give-kind steps - so y's guard statement
+// is frozen by Y_UPDATE_GUARD_SHA256 there, not compared here (it read every statement but apply_trade); kept intent: the rest of y's
+// statements stay byte for byte in schema.sql
+yStmts.filter((st) => st !== "notify pgrst, 'reload schema';" && !st.startsWith("create or replace function public.apply_trade(") && !st.startsWith("create or replace function public.trade_update_guard(")).forEach((st) => ok(schemaCode.includes(st), "schema.sql must carry the migration's statement byte for byte (comment lines aside; the reload is the migration's alone): " + st.split("\n")[0]));
 const Y_DDL = "alter table public.shift_trade_requests add column if not exists proposed_by text;\nalter table public.shift_trade_requests add column if not exists accepted_by text;\n";
 {
   const at = schema.indexOf(Y_DDL);
@@ -6191,8 +6231,25 @@ const Y_UPD_COMMENT = [
   "  -- does, since an agreement to the old legs is not one to the new; every other update keeps both as they were.",
 ].join("\n") + "\n";
 const undoYUpd = (t) => cutOnce(t, Y_UPD_COMMENT + Y_UPD_BLOCK, "");
+// pin moved deliberately 12/16 (revision ao's record step): schema.sql's trade_update_guard is revision ao's (applied 2026-12-16 08:20Z) -
+// y's body plus the four lines that keep a trade's words (and their comment) after the scheduler's return, in pg_get_functiondef's layout
+// ($function$ quoting, the search_path clause in the header). Undoing ao first gives y's body byte for byte (it compared schema.sql's
+// guard with y's directly); kept intent: the stamp block is y's, in schema.sql as in the y file
+const AO_UPD_HEAD = "create or replace function public.trade_update_guard()\n returns trigger\n language plpgsql\n set search_path = ''\nas $function$\n";
+const Y_UPD_HEAD = "create or replace function public.trade_update_guard() returns trigger\nlanguage plpgsql as $$\n";
+const AO_UPD_WORDS = [
+  "  -- (2026-12-15, revision ao) a member's update keeps the trade's words as they were: the names (the insert guard's, from the",
+  "  -- roster), the detail and when it was submitted - a client's value is overwritten, like the consent stamps above",
+  "  new.from_surgeon_name := old.from_surgeon_name;",
+  "  new.to_surgeon_name   := old.to_surgeon_name;",
+  "  new.detail            := old.detail;",
+  "  new.submitted_at      := old.submitted_at;",
+].join("\n") + "\n";
+const undoAoUpd = (t) => { const u = cutOnce(cutOnce(t, AO_UPD_HEAD, Y_UPD_HEAD), AO_UPD_WORDS, ""); return u && u.endsWith("\nend $function$;") ? u.slice(0, -"end $function$;".length) + "end $$;" : null; };
+eq(undoAoUpd(functionText(schema, "trade_update_guard")), functionText(yMig, "trade_update_guard"), "schema.sql: with revision ao's four lines (and their comment) and its layout undone, trade_update_guard must equal revision y's applied body byte for byte;");
+ok(functionText(schema, "trade_update_guard").indexOf(AO_UPD_WORDS) > functionText(schema, "trade_update_guard").indexOf("  if public.silvis_is_sched() then return new; end if;\n"), "schema.sql: revision ao's four lines run after the scheduler's return (the scheduler may still change a trade's words)");
 [["schema.sql", schema], ["trade-offer migration", yMig]].forEach(([n, s]) => {
-  const ins = functionText(s, "trade_insert_guard"), upd = functionText(s, "trade_update_guard");
+  const ins = functionText(s, "trade_insert_guard"), upd = n === "schema.sql" ? undoAoUpd(functionText(s, "trade_update_guard")) : functionText(s, "trade_update_guard");
   eq(undoYIns(ins), fuFn, n + ": with the two stamp lines (and their comment) undone, trade_insert_guard must equal revision p's applied body (the follow-up's) byte for byte;");
   const at = ins.indexOf(Y_INS_P + Y_INS_A);
   ok(at > ins.indexOf("raise exception 'TRADE_INELIGIBLE: a trade needs two different surgeons'") && at < ins.indexOf("select d.data -> 'roster' into roster"), n + ": the insert stamps sit after the same-surgeon refusal (from_surgeon_id is final) and before the roster names, at the top level - for every caller");
@@ -10384,7 +10441,10 @@ step("12/7 the minimum version raised to " + C2_MIN + ": SCHEMA-REVIEW.md's sect
   migFiles.forEach((f) => ok(!migText[f].includes(C2_MIN), "sql/migrations/" + f + " does not carry " + C2_MIN + " - the minimum is data"));
   ok(!schema.includes(C2_MIN), "schema.sql does not carry " + C2_MIN);
   const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
-  ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C2_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C2_MIN + ", the call dates' build (PR #32 - an older build's Roster save drops the dates), raised from " + C_MIN) && cm.includes("\"2026-12-07 - the minimum version raised to " + C2_MIN + "\": a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md gives the current minimum right after the frame guard's sentence, and names the 12/7 section");
+  // pin moved deliberately 12/16 (the 12/16 raise): CLAUDE.md gives 2026.12.15e as the current minimum and this raise as the one
+  // before it (it read "Since " + C2_RAISED_AT + " ... is " + C2_MIN); kept intent: CLAUDE.md keeps the 12/7 raise, its time, its reason
+  // and its section, right after the frame guard's sentence
+  ok(cm.includes("Before it, from " + C2_RAISED_AT + ", it was " + C2_MIN + ", the call dates' build (PR #32 - an older build's Roster save drops the dates), raised from " + C_MIN) && cm.includes("\"2026-12-07 - the minimum version raised to " + C2_MIN + "\": a page on an older build shows the reload banner, which forces nothing."), "CLAUDE.md names the 12/7 raise as the one before the current minimum, and the 12/7 section");
 }
 // ---- 12/7 (night): Dr. Fierce's call dates entered and his 41 slots of 2027 released - data changes, not revisions ----
 // Step 6 (roster s5 activeTo by SQL, as Save roster writes it) and S1 (the release) were SEC's SQL on Faraz's word, read back by
@@ -10398,7 +10458,8 @@ step("12/7 Dr. Fierce's call dates and the release: SCHEMA-REVIEW.md's section f
   // pin moved deliberately 12/7 (revision an): revision an's section follows this one (it read "and is the last section"); kept intent: it
   // follows the 12/7 raise's, and only the listed sections come after it
   // pin moved deliberately 12/15 (revision ao, prepared): the list holds 14 sections (it read "length === 13"); kept intent: an's follows this one
-  ok(SECURITY_PASS_HEADINGS.length === 14 && at11 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) > 0 && end11 > 0 && review.slice(end11 + 1).startsWith(SECURITY_PASS_HEADINGS[12]), "SCHEMA-REVIEW.md: the call dates' and release's section follows the 12/7 raise's, and revision an's follows it");
+  // pin moved deliberately 12/16 (the 12/16 raise): the list holds 15 sections (it read "length === 14"); kept intent: an's follows this one
+  ok(SECURITY_PASS_HEADINGS.length === 15 && at11 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[10]) > 0 && end11 > 0 && review.slice(end11 + 1).startsWith(SECURITY_PASS_HEADINGS[12]), "SCHEMA-REVIEW.md: the call dates' and release's section follows the 12/7 raise's, and revision an's follows it");
   ok(flat.includes("at 2026-12-08 03:19:44.742565Z") && flat.includes("\"You can change his call until date\"") && flat.includes("at 2026-12-08 03:38:28.813188Z") && flat.includes("\"Go ahead and run the s1\""), "both writes, with their times and Faraz's words");
   ok(flat.includes("(server PR #40)") && flat.includes("`docs/PUBLISH-2026-12-07.md`") && flat.includes("so there is no migration, no `sql/schema.sql` line and no probe"), "where the SQL and the outcome live; no schema change");
   ok(flat.includes("md5 `a12b71859b50e813294f31917830d8de`, unchanged"), "SIL's read-back: the rows before 2027 unchanged");
@@ -10501,20 +10562,79 @@ step("revision an (applied 2026-12-08 11:52:54Z by SEC): the migration as applie
   const sec = at12 < 0 ? "" : review.slice(at12 + 1, end12 < 0 ? review.length : end12), flat = sec.replace(/\s+/g, " ");
   // pin moved deliberately 12/15 (revision ao, prepared): revision ao's section follows this one (it read "length === 13" and
   // "end12 < 0" - the last section); kept intent: an's follows the call dates', and only the listed sections come after it
-  ok(SECURITY_PASS_HEADINGS.length === 14 && at12 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) > 0 && end12 > 0 && review.slice(end12 + 1).startsWith(SECURITY_PASS_HEADINGS[13]), "SCHEMA-REVIEW.md: revision an's section follows the call dates', and revision ao's follows it");
-  // 12/15 (revision ao, prepared): its section is the last, says it is not applied, and names the migration and its rollback
+  // pin moved deliberately 12/16 (the 12/16 raise): the list holds 15 sections (it read "length === 14"); kept intent: ao's follows an's
+  ok(SECURITY_PASS_HEADINGS.length === 15 && at12 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[11]) > 0 && end12 > 0 && review.slice(end12 + 1).startsWith(SECURITY_PASS_HEADINGS[13]), "SCHEMA-REVIEW.md: revision an's section follows the call dates', and revision ao's follows it");
+  // 12/15 (revision ao): its section is the last and names the migration and its rollback
+  // pin moved deliberately 12/16 (revision ao's record step): the heading and the status read APPLIED, with Faraz's two answers, the
+  // run's files, the read-back and the body's sha256 (it read ": PREPARED, NOT APPLIED - report-first, waiting for Faraz's go on the
+  // apply"); kept intent: the heading says the section's state, and the section names the migration and its rollback
   {
     const at13 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[13]), end13 = at13 < 0 ? -1 : review.indexOf("\n## ", at13 + 1);
-    const ao = at13 < 0 ? "" : review.slice(at13 + 1), aoFlat = ao.replace(/\s+/g, " ");
-    ok(at13 > at12 && end13 < 0, "SCHEMA-REVIEW.md: revision ao's section follows revision an's and is the last section");
-    ok(ao.startsWith(SECURITY_PASS_HEADINGS[13] + ": PREPARED, NOT APPLIED - report-first, waiting for Faraz's go on the apply\n"), "revision ao's heading says it is prepared and not applied");
+    // pin moved deliberately 12/16 (the 12/16 raise): the raise's section follows ao's (it read "end13 < 0" - the last section, and
+    // sliced ao's text to the end of the file); kept intent: ao's follows an's, and only the listed sections come after it
+    const ao = at13 < 0 ? "" : review.slice(at13 + 1, end13 < 0 ? review.length : end13), aoFlat = ao.replace(/\s+/g, " ");
+    ok(at13 > at12 && end13 > 0 && review.slice(end13 + 1).startsWith(SECURITY_PASS_HEADINGS[14]), "SCHEMA-REVIEW.md: revision ao's section follows revision an's, and the 12/16 raise's follows it");
+    ok(ao.startsWith(SECURITY_PASS_HEADINGS[13] + ": APPLIED 2026-12-16 08:20Z by SIL, on Faraz's go\n"), "revision ao's heading says it is applied, when and by whom");
     ok(aoFlat.includes("`sql/migrations/2026-12-15-security-review.sql`") && aoFlat.includes("`sql/rollback/2026-12-15-security-review-ROLLBACK.sql`"), "revision ao's section names the migration and its rollback");
+    ok(aoFlat.includes("**Status: APPLIED 2026-12-16 between 08:19:09Z and 08:21:14Z (02:20 CT) by SIL**") && !aoFlat.includes("PREPARED, NOT APPLIED") && ["\"you can fix what needs to get fixed without my go - you have permission\"", "\"Go ahead. I can give access you can give Astra access\"", "d21fe31717f70951cb1043c6a95c306d0eab79d48878a4cb303093d4075775df", "a1690dad89912232b710ac8e74e7a66e1460c140e0b3d1764b8cac707e47c606", "73dc9f9f81907918b434652b5a420a9959f7641ab82f050ca2a81da0b484be15", "7b1b548cdec07be6736e292cc2a9aada24f399b57f79e981c39a7de8fc32946d", "17e7793e54fba80835ade10153ae90692ce7b134dbb8ad35e9027852dd4bcfae", "62cdaf7d988dc777164c2ac8e0da830a7d0db6fa8c115110a42af90da3b1e5a7", "`20261207221244`"].every((w) => aoFlat.includes(w)), "revision ao's status reads APPLIED with Faraz's two answers, the run's files, the read-back and the body's sha256");
+    ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(ao) && !/eyJ|sb_secret_/.test(ao) && !/\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}/.test(ao), "revision ao's section holds no e-mail address, phone number or token");
   }
   ok(sec.startsWith(SECURITY_PASS_HEADINGS[12] + ": `silvis_call_eligible` new, `time_off_vacation_guard` and `silvis_vacation_short_days` re-created (gap 5 of the 2027 project; `sql/migrations/" + AN_FILE + "`)\n"), "revision an's heading names the change and the file");
   // pin moved deliberately 12/8 (the record step): the status reads APPLIED (it read "**Status: PREPARED - report-first, NOT APPLIED**")
   ok(flat.includes("**Status: APPLIED 2026-12-08 11:52:54Z by SEC**") && !flat.includes("PREPARED - report-first") && ["515ee4c670dcbf0b8f56a5793aefc91dffea1022dc831319a255b95c9bcfe5ab", "83919d250c6500a85b6fd77a574139a1", "bf8161e8273a8fc4aaa14a775903c63d", "0dc03c2857505e440e94ca9c092d531b", "`20261207221244`", "\"Merge all 3\""].every((w) => flat.includes(w)) && flat.includes(crypto.createHash("sha256").update(body).digest("hex")), "revision an's status reads APPLIED with the AGREEs' sha256, the read-back md5s and no platform row, and the section carries the body's sha256 (" + crypto.createHash("sha256").update(body).digest("hex") + ")");
   ok(flat.includes("\"Only on her window days\"") && flat.includes("\"You three can edit things as you see fit even for live app changes and database changes.") && flat.includes("0 days under the minimum") && flat.includes("Rolling back"), "revision an's section quotes Faraz, gives the live measure and the rollback");
   ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(sec + anMig) && !/eyJ|sb_secret_/.test(sec + anMig) && !/winter/i.test(sec + anMig), "revision an's section and file carry no address, no key and no word of the other app's plans");
+}
+// ---- Revision ao (2026-12-15, the security review's database fixes): applied 2026-12-16 08:20Z by SIL (its record step, 12/16) ----
+step("revision ao (applied 2026-12-16 08:20Z by SIL): the migration's header reads APPLIED and its body is the one that ran (sha256); schema.sql mirrors its four policies, both new functions with their grants and comments and both note triggers; no line still says it is not applied");
+{
+  const aoMig = read(AO_MIGRATION);
+  ok(!/\r/.test(aoMig) && /^[\x0a\x20-\x7e]*$/.test(aoMig), AO_FILE + " is LF and ASCII");
+  const RULE = "\n-- ============================================================================\n";
+  const bodyAt = aoMig.indexOf(RULE, 10) < 0 ? -1 : aoMig.indexOf(RULE, 10) + RULE.length;
+  const hdr = bodyAt < 0 ? "" : aoMig.slice(0, bodyAt), body = bodyAt < 0 ? "" : aoMig.slice(bodyAt);
+  ok(bodyAt > 0 && aoMig.startsWith("-- ============================================================================\n") && hdr.split("\n").filter((l) => l.length).every((l) => l.startsWith("--")), AO_FILE + ": a comment header between two rules, the body after it");
+  eq(crypto.createHash("sha256").update(body).digest("hex"), "62cdaf7d988dc777164c2ac8e0da830a7d0db6fa8c115110a42af90da3b1e5a7", AO_FILE + ": the body below the closing rule is the one that ran on 2026-12-16 (a change belongs in a NEW migration);");
+  const hflat = hdr.replace(/\n-- ?/g, " ").replace(/\s+/g, " ");
+  ok(hflat.includes("APPLIED 2026-12-16 between 08:19:09Z and 08:21:14Z (02:20 CT) by SIL") && !/NOT APPLIED|REPORT-FIRST|PREPARED FOLLOW-UP/.test(hflat) && ["e3fcef64", "a1690dad", "73dc9f9f", "7b1b548c", "17e7793e", "After the run only this header changed"].every((w) => hflat.includes(w)) && hflat.includes("\"Go ahead. I can give access you can give Astra access\"") && hflat.includes("\"you can fix what needs to get fixed without my go - you have permission\""), AO_FILE + ": the header reads APPLIED with Faraz's two answers, the run and its read-back");
+  ok(hflat.includes("Rolling back (one transaction): sql/rollback/2026-12-15-security-review-ROLLBACK.sql") && fs.existsSync(path.join(ROOT, "sql", "rollback", "2026-12-15-security-review-ROLLBACK.sql")), AO_FILE + ": the header names the rollback where it lives");
+  // schema.sql mirrors the file (the three bodies: the mirror step and the trade guard steps above)
+  ["notif_insert", "user_profiles_read", "trade_read", "user_profiles_self_update"].forEach((p) => { const a = policyText(schema, p), b = policyText(body, p); ok(a && b && a === b, "policy " + p + ": schema.sql differs from revision ao (the newest migration touching it)"); });
+  ["time_off_note_guard", "availability_note_guard"].forEach((t) => { const a = triggerText(schema, t), b = triggerText(body, t); ok(a && b && a === b, "trigger " + t + ": schema.sql differs from revision ao"); });
+  ["revoke execute on function public.silvis_scheduler_person_ids() from public, anon;", "grant execute on function public.silvis_scheduler_person_ids() to authenticated, service_role;"].forEach((l) => ok(schema.includes("\n" + l + "\n") && body.includes("\n" + l + "\n"), "schema.sql and revision ao both carry: " + l));
+  ["silvis_scheduler_person_ids", "silvis_note_guard"].forEach((f) => { const c = (s) => (s.match(new RegExp("\\ncomment on function public\\." + f + "\\(\\) is\\n  '[^\\n]*';\\n")) || [""])[0]; ok(c(schema) && c(schema) === c(body), f + "(): schema.sql carries revision ao's comment"); });
+  ok(sqlFunctionText(schema, "silvis_scheduler_person_ids") === sqlFunctionText(body, "silvis_scheduler_person_ids") && /\nsecurity definer\nset search_path = ''\n/.test(sqlFunctionText(schema, "silvis_scheduler_person_ids") || ""), "silvis_scheduler_person_ids: schema.sql = revision ao's - security definer, search_path ''");
+  ok(functionText(schema, "silvis_note_guard") === functionText(body, "silvis_note_guard") && !/security\s+definer/i.test(functionText(schema, "silvis_note_guard") || ""), "silvis_note_guard: schema.sql = revision ao's - a plain trigger function");
+  ok(schema.indexOf("create or replace function public.silvis_note_guard()") > schema.indexOf("create unique index if not exists availability_stmt_uniq") && schema.indexOf("create trigger availability_note_guard ") > schema.indexOf("create or replace function public.silvis_note_guard()") && schema.indexOf("create or replace function public.silvis_scheduler_person_ids()") > schema.indexOf("create policy user_profiles_admin on public.user_profiles"), "schema.sql: the note guard follows both tables, its triggers follow it, and silvis_scheduler_person_ids follows the user_profiles policies");
+  eq(schema.split("\n").filter((l) => l.includes("sql/migrations/" + AO_FILE) && /NOT yet applied|not applied|report-first|PREPARED/i.test(l)), [], "schema.sql: no line naming revision ao's file still says it is not applied (the record step, 12/16);");
+  const hdrSchema = schema.slice(0, schema.indexOf("create extension if not exists pgcrypto;"));
+  const aoLine = hdrSchema.indexOf("\n-- Revision 2026-12-15 ao (sql/migrations/" + AO_FILE + " - applied 2026-12-16 08:20Z by SIL; the 12/15 security\n");
+  ok(aoLine > hdrSchema.indexOf("\n-- Revision 2026-12-07 an") && aoLine < hdrSchema.indexOf("-- Two same-day migrations") && hdrSchema.slice(aoLine).split("\n-- Two same-day migrations")[0].includes("an was the\n-- last applied before it."), "schema.sql's header carries revision ao's line after an's, before the same-day rule");
+  ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(aoMig) && !/eyJ|sb_secret_/.test(aoMig), AO_FILE + " carries no address and no key");
+}
+// ---- 12/16: the minimum version raised to 2026.12.15e - a data change, not a revision ----
+// SIL raised the client_versions `main` row's min_version from 2026.12.07c to 2026.12.15e (revision ao's page: since revision ao an
+// older page finds no scheduler and skips its e-mail to him) at 2026-12-16 09:10:05.778178Z with one UPDATE guarded on the old
+// value, on Faraz's word in SIL's chat at 03:09 CT; the message kept. Recorded like the 12/7 raise: SCHEMA-REVIEW.md's section and
+// CLAUDE.md's sentence.
+const C3_RAISED_AT = "2026-12-16 09:10:05Z", C3_MIN = "2026.12.15e";
+step("12/16 the minimum version raised to " + C3_MIN + ": SCHEMA-REVIEW.md's section follows revision ao's and is the last - DONE " + C3_RAISED_AT + " by SIL on Faraz's word, the guarded statement verbatim, the row before and after with the kept message, the anon read and the rollback; no migration or schema.sql line carries it; CLAUDE.md gives the current minimum after the frame guard's sentence");
+{
+  const review = read(path.join(ROOT, "docs", "SCHEMA-REVIEW.md"));
+  const at14 = review.indexOf("\n" + SECURITY_PASS_HEADINGS[14]), end14 = at14 < 0 ? -1 : review.indexOf("\n## ", at14 + 1);
+  const sec = at14 < 0 ? "" : review.slice(at14 + 1, end14 < 0 ? review.length : end14), flat = sec.replace(/\s+/g, " ");
+  ok(SECURITY_PASS_HEADINGS[14] === "## 2026-12-16 - the minimum version raised to " + C3_MIN + " (a data change, not a revision)" && at14 > review.indexOf("\n" + SECURITY_PASS_HEADINGS[13]) && review.indexOf("\n" + SECURITY_PASS_HEADINGS[13]) > 0 && end14 < 0, "SCHEMA-REVIEW.md: the 12/16 raise's section follows revision ao's and is the last section");
+  ok(sec.startsWith(SECURITY_PASS_HEADINGS[14] + ": the `client_versions` `main` row's `min_version`, from " + C2_MIN + " to revision ao's page\n"), "its heading names the row and the two versions");
+  ok(flat.includes("**Status: DONE " + C3_RAISED_AT + " by SIL** (03:10 CT), on Faraz's word in SIL's chat at 03:09 CT: \"Finish the list c5 can move forward. Raise the min version\".") && flat.includes("**The reason: revision ao**"), "its status: DONE " + C3_RAISED_AT + " by SIL on Faraz's quoted word, for revision ao");
+  ok(sec.includes("\n```sql\nUPDATE public.client_versions SET min_version = '" + C3_MIN + "', updated_at = now()\n WHERE id = 'main' AND min_version = '" + C2_MIN + "'\nRETURNING id, min_version, updated_at, md5(message) AS message_md5;\n```\n"), "it quotes the guarded statement verbatim");
+  ok(flat.includes("| `min_version` | `" + C2_MIN + "` (the 12/7 raise) | `" + C3_MIN + "` |") && flat.includes("| `updated_at` | 2026-12-08 03:15:54.363974Z | 2026-12-16 09:10:05.778178Z |") && flat.includes("the same 85 characters, md5 `0a5607b2...`") && flat.includes("md5 `2fc795f7...` before and after"), "the row before and after, the message and the heartbeat rows kept");
+  ok(flat.includes("answered HTTP 200: `min_version` " + C3_MIN + ", `updated_at` 2026-12-16T09:10:05.778178+00:00"), "the anon read-back");
+  ok(flat.includes("`UPDATE public.client_versions SET min_version = '" + C2_MIN + "', updated_at = now() WHERE id = 'main' AND min_version = '" + C3_MIN + "';`"), "the rollback, guarded the same way");
+  migFiles.forEach((f) => ok(!migText[f].includes(C3_MIN), "sql/migrations/" + f + " does not carry " + C3_MIN + " - the minimum is data"));
+  ok(!schema.includes(C3_MIN), "schema.sql does not carry " + C3_MIN);
+  const cm = read(path.join(ROOT, "CLAUDE.md")).replace(/\s+/g, " ");
+  ok(cm.includes("a same-origin frame: the top moves to the app) pin it. Since " + C3_RAISED_AT + " the `client_versions` `main` row's `min_version` is " + C3_MIN + ", revision ao's page") && cm.includes("\"2026-12-16 - the minimum version raised to " + C3_MIN + "\". Before it, from " + C2_RAISED_AT), "CLAUDE.md gives the current minimum right after the frame guard's sentence, names the 12/16 section, then the 12/7 raise");
+  ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(sec) && !/eyJ|sb_secret_|sb_publishable_/.test(sec), "the section holds no e-mail address and no key");
 }
 // S1 (12/6): every bash run of this file sits in a top-level block SCHEMA_SKIP_SCRIPTS=1 can skip - `if (scriptsBlock(...)) {`
 step("S1 (12/6): every bash run of this file sits in a block that SCHEMA_SKIP_SCRIPTS=1 can skip (a local opt-out: no workflow sets it - test/ci.test.js)");
