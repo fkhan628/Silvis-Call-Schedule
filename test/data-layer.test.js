@@ -801,6 +801,35 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         assert.match(SRC15.split('data-testid="' + id + '"')[1].split("style=")[0], /disabled=\{(genBusy|busy)\}/);
       }
     });
+    await acheck("A24: three missed polls retain the checked time, never Synced, until a read is adopted", async () => {
+      const src = SRC15, a = src.indexOf("  const beginScheduleCheck = "), b = src.indexOf("    const refreshDays = async");
+      let state = { failed: false }, mode = "ok", time = 100, resolve;
+      const ctx = {
+        scheduleCheckRef: { current: { started: 0, latest: 0, good: 0 } }, setScheduleCheck: s => { state = s; },
+        Date: { now: () => ++time }, backupReadEpoch: () => 1, markBackupRead() {}, markDaysRead() {},
+        loadFailedRef: {}, console: { warn() {} },
+        loadScheduleDays: async () => {
+          if (mode === "down") throw Error("down");
+          if (mode === "late") return new Promise(ok => { resolve = ok; });
+          return mode;
+        },
+        mergeLoadedDays: v => v !== "tripped",
+      };
+      const fn = vm.runInNewContext((a < 0 ? "" : src.slice(a, src.indexOf("\n  };", a) + 5)) +
+        "\n" + src.slice(b, src.indexOf("\n    };", b) + 7) + "\nrefreshDays", ctx);
+      await fn();
+      mode = "down";
+      for (let i = 0; i < 3; i++) await fn();
+      assert.strictEqual(state.failed, true); assert.strictEqual(state.checkedAt, 101);
+      mode = "tripped"; await fn(); assert.strictEqual(state.failed, true);
+      mode = "late"; const old = fn();
+      mode = "ok"; await fn(); const checked = state.checkedAt;
+      assert.ok(!state.failed && checked > 101);
+      resolve("tripped"); await old;
+      assert.ok(!state.failed && state.checkedAt === checked, "late failure cannot undo a newer success");
+      assert.ok(src.includes('daysShown && scheduleCheck.failed && (') && src.includes('timeZone: "America/Chicago"'));
+      assert.match(src, /data-testid="days-refresh-retry" onClick=\{retryDaysLoad\}/);
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -808,7 +837,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         let epoch = 7, failRead = true, adopt = true;
         const marks = [];
         const read = vm.runInNewContext(body + "\n" + fn, {
-          backupReadEpoch: () => epoch, markBackupRead: (...v) => marks.push(v),
+          backupReadEpoch: () => epoch, markBackupRead: (...v) => marks.push(v), beginScheduleCheck: () => () => {},
           loadScheduleDays: async () => { if (failRead) throw Error("down"); return { sched: {}, count: 0 }; },
           loadFailedRef: {}, loadedAtRef: {}, markDaysRead() {}, setDaysLoadFailed() {}, adoptLoadedDays() {},
           daysReadThisRun: false, sayLoadFail: () => () => {}, console: { error() {}, warn() {} }, mergeLoadedDays: () => adopt,
@@ -4241,7 +4270,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const adopt = src.slice(src.indexOf("  const adoptLoadedDays = (loadedDays) => {"), src.indexOf("  const sameAssignment"));
     assert.ok(adopt.includes("markDaysRead();"), "adoptLoadedDays marks the read");
     // review of Do first 4 (10/1, pin moved deliberately): the merge takes the load's collector for its empty-read tripwire
-    const rerunLine = 'if (loadedAtRef.current && !switchedUserRef.current) { mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);';
+    // pin moved deliberately 12/15 (Astra A24): the merge's answer is kept in `adopted` (it read "{ mergeLoadedDays(loadedDays,
+    // ..."); kept intent: the re-run merges with the load's collector, a different account adopts wholesale
+    const rerunLine = 'if (loadedAtRef.current && !switchedUserRef.current) { adopted = mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);';
     const afterRerun = src.slice(src.indexOf(rerunLine), src.indexOf("// Independent secondary loads", src.indexOf(rerunLine)));
     assert.ok(afterRerun.includes("daysReadThisRun = true;") && afterRerun.includes("markDaysRead();"), "the mount / sign-in re-run marks the read right after the (unchanged) adopt-or-merge line");
     const rd = src.slice(src.indexOf("    const refreshDays = async () => {"), src.indexOf("    // Authenticated-read tables"));
@@ -4260,7 +4291,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes("refreshAllRef.current = refreshAll;") && src.includes("try { await refreshAllRef.current(); }"), "Retry runs refreshAll");
     // header: Synced only once read; the unread text contains no 'Synced' (the smoke waits on text=Synced) and is not 'Not synced'
     // review 9/27 Do first 2 (deliberate pin change): "Synced" also waits for no unresolved write failure (syncFail)
-    assert.ok(src.includes("{loaded && !saveStatus && !syncFail && daysReadOk && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}"), "Synced gated on daysReadOk (and on no failing write leg)");
+    // pin moved deliberately 12/15 (Astra A24): and for no missed refresh (it read "... daysReadOk && <span"); kept intent above
+    assert.ok(src.includes("{loaded && !saveStatus && !syncFail && daysReadOk && !scheduleCheck.failed && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}"), "Synced gated on daysReadOk (and on no failing write leg)");
     assert.strictEqual(count(">Schedule not loaded</span>"), 2, "the header (and the public header) say 'Schedule not loaded'");
     assert.strictEqual(count("Not synced"), 0, "no 'Not synced' (the smoke's text=Synced would match it)");
     // placeholders: own testids; loading-slot stays the before-load skeleton only
@@ -7560,7 +7592,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(handler.includes("setAuthUser(null)") && handler.includes('setAuthMode("login")'), "it shows the sign-in card in place");
       assert.strictEqual(count("auth.onSessionChange("), 1, "the component subscribes to the session events once");
       // review of Do first 4 (10/1, pin moved deliberately): the merge takes the load's collector for its empty-read tripwire
-      assert.ok(src.includes('if (loadedAtRef.current && !switchedUserRef.current) { mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);'), "a re-run of the data load (after a re-auth of the same account) merges and re-syncs instead of adopting the table wholesale; a different account adopts");
+      // pin moved deliberately 12/15 (Astra A24): the merge's answer is kept in `adopted` (it read "{ mergeLoadedDays(..."); kept intent above
+      assert.ok(src.includes('if (loadedAtRef.current && !switchedUserRef.current) { adopted = mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);'), "a re-run of the data load (after a re-auth of the same account) merges and re-syncs instead of adopting the table wholesale; a different account adopts");
       // the blob leg of the re-run (9/23 review, major): the row unchanged since our last read -> keep the local state and re-fire the autosave; moved -> adopt and say so
       const legA = src.slice(src.indexOf("// Leg A - the config blob."), src.indexOf("// Leg B - the schedule itself"));
       assert.ok(legA.includes("const rerun = !!loadedAtRef.current && !switchedUserRef.current;"), "leg A knows a re-run of the same account");
@@ -10017,7 +10050,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(d.st.lastFail(), ""); assert.ok(d.st.statuses.includes("Saved"));
       const line = H.syncFailLine(d.st.lastFail(), s.st.lastBlobFail());
       assert.strictEqual(line, "Setup: Save failed - retrying");
-      assert.ok(src.includes("{loaded && !saveStatus && !syncFail && daysReadOk && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}"), "Synced is gated on syncFail");
+      // pin moved deliberately 12/15 (Astra A24): Synced also waits for no missed refresh (it read "... daysReadOk && <span");
+      // kept intent: Synced is gated on syncFail
+      assert.ok(src.includes("{loaded && !saveStatus && !syncFail && daysReadOk && !scheduleCheck.failed && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}"), "Synced is gated on syncFail");
       s.blob.blobWriteLanded();
       assert.strictEqual(H.syncFailLine(d.st.lastFail(), s.st.lastBlobFail()), "");
     });
@@ -11222,7 +11257,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // console line only - the display keeps today's picture without them); one more read in flight from the start
       "loadDerivedVacations",
       // R1b (12/6): the bell and trades reads take the session epoch (sessionEpochRef) - a constant session here
-      "sessionEpochRef", "backupReadEpoch", "markBackupRead"];
+      "sessionEpochRef", "backupReadEpoch", "markBackupRead", "beginScheduleCheck"];
     const READS = ["blob", "days", "shift_trade_requests", "notifications", "call_offers", "call_periods", "client_versions", "time_off", "availability", "east", "east_vacation_reviews", "app_call_days", "derived_vacations"];
     const LOUD = ["time_off", "availability", "east", "east_vacation_reviews", "app_call_days"]; // the loaders that hand a sentence to the collector (the APP-day read since the merge with main, 10/2)
     const FAILMSG = {
@@ -11267,7 +11302,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         H.combinedLoadToast, (m, tone) => st.toasts.push(tone + " " + m),
         (v) => st.loaded.push({ v, pending: READS.filter(n => !st.settled.includes(n)) }),
         refs.daysReadOkRef, refs.isSchedulerRef, refs.resyncPendingRef, ref(loader("app_call_days")),
-        (q) => { st.quiet.derived_vacations = q; return defer("derived_vacations"); }, ref(0), () => 0, () => {});
+        (q) => { st.quiet.derived_vacations = q; return defer("derived_vacations"); }, ref(0), () => 0, () => {}, () => () => {});
       const OK = { blob: { data: { data: { roster: [] }, updated_at: opt.rowTs || "t-blob" } }, days: { sched: {}, vers: {}, count: 0 }, shift_trade_requests: [], notifications: [], call_offers: true, call_periods: true, client_versions: [] };
       st.ok = (name) => st.d[name].res(OK[name] !== undefined ? OK[name] : {});
       st.failRead = (name) => (LOUD.includes(name) ? st.d[name].res({ fail: true }) : st.d[name].rej(new Error("HTTP 500 harness")));
@@ -11679,7 +11714,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const leg1 = between(LEG1_FROM, LEG1_TO);
       assert.ok(leg1.indexOf("    if (switchedUserRef.current) return;\n    const payload = buildStateBundle();") > leg1.indexOf("if (loadFailedRef.current) {"), "leg 1: the switch gate after the loadFailedRef gate, before the payload is armed");
       assert.ok(leg1.includes("    const timer = setTimeout(() => {\n      // Review of Do first 4 (10/1): re-checked when the timer fires") && leg1.indexOf("      if (loadFailedRef.current || switchedUserRef.current) return;\n      // -- Empty-save guard --") > leg1.indexOf("const timer = setTimeout("), "the timer re-checks both first");
-      assert.strictEqual(count("if (loadedAtRef.current && !switchedUserRef.current) { mergeLoadedDays(loadedDays, sayLoadFail(\"daysEmpty\")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);", mountBody), 1, "Leg B hands the tripwire to the collector");
+      // pin moved deliberately 12/15 (Astra A24): the merge's answer is kept in `adopted` (it read "{ mergeLoadedDays(..."); kept
+      // intent: Leg B hands the tripwire the load's collector, once
+      assert.strictEqual(count("if (loadedAtRef.current && !switchedUserRef.current) { adopted = mergeLoadedDays(loadedDays, sayLoadFail(\"daysEmpty\")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);", mountBody), 1, "Leg B hands the tripwire to the collector");
       assert.ok(mountBody.indexOf("const setupOwedAtStart = !!(pendingSaveRef.current || blobDirtyRef.current);") >= 0 && mountBody.indexOf("const setupOwedAtStart") < mountBody.indexOf("const legA = async () => {"), "what was owed is read before any read starts");
       // review 2 of Do first 4/5 (10/1, pin moved deliberately): the role read when the toast is built, never the closure's
       assert.ok(mountBody.includes("const loadFailToast = combinedLoadToast(loadFails, { retry: !daysReadOkRef.current, isScheduler: isSchedulerRef.current });"), "the toast's options");

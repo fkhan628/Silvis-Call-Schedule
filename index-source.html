@@ -803,6 +803,19 @@ function CallSchedule() {
   const [daysReadOk, setDaysReadOk] = useState(false);
   const [daysLoadFailed, setDaysLoadFailed] = useState(false);
   const [daysRetrying, setDaysRetrying] = useState(false);
+  // A24: keep the good map on a missed read, but stop promising it is current.
+  // Completion order can differ from start order (poll, Retry and Realtime).
+  const scheduleCheckRef = useRef({ started: 0, latest: 0, good: 0 });
+  const [scheduleCheck, setScheduleCheck] = useState({ checkedAt: null, failed: false });
+  const beginScheduleCheck = () => {
+    const check = scheduleCheckRef.current, seq = ++check.started, at = Date.now();
+    return ok => {
+      if (seq < check.latest && (!ok || seq <= check.good)) return;
+      if (seq >= check.latest) { check.latest = seq; check.failed = !ok; }
+      if (ok) { check.good = seq; check.checkedAt = at; }
+      setScheduleCheck({ checkedAt: check.checkedAt, failed: check.failed });
+    };
+  };
   const daysReadOkRef = useRef(false); // the Retry handler reads it after its awaited refreshAll
   const markDaysRead = () => { daysReadOkRef.current = true; setDaysReadOk(true); setDaysLoadFailed(false); clearLoadFailedStatus(); };
   const daysShown = loaded && daysReadOk; // the map is the table: counts, OPEN and "none" may be shown
@@ -3187,6 +3200,7 @@ function CallSchedule() {
         }
       };
       const legB = async () => {
+        const finishRead = beginScheduleCheck();
         try {
           // Leg B - the schedule itself: schedule_days (throws on failure -> the
           // catch arms loadFailedRef, which suppresses autosave until a read
@@ -3197,14 +3211,17 @@ function CallSchedule() {
           // expired, Prompt 16 A3): MERGE like the background refresh so an edit made while expired survives, then
           // re-sync it (a no-op when nothing is pending). A different account adopts the table wholesale.
           // Review of Do first 4 (10/1): the merge's empty-read tripwire sentence goes to the load's one toast (daysEmpty).
-          if (loadedAtRef.current && !switchedUserRef.current) { mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);
+          let adopted = true;
+          if (loadedAtRef.current && !switchedUserRef.current) { adopted = mergeLoadedDays(loadedDays, sayLoadFail("daysEmpty")); syncScheduleDays(scheduleRef.current); } else adoptLoadedDays(loadedDays);
           // Review 9/27 Do first 1: the read was taken in. A merge that tripped (0 rows over N > 0) kept a map an
           // earlier read of this session already took in (lastDaysCountRef > 0 only after one), so the map is the
           // table's either way.
           daysReadThisRun = true;
           markDaysRead();
-          markBackupRead("schedule", readEpoch);
+          finishRead(adopted !== false);
+          if (adopted !== false) markBackupRead("schedule", readEpoch);
         } catch (e) {
+          finishRead(false);
           console.error("Supabase load error (schedule_days):", e);
           loadFailedRef.current = true; // read threw - suppress autosave until a read succeeds
           // Review 9/27 Do first 1: a toast does not stay, so the schedule's own failure also raises the persistent
@@ -3284,6 +3301,7 @@ function CallSchedule() {
       } catch(e) { console.warn("Background config refresh failed:", e); }
     };
     const refreshDays = async () => {
+      const finishRead = beginScheduleCheck();
       try {
         const readEpoch = backupReadEpoch();
         const fresh = await loadScheduleDays();
@@ -3296,7 +3314,8 @@ function CallSchedule() {
         if (adopted !== false) loadFailedRef.current = false;
         if (adopted !== false) markDaysRead(); // review 9/27 Do first 1: a poll / Retry that lands clears the banner
         if (adopted !== false) markBackupRead("schedule", readEpoch);
-      } catch(e) { console.warn("Background schedule refresh failed:", e); }
+        finishRead(adopted !== false);
+      } catch(e) { finishRead(false); console.warn("Background schedule refresh failed:", e); }
     };
     // Authenticated-read tables: skipped (list kept) without a fresh token - see readAuthOnlyTable.
     // R1b (12/6): as the load's two reads - nothing lands once the session has moved (sessionEpochRef)
@@ -7134,7 +7153,8 @@ function CallSchedule() {
     setDaysRetrying(true);
     try { await refreshAllRef.current(); } catch (e) { console.warn("Retry (schedule not loaded): the refresh failed:", e); }
     setDaysRetrying(false);
-    if (daysReadOkRef.current) showToast("Schedule loaded.", "info");
+    if (daysReadOkRef.current && scheduleCheckRef.current.failed) showToast("Refresh failed. Still showing the last checked schedule.", "error");
+    else if (daysReadOkRef.current) showToast("Schedule loaded.", "info");
     else showToast("Still couldn't load the schedule - check your connection and try again. Nothing was changed.", "error");
   };
   const [copied, setCopied] = useState(false);
@@ -8735,7 +8755,7 @@ function CallSchedule() {
                   {/* Review 9/27 Do first 1: "Synced" only once the schedule was read; "Schedule not loaded" otherwise (no
                       wording that contains "synced" - the smoke waits on the substring text=Synced). Faraz 9/29: while
                       unread the header keeps "Schedule not loaded" whatever else the status line says. */}
-                  {loaded && !saveStatus && !syncFail && daysReadOk && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}
+                  {loaded && !saveStatus && !syncFail && daysReadOk && !scheduleCheck.failed && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Synced</span>}
                   {loaded && !daysReadOk && <span data-testid="hdr-days-unread" style={{marginLeft:8,color:T.onNavy,fontWeight:700,fontSize:10}}>Schedule not loaded</span>}
                   {!loaded && <span style={{marginLeft:8,color:T.navyMuted,fontSize:10}}>Connecting</span>}
                 </>
@@ -8783,6 +8803,12 @@ function CallSchedule() {
 
       <div data-testid="app-main" style={{maxWidth:1020,margin:"0 auto",padding:"18px 14px 60px",position:"relative"}}>
 
+        {daysShown && scheduleCheck.failed && (
+          <div role="status" data-testid="days-refresh-failed" style={{...css.warnBox,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+            <span style={{flex:"1 1 220px",lineHeight:1.5}}>{scheduleCheck.checkedAt ? "Showing schedule checked at " + new Date(scheduleCheck.checkedAt).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) + "." : "Showing the schedule this device last read."} Refresh failed.</span>
+            <button type="button" data-testid="days-refresh-retry" onClick={retryDaysLoad} disabled={daysRetrying} style={{...css.btn(true),minHeight:44}}>{daysRetrying ? "Retrying..." : "Retry"}</button>
+          </div>
+        )}
         {/* Review 9/27 Do first 1: the schedule_days read failed and none has landed since - a persistent alert (the
             error toast is replaced by the next one within milliseconds) with a Retry that runs the poll's full
             refreshAll. Every role and ?public=1; it goes away the moment a read lands (Retry or the 60 s poll). */}
