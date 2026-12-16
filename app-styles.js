@@ -15,10 +15,12 @@
 // #C2410C wherever orange is text on white, #FFECE2 as its tint; OPEN stays red
 // #B91C1C so it never competes with the accent. 12/15: every navy and blue-grey
 // of the 9/22 theme (Illini Blue #13294B and its greys) moved to Storm's hue at
-// the same OKLab lightness, so the ratios older comments quote for those values
-// stay close (test/ui/contrast.mjs measures the live ones); the orange, the
-// meaning colours, the surgeon colours and the painters' two highlight rows
-// (PAINT_ROWS pending / draft) did not move. The opening screens (sign-in / sign-up / reset /
+// about the same OKLab lightness (the dark card #242927 a step darker on
+// purpose, so the dark OPEN red keeps 4.6:1 on it), so the ratios older
+// comments quote for those values stay close (test/ui/contrast.mjs measures the
+// live ones); the orange, the meaning colours (the East-vacation states among
+// them, EASTVAC_SEG_TONES included), the surgeon colours and the painters' two
+// highlight rows (PAINT_ROWS pending / draft) did not move. The opening screens (sign-in / sign-up / reset /
 // set-password card, biometric "Welcome back", loading, crash) and their call
 // to action are the orange OPENING gradient with white text - a step darker
 // than the accent since 12/6, so the white meets 4.5:1 (see OPENING). The
@@ -278,10 +280,12 @@ function eastVacMarkStyle(state, dark, personColor) {
 // flat linear-gradient on purpose: the dark sheet in index-source.html paints
 // every plain button's text #C9D6E8 and a gradient button's text white, so the
 // active segment keeps white-on-tone in both themes without a data-pill
-// exception. 32px tall at least (phone tap target).
+// exception. 32px tall at least (phone tap target). The three tones are the
+// states' own colours: the 12/15 Storm theme left them as they were (away keeps
+// the 9/22 navy #13294B, dark #2E5090 - Astra's review of the Storm change).
 const EASTVAC_SEG_TONES = {
-  light: { unreviewed: "#B45309", away: "#242927", home: "#15803D" },
-  dark:  { unreviewed: "#92400E", away: "#4B5552", home: "#166534" },
+  light: { unreviewed: "#B45309", away: "#13294B", home: "#15803D" },
+  dark:  { unreviewed: "#92400E", away: "#2E5090", home: "#166534" },
 };
 function eastVacSegStyle(active, state, dark) {
   const T = THEME[dark ? "dark" : "light"];

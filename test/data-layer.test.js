@@ -4810,6 +4810,17 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       for (const st of ["unreviewed", "away", "home"]) { const tone = styles.EASTVAC_SEG_TONES[dark ? "dark" : "light"][st]; assert.ok(ratio("#FFFFFF", tone) >= 4.5, `${dark ? "dark" : "light"} ${st} segment tone ${tone} under white text = ${ratio("#FFFFFF", tone).toFixed(2)}:1`); }
     }
   });
+  // Astra's review of the Storm change (12/15): the East-vacation states are state colours, not the structure, and the theme
+  // left them as they were - pinned by VALUE on eastVacSegStyle's output (both gradient stops and the border), never against
+  // the table under test, so a recolour that moves a tone fails here
+  check("Storm (12/15): the pressed East-vacation segments keep their state tones - Away #13294B light / #2E5090 dark, Unreviewed #B45309 / #92400E, Home #15803D / #166534 (fill stops and border)", () => {
+    const want = { light: { unreviewed: "#B45309", away: "#13294B", home: "#15803D" }, dark: { unreviewed: "#92400E", away: "#2E5090", home: "#166534" } };
+    for (const dark of [false, true]) for (const st of ["unreviewed", "away", "home"]) {
+      const tone = want[dark ? "dark" : "light"][st], s = styles.eastVacSegStyle(true, st, dark), th = dark ? "dark" : "light";
+      assert.strictEqual(s.background, "linear-gradient(135deg," + tone + "," + tone + ")", `${th} pressed ${st}: both stops ${tone}`);
+      assert.strictEqual(s.border, "1px solid " + tone, `${th} pressed ${st}: border ${tone}`);
+    }
+  });
   /* E3 review fixes (9/23) */
   check("P15 fix: ONE predicate decides who has East vacations - eastVacationPerson(s, ef) (East feature reads busy days, a roster code, not an outside surgeon) in the ctx input, in eastVacPeople and in the refresh's vacationCodes", () => {
     assert.ok(src.includes("function eastVacationPerson(s, ef)"), "the shared predicate eastVacationPerson(s, ef) must exist");

@@ -11506,6 +11506,12 @@ try {
       await page.click(`${row1} [data-testid=eastvac-set-away]`);
       await waitFor(async () => (await page.getAttribute(row1, "data-state")) === "away", 8000);
       await page.waitForTimeout(300);
+      // Astra's review of the Storm change (12/15): the pressed Away segment keeps its state tone in both themes - #13294B light,
+      // #2E5090 dark, fill and border (app-styles.js EASTVAC_SEG_TONES, pinned by value in data-layer); the dark half is below
+      const awaySeg = () => page.$eval(`${row1} [data-testid=eastvac-set-away]`, b => { const cs = getComputedStyle(b); return { pressed: b.getAttribute("aria-pressed"), img: cs.backgroundImage, border: cs.borderTopColor, color: cs.color }; }).catch(e => ({ error: String(e && e.message || e).slice(0, 120) }));
+      const awayLight = await awaySeg();
+      if (awayLight.pressed !== "true" || !/^linear-gradient\(135deg, rgb\(19, 41, 75\), rgb\(19, 41, 75\)\)/.test(awayLight.img || "") || awayLight.border !== "rgb(19, 41, 75)") fail("East vacations light: the pressed Away segment should keep its state tone #13294B (fill and border): " + JSON.stringify(awayLight));
+      else ok(`East vacations light: the pressed Away segment keeps its state tone #13294B (fill ${awayLight.img}, border ${awayLight.border}, text ${awayLight.color})`);
       const evc = await page.$eval("[data-testid=eastvac-conflicts]", el => el.innerText.replace(/\s+/g, " ").trim()).catch(() => null);
       if (evc === null) fail("East vacations panel: no [data-testid=eastvac-conflicts] list (the time_off trigger mirrored for derived ranges)");
       else if (!(evc === "none" || /\d{4}-\d{2}-\d{2} (primary|backup) /.test(evc))) fail("East vacations panel: the conflicts list is neither 'none' nor day/role rows: " + evc.slice(0, 160));
@@ -11533,6 +11539,9 @@ try {
       if (!/rgb\(24, 28, 26\)/.test(darkSeg.body) || darkSeg.color !== "rgb(255, 255, 255)" || !darkSeg.bg || /rgba\(0, 0, 0, 0\)/.test(darkSeg.bg)) fail("East vacations panel dark: body " + darkSeg.body + ", active segment text " + darkSeg.color + " on " + darkSeg.bg + " (expected the navy page and white text on the segment's tone)");
       else if (darkSeg.marks.length !== 3 || dimMarks.length) fail("East vacations panel dark: a row marker's outline is below 3:1 on its row: " + JSON.stringify(darkSeg.marks));
       else ok("East vacations panel dark: navy body, active segment white on its tone (" + String(darkSeg.bg).slice(0, 60) + "), row markers " + darkSeg.marks.map(m => m.state + " " + m.ratio + ":1").join(", "));
+      const awayDark = await awaySeg();
+      if (awayDark.pressed !== "true" || !/^linear-gradient\(135deg, rgb\(46, 80, 144\), rgb\(46, 80, 144\)\)/.test(awayDark.img || "") || awayDark.border !== "rgb(46, 80, 144)" || awayDark.color !== "rgb(255, 255, 255)") fail("East vacations dark: the pressed Away segment should keep its state tone #2E5090 (fill and border) with white text: " + JSON.stringify(awayDark));
+      else ok(`East vacations dark: the pressed Away segment keeps its state tone #2E5090 (fill ${awayDark.img}, border ${awayDark.border}) with white text`);
       await shotPanel("eastvac-panel-dark.png");
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(300);
