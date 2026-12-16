@@ -13,13 +13,15 @@ afterwards; the editor keeps query history).*
 2. **Authentication → Email templates** (optional): the default "Invite user" and "Reset password" templates work; the app
    detects `#type=invite` / `#type=recovery` in the URL hash and opens the set-a-password form.
 3. `sql/schema.sql` is applied (Prompt 2). Re-running it is safe.
-4. The pg_cron jobs are in place — five, all active: `silvis-daily-reminder-hourly` and `silvis-office-digest-weekly`
+4. The pg_cron jobs are in place — six, all active: `silvis-daily-reminder-hourly` and `silvis-office-digest-weekly`
    (created 9/22), `silvis-offers-daily` (created 9/23), the Monday open-shifts e-mail `silvis-open-shifts-weekly` (a read-only
-   `cron.job` check on 2026-09-28 listed it with schedule `0 12 * * 1`; first observed run 2026-09-28 12:00Z) and, since 2026-10-20,
+   `cron.job` check on 2026-09-28 listed it with schedule `0 12 * * 1`; first observed run 2026-09-28 12:00Z), since 2026-10-20,
    `silvis-east-feed-daily` (Prompt 31 Part A - the daily East feed refresh at 10:30 UTC, jobid 8, created after `east-feed-refresh`
-   was deployed and its dry run answered 200; first observed run 2026-10-20 10:30Z - its `east.refresh` audit row, `ok` true). All
-   read the Vault secret `silvis_cron_secret`. For a rebuild, the `cron.schedule` statements of `edge-functions/README.md` section 4
-   are the reference (section 3 the deploy order); `select jobid, jobname, schedule, active from cron.job` must show the five rows.
+   was deployed and its dry run answered 200; first observed run 2026-10-20 10:30Z - its `east.refresh` audit row, `ok` true) and,
+   since 2026-12-16, its watch `silvis-east-feed-watch` (G4 - 10:45 UTC, jobid 9: one in-app alert to the scheduler when the 10:30
+   run left no audit row or did not read ok). The five that call a function read the Vault secret `silvis_cron_secret`; the watch
+   is SQL alone and reads none. For a rebuild, the `cron.schedule` statements of `edge-functions/README.md` section 4 are the
+   reference (section 3 the deploy order); `select jobid, jobname, schedule, active from cron.job` must show the six rows.
 
 ## Your own account (first — already done for Faraz on 9/23 - `admin`, roster `s1`; kept for a rebuild)
 

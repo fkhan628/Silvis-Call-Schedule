@@ -89,7 +89,8 @@ error and "the cached weeks were kept" - and which names, dates only, the days a
 the vacation minimum (`silvis_vacation_short_days`) and the published days held inside it. The other four functions are
 unchanged by Part A and call none of the new SQL functions: the calendar feeds, the digest and the reminders show
 assignments, not availability. Since 2026-10-20 the project serves five functions and has five pg_cron jobs (section 3's
-record, section 4); where a sentence below counts four, it speaks of the four 9/22 functions or the jobs before Part A.
+record, section 4); where a sentence below counts four, it speaks of the four 9/22 functions or the jobs before Part A. Since
+2026-12-16 a sixth job watches the daily refresh (G4, section 4 - SQL alone; it calls no function).
 
 **Revision z (2026-10-20): `daily-reminder` v10 is deployed - 2026-10-22 23:18:10 UTC by Faraz (section 3's "Deploy record - push reminders (revision z)").**
 The day-before shift reminder goes to the phones too (the push follow-ups report, decisions D8-D16): the person on call
@@ -1909,12 +1910,15 @@ select cron.schedule('silvis-east-feed-daily', '30 10 * * *', $$
     body := '{}'::jsonb,
     timeout_milliseconds := 60000);
 $$);
-select jobid, jobname, schedule, active from cron.job;   -- five rows since 2026-10-20 (jobids 1, 2, 3, 5 and 8, all active)
+select jobid, jobname, schedule, active from cron.job;   -- five rows from 2026-10-20 (jobids 1, 2, 3, 5 and 8, all active); six since 2026-12-16 (jobid 9, the watch below)
 ```
 
 G4 - the sixth job, the watch on the daily East refresh (Astra's G4 in the 12/15 review; Faraz's go 12/16 11:51 CT and his
-answer "Me, in-app alert"). *Status: PREPARED - NOT created. Prepared 2026-12-16 by Claude Code (SIL) on branch
-`claude/g4-east-watch`.* The daily refresh above runs unattended: a run that never happens (the job stopped, the function
+answer "Me, in-app alert"). *Status: CREATED 2026-12-16 at about 20:15 UTC by Claude Code (SIL) through the Supabase
+connector's `execute_sql`, on Faraz's go in chat (11:51 CT and his answer): jobid 9, active, user `postgres` - its command is the
+statement below byte for byte (the observed paragraph). Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g4-east-watch`
+(PR #65, main `5209f88`); the page that keeps the alert to the scheduler went live first, as 2026.12.16i.* The daily refresh
+above runs unattended: a run that never happens (the job stopped, the function
 down) or that stops on a Davenport read leaves the East cache as it was, and until now nobody was told - Setup > East feed's
 last-refresh line says it only to whoever opens it. At 10:45 UTC, fifteen minutes after the refresh, this job reads the
 newest `east.refresh` audit row the function wrote (`actor_id` `cron` - the in-app Refresh's rows carry the scheduler's id)
@@ -1930,7 +1934,7 @@ and never deletes a cached week, and a hold on a gap would stop the cache's othe
 made a gap a note of the run) - so the watch reports such a run instead of holding it.
 
 ```sql
--- G4: the watch on the daily East refresh, 10:45 UTC (prepared 2026-12-16 - see above)
+-- G4: the watch on the daily East refresh, 10:45 UTC (created 2026-12-16 as jobid 9 - see above)
 select cron.schedule('silvis-east-feed-watch', '45 10 * * *', $$
   insert into public.notifications (type, title, message, data)
   select 'east_refresh_alert',
@@ -1960,6 +1964,17 @@ out) answers no row on a healthy day; with `now()` replaced by tomorrow's 10:45 
 `missed` row. Rollback: `select cron.unschedule('silvis-east-feed-watch');` - nothing else to undo (the alerts it wrote stay
 in the feed until cleared; the page's filter stays harmless). Stopping the East refresh itself (section 7) stops this watch
 first, or it alerts every day the refresh is off.
+
+**Observed** (2026-12-16 CT - SIL, through the Supabase connector; the coordination folder read first - nothing new - and a DONE
+note left at 14:15 CT). Before the job: the page that keeps the alert to the scheduler read back live as 2026.12.16i (its
+`version.json`, and the live page naming `east_refresh_alert`); `public.notifications` holds the columns the insert names
+(`title` and `type` NOT NULL; `id`, `created_at` and `data` defaulted) and no trigger - an alert row sends no e-mail and no push;
+every job runs as `postgres`, which owns `notifications` and `audit_log` (row-level security on, not forced). The statement
+above, run once: `cron.schedule` answered jobid 9. Read back at 20:15:02Z: six jobs (jobids 1, 2, 3, 5, 8 and 9), all active;
+jobid 9 `silvis-east-feed-watch`, `45 10 * * *`, user `postgres`, database `postgres`, its command 1,461 characters, md5
+`9093f6528d35...` - the statement's body (from after its opening `$$` to before its closing one) as this section prints it,
+checked by script. Its `select` alone, the same minute: no row (today's 10:30 UTC refresh left one `east.refresh` row of actor
+`cron` reading `ok` true), and no `east_refresh_alert` row exists. Still ahead: its first run, 2026-12-17 10:45 UTC.
 
 ## 5. Verification - safe steps (no mail can result)
 
@@ -2402,7 +2417,7 @@ arrives as the character itself (section 3's record says why) - one character of
 twice; nobody has either hour today. No data and no database change is involved; the client needs no rollback.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
-`select cron.unschedule('silvis-east-feed-daily');` - and, once it exists, its watch (G4, section 4):
+`select cron.unschedule('silvis-east-feed-daily');` - and its watch (G4, section 4; jobid 9 since 2026-12-16):
 `select cron.unschedule('silvis-east-feed-watch');`, or it alerts every day the refresh is off. Then leave the function (it is gated and nothing else calls it)
 or delete it (PowerShell): `supabase functions delete east-feed-refresh --project-ref bzhsroegtagqhutbnsrp --workdir "$env:USERPROFILE\projects\supa-silvis"`. The data needs no
 rollback: a run writes only what the in-app refresh writes (cached weeks, the forecast prune), and every review it

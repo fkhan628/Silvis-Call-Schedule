@@ -8260,7 +8260,7 @@ function g4Job() {
   assert.ok(i > 0 && j > i && s4.split("silvis-east-feed-watch', '45 10 * * *'").length === 2, "section 4: the watch job's statement, once");
   return { s4, job: s4.slice(i, j + 5) };
 }
-check("G4 (12/16) the watch job (README section 4): silvis-east-feed-watch at 10:45 UTC daily - SQL alone (no function, no secret, no net.http_post); it reads the newest east.refresh audit row of actor cron since 10:25 UTC today and writes ONE east_refresh_alert row (data { slot, outcome } - missed when there is none, degraded when it does not read ok true, its summary cut to 300) unless that slot already has one; the statement names no address, key or secret; the page's scheduler-only list holds that type", () => {
+check("G4 (12/16) the watch job (README section 4): silvis-east-feed-watch at 10:45 UTC daily, created 2026-12-16 as jobid 9 (status CREATED, one observed paragraph, its body's md5 as read back) - SQL alone (no function, no secret, no net.http_post); it reads the newest east.refresh audit row of actor cron since 10:25 UTC today and writes ONE east_refresh_alert row (data { slot, outcome } - missed when there is none, degraded when it does not read ok true, its summary cut to 300) unless that slot already has one; the statement names no address, key or secret; the page's scheduler-only list holds that type", () => {
   const { s4, job } = g4Job();
   const flat = job.replace(/\s+/g, " ");
   assert.ok(!/net\.http_post|vault|decrypted_secret|functions\/v1|x-cron-secret|eyJ|sb_secret_|@/.test(job), "SQL alone: no call out, no secret, no address");
@@ -8281,7 +8281,26 @@ check("G4 (12/16) the watch job (README section 4): silvis-east-feed-watch at 10
   assert.ok(/r\.ok = r\.errors\.length === 0;/.test(erSrc) && /r\.summary = eastRefreshSummary\(r\);/.test(erSrc), "the row's ok and summary are the run's");
   assert.deepStrictEqual(H20.NOTIF_SCHEDULER_TYPES, ["east_refresh_alert"], "the page keeps that type to the scheduler");
   const flatS4 = s4.replace(/\s+/g, " ");
-  assert.ok(flatS4.includes("*Status: PREPARED - NOT created. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g4-east-watch`.*") && flatS4.includes("Rollback: `select cron.unschedule('silvis-east-feed-watch');`"), "the job's status and its rollback");
+  // pin moved deliberately 12/16 (G4's record step - the job created as jobid 9): the status reads CREATED and one observed
+  // paragraph follows the rollback (it read: PREPARED - NOT created); kept intent: the section says whether the job exists, beside
+  // its rollback
+  assert.ok(flatS4.includes("*Status: CREATED 2026-12-16 at about 20:15 UTC by Claude Code (SIL) through the Supabase connector's `execute_sql`, on Faraz's go in chat (11:51 CT and his answer): jobid 9, active, user `postgres` - its command is the statement below byte for byte (the observed paragraph). Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g4-east-watch` (PR #65, main `5209f88`); the page that keeps the alert to the scheduler went live first, as 2026.12.16i.*") && !/PREPARED - NOT created/.test(flatS4) && flatS4.includes("Rollback: `select cron.unschedule('silvis-east-feed-watch');`"), "the job's status (created, jobid 9) and its rollback");
+  const iOb = flatS4.indexOf("**Observed** (2026-12-16 CT - SIL, through the Supabase connector; the coordination folder read first - nothing new - and a DONE note left at 14:15 CT).");
+  assert.ok(iOb > flatS4.indexOf("Rollback: `select cron.unschedule('silvis-east-feed-watch');`") && flatS4.split("**Observed** (").length === 2, "one observed paragraph, after the rollback");
+  const ob = flatS4.slice(iOb);
+  [
+    "the page that keeps the alert to the scheduler read back live as 2026.12.16i",
+    "(`title` and `type` NOT NULL; `id`, `created_at` and `data` defaulted) and no trigger - an alert row sends no e-mail and no push;",
+    "every job runs as `postgres`, which owns `notifications` and `audit_log` (row-level security on, not forced).",
+    "The statement above, run once: `cron.schedule` answered jobid 9.",
+    "Read back at 20:15:02Z: six jobs (jobids 1, 2, 3, 5, 8 and 9), all active; jobid 9 `silvis-east-feed-watch`, `45 10 * * *`, user `postgres`, database `postgres`, its command 1,461 characters, md5 `9093f6528d35...` - the statement's body (from after its opening `$$` to before its closing one) as this section prints it, checked by script.",
+    "Its `select` alone, the same minute: no row (today's 10:30 UTC refresh left one `east.refresh` row of actor `cron` reading `ok` true), and no `east_refresh_alert` row exists.",
+    "Still ahead: its first run, 2026-12-17 10:45 UTC.", // not "not observed yet": A2's section 4 pin keeps that phrase out
+  ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
+  // the md5 the observed paragraph names is the statement's body as printed - derived here, so the record cannot drift from it
+  const body = job.slice(job.indexOf("$$") + 2, job.lastIndexOf("$$"));
+  assert.strictEqual(require("crypto").createHash("md5").update(Buffer.from(body, "utf8")).digest("hex"), "9093f6528d3556fc2f59f2f532e53b2f", "the job's body as printed is the command read back (md5 9093f6528d35..., 1,461 characters)");
+  assert.strictEqual(body.length, 1461, "1,461 characters");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(job), "the statement is ASCII");
 });
 check("G4 (12/16) the page: an east_refresh_alert row is read by the scheduler alone - not by an account that otherwise reads every row (no roster link - the office coordinator), a surgeon, a viewer or a follower; every other row is read as before; a tap on it opens Setup (the East feed's card)", () => {
