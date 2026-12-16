@@ -7290,6 +7290,18 @@ try {
     if (!capCells.some(c => c && c !== "-")) fail("Totals: no surgeon shows a cap (rules context missing?): " + capCells.join(",")); else ok("Totals: cap column filled from the rules (" + capCells.join(", ") + "; '-' = no cap)");
     const eastHdr = await page.$$eval("[data-testid=totals-table] thead th", ths => ths.map(t => t.textContent.trim()));
     if (!eastHdr.includes("East days")) fail("Totals: the East days column is missing (Fierce's 14-day cap counts East days): " + eastHdr.join(" | ")); else ok("Totals columns: " + eastHdr.join(" | "));
+    // C10 follow-up (SIL 12/16): no one-word name breaks inside the word - the first C10 showed "Burchet / t" here at 1180 px.
+    const splitNames = await page.$$eval("[data-testid=totals-table] tbody td:first-child > span", spans => spans.filter(s => {
+      const tops = new Set();
+      const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const r = document.createRange(); r.selectNodeContents(n);
+        for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+      }
+      return !/\s/.test(s.textContent.trim()) && tops.size > 1;
+    }).map(s => s.textContent.trim()));
+    if (splitNames.length) fail("Totals (1180 px): a one-word surgeon name breaks inside the word: " + splitNames.join(", "));
+    else ok("Totals (1180 px): every one-word surgeon name stays on one line");
     await page.screenshot({ path: path.join(OUT, "totals-oct-2026.png"), fullPage: true });
     ok("screenshot test/ui/out/totals-oct-2026.png");
     // ---- vis-004: the warning colours survive dark mode (computed colours) ----
@@ -7341,10 +7353,22 @@ try {
       const end = wrap.querySelector("thead th:last-child").getBoundingClientRect();
       const reachable = end.left >= first[0].getBoundingClientRect().right - 1 && end.right <= wrap.getBoundingClientRect().right + 1;
       wrap.scrollLeft = old;
-      return { pinned, reachable, keyboard: wrap.tabIndex === 0 && wrap.getAttribute("aria-label"), hint: wrap.nextElementSibling.offsetHeight,
+      // C10 follow-up (SIL 12/16): the first C10 split every name here ("Kha / n", "Bur / chet / t") - a one-word name stays on one line.
+      const splitNames = [...wrap.querySelectorAll("tbody td:first-child > span")].filter(s => {
+        const tops = new Set();
+        const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const r = document.createRange(); r.selectNodeContents(n);
+          for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+        }
+        return !/\s/.test(s.textContent.trim()) && tops.size > 1;
+      }).map(s => s.textContent.trim());
+      return { pinned, reachable, keyboard: wrap.tabIndex === 0 && wrap.getAttribute("aria-label"), hint: wrap.nextElementSibling.offsetHeight, splitNames,
         pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
     });
     if (!totMobile.pinned || !totMobile.keyboard || !totMobile.reachable || !totMobile.hint) fail("C10: missing identity, hint or end column " + JSON.stringify(totMobile));
+    if (totMobile.splitNames.length) fail("Totals mobile 390px: a one-word surgeon name breaks inside the word: " + totMobile.splitNames.join(", "));
+    else ok("Totals mobile 390px: every one-word surgeon name stays on one line in the pinned column");
     if (totMobile.pageScroll > 392) fail(`Totals mobile 390px: the page scrolls horizontally (scrollWidth ${totMobile.pageScroll})`);
     else if (!(totMobile.wrapScroll > totMobile.wrapClient + 1) || !/auto|scroll/.test(totMobile.overflowX)) fail(`Totals mobile 390px: the table does not scroll inside its card wrapper (${JSON.stringify(totMobile)})`);
     else ok(`Totals mobile 390px: no page scroll (${totMobile.pageScroll}px); the table scrolls inside the card (${totMobile.wrapScroll} > ${totMobile.wrapClient}, overflow-x ${totMobile.overflowX})`);

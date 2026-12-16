@@ -16657,6 +16657,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       stop(); assert.ok(disconnected);
     });
 
+    // C10 follow-up (SIL 12/16, from the smoke's screenshots): the first C10 set the name badge to overflow-wrap: anywhere,
+    // which makes a word's minimum width one letter, so the auto table layout cut the names - "Burchet / t" at 1180 px, every
+    // name at 390 px. break-word keeps a word whole unless it alone is wider than the badge's 108 px.
+    check("C10 follow-up: a surgeon's name in the pinned Totals column wraps only at its spaces (overflow-wrap: break-word, never anywhere)", () => {
+      const rule = SRC.split("\n").find(l => l.includes(".totals-scroll td:first-child > span {")) || "";
+      assert.ok(rule.includes("max-width: 108px") && rule.includes("white-space: normal !important"), "the badge rule: " + rule.trim());
+      assert.ok(rule.includes("overflow-wrap: break-word;"), "the badge keeps a word whole: " + rule.trim());
+      assert.ok(!/overflow-wrap:\s*anywhere|word-break:\s*break-all/.test(rule), "no letter-level break on the name: " + rule.trim());
+    });
+
     check("P32-1 table (TotalsCard lifted and run): a 'Weighted' column right after Total, before Weekend days; each row's cell and data-weighted = P x 1 + B x 0.5 (Khan 7 + 3 -> 8.5, Burchett 6 + 4 -> 8, Acton 3 + 1 -> 3.5); the header names the weights; raw Primary / Backup / Total unchanged", () => {
       const { render } = lift();
       const tree = render({ groupRules: SEEDW });

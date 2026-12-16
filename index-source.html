@@ -178,7 +178,9 @@
     .totals-scroll { max-width: 100%; }
     .totals-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
     .totals-scroll tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--totals-surface); border-right: 1px solid var(--totals-rule); }
-    .totals-scroll td:first-child > span { max-width: 108px; white-space: normal !important; overflow-wrap: anywhere; }
+    /* break-word, never anywhere (SIL 12/16): anywhere lets the auto table layout shrink this column to one letter -
+       "Burchet / t" at 1180 px, every name split at 390 px. A name wraps at its spaces; one word breaks only past 108 px. */
+    .totals-scroll td:first-child > span { max-width: 108px; white-space: normal !important; overflow-wrap: break-word; }
     .totals-scroll tbody td { border-top: 1px solid var(--totals-rule); }
     .totals-hint { display: none; }
     .totals-scroll[data-overflow="1"] + .totals-hint { display: block; padding: 4px 0; font-size: 12px; }
