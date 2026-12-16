@@ -8982,8 +8982,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("SD2: one collapse look - the three in-memory toggles (officeNotif, notifSettings, restoreSnap) carry Collapsible's left chevron and the cardtoggle tap-target class, never the old +/- glyph; they stay in openSettingsCards (not persisted)", () => {
       for (const k of ["officeNotif", "notifSettings", "restoreSnap"]) {
         // push UX 1(a) (10/10): Notification settings' header also says whether it is open (the smoke reads it - the card can open by itself)
-        const extra = k === "notifSettings" ? ` data-testid="notif-settings-toggle" aria-expanded={!!openSettingsCards.notifSettings}` : "";
-        assert.strictEqual(SDcount(`<div className="cardtoggle"${extra} onClick={()=>toggleSettingsCard("${k}")} style={settingsToggleRow(openSettingsCards.${k})}>\n`), 1, k + ": the toggle row");
+        // pin moved deliberately 12/16 (Astra C8): native buttons keep all three click paths and announce panel state.
+        const extra = k === "notifSettings" ? ' data-testid="notif-settings-toggle"' : "";
+        assert.strictEqual(SDcount(`<button type="button" className="cardtoggle" id="toggle-${k}" aria-controls="panel-${k}"${extra} aria-expanded={!!openSettingsCards.${k}} onClick={()=>toggleSettingsCard("${k}")} style={settingsToggleRow(openSettingsCards.${k})}>\n`), 1, k + ": the toggle row");
+        assert.strictEqual(SDcount(`<div role="group" id="panel-${k}" aria-labelledby="toggle-${k}" hidden={!openSettingsCards.${k}}>`), 1);
         assert.strictEqual(SDcount(`{settingsChevron(openSettingsCards.${k})}`), 1, k + ": the chevron");
         assert.ok(!SD.includes(`{openSettingsCards.${k} ? "-" : "+"}`), k + ": the +/- glyph is gone");
       }
@@ -8995,8 +8997,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const col = SD.slice(SD.indexOf("function Collapsible("), SD.indexOf("// --- Rules-context helpers"));
       assert.ok(col.includes('className="cardtoggle"') && col.includes('color: "#676B6A"') && col.includes('data-testid={"card-summary-" + ck}'), "Collapsible: the cardtoggle class, the muted chevron (the dark sheet maps it to #ACAFAE), the summary line's test id");
       assert.ok(col.includes("readCollapseFlag(ck)") && col.includes("writeCollapseFlag(ck, n)"), "Collapsible's persistence is unchanged");
-      const mq = SD.indexOf("@media (max-width: 600px) {"), ct = SD.indexOf(".cardtoggle { min-height: 36px; }");
-      assert.ok(mq > 0 && ct > SD.indexOf("button { min-height: 36px; }", mq) && ct < SD.indexOf(".cal-grid {", mq), "a title row is a 36 px phone tap target (the first phone block, beside the button rule)");
+      const mq = SD.indexOf("@media (max-width: 600px) {"), ct = SD.indexOf(".cardtoggle { min-height: 44px; }");
+      assert.ok(mq > 0 && ct > SD.indexOf("button { min-height: 36px; }", mq) && ct < SD.indexOf(".cal-grid {", mq), "a title row is a 44 px phone tap target beside the button rule");
+    });
+    check("C8: keyboard disclosure leaves right-hand actions independent and names its panel", () => {
+      const col = SD.slice(SD.indexOf("function Collapsible("), SD.indexOf("// --- Rules-context helpers"));
+      const a = col.indexOf('<button type="button" data-testid={"card-toggle-" + ck}'), b = col.indexOf("</button>", a);
+      assert.ok(a > 0 && b > a && b < col.indexOf("{right}") && col.slice(a,b).includes("{title}"));
+      assert.ok(col.slice(a,b).includes('aria-expanded={open} aria-controls={"panel-" + ck} onClick={toggle}'));
+      assert.ok(col.includes('id={"panel-" + ck} aria-labelledby={"toggle-" + ck} hidden={!open}'));
+      assert.ok(SD.includes('[data-testid="theme-choice"] button, button[data-testid^="week-start-"] { min-height: 44px;'));
     });
     check("SD3: stale developer copy is gone from Settings (Prompt 10, 'Edge functions are deployed'); the long notes are one sentence with the rest behind an in-memory More / Less; the calendar-sync card ends at its own marker", () => {
       assert.ok(!/Prompt 10/.test(settings) && !settings.includes("Edge functions are deployed") && !SD.includes("Requires the calendar-sync edge function"), "no stale Prompt 10 copy");

@@ -59,11 +59,16 @@
       select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"],
       input[type="date"], input[type="time"], input[type="search"], input[type="tel"], input[type="url"] { font-size: 16px !important; min-height: 38px; }
     }
+    button.cardtoggle { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+    button.cardtoggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .card-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .card-heading > .cardtoggle { flex: 1 1 120px; }
+    .card-heading > button, [data-testid="theme-choice"] button, button[data-testid^="week-start-"] { min-height: 44px; min-width: 44px; }
     /* Mobile improvements */
     @media (max-width: 600px) {
       button { min-height: 36px; }
       /* A card's open/close title row (Collapsible and the Settings toggles) is a phone tap target too. */
-      .cardtoggle { min-height: 36px; }
+      .cardtoggle { min-height: 44px; }
       /* An inline More / Less / Details toggle: 36 px wide too, and its negative vertical margins keep the 36 px height
          from stretching the sentence's line box. */
       .moretoggle { min-width: 36px; margin-top: -11px; margin-bottom: -11px; }
@@ -10342,10 +10347,11 @@ function CallSchedule() {
           </div>
 
           <div style={css.card}>
-            <div className="cardtoggle" data-testid="notif-settings-toggle" aria-expanded={!!openSettingsCards.notifSettings} onClick={()=>toggleSettingsCard("notifSettings")} style={settingsToggleRow(openSettingsCards.notifSettings)}>
+            <button type="button" className="cardtoggle" id="toggle-notifSettings" aria-controls="panel-notifSettings" data-testid="notif-settings-toggle" aria-expanded={!!openSettingsCards.notifSettings} onClick={()=>toggleSettingsCard("notifSettings")} style={settingsToggleRow(openSettingsCards.notifSettings)}>
               {settingsChevron(openSettingsCards.notifSettings)}
               <span>Notification settings</span>
-            </div>
+            </button>
+            <div role="group" id="panel-notifSettings" aria-labelledby="toggle-notifSettings" hidden={!openSettingsCards.notifSettings}>
             {openSettingsCards.notifSettings && <>
               {/* Prompt 30 (Faraz 10/2: "Davenport's look, Silvis's own push"): Phone notifications - every signed-in role.
                   Davenport's card (a badge, one line, Enable / Diagnose / Reset subscription / Send test, a monospace message
@@ -10471,6 +10477,7 @@ function CallSchedule() {
                 </div>
               </div>
             </>}
+            </div>
           </div>
 
           <div style={css.card}>
@@ -10709,10 +10716,11 @@ function CallSchedule() {
 
           {isScheduler && (
             <div style={css.card}>
-              <div className="cardtoggle" onClick={()=>toggleSettingsCard("officeNotif")} style={settingsToggleRow(openSettingsCards.officeNotif)}>
+              <button type="button" className="cardtoggle" id="toggle-officeNotif" aria-controls="panel-officeNotif" aria-expanded={!!openSettingsCards.officeNotif} onClick={()=>toggleSettingsCard("officeNotif")} style={settingsToggleRow(openSettingsCards.officeNotif)}>
                 {settingsChevron(openSettingsCards.officeNotif)}
                 <span>Office notifications</span>
-              </div>
+              </button>
+              <div role="group" id="panel-officeNotif" aria-labelledby="toggle-officeNotif" hidden={!openSettingsCards.officeNotif}>
               {openSettingsCards.officeNotif && <>
                 <p style={sectionNote}>
                   <strong>Publish</strong> e-mails the changes since the last publish to the {officeContacts.filter(c=>c.active).length} active office contact(s) and posts a notice in the app.
@@ -10724,6 +10732,7 @@ function CallSchedule() {
                   <button onClick={triggerDigestTest} disabled={officeNotifBusy || officeContacts.filter(c=>c.active).length===0} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:(officeNotifBusy || officeContacts.filter(c=>c.active).length===0)?0.5:1}}>Test the weekly digest now</button>
                 </div>
               </>}
+              </div>
             </div>
           )}
 
@@ -10745,10 +10754,11 @@ function CallSchedule() {
           </div>}
 
           {isScheduler && <div style={css.card}>
-            <div className="cardtoggle" onClick={()=>toggleSettingsCard("restoreSnap")} style={settingsToggleRow(openSettingsCards.restoreSnap)}>
+            <button type="button" className="cardtoggle" id="toggle-restoreSnap" aria-controls="panel-restoreSnap" aria-expanded={!!openSettingsCards.restoreSnap} onClick={()=>toggleSettingsCard("restoreSnap")} style={settingsToggleRow(openSettingsCards.restoreSnap)}>
               {settingsChevron(openSettingsCards.restoreSnap)}
               <span>Restore from snapshot</span>
-            </div>
+            </button>
+            <div role="group" id="panel-restoreSnap" aria-labelledby="toggle-restoreSnap" hidden={!openSettingsCards.restoreSnap}>
             {openSettingsCards.restoreSnap && <>
               <p style={sectionNote}>Restoring replaces the schedule and setup for everyone with the chosen copy; the current state is snapshotted first, so a restore can be undone.{moreToggle("snapMore")}</p>
               {openSettingsCards.snapMore && <p style={moreNote}>Snapshots are saved automatically before destructive actions and periodically. A restore also re-adds the copy's vacation and availability rows.</p>}
@@ -10768,6 +10778,7 @@ function CallSchedule() {
               ))}
               <button onClick={loadSnapshots} disabled={snapshotsLoading} style={{background:"none",border:"none",color:T.accentText,fontSize:11,cursor:"pointer",fontFamily:font,padding:"8px 0 0",fontWeight:600}}>Refresh list</button>
             </>}
+            </div>
           </div>}
         </>}
       </div>
@@ -11635,16 +11646,20 @@ function Collapsible({ title, ck, defaultOpen = false, summary = null, children,
   return (
     <CollapsibleCksContext.Provider value={cks}>
     <div data-testid={"card-" + ck} data-open={open ? "1" : "0"} style={style ? { ...css.card, ...style } : css.card}>
-      <div data-testid={"card-toggle-" + ck} className="cardtoggle" onClick={toggle} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", userSelect: "none" }}>
+      <div className="card-heading">
+        <button type="button" data-testid={"card-toggle-" + ck} className="cardtoggle" id={"toggle-" + ck} aria-expanded={open} aria-controls={"panel-" + ck} onClick={toggle}>
         {/* chevron: the light muted token's literal (module scope has no T); the dark sheet repaints a span's
             rgb(91, 107, 130) to #9FB0C8 (THEME.dark.muted), so it matches the Settings toggles' T.muted chevron in both themes */}
-        <span style={{ fontSize: 11, color: "#676B6A", transition: "transform .15s", transform: open ? "rotate(90deg)" : "rotate(0deg)", display: "inline-block", width: 10, flexShrink: 0 }}>&#9654;</span>
-        <div style={{ ...css.cardT, marginBottom: 0, flex: 1 }}>{title}</div>
+        <span aria-hidden="true" style={{ fontSize: 11, color: "#676B6A", transition: "transform .15s", transform: open ? "rotate(90deg)" : "rotate(0deg)", display: "inline-block", width: 10, flexShrink: 0 }}>&#9654;</span>
+        <span style={{ ...css.cardT, marginBottom: 0, flex: 1 }}>{title}</span>
+        </button>
         {right}
       </div>
       {/* summary: a one-line status under the title while closed, aligned with the title text (chevron 10 + gap 8) */}
       {!open && summary != null && <div data-testid={"card-summary-" + ck} style={{ marginTop: 4, paddingLeft: 18 }}>{summary}</div>}
+      <div role="group" id={"panel-" + ck} aria-labelledby={"toggle-" + ck} hidden={!open}>
       {open && <CardGuard ck={ck} css={css}><div style={{ marginTop: 12 }}>{children}</div></CardGuard>}
+      </div>
     </div>
     </CollapsibleCksContext.Provider>
   );
