@@ -6662,6 +6662,18 @@ function CallSchedule() {
     pendingOpenShiftsNoticeRef.current = false;
     announceOpenShiftsAfterPublish(false);
   };
+  // A19 + A23 (office-notifications v10, 12/16): a publication's reference - the hex SHA-256 of the last publication record, the
+  // label and the office list this review sends, so it is the same for every Send of one review. The function turns it into each
+  // e-mail's Idempotency-Key: Send again after a partial failure reaches only those who did not get it. null where the page cannot
+  // hash (no Web Crypto) - the function then sends without a key, as before.
+  const publicationRefOf = async (baseline, label, changes) => {
+    try {
+      const subtle = typeof crypto !== "undefined" && crypto && crypto.subtle;
+      if (!subtle || typeof TextEncoder === "undefined") return null;
+      const digest = await subtle.digest("SHA-256", new TextEncoder().encode(String(baseline) + "\n" + String(label) + "\n" + JSON.stringify(changes)));
+      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) { console.warn("publication_ref: the reviewed list could not be hashed - sent without one:", e); return null; }
+  };
   const triggerPublishNotify = async () => {
     if (publishSendingRef.current) return;
     const review = publishReviewRef.current;
@@ -6680,14 +6692,17 @@ function CallSchedule() {
       // Prompt 43: the office function prints primary and backup items only - a day cover change goes out as a primary
       // item with display strings (helpers.officePublishChange), so the office reads it without a deploy
       const was = review.was;
+      const officeChanges = publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean);
+      const publicationRef = await publicationRefOf(review.baseline, publishLabel || "", officeChanges);
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, {
         method: "POST", // scheduler JWT through authFetch (Prompt 16 A3)
         body: JSON.stringify({
           mode: "publish",
           period_label: publishLabel || "",
-          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean),
+          changes: officeChanges,
           change_lines: lines,
           groups: describePublishDiff(publishChanges, nameOf),
+          publication_ref: publicationRef,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -6697,13 +6712,19 @@ function CallSchedule() {
       }
       // A19: a completed office request can still have zero or partial delivery.
       // Do not announce to the group on Send or a later close in that case.
+      // v10 (12/16): the answer also says complete (every active contact accepted it - a replay is an earlier acceptance),
+      // omitted (active contacts without an address, counted in failed too) and idempotent (this Send carried the reference).
       const sent = body?.sent, failed = body?.failed;
       const countsKnown = Number.isSafeInteger(sent) && sent >= 0 && Number.isSafeInteger(failed) && failed >= 0;
-      if (!countsKnown || sent === 0 || failed > 0) {
+      if (!countsKnown || sent === 0 || failed > 0 || body?.complete === false) {
         pendingOpenShiftsNoticeRef.current = false;
-        const status = countsKnown ? sent + " sent, " + failed + " failed" :
+        const omitted = Number.isSafeInteger(body?.omitted) && body.omitted > 0 ? body.omitted : 0;
+        const status = countsKnown ? sent + " sent, " + failed + " failed" + (omitted ? " (" + omitted + " without an address)" : "") :
           sent === 0 && body.message === "No active office contacts" ? "no active office contacts, 0 sent" : "delivery unconfirmed";
-        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. Check delivery before resending.", "error");
+        const next = countsKnown && body?.idempotent === true
+          ? (omitted ? "Add the missing address in Settings, then Send again - it reaches only those who did not get it." : "Send again reaches only those who did not get it.")
+          : "Check delivery before resending.";
+        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. " + next, "error");
         return;
       }
       const ts = new Date().toISOString();
@@ -6719,7 +6740,11 @@ function CallSchedule() {
       // outcome rides in the Published toast (a second toast would replace it).
       pendingOpenShiftsNoticeRef.current = false;
       const os = await announceOpenShiftsAfterPublish(true);
-      showToast(`Published. Sent ${body.sent ?? 0} office email(s).${os ? " " + os.text : ""}`, os && os.tone === "error" ? "error" : "success");
+      // v10: a replay is an e-mail its contact accepted on an earlier Send of this review; snapshot_updated false on a complete
+      // publish means the digest baseline did not move (a digest crossed it), so the next weekly digest repeats these changes
+      const replayed = Number.isSafeInteger(body.replayed) && body.replayed > 0 ? body.replayed : 0;
+      const more = (replayed ? ` ${replayed} of them had it from an earlier Send.` : "") + (body.snapshot_updated === false ? " The next weekly digest lists these changes again." : "");
+      showToast(`Published. Sent ${body.sent ?? 0} office email(s).${more}${os ? " " + os.text : ""}`, os && os.tone === "error" ? "error" : "success");
       setShowPublishDialog(false);
     } catch(e) { console.warn("Publish error:", e); showToast("Publish error: " + (e?.message || e), "error"); }
     finally { publishSendingRef.current = false; setOfficeNotifBusy(false); }

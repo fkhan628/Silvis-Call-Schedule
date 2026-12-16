@@ -1204,7 +1204,10 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     const fn = appSrc.slice(appSrc.indexOf("const triggerPublishNotify = async"), appSrc.indexOf("const triggerDigestTest = async"));
     assert.ok(/const os = await announceOpenShiftsAfterPublish\(true\);/.test(fn), "Send announces quietly and reads the outcome");
     assert.ok(/pendingOpenShiftsNoticeRef\.current = false;/.test(fn), "Send consumes the ref so Skip cannot announce twice");
-    assert.ok(/showToast\(`Published\. Sent \$\{body\.sent \?\? 0\} office email\(s\)\.\$\{os \? " " \+ os\.text : ""\}`, os && os\.tone === "error" \? "error" : "success"\)/.test(fn), "the Published toast carries the open-shifts outcome and its tone");
+    // pin moved deliberately 12/16 (the page after office-notifications v10): v10's replays and an unmoved digest baseline ride in
+    // the toast between the count and the open-shifts outcome (${more}; it read the count, then the outcome); kept intent: ONE
+    // Published toast carries the open-shifts outcome and its tone
+    assert.ok(/showToast\(`Published\. Sent \$\{body\.sent \?\? 0\} office email\(s\)\.\$\{more\}\$\{os \? " " \+ os\.text : ""\}`, os && os\.tone === "error" \? "error" : "success"\)/.test(fn), "the Published toast carries the open-shifts outcome and its tone");
     assert.ok(fn.indexOf("if (!res.ok)") > 0 && fn.indexOf("if (!res.ok)") < fn.indexOf("const os = await announceOpenShiftsAfterPublish(true);"), "on Send the notice follows the office POST");
     const def = appSrc.slice(appSrc.indexOf("const announceOpenShiftsAfterPublish = async"), appSrc.indexOf("const sendOpenShiftsNotice = async"));
     assert.ok(/= async \(quiet\)/.test(def) && /return null;/.test(def) && /return \{ text:/.test(def), "announceOpenShiftsAfterPublish(quiet) returns null when nothing is open, else the outcome { text, tone }");

@@ -731,6 +731,76 @@ async function p41() {
       eq(ctx.publishSendingRef.current, false, "publish released");
     }
   }
+  // A19 + A23 (office-notifications v10, deployed 12/16): the page sends its review's reference (publication_ref - the hex
+  // SHA-256 of the last publication record, the label and the office list; the same for every Send of one review; null without
+  // Web Crypto) as the body's last key, and reads v10's answer - complete, omitted, idempotent, replayed, snapshot_updated.
+  {
+    const page = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const code = page.slice(page.indexOf("  const closePublishDialog = "), page.indexOf("  const triggerDigestTest = "));
+    const nodeCrypto = require("crypto");
+    const run = async (answers, opts) => {
+      const calls = [], notes = [], posts = [], o = opts || {};
+      let n = 0;
+      const ctx = {
+        officeContacts: [{ active: true }], publishChanges: [{ day: "2027-02-15" }], publishLabel: o.label || "Feb", confirm: () => true,
+        publishSendingRef: { current: false }, pendingOpenShiftsNoticeRef: { current: true }, setOfficeNotifBusy() {}, setShowPublishDialog() {},
+        nameOf: id => id, formatDayChange: () => "change", publishedAsSchedule: () => ({}), lastPublished: null,
+        schedule: {}, officePublishChange: v => v, describePublishDiff: () => [], EDGE_FN_BASE: "offline",
+        authFetch: async (_, req) => { posts.push(JSON.parse(req.body)); const body = answers[Math.min(n++, answers.length - 1)]; return { ok: true, status: 200, json: async () => body }; },
+        snapshotForPublish: () => ({}), setLastPublished: () => calls.push("mark"), logAudit() {}, schedulePublishedMsg: () => "",
+        addNotification: async () => calls.push("feed"), sendEmailNotif: async () => { calls.push("mail"); return { ok: true, sent: 1, failed: 0 }; },
+        announceOpenShiftsAfterPublish: async () => { calls.push("slots"); return null; },
+        showToast: (s, tone) => notes.push([s, tone]),
+      };
+      if (o.crypto) { ctx.crypto = nodeCrypto.webcrypto; ctx.TextEncoder = require("util").TextEncoder; }
+      ctx.scheduleRef = { current: ctx.schedule };
+      ctx.publishReviewRef = { current: { changes: ctx.publishChanges, days: {}, was: {}, baseline: "null" } };
+      const app = require("vm").runInNewContext(code + "\n({ triggerPublishNotify })", ctx);
+      for (let i = 0; i < (o.sends || 1); i++) await app.triggerPublishNotify();
+      return { calls, notes, posts };
+    };
+    const want = nodeCrypto.createHash("sha256").update("null\nFeb\n" + JSON.stringify([{ day: "2027-02-15" }])).digest("hex");
+    const okBody = { sent: 1, failed: 0, complete: true, idempotent: true, replayed: 0, omitted: 0, outstanding: 0, snapshot_updated: true };
+    {
+      const r = await run([okBody], { crypto: true });
+      eq(Object.keys(r.posts[0]), ["mode", "period_label", "changes", "change_lines", "groups", "publication_ref"], "v10 page: publication_ref is the body's last key");
+      eq(r.posts[0].publication_ref, want, "v10 page: the reference is the SHA-256 of the last publication record, the label and the office list");
+      ok(/^[0-9a-f]{64}$/.test(r.posts[0].publication_ref), "v10 page: 64 hex - the function's form");
+      eq(r.calls.join(","), "mark,feed,mail,slots", "v10 page: a complete answer publishes");
+      eq(r.notes, [["Published. Sent 1 office email(s).", "success"]], "v10 page: the plain Published toast");
+    }
+    {
+      const r = await run([okBody], {});
+      eq(Object.keys(r.posts[0]).pop(), "publication_ref", "v10 page without Web Crypto: the key is still sent");
+      eq(r.posts[0].publication_ref, null, "v10 page without Web Crypto: null - the function sends as before");
+    }
+    {
+      const r = await run([okBody], { crypto: true, label: "Mar" });
+      ok(r.posts[0].publication_ref !== want && /^[0-9a-f]{64}$/.test(r.posts[0].publication_ref), "v10 page: another label is another reference");
+    }
+    {
+      // a partial failure, then Send again on the same review: the same reference both times; the second answer replays
+      const partial = { sent: 5, failed: 1, complete: false, idempotent: true, replayed: 0, omitted: 0, outstanding: 1, snapshot_updated: false };
+      const second = { sent: 6, failed: 0, complete: true, idempotent: true, replayed: 5, omitted: 0, outstanding: 0, snapshot_updated: true };
+      const r = await run([partial, second], { crypto: true, sends: 2 });
+      eq(r.posts.length, 2, "v10 page: two Sends");
+      eq(r.posts[1].publication_ref, r.posts[0].publication_ref, "v10 page: one review, one reference - Send again replays what a contact already accepted");
+      eq(r.notes[0], ["Office email: 5 sent, 1 failed. Publish record unchanged. No group notice sent. Send again reaches only those who did not get it.", "error"], "v10 page: an incomplete Send says Send again reaches only those who missed it");
+      eq(r.notes[1], ["Published. Sent 6 office email(s). 5 of them had it from an earlier Send.", "success"], "v10 page: the replays are named");
+      eq(r.calls.join(","), "mark,feed,mail,slots", "v10 page: the watermark and the group notice wait for the complete Send");
+    }
+    for (const [body, tone, text] of [
+      [{ sent: 5, failed: 1, complete: false, idempotent: true, omitted: 1, outstanding: 1 }, "error", "Office email: 5 sent, 1 failed (1 without an address). Publish record unchanged. No group notice sent. Add the missing address in Settings, then Send again - it reaches only those who did not get it."],
+      [{ sent: 6, failed: 0, complete: false, idempotent: true }, "error", "Office email: 6 sent, 0 failed. Publish record unchanged. No group notice sent. Send again reaches only those who did not get it."],
+      [{ sent: 2, failed: 1, complete: false, idempotent: false }, "error", "Office email: 2 sent, 1 failed. Publish record unchanged. No group notice sent. Check delivery before resending."],
+      [{ mode: "publish", message: "No active office contacts", sent: 0, omitted: 0, complete: false, outstanding: 0, snapshot_updated: false }, "error", "Office email: no active office contacts, 0 sent. Publish record unchanged. No group notice sent. Check delivery before resending."],
+      [{ sent: 1, failed: 0, complete: true, idempotent: true, replayed: 0, snapshot_updated: false }, "success", "Published. Sent 1 office email(s). The next weekly digest lists these changes again."],
+    ]) {
+      const r = await run([body], { crypto: true });
+      eq(r.notes, [[text, tone]], "v10 page: " + JSON.stringify(body).slice(0, 90));
+      eq(r.calls.join(","), tone === "success" ? "mark,feed,mail,slots" : "", "v10 page: the watermark and the group notice only on a complete Send - " + JSON.stringify(body).slice(0, 60));
+    }
+  }
   const blob = { roster: seed.roster, surgeonRules: SA.seedToSurgeonRules(seed), groupRules: seed.groupRules, holidays: seed.holidays };
   const feedWeek = (monday, vacations) => ({ week_monday: monday, data: { vacations: vacations || [], dayCall: {}, nights: {}, off: {}, isBackup: false, isFierceBackup: false, holidayCoverage: {} } });
   const DAY = "2027-03-08"; // a Monday: Khan's weekday, no Tue/Thu rule

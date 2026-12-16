@@ -5926,7 +5926,9 @@ check("11/28 (the body fails closed): office-notifications v8 reads its body thr
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(onSrc), "the file is ASCII (a raw U+FEFF must never stand in for the escape)");
   const list = (name) => { const m = onSrc.match(new RegExp("^const " + name + " = (\\[[^\\]\\n]*\\]);$", "m")); assert.ok(m, name + " is one array literal"); return JSON.parse(m[1]); };
   const appKeys = onAppPublishKeys();
-  assert.deepStrictEqual(appKeys, ["mode", "period_label", "changes", "change_lines", "groups"], "the app's publish body carries these keys");
+  // pin moved deliberately 12/16 (the page after v10's deploy): the app's body ends with publication_ref - its review's reference,
+  // which v10 turns into each e-mail's Idempotency-Key (it read the five keys before it); kept intent: the page sends exactly these
+  assert.deepStrictEqual(appKeys, ["mode", "period_label", "changes", "change_lines", "groups", "publication_ref"], "the app's publish body carries these keys");
   assert.deepStrictEqual(list("OFFICE_BODY_KEYS"), ["mode", "dryRun"], "digest / rebaseline / test: mode and dryRun");
   // pin moved deliberately 12/16 (v10, what the office was told): the publish keys end with publication_ref - the key the page
   // that ships after v10's deploy sends (until then the app's body carries none, and the function takes it or not); it read
@@ -6016,7 +6018,9 @@ acheck("11/28 (the body fails closed): every real caller's body passes the REAL 
   assert.ok(r.status === 200 && r.body.sent === 2 && w.mails.length === 2 && w.states.length === 1, "the button's live digest: " + r.text.slice(0, 200));
   assert.deepStrictEqual(w.calls.slice(0, 2), ON_GATE_READS, "the gate's two reads first");
   // the app's publish (Publish dialog > Send): a body with exactly the keys of its literal in index-source.html
-  const pub = { mode: "publish", period_label: "Dec 1 - Dec 2", changes: [{ day: "2026-12-01", role: "primary", from: "s1", to: "s2", from_name: "Khan", to_name: "Burchett", text: "12/1 P Khan -> Burchett" }], change_lines: ["12/1 P Khan -> Burchett"], groups: [{ label: "December 2026", lines: ["12/1 P Khan -> Burchett"] }] };
+  // pin moved deliberately 12/16 (the page after v10's deploy): the body carries the app's publication_ref - a 64-hex SHA-256, as
+  // the page computes it (it carried the five keys before it); kept intent: exactly the app's keys, in its order
+  const pub = { mode: "publish", period_label: "Dec 1 - Dec 2", changes: [{ day: "2026-12-01", role: "primary", from: "s1", to: "s2", from_name: "Khan", to_name: "Burchett", text: "12/1 P Khan -> Burchett" }], change_lines: ["12/1 P Khan -> Burchett"], groups: [{ label: "December 2026", lines: ["12/1 P Khan -> Burchett"] }], publication_ref: "3f1c0a9e5b7d2c4e6f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6" };
   assert.deepStrictEqual(Object.keys(pub), onAppPublishKeys(), "the body below carries exactly the app's keys, in its order");
   w = onWorld();
   r = await onCall(w, pub, { jwt: "jwt-scheduler" });
