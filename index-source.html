@@ -7463,6 +7463,9 @@ function CallSchedule() {
   const [obWeekend, setObWeekend] = useState(false);
   const [claimSheet, setClaimSheet] = useState(null);  // { day, role, unit, soft: [{reason, weight}], mates: [slots] } while the confirm sheet is open
   const [claimBusy, setClaimBusy] = useState(false);
+  const claimPostRef = useRef(false);
+  const [claimChecks, setClaimChecks] = useState([]);
+  const claimCheckBusyRef = useRef(new Set());
   const [obNotice, setObNotice] = useState(null);      // the composed notice { subject, message, detail, slots, count, through } while the Email-the-group preview dialog is open (part 5b)
   const [obNoticeBusy, setObNoticeBusy] = useState(false);
   // Both dialogs render inside the Open shifts view and their backdrops cover both navs, so only a notification tap moves the
@@ -7652,10 +7655,50 @@ function CallSchedule() {
       if (!res.ok) return { ok: false, error: describeDbError(text) || `HTTP ${res.status}` };
       let body = null; try { body = text ? JSON.parse(text) : null; } catch (e) { console.warn("claim_open_slot: 2xx with a non-JSON body", text.slice(0, 160), e); body = null; }
       return { ok: true, result: body };
-    } catch (e) { console.warn("claim_open_slot call failed:", e); return { ok: false, error: "network error - nothing was changed; check your connection and try again" }; }
+    } catch (e) { console.warn("claim_open_slot reply lost:", e); return { ok: false, unknown: true }; }
+  };
+  // A17: an interrupted POST may already have committed. Reconcile only the
+  // current assignment. Neither the POST nor its notification is replayed.
+  const currentClaimCheck = c => c.epoch === sessionEpochRef.current && c.person === mySurgeon &&
+    c.person === userProfileRef.current?.person_id && c.uid === authUserRef.current?.id;
+  const hasClaimCheck = (day, role) => claimChecks.some(c => currentClaimCheck(c) && c.day === day && c.role === role);
+  const recheckClaim = async c => {
+    if (!currentClaimCheck(c) || claimCheckBusyRef.current.has(c.key)) return;
+    claimCheckBusyRef.current.add(c.key);
+    const update = next => setClaimChecks(prev => {
+      const rest = prev.filter(x => x.key !== c.key);
+      return next ? [...rest, next] : rest;
+    });
+    const label = c.day + " " + c.role;
+    update({ ...c, checking: true });
+    showToast("Checking whether you took this shift (" + label + ")", "info");
+    let mine;
+    try {
+      const field = c.role + "_id";
+      const rows = await db.query("schedule_days", { eq: { day: c.day }, select: "day," + field });
+      if (!currentClaimCheck(c)) { update(null); return; }
+      if (!Array.isArray(rows) || rows.length > 1) throw new Error("Unexpected schedule result");
+      const owner = rows.length ? rows[0]?.[field] : null;
+      if (rows.length && (rows[0]?.day !== c.day || (owner !== null && (typeof owner !== "string" || !owner.trim())))) {
+        throw new Error("Incomplete shift assignment");
+      }
+      mine = owner === c.person;
+    } catch (e) {
+      if (!currentClaimCheck(c)) { update(null); return; }
+      console.warn("Could not check shift assignment:", e);
+      update({ ...c, checking: false });
+      showToast("Couldn't check " + label + ". Use Retry check in Open shifts.", "error");
+      return;
+    } finally {
+      claimCheckBusyRef.current.delete(c.key);
+    }
+    update(null);
+    showToast((mine ? "You are currently assigned to " : "You are not currently assigned to ") + label + ".", mine ? "success" : "info");
+    try { if (refreshDaysRef.current) await refreshDaysRef.current(); } catch (e) { console.warn("Schedule refresh after claim check failed:", e); }
   };
   const openClaimSheet = (slot, opener) => {
     if (!mySurgeon) return;
+    if (hasClaimCheck(slot.day, slot.role)) return;
     const me = (boardElig[openSlotKey(slot.day, slot.role)] || []).find(o => o.id === mySurgeon);
     claimReturnRef.current = opener || null;
     // The other open days of the same unit in this role (holiday unit; weekend
@@ -7688,19 +7731,28 @@ function CallSchedule() {
   const runClaim = async () => {
     const s = claimSheet;
     if (!s || claimBusy || !mySurgeon) return;
+    if (claimPostRef.current) return;
+    if (hasClaimCheck(s.day, s.role)) { closeClaimSheet(); return; }
     // P13R (c): the gate is eligibility() - read it again at confirm time (the rules or the schedule may have
     // moved since the sheet opened); a refusal here never reached the function, so no audit row.
     const gate = (boardElig[openSlotKey(s.day, s.role)] || []).find(o => o.id === mySurgeon);
     // Item E4 (Faraz 9/26): the claim-gate toast's reason through eastMaskedReasons ("not available" for an East one, the scheduler excepted)
     if (!gate || !gate.ok) { showToast("Not eligible any more: " + (gate ? reasonsText(gate.hard) : reasonLabel("unknown-surgeon")), "error"); closeClaimSheet(); return; }
+    const epoch = sessionEpochRef.current, uid = authUserRef.current?.id;
+    const check = { epoch, uid, person: mySurgeon, day: s.day, role: s.role, key: [epoch, uid, mySurgeon, s.day, s.role].join("|") };
+    claimPostRef.current = true;
     setClaimBusy(true);
     const label = `${DAY_HDR[parse(s.day).getDay()]} ${fmtMD(s.day)} ${s.role}`;
     const a = await claimOpenSlotRpc(s.day, s.role);
+    claimPostRef.current = false;
+    if (!currentClaimCheck(check)) { setClaimBusy(false); closeClaimSheet(); return; }
     if (!a.ok) {
+      const summary = (a.unknown ? "claim unknown: " : "claim refused: ") + label;
+      logAudit("schedule.claim", summary, { day: s.day, role: s.role, person: mySurgeon, ...(a.unknown ? { outcome: "unknown" } : { outcome: "failed", error: String(a.error).slice(0, 300) }) });
+      setClaimBusy(false); closeClaimSheet();
+      if (a.unknown) { await recheckClaim(check); return; }
       console.warn("claim_open_slot refused:", a.error);
       showToast(`Couldn't take ${label}: ${a.error}`, "error");
-      logAudit("schedule.claim", `claim refused: ${label}`, { day: s.day, role: s.role, person: mySurgeon, outcome: "failed", error: String(a.error).slice(0, 300) });
-      setClaimBusy(false); closeClaimSheet();
       try { if (refreshDaysRef.current) await refreshDaysRef.current(); } catch (e) { console.warn("schedule refetch after a refused claim failed:", e); }
       return;
     }
@@ -9336,6 +9388,15 @@ function CallSchedule() {
           const sheetDate = (d) => { try { return parse(d).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }); } catch (e) { return d; } };
           return (
             <div style={css.card} data-testid="openshifts-card">
+              {claimChecks.filter(currentClaimCheck).map(c => (
+                <div key={c.key} role="status" data-testid="claim-check" style={{...css.warnBox,marginBottom:8}}>
+                  <strong>{sheetDate(c.day)} - {c.role}</strong>{" "}
+                  {c.checking ? "Checking whether you took this shift" : <>
+                    Couldn't confirm who holds this shift.{" "}
+                    <button type="button" onClick={() => recheckClaim(c)} style={css.btn(false)}>Retry check</button>
+                  </>}
+                </div>
+              ))}
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
                 <div style={css.cardT}>Open shifts</div>
                 <span style={{fontSize:11,color:T.muted}}>{!loaded ? "Loading schedule" : !daysReadOk ? "Schedule not loaded" : !boardEnd ? "No schedule days on file yet" : `${boardSlots.length} open slot(s) from ${fmtMD(todayStr)} to ${boardEndText}${boardRanges.length ? ", plus the assigned days " + boardRanges.map(r => r.start === r.end ? fmtMD(r.start) : fmtMD(r.start) + "-" + fmtMD(r.end)).join(", ") : ""}`}</span>
@@ -9376,7 +9437,7 @@ function CallSchedule() {
                             {/* a surgeon's disabled Take keeps its reason under the button, so the column stays narrow on a phone */}
                             <div style={isScheduler ? {display:"flex",gap:4,alignItems:"center"} : {display:"flex",flexDirection:"column",gap:3,alignItems:"flex-start"}}>
                               {mySurgeon ? (me && me.ok && !locked
-                                ? <button type="button" data-testid="ob-take" onClick={(e) => openClaimSheet(s, e.currentTarget)} style={{...css.btn(true),padding:"6px 10px",fontSize:11}}>Take this shift</button>
+                                ? <button type="button" data-testid="ob-take" onClick={(e) => openClaimSheet(s, e.currentTarget)} disabled={hasClaimCheck(s.day, s.role)} style={{...css.btn(true),padding:"6px 10px",fontSize:11}}>Take this shift</button>
                                 : <button type="button" data-testid="ob-take" disabled title={locked ? "slot locked - ask the scheduler to assign it" : takeTitle(me)} style={{...css.btn(false),padding:"6px 10px",fontSize:11,opacity:0.55,cursor:"not-allowed"}}>Take this shift</button>) : null}
                               {/* A title never shows on a touch screen: a surgeon reads why Take is off beside it (the scheduler's board is unchanged) */}
                               {mySurgeon && !isScheduler && !(me && me.ok && !locked) && <span data-testid="ob-take-why" style={{fontSize:10.5,color:T.muted,whiteSpace:"normal",lineHeight:1.3,maxWidth:150}}>{locked ? "slot locked - ask the scheduler" : takeTitle(me)}</span>}

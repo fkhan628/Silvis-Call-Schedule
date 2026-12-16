@@ -425,7 +425,7 @@ check("obLastAnnounced(notifications, day, role): newest 'open_shifts' row whose
     assert.ok(own && /CLAIM_\[A-Z_\]\+/.test(own), "describeDbError's OWN regex includes CLAIM_[A-Z_]+: " + (own || "").trim());
     const rx2 = appSrc.split("\n").find(l => /const m = \/\(ON_CALL_CONFLICT\|TRADE_\[A-Z_\]\+/.test(l));
     assert.ok(rx2 && /CLAIM_\[A-Z_\]\+/.test(rx2), "describeDbError's extraction regex includes CLAIM_[A-Z_]+");
-    // No duplicate audit / feed row from the client on success: the function writes both. The client logs only a failed outcome.
+    // The function writes success. One client audit site distinguishes explicit refusal from a lost reply.
     const i = appSrc.indexOf("const runClaim = async");
     const j = appSrc.indexOf("\n  };\n", i);
     assert.ok(i > 0 && j > i, "runClaim is declared");
@@ -1339,5 +1339,99 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
   });
 }
 
-console.log(`\nopen-shifts: ${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+// A17: run the real RPC wrapper and handler with a recording transport and an
+// independent day read. The local board still shows the shift as open throughout.
+async function claimReplyTests() {
+  const src = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+  const rpc = src.indexOf("  const claimOpenSlotRpc = async"), run = src.indexOf("  const runClaim = async");
+  const code = src.slice(rpc, src.indexOf("  const openClaimSheet =", rpc)) + src.slice(run, src.indexOf("\n  };", run) + 5);
+  const day = "2027-02-15";
+  const setup = (role, reply, query) => {
+    const events = [], audits = [], posts = [], reads = [], notices = [];
+    const ctx = {
+      claimSheet: { day, role }, claimBusy: false, mySurgeon: "s2", claimChecks: [],
+      authUserRef: { current: { id: "u2" } }, userProfileRef: { current: { person_id: "s2" } }, sessionEpochRef: { current: 2 },
+      claimCheckBusyRef: { current: new Set() }, claimPostRef: { current: false },
+      setClaimChecks: f => { ctx.claimChecks = f(ctx.claimChecks); }, setClaimBusy: b => { ctx.claimBusy = b; },
+      closeClaimSheet: () => { ctx.claimSheet = null; }, showToast: m => events.push(m),
+      boardElig: { [day + "|" + role]: [{ id: "s2", ok: true }] }, openSlotKey: (d, r) => d + "|" + r,
+      DAY_HDR: ["Sun", "Mon"], parse: d => new Date(d + "T12:00:00"), fmtMD: () => "2/15", describeDbError: t => t,
+      SUPABASE_URL: "offline", console: { warn() {} }, logAudit: (...row) => audits.push(row),
+      authFetch: async (_, opts) => {
+        posts.push(JSON.parse(opts.body));
+        if (reply === "lost") throw Error("reply lost");
+        return { ok: reply === "ok", status: reply === "ok" ? 200 : 409, text: async () => reply === "ok" ? "{}" : "already taken" };
+      },
+      db: { query: async (t, opt) => { reads.push([t, opt]); events.push("read"); return query(); } },
+      refreshDaysRef: { current: async () => { events.push("refresh"); } },
+      schedulerIdsLoud: async () => ["s3"], nameOf: id => id, sendEmailNotif: type => notices.push(type),
+    };
+    const actions = require("vm").runInNewContext(code + "\n({ runClaim, retry: typeof recheckClaim === 'function' && recheckClaim })", ctx);
+    return { ...actions, ctx, events, audits, posts, reads, notices };
+  };
+  const test = async (label, fn) => {
+    try { await fn(); check("A17 " + label, () => {}); }
+    catch (e) { check("A17 " + label, () => { throw e; }); }
+  };
+  for (const role of ["primary", "backup"]) for (const owner of ["s2", "s3", null]) {
+    await test("lost reply, " + role + ", current owner " + owner, async () => {
+      const row = { day, primary_id: "s2", backup_id: "s2", [role + "_id"]: owner };
+      const c = setup(role, "lost", () => [row]);
+      await c.runClaim();
+      assert.match(c.events[0], /Checking whether you took this shift/);
+      assert.strictEqual(c.events[1], "read");
+      assert.match(c.events[2], owner === "s2" ? /You are currently assigned/ : /You are not currently assigned/);
+      assert.ok(c.events[2].includes(day) && c.events[2].includes(role));
+      assert.ok(c.events.includes("refresh"));
+      assert.doesNotMatch(c.events.join(" "), /nothing was changed|couldn't take/i);
+      assert.deepEqual(c.reads, [["schedule_days", { eq: { day }, select: "day," + role + "_id" }]]);
+      assert.deepEqual(c.posts, [{ p_day: day, p_role: role }]);
+      assert.strictEqual(c.audits.length, 1); assert.strictEqual(c.audits[0][0], "schedule.claim");
+      assert.match(c.audits[0][1], /unknown/); assert.strictEqual(c.audits[0][2].outcome, "unknown");
+      assert.deepEqual(c.notices, []); assert.strictEqual(c.ctx.claimChecks.length, 0);
+    });
+  }
+  await test("failed or malformed read retains a scoped Retry check, no second claim or notification", async () => {
+    const replies = [null, [{ day }], [{ day: "2027-02-16", backup_id: "s2" }], [{ day, backup_id: "s2" }]];
+    const c = setup("backup", "lost", () => { const r = replies.shift(); if (!r) throw Error("down"); return r; });
+    await c.runClaim();
+    for (let i = 0; i < 3; i++) {
+      const pending = c.ctx.claimChecks[0];
+      assert.ok(pending && !pending.checking && pending.day === day && pending.role === "backup");
+      assert.ok(!c.ctx.claimBusy && !c.ctx.claimSheet);
+      c.ctx.claimSheet = { day, role: "backup" };
+      await c.runClaim();
+      await Promise.all([c.retry(pending), c.retry(pending)]);
+    }
+    assert.strictEqual(c.ctx.claimChecks.length, 0);
+    assert.strictEqual(c.posts.length, 1); assert.strictEqual(c.reads.length, 4);
+    assert.strictEqual(c.audits.length, 1); assert.strictEqual(c.audits[0][2].outcome, "unknown");
+    assert.deepEqual(c.notices, []); assert.match(c.events.join(" "), /You are currently assigned/);
+    assert.match(src, /onClick=\{\(\) => recheckClaim\(c\)\}.*?>Retry check<\/button>/);
+    assert.ok(src.includes("disabled={hasClaimCheck(s.day, s.role)}"));
+  });
+  await test("a different session never sees a late answer", async () => {
+    const c = setup("primary", "lost", () => { c.ctx.sessionEpochRef.current++; return [{ day, primary_id: "s2" }]; });
+    await c.runClaim();
+    assert.strictEqual(c.reads.length, 1);
+    assert.doesNotMatch(c.events.join(" "), /currently assigned|refresh/i);
+  });
+  await test("explicit refusal keeps the server reason and failed audit, confirmed success stays unchanged", async () => {
+    const r = setup("primary", "refused");
+    await r.runClaim();
+    assert.deepEqual(r.events, ["Couldn't take Mon 2/15 primary: already taken", "refresh"]);
+    assert.strictEqual(r.audits.length, 1); assert.strictEqual(r.audits[0][2].outcome, "failed");
+    assert.strictEqual(r.reads.length, 0); assert.deepEqual(r.notices, []);
+    const ok = setup("backup", "ok");
+    await ok.runClaim();
+    assert.deepEqual(ok.events, ["You took Mon 2/15 backup", "refresh"]);
+    assert.deepEqual(ok.audits, []); assert.deepEqual(ok.notices, ["shift_claimed"]);
+    assert.strictEqual(ok.reads.length, 0);
+  });
+}
+const claimDeadline = setTimeout(() => { console.error("A17 claim tests did not settle"); process.exit(1); }, 5000);
+claimReplyTests().then(() => {
+  clearTimeout(claimDeadline);
+  console.log(`\nopen-shifts: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}, e => { console.error(e); process.exit(1); });
