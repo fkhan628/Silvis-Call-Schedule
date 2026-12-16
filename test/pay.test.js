@@ -525,6 +525,12 @@ console.log("\n[J] source pins - who sees pay, where the tables are named, what 
 const SRC = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8");
 const CFG = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
 const HLP = fs.readFileSync(path.join(ROOT, "helpers.js"), "utf8");
+check("E2: identify the payroll download and keep the handling warning visible", () => {
+  const i = SRC.indexOf('data-testid="pay-csv"');
+  const control = SRC.slice(i, i + 650);
+  assert.ok(i > 0 && control.includes('aria-describedby="pay-csv-help"') && control.includes("Download named pay report"));
+  assert.ok(control.includes('id="pay-csv-help"') && control.includes("Contains pay by surgeon.") && control.includes("payroll location") && control.includes("close the preview on shared devices."));
+});
 check("A7: an unread schedule cannot reach either pay model, orphan Delete or the Pay CSV", () => {
   const page = SRC.replace(/\r\n/g, "\n");
   for (const [fn, model] of [["PayCard", "payForMonth("], ["PayTotalsPanel", "payTotalsRows("]]) {
