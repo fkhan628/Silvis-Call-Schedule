@@ -1035,6 +1035,30 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(SRC15.includes('>My call date</label>') && SRC15.includes('>Return call date</label>'));
       assert.ok(SRC15.includes('aria-label={vacSurgeon ? "Vacation for " + nameOf(vacSurgeon)'));
     });
+    await acheck("U6: keyboard containment, guarded Escape and return focus on three review surfaces", async () => {
+      const start = SRC15.indexOf("function reviewDialogKeys(");
+      assert.ok(start > 0, "shared dialog lifecycle");
+      const doc = { activeElement: null }, item = () => ({ isConnected: true, focus() { doc.activeElement = this; }, getClientRects: () => [1] });
+      const opener = item(), first = item(), last = item(), root = { ...item(), contains: n => n === first || n === last || n === root,
+        querySelector: () => first, querySelectorAll: () => [first, last] };
+      let listener, closed = 0;
+      doc.activeElement = opener;
+      doc.addEventListener = (_, f) => listener = f;
+      doc.removeEventListener = (_, f) => { if (listener === f) listener = null; };
+      const effect = vm.runInNewContext(SRC15.slice(start, SRC15.indexOf("function ReviewDialog(", start)) + "\nreviewDialogKeys", { document: doc, focusTrapNext: H.focusTrapNext });
+      const state = { current: { close: () => closed++, busy: false } };
+      const clean = effect(root, state);
+      const key = (key, shiftKey = false) => listener({ key, shiftKey, preventDefault() {}, stopPropagation() {} });
+      assert.strictEqual(doc.activeElement, first);
+      key("Tab", true); assert.strictEqual(doc.activeElement, last);
+      key("Tab"); assert.strictEqual(doc.activeElement, first);
+      state.current.busy = true; key("Escape"); assert.strictEqual(closed, 0);
+      state.current.busy = false; key("Escape"); assert.strictEqual(closed, 1);
+      clean(); assert.strictEqual(doc.activeElement, opener); assert.strictEqual(listener, null);
+      assert.ok(SRC15.includes('role="dialog" aria-modal="true" aria-label={label}'));
+      assert.strictEqual(SRC15.split("<ReviewDialog ").length - 1, 4, "publish, vacations, linked and unlinked offers");
+      assert.ok(SRC15.includes('close={closePublishDialog}') && SRC15.includes('close={doClose}'));
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");

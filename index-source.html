@@ -509,6 +509,38 @@
        =================================================================== */
     const { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } = React;
 
+function reviewDialogKeys(root, state) {
+  const opener = document.activeElement;
+  const focusStart = () => (root.querySelector("[data-dialog-start],button:enabled") || root).focus();
+  focusStart();
+  const key = e => {
+    const active = document.activeElement;
+    if (!root.contains(active) && active?.closest?.('[aria-modal="true"]')) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (!state.current.busy) state.current.close();
+    } else if (e.key === "Tab") {
+      const items = Array.from(root.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled,a[href],[tabindex="0"]'))
+        .filter(el => el.tabIndex !== -1 && el.getClientRects().length && !el.matches?.(":disabled"));
+      const next = items.length ? focusTrapNext(e.shiftKey, items, active) : root;
+      if (next) { e.preventDefault(); next.focus(); }
+    }
+  };
+  document.addEventListener("keydown", key, true);
+  return () => {
+    document.removeEventListener("keydown", key, true);
+    const back = opener && opener.isConnected && opener !== document.body && !opener.disabled ? opener : document.querySelector('button[data-tab][aria-selected="true"],button[data-tab]');
+    if (back) back.focus();
+  };
+}
+function ReviewDialog({ label, description, close, busy, style, children }) {
+  const ref = React.useRef(null), state = React.useRef(null);
+  state.current = { close, busy };
+  React.useLayoutEffect(() => reviewDialogKeys(ref.current, state), []);
+  return <div ref={ref} role="dialog" aria-modal="true" aria-label={label} aria-describedby={description} tabIndex={-1}
+    onClick={e => e.stopPropagation()} style={style || { position: "fixed", inset: 0, zIndex: 9300 }}>{children}</div>;
+}
+
 // 2b (12/6; SEC 1548 / 2136, DAV 2134 / 2316 - Davenport's client half, its PR 139, ported): a crash's first line reaches
 // the scheduler's Client versions card (Settings). A crash - the ErrorBoundary catching a render, or an uncaught error or
 // rejection from the app's own scripts (helpers.js crashFromApp over the app's FOLDER, never the origin it shares with
@@ -8626,8 +8658,8 @@ function CallSchedule() {
           and Settings > Office notifications open the same diff from any view. */}
       {showPublishDialog && !isPublicMode && (
         <div data-testid="publish-dialog" onClick={closePublishDialog} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999,padding:20}}>
-          <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:12,padding:24,maxWidth:520,width:"100%",maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
-            <h3 style={{margin:"0 0 8px",fontSize:16,color:T.text}}>Publish schedule changes</h3>
+          <ReviewDialog label="Publish schedule changes" description="publish-open-notice" close={closePublishDialog} busy={officeNotifBusy} style={{background:"#fff",borderRadius:12,padding:24,maxWidth:520,width:"100%",maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
+            <h3 data-dialog-start="1" tabIndex={-1} style={{margin:"0 0 8px",fontSize:16,color:T.text}}>Publish schedule changes</h3>
             <p style={{fontSize:13,color:T.muted,margin:"0 0 12px",lineHeight:1.5}}>
               {publishChanges.length === 0 ? "Nothing has changed since the last publish." : `${publishChanges.length} change(s) since ${lastPublished?.at ? fmtAuditTime(lastPublished.at) : "the beginning"}:`}
             </p>
@@ -8652,7 +8684,7 @@ function CallSchedule() {
             <input id="publish-subject" value={publishLabel} onChange={e=>setPublishLabel(e.target.value)} placeholder="e.g. Nov 2 - Jan 3" style={{...css.inp,width:"100%",marginBottom:16}}/>
             <p style={{fontSize:12,color:T.muted,margin:"0 0 8px",lineHeight:1.5}}>The changes listed above are already saved for every viewer. Skipping does not undo them. Use Undo or restore a snapshot to reverse them.</p>
             <p style={{fontSize:12,color:T.text,margin:"0 0 8px",lineHeight:1.5}}>Send emails {officeContacts.filter(c => c.active).length} active office contact(s). After successful delivery, the group gets an in-app update and email according to preferences.</p>
-            <p data-testid="publish-open-notice" style={{fontSize:12,color:T.text,margin:"0 0 10px",lineHeight:1.5}}>
+            <p id="publish-open-notice" data-testid="publish-open-notice" style={{fontSize:12,color:T.text,margin:"0 0 10px",lineHeight:1.5}}>
               {!boardSlots.some(s => s.day >= todayStr && s.day <= lastPublishedDay)
                 ? "No open shifts in the published range. No separate open-shifts notice is due."
                 : pendingOpenShiftsNoticeRef.current
@@ -8663,7 +8695,7 @@ function CallSchedule() {
               <button data-testid="publish-skip" onClick={closePublishDialog} disabled={officeNotifBusy} style={{...css.btn(false),padding:"7px 14px",fontSize:12,opacity:officeNotifBusy?0.6:1}}>Skip office notice</button>
               <button data-testid="publish-send" onClick={triggerPublishNotify} disabled={officeNotifBusy || publishChanges.length === 0} style={{...css.btn(true),padding:"7px 16px",fontSize:12,opacity:(officeNotifBusy || publishChanges.length === 0)?0.6:1}}>{officeNotifBusy?"Sending":"Send office and group update"}</button>
             </div>
-          </div>
+          </ReviewDialog>
         </div>
       )}
       {/* C3 (12/6): the in-app confirm dialog (askConfirm) - above every other layer, the publish dialog and the toast included;
@@ -10853,6 +10885,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
   const T = THEME[dk ? "dark" : "light"], PR = PAINT_ROWS[dk ? "dark" : "light"];
   const bg = T.bg, panelBg = T.surface, border = T.border, text = T.text, muted = T.muted;
   return (
+    <ReviewDialog label="Paint vacations" close={doClose} busy={busy}>
     <fieldset disabled={busy} aria-busy={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, minHeight: 0, position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
       <div style={{ background: panelBg, borderBottom: `1px solid ${border}`, padding: "10px 14px 10px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 10px)", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -10936,6 +10969,7 @@ function MonthPainterSheet({ css, dk, surgeons, vacations, onCommit, onClose }) 
         </div>
       </div>
     </fieldset>
+    </ReviewDialog>
   );
 }
 
@@ -11317,13 +11351,16 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
 
   if (!person) {
     return (
+      <ReviewDialog label="Paint offers" close={onClose} busy={busy}>
       <div data-testid="ofp-sheet" style={{ position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font, padding: 20, color: text }}>
         <p>Your account is not linked to a roster entry yet - the scheduler will link it. Nothing can be offered until then.</p>
         <button data-testid="ofp-close" onClick={onClose} style={{ ...css.btn(false), minHeight: 44, alignSelf: "flex-start" }}>Close</button>
       </div>
+      </ReviewDialog>
     );
   }
   return (
+    <ReviewDialog label={asScheduler ? "Paint offers for " + person.name : "Paint my offers"} close={doClose} busy={busy}>
     <fieldset disabled={busy} aria-busy={busy} data-testid="ofp-sheet" data-person={pid} data-month={fmt(new Date(ym.y, ym.m, 1)).slice(0, 7)} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, minHeight: 0, position: "fixed", inset: 0, zIndex: 9300, background: bg, display: "flex", flexDirection: "column", fontFamily: font }}>
       {/* Header - safe-area padded for the installed PWA */}
       <div style={{ background: panelBg, borderBottom: `1px solid ${border}`, padding: "8px 12px 8px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)", flexShrink: 0 }}>
@@ -11501,6 +11538,7 @@ function OfferPainterSheet({ css, dk, person, asScheduler, relayWord, isSchedule
         </div>
       </div>
     </fieldset>
+    </ReviewDialog>
   );
 }
 
