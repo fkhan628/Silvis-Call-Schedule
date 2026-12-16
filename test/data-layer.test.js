@@ -8247,7 +8247,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(eff > 0 && iDays > eff && iBlob > iDays, "days leg first, then the blob leg");
       const days = src.slice(eff, iDays), blob = src.slice(iDays + daysDeps.length, iBlob);
       for (const [name, part] of [["days", days], ["blob", blob]]) {
-        assert.ok(/if \(loadedAtRef\.current && Date\.now\(\) - loadedAtRef\.current < 3000\)[^\n]*return;[^\n]*\/\/ hydration window/.test(part), name + ": hydration window"); // B9 (e): the blob leg's line settles the Setup-save waiters before it returns
+        // pin moved deliberately 12/15 (Astra A12): delay writes for early edits (it read a blanket return on both legs); kept intent: preserve the three-second hydration window on each leg.
+        if (name === "days") assert.ok(part.includes("const hydrationMs = loadedAtRef.current ? Math.max(0, 3000 - (Date.now() - loadedAtRef.current)) : 0;") && part.includes("}, Math.max(800, hydrationMs));"), "days wait for hydration and debounce");
+        else assert.ok(/if \(loadedAtRef\.current && Date\.now\(\) - loadedAtRef\.current < 3000\)[^\n]*return;[^\n]*\/\/ hydration window/.test(part), name + ": hydration window"); // B9 (e): the blob leg's line settles the Setup-save waiters before it returns
         assert.ok(part.includes("if (loadFailedRef.current) {"), name + ": loadFailedRef gate");
         assert.ok(part.includes("payloadLooksWiped(payload) && everHadRealDataRef.current && !allowWipeSaveRef.current"), name + ": empty-save guard");
         assert.ok(part.includes("pendingSaveRef.current = payload;"), name + ": arms the pending payload");
@@ -10160,7 +10162,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const os = src.lastIndexOf("  useEffect(() => {\n    if (isPublicMode) return;\n", oi), oe = src.indexOf("\n  }, []);", oi);
       if (oi < 0 || os < 0 || oe < 0 || oi - os > 80) throw new Error("the 'online' listener effect is not where expected");
       onlineFn = src.slice(os + "  useEffect(".length, oe) + "\n  }";
-      legOneFn = between("  useEffect(() => {\n    if (!loaded) return;\n    if (isPublicMode) return;  // Public viewers never write to the DB\n    if (loadedAtRef.current && Date.now() - loadedAtRef.current < 3000) return; // hydration window", "\n  }, [loaded, schedule, vacations, availabilityRows, saveTick]);").slice("  useEffect(".length) + "\n  }";
+      // pin moved deliberately 12/15 (Astra A12): lift the remaining delay (it read a blanket three-second return); kept intent: run the real days effect with its startup gates.
+      legOneFn = between("  useEffect(() => {\n    if (!loaded) return;\n    if (isPublicMode) return;  // Public viewers never write to the DB\n    const hydrationMs = loadedAtRef.current ? Math.max(0, 3000 - (Date.now() - loadedAtRef.current)) : 0;", "\n  }, [loaded, schedule, vacations, availabilityRows, saveTick]);").slice("  useEffect(".length) + "\n  }";
     } catch (e) { liftErr2 = e; }
     const mkSession = () => {
       if (liftErr2) throw liftErr2;
@@ -11707,7 +11710,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     // Review of Do first 4 (10/1): leg 1 of the autosave, lifted verbatim, driven together with the lifted load by a tiny effect
     // runner (the effect re-runs when one of its deps changes, the old timer cleared first, as React does; the 800 ms timers are
     // a queue the test fires - "more than 800 ms pass").
-    const LEG1_FROM = "  useEffect(() => {\n    if (!loaded) return;\n    if (isPublicMode) return;  // Public viewers never write to the DB\n    if (loadedAtRef.current && Date.now() - loadedAtRef.current < 3000) return; // hydration window";
+    // pin moved deliberately 12/15 (Astra A12): lift the remaining delay (it read a blanket three-second return); kept intent: run the real days effect with its startup gates.
+    const LEG1_FROM = "  useEffect(() => {\n    if (!loaded) return;\n    if (isPublicMode) return;  // Public viewers never write to the DB\n    const hydrationMs = loadedAtRef.current ? Math.max(0, 3000 - (Date.now() - loadedAtRef.current)) : 0;";
     const LEG1_TO = "\n  }, [loaded, schedule, vacations, availabilityRows, saveTick]);";
     const A_MAP = { "2026-11-15": { primary: "s1", backup: "s3" } }; // the map holding the previous account's unsaved edit
     const drive = (o) => {
@@ -19629,6 +19633,34 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return { st, srv, refs, fns, ds, poll, edit, sync: () => fns.syncScheduleDays(refs.scheduleRef.current) };
     };
     const retries = (st) => st.timers.filter(t => t.ms !== 2000).length;
+    await acheckDS("DS A12: queue early edits for hide and debounce but never write the initial read", async () => {
+      const t = mkDS({ [D]: { a: A("s1"), v: 2 } });
+      let timer;
+      const pendingSaveRef = refDS(null), drive = (elapsed, other = {}) => {
+        const effect = dsBetween("  useEffect(() => {\n    if (!loaded) return;\n    if (isPublicMode) return;  // Public viewers never write to the DB", "\n  }, [loaded, schedule, vacations, availabilityRows, saveTick]);");
+        vm.runInNewContext(effect + "\n  });", {
+          ...t.refs, pendingSaveRef, useEffect: f => f(), loaded: true, isPublicMode: false, schedule: t.refs.scheduleRef.current,
+          loadedAtRef: refDS(1000), Date: { now: () => 1000 + elapsed }, sameAssignment: sameDS,
+          switchedUserRef: refDS(false), daysReadOkRef: refDS(false), everHadRealDataRef: refDS(true), payloadLooksWiped: () => false,
+          allowWipeSaveRef: refDS(false), buildStateBundle: () => ({ schedule: t.refs.scheduleRef.current }),
+          setTimeout: (fn, ms) => timer = { fn, ms }, syncScheduleDays: t.fns.syncScheduleDays, ...other
+        });
+      };
+      drive(100);
+      assert.strictEqual(pendingSaveRef.current, null, "unmodified hydrate stays quiet");
+      t.edit(D, A("s2"));
+      for (const extra of [{ isPublicMode: true }, { switchedUserRef: refDS(true) }, { loadFailedRef: refDS(true) }]) {
+        drive(2000, extra);
+        assert.strictEqual(pendingSaveRef.current, null);
+      }
+      drive(2000);
+      assert.ok(pendingSaveRef.current && pendingSaveRef.current.schedule[D].primary === "s2", "hide has the edit");
+      assert.strictEqual(timer.ms, 1000);
+      assert.strictEqual(t.srv.log.length, 0);
+      timer.fn(); await t.refs.daySyncChainRef.current;
+      assert.strictEqual(t.srv.rows[D].a.primary, "s2");
+      assert.deepStrictEqual(t.srv.log, [["PATCH", D, 2]]);
+    });
 
     await acheckDS("DS S2: someone else's write over a pending edit - the poll takes neither its version nor its row; the edit's write then misses (the version moved), the conflict reload lets the newer row win and NAMES the dropped edit; the table keeps the other change (no silent clobber)", async () => {
       const t = mkDS({ [D]: { a: A("s1"), v: 3 } });
@@ -19862,6 +19894,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.deepStrictEqual(failed.map(([n, e]) => n.slice(0, 60) + ": " + String(e && e.message).slice(0, 120)), []);
     });
     const DS_MUTANTS = [
+      ["A12 drops the first edit inside hydration", "src", "if (hydrationMs > 0) {", "if (hydrationMs > 0) return; {"],
       // helpers.js - the ledger (makeDaySync)
       ["own off by one (a row at the version its write was SENT against reads as ours)", "helpers", "return (s.sent[day] || []).some(e => e.ver + 1 === version && e.key === key);", "return (s.sent[day] || []).some(e => e.ver === version && e.key === key);"],
       ["settle drops a send that may still land (the entry sent against the version read)", "helpers", "const list = s.sent[day].filter(e => e.ver + 1 > version);", "const list = s.sent[day].filter(e => e.ver > version);"],

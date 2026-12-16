@@ -3612,7 +3612,7 @@ function CallSchedule() {
   useEffect(() => {
     if (!loaded) return;
     if (isPublicMode) return;  // Public viewers never write to the DB
-    if (loadedAtRef.current && Date.now() - loadedAtRef.current < 3000) return; // hydration window
+    const hydrationMs = loadedAtRef.current ? Math.max(0, 3000 - (Date.now() - loadedAtRef.current)) : 0;
     if (loadFailedRef.current) {
       // Faraz 9/29: refused exactly as before; the header's wording only - while the schedule has never been read
       // (daysReadOk false) it keeps "Schedule not loaded" (the banner carries the Retry) instead of switching to
@@ -3626,6 +3626,12 @@ function CallSchedule() {
     // under the new JWT (the same gate as resyncPendingRef).
     if (switchedUserRef.current) return;
     const payload = buildStateBundle();
+    // Keep the first read quiet. Arm actual day edits for page hide immediately,
+    // and let their normal timer wait out the remaining hydration window.
+    if (hydrationMs > 0) {
+      const base = lastSyncRef.current || {}, next = payload.schedule || {};
+      if (!Object.keys({ ...base, ...next }).some(day => !sameAssignment(day, base[day], next[day]))) return;
+    }
     pendingSaveRef.current = payload;
     // Arm the guard as soon as we hold real data locally.
     if (!payloadLooksWiped(payload)) everHadRealDataRef.current = true;
@@ -3644,7 +3650,7 @@ function CallSchedule() {
       // Leg 1 - schedule_days (CAS). Its own error handling is loud. A run that landed releases the payload it
       // was armed with (a later payload stays armed for its own leg; the keepalive flush reads it).
       syncScheduleDays(payload.schedule).then((r) => { if (r && r.ok && pendingSaveRef.current === payload) pendingSaveRef.current = null; });
-    }, 800);
+    }, Math.max(800, hydrationMs));
     return () => clearTimeout(timer);
   }, [loaded, schedule, vacations, availabilityRows, saveTick]);
   // blobLocalRef follows the committed setup state (what adoptBlob merges a foreign blob into).
