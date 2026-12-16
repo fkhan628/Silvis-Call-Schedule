@@ -1992,6 +1992,28 @@ ok(!cRep.some(r => r.day === "2026-10-12"), "C fix 9: his locked Monday 10/12 pr
 step("C fix: no published coverage -> the forecast still applies");
 const cNoCov = makeCtx({ schedule: {}, eastFeedCoverage: null, eastForecast: { [KHAN]: { "2026-11-04": 0.9 } } });
 blocked(R.eligibility(cNoCov, "2026-11-04", P, KHAN), "east-forecast-busy:0.90", "C fix: coverage null + forecast 0.9 -> hard block (the app must prune with the coverage it passes, not a wider one)");
+// ---- A9 (Astra's 12/15 review; Faraz's go 12/16): a week Davenport skipped between two published ones is NOT published ----
+// The app passes east-feed.js coverageOf - the bounds and the published Mondays. Before A9 the bounds alone decided, so the
+// skipped week read as published: Khan "known clear", the forecast ignored. Now only a published week's days are covered.
+step("A9: a week skipped between two published ones reads as unpublished - the forecast applies, unknown without it");
+const A9_COVER = { from: "2026-11-02", to: "2026-11-22", mondays: ["2026-11-02", "2026-11-16"] }; // 11/09 skipped
+const a9 = makeCtx({ schedule: {}, eastFeedCoverage: A9_COVER, eastForecast: { [KHAN]: { "2026-11-04": 0.9, "2026-11-11": 0.9, "2026-11-18": 0.9 } } });
+ok(a9.eastCoverage.mondays instanceof Set && a9.eastCoverage.mondays.has("2026-11-16") && !a9.eastCoverage.mondays.has("2026-11-09") && a9.eastCoverage.from === "2026-11-02", "A9: buildContext keeps the bounds and the published Mondays");
+blocked(R.eligibility(a9, "2026-11-11", P, KHAN), "east-forecast-busy:0.90", "A9: Wed 11/11 in the skipped week - the 0.90 forecast blocks, as in any unpublished week");
+lacks(R.eligibility(a9, "2026-11-04", P, KHAN).hard, "east-forecast-busy", "A9: Wed 11/04 in a published week - published wins, the forecast is not consulted");
+lacks(R.eligibility(a9, "2026-11-18", P, KHAN).hard, "east-forecast-busy", "A9: Wed 11/18 in the other published week - the same");
+const a9NoFc = makeCtx({ schedule: {}, eastFeedCoverage: A9_COVER, eastBusyDays: {} });
+hasSoft(R.eligibility(a9NoFc, "2026-11-12", P, KHAN), "east-unknown", "A9: Thu 11/12 in the skipped week with no forecast - 'east-unknown', not known clear");
+lacksSoft(R.eligibility(a9NoFc, "2026-11-05", B, KHAN), "east-unknown", "A9: a published week's day is known (backup: East blocks no backup for him anyway)");
+lacksSoft(R.eligibility(a9NoFc, "2026-11-17", P, KHAN), "east-unknown", "A9: Tue 11/17 in a published week is known");
+const a9Range = makeCtx({ schedule: {}, eastFeedCoverage: { from: A9_COVER.from, to: A9_COVER.to }, eastForecast: { [KHAN]: { "2026-11-11": 0.9 } } });
+lacks(R.eligibility(a9Range, "2026-11-11", P, KHAN).hard, "east-forecast-busy", "A9: an older caller's bounds without the set keep the old reading (the skipped week covered)");
+ok(a9Range.eastCoverage.mondays === null, "A9: ...and buildContext says so (no set)");
+const a9Bad = makeCtx({ schedule: {}, eastFeedCoverage: { from: "2026-11-02", to: "2026-11-22", mondays: ["2026-11-03", "junk", 7, "2026-11-16"] } });
+ok(a9Bad.eastCoverage.mondays.size === 1 && a9Bad.eastCoverage.mondays.has("2026-11-16"), "A9: a set entry that is not a Monday date never matches a day");
+// eastPublishedOn: the public reading the generator's snapshot and the page's day summary share with eligibility
+ok(R.eastPublishedOn(a9, "2026-11-04") && R.eastPublishedOn(a9, "2026-11-22") && !R.eastPublishedOn(a9, "2026-11-11") && !R.eastPublishedOn(a9, "2026-11-01") && !R.eastPublishedOn(a9, "2026-11-23"), "A9: eastPublishedOn - a published week's days (Monday to Sunday) only");
+ok(R.eastPublishedOn(a9Range, "2026-11-11") && !R.eastPublishedOn(makeCtx({ schedule: {}, eastFeedCoverage: null }), "2026-11-04") && !R.eastPublishedOn(null, "2026-11-04") && !R.eastPublishedOn(a9, "junk") && !R.eastPublishedOn(a9, undefined), "A9: eastPublishedOn - the bounds for an older caller; false without a context, a coverage or a well-formed day (never a throw)");
 // Fix round (finding 7): an east_overrides map for a surgeon whose East feature blocks no
 // role can never change an answer - it warns and is ignored, never silently inert.
 step("C fix: an override for a surgeon whose East feature blocks no role warns and is ignored");

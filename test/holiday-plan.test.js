@@ -233,6 +233,10 @@ step("C4: East - feed busy days, the forecast at the threshold, the published co
   eq(blockedOf(fc(0.4), "Thanksgiving", "b", "primary"), [], "below it: no refusal");
   eq(blockedOf(plan(2027, { surgeonRules: sr, groupRules: { eastFeed: { forecast: { busyThreshold: 0.3 } } }, east: { eastForecast: { b: { "2027-11-26": 0.4 } } } }), "Thanksgiving", "b", "primary"), ["east-forecast-busy:0.40"], "groupRules.eastFeed.forecast.busyThreshold is read");
   eq(blockedOf(fc(0.9, { eastFeedCoverage: { from: "2027-11-01", to: "2027-11-30" } }), "Thanksgiving", "b", "primary"), [], "inside the published coverage the forecast is not consulted (published > forecast)");
+  // A9 (12/16, Astra's 12/15 review; Faraz's go 12/16): with coverageOf's set, a week Davenport skipped between two published
+  // ones is not covered - Thanksgiving's week (Mon 11/22) skipped: the forecast refuses as in any unpublished week (rules.js reads the same)
+  eq(blockedOf(fc(0.9, { eastFeedCoverage: { from: "2027-11-15", to: "2027-12-05", mondays: ["2027-11-15", "2027-11-29"] } }), "Thanksgiving", "b", "primary"), ["east-forecast-busy:0.90"], "A9: the skipped week's forecast refuses");
+  eq(blockedOf(fc(0.9, { eastFeedCoverage: { from: "2027-11-15", to: "2027-12-05", mondays: ["2027-11-15", "2027-11-22", "2027-11-29"] } }), "Thanksgiving", "b", "primary"), [], "A9: its week published - the forecast is not consulted");
   eq(blockedOf(fc(0.9, { eastOverrides: { b: { "2027-11-26": false } } }), "Thanksgiving", "b", "primary"), [], "an override false clears a forecast-busy day");
   eq(blockedOf(plan(2027, { surgeonRules: sr, east: { eastBusyDays: { b: ["2027-12-31"] }, eastOverrides: { b: { "2027-12-31": false } } } }), NY, "b", "primary"), [], "...and a feed busy day");
   eq(blockedOf(plan(2027, { surgeonRules: sr, east: { eastOverrides: { b: { "2027-07-04": true } } } }), "July 4th", "b", "primary"), ["east-busy"], "an override true makes the day busy");

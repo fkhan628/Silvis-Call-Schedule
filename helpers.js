@@ -4032,6 +4032,10 @@ function hplPrepare(Y, o) {
   var fcRules = groupRules.eastFeed && groupRules.eastFeed.forecast;
   var threshold = fcRules && typeof fcRules.busyThreshold === "number" ? fcRules.busyThreshold : 0.5;
   var cov = east.eastFeedCoverage && suIsIso(east.eastFeedCoverage.from) && suIsIso(east.eastFeedCoverage.to) ? east.eastFeedCoverage : null;
+  // A9 (12/16): a day is covered only when its own week is published (coverageOf's mondays, rules.js rdInPublishedCoverage's
+  // reading); the bounds decide only for an input without the set.
+  var covMondays = cov && Array.isArray(cov.mondays) ? new Set(cov.mondays) : null;
+  var mondayOf = function (s) { var t = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10); };
   var busy = {}, clear = {};
   pool.forEach(function (id) { busy[id] = hplDaySet(east.eastBusyDays && east.eastBusyDays[id]); clear[id] = hplDaySet(east.eastClear && east.eastClear[id]); });
   var standingOn = function (id, day) {
@@ -4047,7 +4051,7 @@ function hplPrepare(Y, o) {
     if (ov === false) return null;
     if (busy[id].has(day)) return "east-busy";
     if (clear[id].has(day)) return null;           // a 'home' East vacation day: the forecast is not consulted (rules.js fcApplies = !homeDay)
-    if (cov && day >= cov.from && day <= cov.to) return null;
+    if (cov && (covMondays ? covMondays.has(mondayOf(day)) : day >= cov.from && day <= cov.to)) return null;
     var p = east.eastForecast && east.eastForecast[id] ? east.eastForecast[id][day] : undefined;
     return typeof p === "number" && p >= threshold ? "east-forecast-busy:" + p.toFixed(2) : null;
   };

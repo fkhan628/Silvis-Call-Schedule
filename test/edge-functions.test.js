@@ -109,6 +109,13 @@ const DAY_COVER_DEPLOYED_SHA256 = {
 // this hash, the re-download equal to it; read again by Claude Code (SIL) through the Supabase connector afterwards - the same).
 // The header keeps the as-deployed "prepared, NOT deployed" wording; that wording flips, with this pin, at the next source change.
 const GAP6_DEPLOYED_SHA256 = { "daily-reminder": "fa6a08e86182227d5fccb6ee67ae4a30549eaa6cf70ab14859deb34631d71ae0" };
+// 2026-12-16 (Astra's A9, the gap weeks - README section 3, "2026-12-16 - the gap weeks"; Faraz's go 12/16, the merge on his
+// "Merge" at 10:24 CT): east-feed-refresh's source changed, so it is no longer the deployed v3 (EAST_LISTS_DEPLOYED_SHA256 above stays the
+// record of v3's bytes - the README quotes it, and a deploy's backup must equal it). Its header's THE EAST WEEK LISTS paragraph
+// flipped to deployed, as the flip rule says, and THE GAP WEEKS is the new pending paragraph - v4 on base v3, prepared, NOT
+// deployed. This is the PREPARED v4, raw bytes: the file the deploy stages (its NEW hash) - a source change moves this pin and the
+// README record's hash together.
+const GAP_WEEKS_PREPARED_SHA256 = "f5bf63d986c62eeb533e4583d761bc1eeb67da1882e1cf2f8e5269d90e29ff2d";
 
 let passed = 0, failed = 0;
 const check = (name, fn) => {
@@ -2848,6 +2855,9 @@ const ER_API = ["EAST_AHEAD_DAYS", "EAST_VACATIONS_HORIZON_DAYS", "efPad2", "efF
   "eastHeldSpan", "eastHeldDays", "centralYmd", "eastRefreshResult", "eastRefreshSummary",
   // Prompt 34 (11/11): the East week lists - east-feed.js's, function for function
   "efIsMonday", "eastListsFromBlob", "eastCachedLists", "eastListsGuard", "eastListsGuardText", "eastListsPlan", "eastAttachLists"];
+// A9 (12/16, v4 prepared): the weeks Davenport skipped between two published ones - east-feed.js's, beside coverageOf (spliced
+// in there, so the list's last seven stay Prompt 34's, which the README check reads as ER_API.slice(-7))
+ER_API.splice(ER_API.indexOf("coverageOf") + 1, 0, "coverageGaps");
 let ER = null;
 check("A2: east-feed-refresh carries a plain-JS '@eastRefresh' mirror block defining the ported east-feed.js pieces (UTC), the codes, the A7 guard, the plans, the warning days, centralYmd and the summary", () => {
   assert.ok(erSrc.length > 0, "edge-functions/east-feed-refresh/index.ts exists");
@@ -2946,8 +2956,15 @@ async function erParityChild() {
       same("eastVacations", [pick([ws, cached]), pick(["FAK", "fak", "MAB", "", null, "ZZZ"])]);
       same("toEastFeedRows", [ws]);
       same("coverageOf", [pick([ws, cached])]);
+      same("coverageGaps", [ef.coverageOf(ws)]); // A9 (12/16): the weeks skipped between two published ones (ws skips and repeats Mondays)
       ws.forEach((w) => same("efIsForecastRow", [w]));
     }
+    // A9 (12/16): coverageGaps' edges - no coverage, an older coverage without the set, a first day that is not a Monday,
+    // a last entry that is not a date, a set out of order, one week, a coverage longer than the 520-week cap
+    [null, undefined, {}, { from: "2026-02-02", to: "2026-02-22" }, { from: "2026-02-03", to: "2026-02-23", mondays: ["2026-02-03", "2026-02-17"] },
+      { from: "2026-02-02", to: "2026-02-22", mondays: ["2026-02-02", "bad"] }, { from: "2026-02-02", to: "2026-02-22", mondays: ["2026-02-16", "2026-02-02"] },
+      { from: "2026-02-02", to: "2026-02-08", mondays: ["2026-02-02"] }, { from: "bad", mondays: ["2026-02-02", "2026-02-16"] },
+      { from: "2016-01-04", to: "2036-01-06", mondays: ["2016-01-04", "2036-01-01"] }].forEach((c) => same("coverageGaps", [c]));
     // 5. the extra leg's selection (past weeks, ahead only while contiguous, duplicates, forecast / malformed rows, bad windows)
     for (let t = 0; t < 400; t++) {
       const win = ef.eastRefreshWindows(ymd(int(1500)));
@@ -3391,9 +3408,15 @@ function erFetch(w) {
       if (table === "east_feed") { w.feedDeletes.push(method + " " + u.search); return out([]); }
       if (table === "east_forecast" && method === "DELETE") {
         if (f.prune) return out({ message: "boom" }, f.prune);
-        const lim = q.getAll("week_monday").map((x) => x.slice(4));
-        const gone = w.forecast.filter((r) => within(lim, r.week_monday));
-        w.forecast = w.forecast.filter((r) => !within(lim, r.week_monday));
+        // A9 (12/16, v4 prepared): the prune names the published Mondays - PostgREST's in.(a,b,...) filter, exact matches; the
+        // gte. / lte. pair (v3's every Monday from the first to the last) is still served, as PostgREST would
+        const wm = q.getAll("week_monday");
+        const inList = wm.length === 1 && /^in\.\(.*\)$/.test(wm[0]) ? wm[0].slice(4, -1).split(",") : null;
+        assert.ok(inList || (wm.length === 2 && /^gte\./.test(wm[0]) && /^lte\./.test(wm[1])), "the prune's filter is in.(...) or gte. + lte.: " + wm.join(" & "));
+        const lim = inList ? null : wm.map((x) => x.slice(4));
+        const hit = (m) => (inList ? inList.indexOf(m) >= 0 : within(lim, m));
+        const gone = w.forecast.filter((r) => hit(r.week_monday));
+        w.forecast = w.forecast.filter((r) => !hit(r.week_monday));
         return out(erClone(gone));
       }
       if (table === "rpc/east_vacation_reset_stale" && method === "POST") {
@@ -3591,7 +3614,10 @@ acheck("A2 handler: a live run reads and writes in the in-app order (Silvis blob
   assert.ok(w.upserts[1].filter((x) => x.week_monday < "2026-06-01").every((x) => x.data.vacations === undefined), "a week new to the cache gets no vacations key");
   assert.ok(w.upserts[0].every((x) => x.fetched_at === ER_NOW), "fetched_at = the run's clock");
   const del = w.calls.find((c) => c.at === "DELETE east_forecast");
-  assert.strictEqual(del.search, "?week_monday=gte.2026-09-14&week_monday=lte.2026-11-15", "the prune is the published coverage of the weeks fetched");
+  // pin moved deliberately 12/16 (A9, the gap weeks - v4 prepared): the prune names the published Mondays of the weeks fetched (it
+  // read ?week_monday=gte.2026-09-14&week_monday=lte.2026-11-15 - every Monday from the first to the last); kept intent: the
+  // prune is the published coverage of the weeks fetched - nine weeks with no gap, so the same rows go
+  assert.strictEqual(del.search, "?week_monday=in.(2026-09-14,2026-09-21,2026-09-28,2026-10-05,2026-10-12,2026-10-19,2026-10-26,2026-11-02,2026-11-09)", "the prune is the published weeks fetched, by their own Mondays");
   assert.strictEqual(del.prefer, "return=representation", "the deleted rows come back to be counted");
   assert.deepStrictEqual(w.forecast.map((x) => x.week_monday), ["2026-11-16", "2026-12-07"], "the forecast outside the coverage stays");
   assert.deepStrictEqual(w.rpc.find((x) => x[0] === "reset")[1], { p_from: "2026-09-14" }, "the reset floor = the main window's Monday (the in-app refresh's fromMon)");
@@ -3615,7 +3641,11 @@ acheck("A2 handler: a live run reads and writes in the in-app order (Silvis blob
   assert.deepStrictEqual([a.actor_id, a.actor_name, a.action], ["cron", "east-feed-refresh (cron)", "east.refresh"], "the cron's audit row");
   assert.ok(typeof a.detail.summary === "string" && /^Server refresh of the East feed \(cron\): 9 published week\(s\) between 2026-09-14 and 2027-04-12/.test(a.detail.summary), a.detail.summary);
   assert.ok(!("dryRun" in a.detail) && !("audit" in a.detail), "the detail carries the result, not the run's own flags");
-  ["source", "ok", "error", "errors", "today", "from", "to", "weeks", "coverage", "forecastRowsDeleted", "forecastDeleteError", "vacations", "reviewResets", "extra", "newRanges", "shortDays", "heldDays", "fetchedAt"].forEach((k) => assert.ok(k in a.detail, "the audit detail carries " + k));
+  // pin moved deliberately 12/16 (A9, the gap weeks - v4 prepared): the detail names the skipped weeks too (missingMondays; it read
+  // the list without it); kept intent: the audit row carries the result
+  ["source", "ok", "error", "errors", "today", "from", "to", "weeks", "coverage", "missingMondays", "forecastRowsDeleted", "forecastDeleteError", "vacations", "reviewResets", "extra", "newRanges", "shortDays", "heldDays", "fetchedAt"].forEach((k) => assert.ok(k in a.detail, "the audit detail carries " + k));
+  assert.deepStrictEqual([a.detail.missingMondays, b.missingMondays], [[], []], "A9: the fixture's nine weeks skip none");
+  assert.deepStrictEqual(a.detail.coverage, exp.coverage, "A9: the coverage recorded = the in-app refresh's coverageOf (bounds and Mondays)");
   assert.strictEqual(a.detail.source, "cron");
   assert.strictEqual(a.detail.ok, true);
   assert.strictEqual(a.detail.fetchedAt, ER_NOW);
@@ -3629,7 +3659,12 @@ acheck("A2 handler: dryRun reads everything (Silvis, Davenport's main and extra 
   erCommon(w, r, "dryRun");
   assert.deepStrictEqual([w.upserts.length, w.audit.length, w.rpc.length], [0, 0, 0], "nothing written, no RPC");
   assert.ok(/^\{"dryRun":true,/.test(r.text), "the answer starts with \"dryRun\":true (the post-deploy proof reads the first 400 characters)");
-  assert.deepStrictEqual(r.body.would, { upsert: exp.mainRows.length, weekRows: 9, rewrittenRows: 0, prune: { from: "2026-09-14", to: "2026-11-15" }, reset: { p_from: "2026-09-14" }, extra: exp.extraRows.length });
+  // pin moved deliberately 12/16 (A9, the gap weeks - v4 prepared): the prune a live run would make names the published
+  // Mondays (coverageOf's set) beside the bounds (it read prune: { from, to }); kept intent: the dry run says exactly what a live
+  // run would delete, and deletes nothing
+  assert.deepStrictEqual(r.body.would, { upsert: exp.mainRows.length, weekRows: 9, rewrittenRows: 0, prune: { from: "2026-09-14", to: "2026-11-15", mondays: ["2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"] }, reset: { p_from: "2026-09-14" }, extra: exp.extraRows.length });
+  assert.deepStrictEqual(r.body.would.prune, exp.coverage, "the planned prune = the in-app refresh's coverageOf over the same weeks");
+  assert.deepStrictEqual(r.body.missingMondays, [], "A9: the fixture's nine weeks skip none");
   assert.deepStrictEqual(r.body.newRanges, [{ person_id: "s1", start: "2026-10-26", end: "2026-10-30" }], "the planned new range (review state not applied in a dry run)");
   assert.strictEqual(r.body.ok, true);
   assert.ok(/^Server refresh of the East feed, DRY RUN \(nothing written\)/.test(r.body.summary), r.body.summary);
@@ -3637,6 +3672,62 @@ acheck("A2 handler: dryRun reads everything (Silvis, Davenport's main and extra 
   // Prompt 34: a dry run reads the lists too and says what the weeks would carry
   assert.deepStrictEqual(r.body.lists, { trusted: true, eastPrimary: 3, eastBackup: 1, readAt: ER_NOW, written: true, dropped: [], guard: [] }, "P34 dryRun: the lists leg is planned and named, nothing written");
   assert.ok(/East week lists read: 3 East-primary \+ 1 East-backup week\(s\)/.test(r.body.summary), r.body.summary);
+});
+
+/* ---- A9 (Astra's 12/15 review; Faraz's go 12/16): the gap weeks - v4 prepared, NOT deployed ----
+   Davenport may publish a week, skip the next and publish the one after. v3 pruned every Monday from the first published
+   week to the last, so the skipped week's forecast went with them - while the rules read that week as published (the
+   bounds) and ignored its forecast anyway. v4 names the published Mondays (coverageOf's set): the skipped week keeps its
+   forecast, the rules read it as unpublished, and the run names it (missingMondays, a note in the summary - never an
+   error). The in-app refresh prunes the same rows: its own lines are evaluated below. */
+const A9_TITLE = "### 2026-12-16 - the gap weeks (east-feed-refresh v4; Astra's A9)"; // README section 3's record (checked below)
+const erGapWorld = () => erWorld({
+  davWeeks: ER_DAV_WEEKS.filter((r) => r.week_monday !== "2026-11-02"),
+  cache: erWorld().cache.filter((r) => r.week_monday !== "2026-11-02"),
+});
+const APP_PRUNE_LINES = "      const prunedMondays = publishedCoverage ? publishedCoverage.mondays.filter(m => efMonday(m) === m) : [];\n      const coverageGapMondays = coverageGaps(publishedCoverage);";
+acheck("A9 handler (v4 prepared): Davenport skipped 2026-11-02 between two published weeks - a live run deletes the forecast of the eight published weeks by their own Mondays and KEEPS the skipped week's (v3's prune - every Monday from the first to the last - deletes it: the mutant below); the run names the week (missingMondays in the answer and the audit row, a note in the summary), ok true - never an error; a dry run plans the same Mondays and deletes nothing; the in-app refresh's own lines prune the same Mondays and name the same gap", async () => {
+  assert.ok(appSrc.includes(APP_PRUNE_LINES), "the in-app refresh computes its prune and its gap with exactly these lines");
+  const appPrune = new Function("publishedCoverage", "efMonday", "coverageGaps", APP_PRUNE_LINES + "\nreturn { prunedMondays, coverageGapMondays };");
+  const PUB = ["2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-09"];
+  const w = erGapWorld(), exp = await erClientExpect(w);
+  assert.deepStrictEqual(exp.coverage, { from: "2026-09-14", to: "2026-11-15", mondays: PUB }, "fixture: the in-app coverageOf - the bounds and the eight published Mondays");
+  assert.deepStrictEqual(appPrune(exp.coverage, ef.efMonday, ef.coverageGaps), { prunedMondays: PUB, coverageGapMondays: ["2026-11-02"] }, "the in-app refresh prunes the eight and names the gap");
+  const r = await erCall(w, {});
+  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.deepStrictEqual(erAt(w), ER_LIVE_ORDER, "the same order: only the prune's filter changed");
+  erCommon(w, r, "gap live");
+  assert.deepStrictEqual(w.upserts[0], exp.mainRows, "the main upsert = the in-app refresh's rows");
+  assert.deepStrictEqual(w.upserts[1], exp.extraRows, "the extra upsert = the in-app extra leg's rows");
+  const del = w.calls.find((c) => c.at === "DELETE east_forecast");
+  assert.strictEqual(del.search, "?week_monday=in.(" + PUB.join(",") + ")", "the prune names the eight published Mondays, not 2026-11-02");
+  assert.deepStrictEqual(w.forecast.map((x) => x.week_monday), ["2026-11-02", "2026-11-16", "2026-12-07"], "the skipped week's forecast stays (and the two outside the bounds)");
+  const b = r.body;
+  assert.strictEqual(b.ok, true, "ok - a gap is a note, never an error: " + JSON.stringify(b.errors));
+  assert.deepStrictEqual([b.error, b.errors, b.weeks, b.forecastRowsDeleted], [null, [], 8, 0]);
+  assert.deepStrictEqual(b.missingMondays, ["2026-11-02"], "the answer names the skipped week");
+  assert.deepStrictEqual(b.coverage, exp.coverage, "the coverage = the in-app refresh's (the bounds and the Mondays)");
+  assert.ok(b.summary.includes(": 8 published week(s) between 2026-09-14 and 2027-04-12; 0 forecast row(s) of the 8 published week(s) deleted; 1 week(s) between them not published (2026-11-02) - their forecast kept; "), b.summary);
+  assert.strictEqual(w.audit.length, 1, "ONE audit row");
+  assert.deepStrictEqual(w.audit[0].detail.missingMondays, ["2026-11-02"], "the audit row names the skipped week");
+  assert.strictEqual(w.audit[0].detail.summary, b.summary, "the audit row's summary is the answer's");
+  // the dry run: the same plan, nothing written
+  const w2 = erGapWorld();
+  const d = await erCall(w2, { body: { dryRun: true } });
+  assert.strictEqual(d.status, 200, d.text.slice(0, 300));
+  assert.deepStrictEqual([w2.upserts.length, w2.audit.length, w2.rpc.length, w2.calls.filter((c) => c.at === "DELETE east_forecast").length], [0, 0, 0, 0], "a dry run writes nothing");
+  assert.deepStrictEqual(d.body.would.prune, exp.coverage, "the dry run's prune names the same Mondays");
+  assert.deepStrictEqual(d.body.missingMondays, ["2026-11-02"], "and the same gap");
+  assert.ok(d.body.summary.includes("forecast rows of the 8 published week(s) to be deleted; 1 week(s) between them not published (2026-11-02) - their forecast kept"), d.body.summary);
+  assert.deepStrictEqual(w2.forecast.map((x) => x.week_monday), ["2026-11-02", "2026-11-16", "2026-12-07"], "the forecast untouched");
+  // the mutant: v3's prune over the same world deletes the skipped week's forecast - the checks above have teeth
+  const w3 = erGapWorld();
+  const v4At = "rest(`east_forecast?week_monday=in.(${prunedMondays.join(\",\")})`";
+  const v3Prune = (js) => { const k = js.indexOf(v4At); assert.ok(k > 0 && js.indexOf(v4At, k + 1) < 0, "the mutant's patch point exists once"); return js.slice(0, k) + "rest(`east_forecast?week_monday=gte.${main.coverage.from}&week_monday=lte.${main.coverage.to}`" + js.slice(k + v4At.length); };
+  const m3 = await erCall(w3, { patch: v3Prune });
+  assert.strictEqual(m3.status, 200, m3.text.slice(0, 300));
+  assert.deepStrictEqual(w3.forecast.map((x) => x.week_monday), ["2026-11-16", "2026-12-07"], "v3's prune deletes the skipped week's forecast - the mutant fails the forecast check above");
+  assert.strictEqual(m3.body.forecastRowsDeleted, 1, "the mutant's count differs too");
 });
 
 /* ---- Prompt 34 (Faraz 11/11): the East week lists in the server refresh ----
@@ -4297,15 +4388,22 @@ check("A2 source pins: the handler's FIRST statement is the gate (CRON_SECRET fr
   // pending v3 on base v2; this source is that prepared v3 (EAST_LISTS_PREPARED_SHA256, at the top of this file) - pin kept
   // deliberately 11/30 (the deploy's record step): v3 is deployed (2026-11-30 18:43:25 UTC), so the header keeps its as-deployed
   // wording and the pin is EAST_LISTS_DEPLOYED_SHA256
+  // pin moved deliberately 12/16 (A9, the gap weeks - the next source change): the flip rule ran - the header now records v3 as
+  // deployed (2026-11-30 18:43:25 UTC by Claude Code on Faraz's go; its bytes are EAST_LISTS_DEPLOYED_SHA256's, kept as the
+  // record) and names the pending v4 on base v3; this source is that prepared v4 (GAP_WEEKS_PREPARED_SHA256, at the top of this
+  // file) (it read: the header keeps v3's "v3 on base v2 - prepared, NOT deployed" and the source is EAST_LISTS_DEPLOYED_SHA256);
+  // kept intent: one pending change in the header, named with its README record, and the source pinned byte for byte
   {
-    const top = erSrc.split("\n").slice(0, 30).join("\n");
+    const top = erSrc.split("\n").slice(0, 40).join("\n");
     assert.ok(!/NOT DEPLOYED/.test(top) && /^\/\/ Deployed 2026-10-20 01:42:59 UTC by Faraz \(v1\)\. /m.test(top), "the header records v1 as deployed 2026-10-20 01:42:59 UTC");
-    assert.ok(/^\/\/ TOKEN RACE RETRY \(2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz; edge-functions\/README\.md$/m.test(top) && !/v2 on base v1 - prepared/.test(top), "the header records the retry (v2) as deployed 2026-10-27 03:30:13 UTC - the wording flipped at this source change");
-    assert.ok(/^\/\/ THE EAST WEEK LISTS \(Prompt 34, Faraz 2026-11-11; v3 on base v2 - prepared, NOT deployed; edge-functions\/README\.md$/m.test(top) && /^\/\/ section 3 "2026-11-11 - the East week lists"\)/m.test(top), "the header keeps v3's as-deployed wording (v3 on base v2 - prepared, NOT deployed: the flip rule) and names its README record");
+    assert.ok(/^\/\/ TOKEN RACE RETRY \(2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz; edge-functions\/README\.md$/m.test(top) && !/v2 on base v1 - prepared/.test(top), "the header records the retry (v2) as deployed 2026-10-27 03:30:13 UTC - the wording flipped at the 11/11 source change");
+    assert.ok(/^\/\/ THE EAST WEEK LISTS \(Prompt 34, Faraz 2026-11-11; v3 - deployed 2026-11-30 18:43:25 UTC by Claude Code on Faraz's go; edge-functions\/README\.md$/m.test(top) && /^\/\/ section 3 "2026-11-11 - the East week lists"\)/m.test(top) && !/v3 on base v2 - prepared/.test(top), "the header records the East week lists (v3) as deployed 2026-11-30 18:43:25 UTC - the wording flipped at this source change - and names its README record");
+    assert.ok(/^\/\/ THE GAP WEEKS \(Astra's A9, the 12\/15 review - Faraz's go 2026-12-16; v4 on base v3 - prepared, NOT deployed;$/m.test(top) && /^\/\/ edge-functions\/README\.md section 3 "2026-12-16 - the gap weeks"\): /m.test(top), "the header names the pending v4 on base v3 (the gap weeks) and its README record");
     assert.strictEqual(top.split("prepared, NOT deployed").length - 1, 1, "exactly one pending change in the header");
   }
   assert.notStrictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), RETRY_DEPLOYED_SHA256["east-feed-refresh"], "the source is no longer the deployed v2 (it carries the East week lists)");
-  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_DEPLOYED_SHA256, "edge-functions/east-feed-refresh/index.ts must stay byte-identical to the DEPLOYED v3 (the East week lists - deployed 2026-11-30 18:43:25 UTC, the file deploy-east-lists.sh staged) - a source change flips the header wording and moves this pin with a new deploy and record");
+  assert.notStrictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_DEPLOYED_SHA256, "the source is no longer the deployed v3 (it carries the gap weeks)");
+  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), GAP_WEEKS_PREPARED_SHA256, "edge-functions/east-feed-refresh/index.ts must stay byte-identical to the PREPARED v4 (the gap weeks - the file its deploy stages) - a source change moves this pin and the README record's hash together");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(erSrc), "the source is ASCII");
 });
 check("A2 pins on the in-app refresh this function mirrors (index-source.html refreshEastFeed) - the lines the re-statement above runs: the main read with the codes, the plan (planVacationCache or keepCachedVacations), the two row maps, the merge-duplicates upsert, coverageOf + the forecast prune, the reload, the reset floor fromMon, the extra leg (fetchEastWeeks over eastWin.extra, eastExtraWeeks, keepCachedVacations over the reloaded cache) - and their order", () => {
@@ -4329,7 +4427,11 @@ check("A2 pins on the in-app refresh this function mirrors (index-source.html re
     "const rewrittenRows = plan.rewritten.map(w => ({ week_monday: w.weekMonday, data: w.data, fetched_at: w.fetchedAt || feed.fetchedAt }));",
     "Prefer: \"resolution=merge-duplicates,return=minimal\" }, body: JSON.stringify(rows) });",
     "const publishedCoverage = coverageOf(feed.weeks);",
-    "east_forecast?week_monday=gte.${publishedCoverage.from}&week_monday=lte.${publishedCoverage.to}`, { method: \"DELETE\", headers: { ...dbAuthHeaders(), Prefer: \"return=representation\" } });",
+    // pin moved deliberately 12/16 (A9, the gap weeks): the in-app prune names the published Mondays of the weeks fetched, as v4
+    // does (it read east_forecast?week_monday=gte.${publishedCoverage.from}&week_monday=lte.${publishedCoverage.to} - every Monday
+    // from the first to the last); kept intent: the two refreshes prune the same rows, after the upsert and before the reload
+    "const prunedMondays = publishedCoverage ? publishedCoverage.mondays.filter(m => efMonday(m) === m) : [];",
+    "east_forecast?week_monday=in.(${prunedMondays.join(\",\")})`, { method: \"DELETE\", headers: { ...dbAuthHeaders(), Prefer: \"return=representation\" } });",
     "const reloaded = await loadEastTables();",
     "const more = await fetchEastWeeks(eastWin.extra.from, eastWin.extra.to, {});",
     "const sel = eastExtraWeeks(feed.weeks, more.weeks, eastWin);",
@@ -5470,7 +5572,10 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
   // versions are deployed (2026-12-05: calendar-sync v9 15:21:25, office-notifications v9 15:21:27, daily-reminder v13 15:21:30 UTC)
   // - DAY_COVER_DEPLOYED_SHA256
   const FLIPPED = { "calendar-sync": "TOKEN RACE RETRY (2026-10-26; v8 - deployed 2026-10-27 03:30:11 UTC by Faraz;", "east-feed-refresh": "TOKEN RACE RETRY (2026-10-26; v2 - deployed 2026-10-27 03:30:13 UTC by Faraz;", "daily-reminder": "TOKEN RACE RETRY (2026-10-26; v11 - deployed 2026-10-27 03:30:19 UTC by Faraz;", "office-notifications": "TOKEN RACE RETRY (2026-10-26; v7 - deployed 2026-10-27 03:30:15 UTC by Faraz;" };
-  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": EAST_LISTS_DEPLOYED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
+  // pin moved deliberately 12/16 (A9, the gap weeks): east-feed-refresh changed again - its next version is the prepared v4
+  // (GAP_WEEKS_PREPARED_SHA256; it read EAST_LISTS_DEPLOYED_SHA256, the deployed v3 - kept as the record); kept intent: each
+  // flipped function is byte for byte its newest version, deployed or prepared
+  const NEXT = { "calendar-sync": DAY_COVER_DEPLOYED_SHA256["calendar-sync"], "east-feed-refresh": GAP_WEEKS_PREPARED_SHA256, "daily-reminder": GAP6_DEPLOYED_SHA256["daily-reminder"], "office-notifications": DAY_COVER_DEPLOYED_SHA256["office-notifications"] }; // pin moved deliberately 12/7 (gap 6): daily-reminder's next version is the prepared v14; pin kept deliberately 12/8 (the deploy's record step): v14 is deployed - GAP6_DEPLOYED_SHA256
   Object.entries(RETRY_FNS).forEach(([n, s]) => {
     const head = s.slice(0, s.indexOf("\nimport "));
     const [v, base] = V[n];
@@ -5479,7 +5584,7 @@ check("10/26 retry (pins kept deliberately 10/27; flipped for east-feed-refresh 
     if (FLIPPED[n]) {
       assert.strictEqual(head.split(FLIPPED[n]).length - 1, 1, n + ": the header records the retry (v" + v + ") as deployed - once");
       assert.strictEqual(head.split(pending).length - 1, 0, n + ": the as-deployed 'prepared, NOT deployed' wording for the retry is gone (the flip)");
-      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v3, the East week lists - deployed 2026-11-30 18:43:25 UTC; calendar-sync v9 and office-notifications v9, the day cover - deployed 2026-12-05; daily-reminder v14, the period's own pool - prepared 2026-12-08, NOT deployed) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
+      assert.strictEqual(sha256Of("edge-functions/" + n + "/index.ts"), NEXT[n], n + ": the source is its next version (east-feed-refresh v4, the gap weeks - prepared 2026-12-16, NOT deployed (v3, the East week lists, deployed 2026-11-30 18:43:25 UTC); calendar-sync v9 and office-notifications v9, the day cover - deployed 2026-12-05; daily-reminder v14, the period's own pool - deployed 2026-12-09 03:18:42 UTC) - RETRY_DEPLOYED_SHA256 keeps the retry's deployed bytes as the record");
       return;
     }
     assert.strictEqual(head.split(pending).length - 1, 1, n + ": the header names v" + v + " on base v" + base + ", prepared, NOT deployed - once");
@@ -6529,7 +6634,11 @@ check("P43 ship 2 (3) daily-reminder source pins: the reminder's read is the one
   ["followers", "logRedact", "restRetry"].forEach((tag) => assert.strictEqual(blockOf(drSrc, "daily-reminder", tag), blockOf(snSrc, "send-notification", tag), "@" + tag + " is still send-notification's, byte for byte"));
   ["webPush", "pushPlan"].forEach((tag) => assert.strictEqual(zBlock(drSrc, "daily-reminder", tag), zBlock(snSrc, "send-notification", tag), "@" + tag + " is still send-notification's, byte for byte"));
   assert.strictEqual(sha256Of("edge-functions/send-notification/index.ts"), RETRY_DEPLOYED_SHA256["send-notification"], "send-notification is untouched: the deployed v13");
-  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), EAST_LISTS_DEPLOYED_SHA256, "east-feed-refresh is untouched: the deployed v3");
+  // pin moved deliberately 12/16 (A9, the gap weeks): east-feed-refresh changed for its own reason - the prepared v4, which the
+  // day cover does not touch (it read EAST_LISTS_DEPLOYED_SHA256, "untouched: the deployed v3"); kept intent: the second ship
+  // changed no other function - east-feed-refresh is pinned byte for byte to its own newest version
+  assert.strictEqual(sha256Of("edge-functions/east-feed-refresh/index.ts"), GAP_WEEKS_PREPARED_SHA256, "east-feed-refresh is its own prepared v4 (the gap weeks), untouched by the day cover");
+  assert.ok(!/day_cover|dayCover/.test(erSrc), "east-feed-refresh reads no cover");
 });
 
 /* ---- office-notifications v9 ---- */
@@ -6660,7 +6769,10 @@ check("P43 ship 2 (5): edge-functions/README.md - section 3's '" + DCV_TITLE + "
   // pin moved deliberately 12/7 (gap 6): the prepared v14's record follows this one (it read "and is the last of section 3"); kept
   // intent: the record follows the v8 record, and only the records listed after it come after it
   const GAP6_TITLE = "### 2026-12-07 - the offers mode asks only those whose call dates meet the period (daily-reminder v14; gap 6 of the 2027 project)";
-  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + GAP6_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 2, "the record follows the v8 record, and gap 6's record alone follows it (the last of section 3)");
+  // pin moved deliberately 12/16 (A9, the gap weeks): the prepared v4's record follows gap 6's (it read "gap 6's record alone
+  // follows it (the last of section 3)"); kept intent: the record follows the v8 record, and only the records listed after it
+  // come after it, in their order
+  assert.ok(s3.indexOf("### " + DCV_TITLE) > s3.indexOf("### 2026-11-28 - the body fails closed (office-notifications v8)") && s3.indexOf("\n" + GAP6_TITLE) > s3.indexOf("\n### " + DCV_TITLE) && s3.indexOf("\n" + A9_TITLE) > s3.indexOf("\n" + GAP6_TITLE) && s3.lastIndexOf("\n### ") === s3.indexOf("\n" + A9_TITLE) && s3.slice(s3.indexOf("\n### " + DCV_TITLE) + 1).split("\n### ").length === 3, "the record follows the v8 record, and gap 6's record and then A9's alone follow it (A9's the last of section 3)");
   // pin moved deliberately 12/4 evening (built again on top of Prompt 44): the status names the second branch (it read "...his go to
   // start it 12/4) - NOT deployed." before)
   // pin moved deliberately 12/5 (the deploy's record step): PREPARED -> DEPLOYED, and the observed paragraph from the log; it read
@@ -6827,8 +6939,12 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
   const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
   const t = "### 2026-12-07 - the offers mode asks only those whose call dates meet the period (daily-reminder v14; gap 6 of the 2027 project)";
   const i = s3.indexOf("\n" + t);
-  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
-  const flat = s3.slice(i).replace(/\s+/g, " ");
+  // pin moved deliberately 12/16 (A9, the gap weeks): the prepared east-feed-refresh v4's record follows this one, and this
+  // record ends at it (it read "the record is the last of section 3", and the slice ran to the end of section 3); kept intent:
+  // this record is read alone, and only A9's follows it
+  const j6 = s3.indexOf("\n### ", i + 10);
+  assert.ok(i > 0 && j6 === s3.indexOf("\n" + A9_TITLE) && s3.lastIndexOf("\n### ") === j6, "the record is followed only by A9's (the last of section 3)");
+  const flat = s3.slice(i, j6).replace(/\s+/g, " ");
   const h = (x) => "`" + x.slice(0, 12) + "...`";
   assert.ok(flat.includes("*Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz (the steps of `deploy-gap6-reminder.sh` as PowerShell commands, run by hand in one window): `daily-reminder` v13 -> v14.") && !/Status: PREPARED/.test(flat), "Status: DEPLOYED 2026-12-09 03:18:42 UTC by Faraz");
   assert.ok(flat.includes("SIL's, DAV's (12/8 07:15 CT) and SEC's (07:22 CT), each at the source's sha256 " + h(GAP6_DEPLOYED_SHA256["daily-reminder"]) + " - and Faraz's own \"Yes\" (12/8 07:08 CT)") && flat.includes("The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*"), "the status names the three AGREEs at the hash and Faraz's go");
@@ -6856,6 +6972,36 @@ check("gap 6 record (12/8): edge-functions/README.md - section 3's gap 6 record,
   assert.ok(row.includes("deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's \"2026-12-07 - the offers mode asks only those whose call dates meet the period\") deployed 2026-12-09 03:18:42 UTC |"), "the daily-reminder row names v14 as deployed, after v13");
   const s7 = readme.slice(readme.indexOf("## 7.")).replace(/\s+/g, " ");
   assert.ok(s7.includes("The period's own pool (section 3, \"2026-12-07 - the offers mode asks only those whose call dates meet the period\"; `daily-reminder` v14 - deployed 2026-12-09 03:18:42 UTC by Faraz): the backup is the live v13 his step (3) downloaded") && s7.includes("(" + h(DAY_COVER_DEPLOYED_SHA256["daily-reminder"]) + ", `DAY_COVER_DEPLOYED_SHA256`); v13 is also main `53d425a`'s `edge-functions/daily-reminder/index.ts` (the same bytes).") && s7.includes("--project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it back and hash it."), "section 7: v14's rollback - the v13 backup, main 53d425a's bytes, the same flags");
+});
+// pin added 12/16 (A9, the gap weeks - prepared, NOT deployed): the record of the prepared v4 is the last of section 3 and reads
+// PREPARED with the plan - why, the change, the client beside it, the order, the deploy steps against the two hashes (the live
+// v3's in full - EAST_LISTS_DEPLOYED_SHA256 - and the prepared v4's pin by its name), the dry-run proof, the rollback; the
+// functions table still lists deployed versions only (v4 joins its row at the deploy's record step).
+check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - the gap weeks' record, the last of section 3, reads PREPARED - NOT deployed (Faraz's go of 12/16 09:03 CT, first planned for January; moved up the same morning - \"Merge\" at 10:24 CT; merge and deploy each a report-first step, this deploy waiting for its own): why (a skipped week read as published; both refreshes deleted its forecast), the change (coverageOf's mondays, coverageGaps, the in.(...) prune, missingMondays, a note never an error), the client in the same change, the order, the six deploy steps (v3's hash in full, GAP_WEEKS_PREPARED_SHA256 by name, the 401, the dry-run read-back), the rollback; the east-feed-refresh row names no v4 yet; section 5's sample names v4 as prepared", () => {
+  const s3 = readme.slice(readme.indexOf("## 3."), readme.indexOf("## 4."));
+  const i = s3.indexOf("\n" + A9_TITLE);
+  assert.ok(i > 0 && s3.lastIndexOf("\n### ") === i, "the record is the last of section 3");
+  const rec = s3.slice(i), flat = rec.replace(/\s+/g, " ");
+  assert.ok(flat.includes("*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/a9-gap-weeks`") && !/Status: DEPLOYED/.test(flat), "Status: PREPARED - NOT deployed, the branch");
+  ["Astra's A9 in the 12/15 review, on Faraz's go of 12/16 (09:03 CT, \"Okay for all of those\"", "first planned for January, after the holiday freeze of 12/22 - 1/3",
+    "Faraz moved it up the same morning (\"Can we do a9 now?\", 10:22 CT; \"Merge\", 10:24 CT): the client went to main on that go;",
+    "the merge and the deploy are each a report-first step on Faraz's go, and this deploy waits for its own.",
+    "so the rules read a skipped week as published", "both refreshes deleted the skipped week's forecast rows",
+    "`coverageOf` in the `@eastRefresh` mirror returns the published Mondays beside the bounds (`mondays`: sorted, once each) and `coverageGaps`",
+    "`east_forecast?week_monday=in.(...)`", "in place of `week_monday=gte.<from>&week_monday=lte.<to>`", "`missingMondays`",
+    "A gap is a note, never an error: `ok` stays `true`.", "no new secret, table, RPC or cron change",
+    "`rdInPublishedCoverage`; `eastPublishedOn`", "`forecastOutsideCoverage` keeps a skipped week's forecast (`coverageHasDay`)", "`planHolidays`",
+    "A coverage without the set (an older caller) keeps the bounds' reading.", "The order: either is safe.",
+    "1. Back up the live v3: download it and hash it - `" + EAST_LISTS_DEPLOYED_SHA256 + "` (`EAST_LISTS_DEPLOYED_SHA256` in `test/edge-functions.test.js`). Any other hash: stop.",
+    "its sha256 is the one `GAP_WEEKS_PREPARED_SHA256` pins in `test/edge-functions.test.js`.", "3. Download it back and hash it: the same bytes (CRLF-normalised).",
+    "4. An unauthenticated POST: 401 `{\"error\":\"unauthorized\"}`.", "outside 10:20 - 10:35 UTC, the daily run",
+    "6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.",
+    "Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it."].forEach((s) => assert.ok(flat.includes(s), "the record says: " + s.slice(0, 120)));
+  assert.ok(rec.includes("  content::jsonb->'missingMondays' as missing, content::jsonb->'would'->'prune' as prune\nfrom net._http_response where content::text like '{\"dryRun\":true%' order by created desc limit 1;") && !/eyJ|sb_secret_/.test(rec), "the dry-run read-back names the gap; no key or secret value in the record");
+  const efRow = readme.split("\n").find((l) => l.startsWith("| `east-feed-refresh` |")) || "";
+  assert.ok(efRow.length > 0 && !/v4/.test(efRow), "the east-feed-refresh row lists the deployed versions only - v4 joins it at the deploy's record step");
+  const s5 = readme.slice(readme.indexOf("### east-feed-refresh (Prompt 31 Part A"), readme.indexOf("## 6."));
+  assert.ok(s5.includes("#   v4 (the gap weeks - prepared 2026-12-16, NOT deployed; section 3's \"2026-12-16 - the gap weeks\") names the published Mondays:"), "section 5's sample names v4 as prepared");
 });
 // CLAUDE.md, the build guide and the rules doc say the second ship is OUT - its calendar file on main since 12/5 (2026.12.04c), its
 // three functions deployed 2026-12-05 - windowed around each mention, as the record steps' sweeps are: no mention there may say

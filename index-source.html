@@ -4171,6 +4171,8 @@ function CallSchedule() {
     // and the east_overrides rows go to buildContext as their own input
     // (eastOverrides, grouped per person) so a busy:false override clears a
     // forecast-busy day too. applyOverrides on the busy set stays for the display.
+    // A9 (12/16): published = the week's own Monday in coverageOf's set; a week Davenport skipped between two published
+    // ones keeps its forecast here and reads as unpublished in the engine.
     const publishedCoverage = coverageOf(weeks);
     const forecastAll = forecastFromFeedRows(eastForecastRows);
     const eastOverrides = overridesByPerson(eastOverrideRows);
@@ -4708,10 +4710,15 @@ function CallSchedule() {
       // without an array body is a count UNKNOWN (null + the reason), never a
       // confident 0; (finding 10): showToast is a single slot, so the failure text
       // rides on the final toast instead of an earlier toast it would overwrite.
+      // A9 (Astra's 12/15 review; Faraz's go 12/16): the prune names the published Mondays themselves (coverageOf's set,
+      // the calendar Mondays only) - a week Davenport skipped between two published ones keeps its forecast (the rules read
+      // it as unpublished); the daily server refresh v4 prunes the same way.
       const publishedCoverage = coverageOf(feed.weeks);
+      const prunedMondays = publishedCoverage ? publishedCoverage.mondays.filter(m => efMonday(m) === m) : [];
+      const coverageGapMondays = coverageGaps(publishedCoverage);
       let forecastRowsDeleted = null, forecastDeleteError = null, forecastCountUnknown = false;
-      if (publishedCoverage) {
-        const delRes = await fetch(`${SUPABASE_URL}/rest/v1/east_forecast?week_monday=gte.${publishedCoverage.from}&week_monday=lte.${publishedCoverage.to}`, { method: "DELETE", headers: { ...dbAuthHeaders(), Prefer: "return=representation" } });
+      if (prunedMondays.length) {
+        const delRes = await fetch(`${SUPABASE_URL}/rest/v1/east_forecast?week_monday=in.(${prunedMondays.join(",")})`, { method: "DELETE", headers: { ...dbAuthHeaders(), Prefer: "return=representation" } });
         if (!delRes.ok) {
           forecastDeleteError = (await delRes.text().catch(() => "")) || ("HTTP " + delRes.status);
           console.warn("east_forecast prune failed", delRes.status, forecastDeleteError);
@@ -4764,10 +4771,11 @@ function CallSchedule() {
       const resetWord = (reviewResets.length || reviewResetFailures.length
         ? ` East vacation review(s) reset: ${reviewResets.map(resetText).join(", ") || "none"}${reviewResetFailures.length ? "; could NOT reset " + reviewResetFailures.map(resetText).join(", ") + " - delete the row by hand" : ""}.`
         : "") + (rr.error ? ` The East vacation reviews could NOT be reset (nothing was reset - refresh again): ${String(rr.error).slice(0, 120)}.` : "");
-      const pruneSummary = !publishedCoverage ? "forecast prune skipped (no published weeks)"
-        : forecastRowsDeleted !== null ? forecastRowsDeleted + " forecast row(s) inside the published coverage deleted"
-        : forecastCountUnknown ? "forecast rows inside the published coverage deleted, count unknown (no representation returned)"
-        : "forecast prune FAILED";
+      const pruneSummary = (!prunedMondays.length ? "forecast prune skipped (no published weeks)"
+        : forecastRowsDeleted !== null ? forecastRowsDeleted + " forecast row(s) of the " + prunedMondays.length + " published week(s) deleted"
+        : forecastCountUnknown ? "forecast rows of the " + prunedMondays.length + " published week(s) deleted, count unknown (no representation returned)"
+        : "forecast prune FAILED")
+        + (coverageGapMondays.length ? "; " + coverageGapMondays.length + " week(s) between them not published (" + coverageGapMondays.join(", ") + ") - their forecast kept" : "");
       // Prompt 15 part 1a: the vacations leg of the refresh, named in the audit row
       // and the ONE final toast (a failed time_off read is tone error, cache kept).
       const rewrittenWord = rewrittenRows.length ? `; ${rewrittenRows.length} older cached week(s) rewritten (East vacation ranges re-hosted or cleared)` : "";
@@ -4797,14 +4805,15 @@ function CallSchedule() {
       const auditDone = logAudit("east.refresh", `Refreshed the East feed: ${weekRows.length} published week(s) between ${fromMon} and ${toMon}; ${pruneSummary}; ${vacationSummary}${reviewResets.length || reviewResetFailures.length ? `; ${reviewResets.length} East vacation review(s) reset${reviewResetFailures.length ? ", " + reviewResetFailures.length + " reset FAILED" : ""}` : ""}${rr.error ? "; the review reset FAILED" : ""}${extraSummary}${listsSummary}`,
         { ok: refreshErrors.length === 0, error: refreshErrors[0] || null, errors: refreshErrors, source: "app",
           lists: { trusted: listsPlan.trusted, eastPrimary: listsPlan.lists ? listsPlan.lists.eastPrimary.length : null, eastBackup: listsPlan.lists ? listsPlan.lists.eastBackup.length : null, readAt: listsPlan.lists ? listsPlan.lists.readAt : null, written: listsWritten, dropped: listsPlan.dropped.slice(0, 20), guard: listsPlan.guard },
-          from: fromMon, to: toMon, weeks: weekRows.length, coverage: publishedCoverage, forecastRowsDeleted, forecastDeleteError: forecastDeleteError ? String(forecastDeleteError).slice(0, 200) : null,
+          from: fromMon, to: toMon, weeks: weekRows.length, coverage: publishedCoverage, missingMondays: coverageGapMondays, forecastRowsDeleted, forecastDeleteError: forecastDeleteError ? String(forecastDeleteError).slice(0, 200) : null,
           vacations: { codes: vacationCodes, ranges: vacationCount, to: feed.vacationsTo || null, rewrittenWeeks: rewrittenRows.length, unresolved: feed.vacationCodesUnresolved || [], error: feed.vacationsError ? String(feed.vacationsError).slice(0, 200) : null, trusted: vacTrusted, guard: vacGuard.problems },
           reviewResetVia: rr.via, reviewResetError: rr.error, reviewResetSkipped: rr.skipped,
           reviewResets, reviewResetFailures, extra });
-      const pruneWord = !publishedCoverage ? ""
+      const pruneWord = (!prunedMondays.length ? ""
         : forecastRowsDeleted !== null ? ` ${forecastRowsDeleted} forecast row(s) for now-published weeks deleted.`
-        : forecastCountUnknown ? ` Forecast rows inside ${publishedCoverage.from}..${publishedCoverage.to} were deleted but the count is unknown (no representation returned) - check the forecast strip.`
-        : ` But the forecast rows inside ${publishedCoverage.from}..${publishedCoverage.to} were NOT deleted - couldn't delete the forecast rows: ${describeDbError(forecastDeleteError)} (eligibility ignores them; delete them by hand).`;
+        : forecastCountUnknown ? ` Forecast rows of the ${prunedMondays.length} published week(s) were deleted but the count is unknown (no representation returned) - check the forecast strip.`
+        : ` But the forecast rows of the ${prunedMondays.length} published week(s) were NOT deleted - couldn't delete the forecast rows: ${describeDbError(forecastDeleteError)} (eligibility ignores them; delete them by hand).`)
+        + (coverageGapMondays.length ? ` Davenport has not published ${coverageGapMondays.length === 1 ? "1 week" : coverageGapMondays.length + " weeks"} between its published ones (${coverageGapMondays.join(", ")}): the forecast and the week lists apply there.` : "");
       const vacationWord = !vacationCodes.length ? ""
         : feed.vacationsError ? ` East time off could NOT be read - the cached East vacations are kept (a failed read never means 'no vacations'): ${String(feed.vacationsError).slice(0, 120)}`
         : !vacTrusted && feed.vacations ? ` ${vacGuard.problems.map(eastGuardText).join(" ")}`
@@ -12192,7 +12201,8 @@ function eastStatusLines(ctx, ctxInputs, day, nameOf) {
         // coverage the forecast is never consulted, and an override busy:false clears
         // the day whatever the feed or forecast says.
         const ovFree = !!(P && P.eastOverrides && P.eastOverrides[day] === false);
-        const covered = !!(ctx && ctx.eastCoverage && day >= ctx.eastCoverage.from && day <= ctx.eastCoverage.to);
+        // A9 (12/16): the engine's own reading - the day's week published (rules.js eastPublishedOn), not the bounds
+        const covered = eastPublishedOn(ctx, day);
         const p = (!covered && !ovFree && P && P.eastForecast) ? P.eastForecast[day] : undefined;
         if (ovFree) out.push({ id, text: name + ": no East call (override: force clear)", tone: "ok" });
         else if (covered) out.push({ id, text: name + ": no East call (published)", tone: "ok" });
@@ -15626,7 +15636,10 @@ function EastFeedCard({ css, dk, feedRows, forecastRows, overrideRows, loadState
   // apart: past the window they wait until the window reaches them; before it no refresh deletes them. The windows are
   // the refresh's own (eastRefreshWindows of today = todayCentral(), the date refreshEastFeed passes).
   const fcWin = typeof eastRefreshWindows === "function" ? eastRefreshWindows(today) : null;
-  const fcInCov = cov ? (forecastRows || []).filter(r => r && r.week_monday >= cov.from && r.week_monday <= cov.to) : [];
+  // A9 (12/16): "inside the published coverage" is a published week (coverageHasDay - the set); a forecast row of a week
+  // Davenport skipped between two published ones is the forecast at work, not a stale row
+  const fcInCov = cov ? (forecastRows || []).filter(r => r && coverageHasDay(cov, r.week_monday)) : [];
+  const covGaps = typeof coverageGaps === "function" ? coverageGaps(cov) : [];
   const fcPastWin = fcWin ? fcInCov.filter(r => r.week_monday > fcWin.main.to).length : 0;
   const fcBeforeWin = fcWin ? fcInCov.filter(r => r.week_monday < fcWin.main.from).length : 0;
   const fcInsideCov = fcInCov.length - fcPastWin - fcBeforeWin;
@@ -15659,7 +15672,7 @@ function EastFeedCard({ css, dk, feedRows, forecastRows, overrideRows, loadState
   return (
     <div data-testid="east-card">
       <div data-testid="east-status" style={{ fontSize: 12.5, color: "#282A29", lineHeight: 1.6, marginBottom: 8 }}>
-        <strong>East feed:</strong> fetched {suFmtTs(fetchedAt)}, {weeks.length} week(s), coverage {cov ? cov.from + ".." + cov.to : "none"}, next derived primary week {nextPrimary ? nextPrimary.weekMonday + " (" + nameOf(nextPrimary.surgeonId) + ", " + eastSourceLabel(nextPrimary.source) + ")" : "none on file"}.
+        <strong>East feed:</strong> fetched {suFmtTs(fetchedAt)}, {weeks.length} week(s), coverage {cov ? cov.from + ".." + cov.to : "none"}{covGaps.length ? <span data-testid="east-coverage-gaps" data-count={covGaps.length}> - {covGaps.length === 1 ? "1 week" : covGaps.length + " weeks"} inside it not published by Davenport ({covGaps.join(", ")}): the forecast and the week lists apply there</span> : null}, next derived primary week {nextPrimary ? nextPrimary.weekMonday + " (" + nameOf(nextPrimary.surgeonId) + ", " + eastSourceLabel(nextPrimary.source) + ")" : "none on file"}.
         <span style={{ marginLeft: 8, fontSize: 11 }}>cache: <span style={{ color: tone("feed") }}>{state("feed")}</span>, forecast: <span style={{ color: tone("forecast") }}>{state("forecast")}</span>, overrides: <span style={{ color: tone("overrides") }}>{state("overrides")}</span></span>
       </div>
       <div data-testid="east-refresh-status" data-state={auditState} style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 8 }}>
