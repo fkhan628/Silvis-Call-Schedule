@@ -185,6 +185,7 @@ const TABBAR_CLEAR = `calc(${TABBAR_H}px + ${SAFE_AREA.bottom})`;
 
 const css = {
   calInsets: { "--cal-left": "env(safe-area-inset-left, 0px)", "--cal-right": "env(safe-area-inset-right, 0px)" },
+  publishInsets: { "--pub-top": SAFE_AREA.top, "--pub-bottom": SAFE_AREA.bottom },
   root: { fontFamily:font, background:LIGHT.bg, color:LIGHT.text, minHeight:"100vh" },
   hdr: { background:LIGHT.navy, borderBottom:`1px solid ${LIGHT.navy}`, padding:"14px 20px", paddingTop:`calc(${SAFE_AREA.top} + 14px)`, display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:10 },
   h1: { fontSize:21, fontWeight:700, color:LIGHT.onNavy, margin:0, letterSpacing:-0.5 },

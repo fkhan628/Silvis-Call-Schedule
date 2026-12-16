@@ -635,6 +635,26 @@ async function p41() {
     for (const text of ["Skip office notice", "Send office and group update", "pendingOpenShiftsNoticeRef.current", "s.day <= lastPublishedDay", "No open shifts", "Skipping or closing", "active office contact"]) {
       eq(dialog.includes(text), true, "U10: " + text);
     }
+    const body = dialog.indexOf('className="publish-review"'), footer = dialog.indexOf('className="publish-actions"');
+    eq(body > 0 && body < dialog.indexOf('data-dialog-start') && footer > dialog.indexOf('id="publish-open-notice"') && footer < dialog.indexOf('data-testid="publish-skip"'), true, "C9: one review pane before the actions");
+    eq(dialog.includes("maxHeight:260") || dialog.includes('overflowY:"auto"'), false, "C9: no inline nested diff scroller");
+    eq(dialog.indexOf('data-testid="publish-over-soft"') < dialog.indexOf("describePublishDiff("), true, "C9: soft warnings precede the full list");
+    for (const rule of ['.publish-review { overflow-y: auto;', '.publish-actions button { min-height: 44px;', '.publish-review input { font-size: 16px;', 'aria-label="Review changes"', 'close={closePublishDialog} busy={officeNotifBusy}']) {
+      eq(page.includes(rule), true, "C9: " + rule);
+    }
+    const fit = page.slice(page.indexOf("function fitPublishReview("), page.indexOf("\n}", page.indexOf("function fitPublishReview(")) + 2);
+    if (fit) {
+      const handlers = {}, visualViewport = { height: 660, scale: 1, offsetTop: 0,
+        addEventListener(k,f) { handlers[k] = f; }, removeEventListener(k) { delete handlers[k]; } };
+      const panel = { style: {}, dataset: {} };
+      const clean = require("vm").runInNewContext(fit + "\nfitPublishReview", { window: { visualViewport } })(panel);
+      eq(panel.style.height, "660px", "C9: available viewport");
+      visualViewport.height = 234; visualViewport.offsetTop = 83; handlers.resize();
+      eq([panel.style.height,panel.style.top,panel.dataset.short], ["234px","83px","1"], "C9: a keyboard leaves the footer in flow");
+      visualViewport.scale = 2; handlers.scroll();
+      eq(panel.style.height, "", "C9: pinch zoom stays native");
+      clean(); eq(Object.keys(handlers), [], "C9: both listeners removed");
+    } else eq(!!fit, true, "C9: viewport helper");
   }
   // A4: two devices, with a second change before Send and a third during delivery.
   {

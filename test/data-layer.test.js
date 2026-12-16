@@ -4488,7 +4488,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(src.includes("  const buildTonightMsg = () => onCallNowMsg(onCall, nameOf, loaded, daysReadOk);") && !/groupCall/.test(H.onCallNowMsg.toString()), "Share today's text is unchanged (onCallNowMsg, no group call)");
     for (const f of ["buildErCallPanelsHTML", "buildErCallPanelsText", "buildErCallPanelsDocument", "buildICSEvents", "generateICS"]) { assert.strictEqual(typeof H[f], "function", f + " is a helpers export (the pin must not skip a renamed builder)"); assert.ok(!/groupCall/.test(H[f].toString()), f + " does not read group call"); }
   });
-  check("item 1 (11/1, Faraz): On call now opens the calendar card (then the urgent offer notice, the coverage strip, the month title, the grid); on a phone the banner is compact, the month controls are one row of 44 px targets whose title opens the month select and the year field, the six code chips + only OPEN one row - rules inside the two existing phone blocks, a wide screen laid out as before (display: contents)", () => {
+  check("item 1 (11/1, Faraz): On call now opens the calendar card (then the urgent offer notice, the coverage strip, the month title, the grid); on a phone the banner is compact, the month controls are one row of 44 px targets whose title opens the month select and the year field, six code chips with wrapping controls - rules inside the two existing phone blocks, a wide screen laid out as before (display: contents)", () => {
     const at = (s) => src.indexOf(s);
     const order = [at('<div className="cal-card" style={css.card}>'), at('<div data-testid="today-banner" className="ocn-banner"'), at('{offerNoticeBox(offerNotices.filter(n => n.urgent), "calendar")}'), at('<div data-testid="coverage-strip"'), at('<span data-testid="cal-month"'), at('<div className="cal-grid" data-testid="cal-grid"')];
     assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), "the card's order (card, banner, urgent notice, strip, month title, grid): " + JSON.stringify(order));
@@ -4504,7 +4504,15 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const ph1 = style.lastIndexOf("@media (max-width: 600px) {"), wideFrom = style.indexOf(".ob-role-short { display: none; }"), wideTo = style.indexOf("@media (max-height: 500px)");
     const wide = style.indexOf(".cal-title, .cal-picks { display: contents; }"), hid = style.indexOf(".cal-title-btn, .cal-caret { display: none; }");
     assert.ok(ph1 > 0 && wide > wideFrom && wide < wideTo && hid > wideFrom && hid < wideTo && wideTo < ph1, "a wide screen: the wrappers lay out as before, no toggle, no caret - outside every @media (after .ob-role-short, before the landscape block)");
-    for (const r of [".ocn-until, .ocn-share-long { display: none; }", ".ocn-share { margin-top: -4px; margin-bottom: -4px; }", ".cal-navbtn { min-height: 44px; min-width: 44px !important; }", ".cal-title { display: flex; position: relative; flex: 1 1 0;", ".cal-picks { display: none; }", ".cal-picks.cal-picks-open { display: flex;", ".cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px;", ".cal-onlyopen { min-height: 44px;"]) assert.ok(style.indexOf(r, ph1) > ph1, "the grid's phone block: " + r);
+    // pin moved deliberately 12/16 (Astra C5): 28 px flex chips become full targets. Keep order and the labelled checkbox.
+    for (const r of [".ocn-until, .ocn-share-long { display: none; }", ".ocn-share { margin-top: -4px; margin-bottom: -4px; }", ".cal-navbtn { min-height: 44px; min-width: 44px !important; }", ".cal-title { display: flex; position: relative; flex: 1 1 0;", ".cal-picks { display: none; }", ".cal-picks.cal-picks-open { display: flex;", ".cal-chip { min-width: 44px; min-height: 44px;", ".cal-onlyopen { min-height: 44px;"]) assert.ok(style.indexOf(r, ph1) > ph1, "the grid's phone block: " + r);
+  });
+  check("C5: three or six 44 px codes, All and a full label target", () => {
+    assert.ok(src.includes('.cal-codes { display: grid; gap: 5px; grid-template-columns: repeat(3, minmax(44px, 1fr));'));
+    assert.ok(src.includes('@container filters (min-width: 289px)') && src.includes('.cal-codes { grid-template-columns: repeat(6, minmax(44px, 1fr)); }'));
+    assert.ok(src.includes('.cal-chip-all { min-width: 44px; min-height: 44px;'));
+    const strip = src.slice(src.indexOf('<div className="cal-codes">'), src.indexOf('only OPEN\n', src.indexOf('<div className="cal-codes">')));
+    for (const part of ['activeSurgeons.map', 'aria-pressed={on}', 'toggleCalFilter(s.id)', 'setCalSurgeonFilters([])', '<label className="cal-onlyopen"', 'data-testid="cal-only-open"']) assert.ok(strip.includes(part), part);
   });
   check("C6: recover only the missing width, then sacrifice gaps before wrapping whole weeks", () => {
     assert.ok(src.includes('<div className="cal-fit" style={css.calInsets}>'));
@@ -8982,8 +8990,10 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     check("SD2: one collapse look - the three in-memory toggles (officeNotif, notifSettings, restoreSnap) carry Collapsible's left chevron and the cardtoggle tap-target class, never the old +/- glyph; they stay in openSettingsCards (not persisted)", () => {
       for (const k of ["officeNotif", "notifSettings", "restoreSnap"]) {
         // push UX 1(a) (10/10): Notification settings' header also says whether it is open (the smoke reads it - the card can open by itself)
-        const extra = k === "notifSettings" ? ` data-testid="notif-settings-toggle" aria-expanded={!!openSettingsCards.notifSettings}` : "";
-        assert.strictEqual(SDcount(`<div className="cardtoggle"${extra} onClick={()=>toggleSettingsCard("${k}")} style={settingsToggleRow(openSettingsCards.${k})}>\n`), 1, k + ": the toggle row");
+        // pin moved deliberately 12/16 (Astra C8): native buttons keep all three click paths and announce panel state.
+        const extra = k === "notifSettings" ? ' data-testid="notif-settings-toggle"' : "";
+        assert.strictEqual(SDcount(`<button type="button" className="cardtoggle" id="toggle-${k}" aria-controls="panel-${k}"${extra} aria-expanded={!!openSettingsCards.${k}} onClick={()=>toggleSettingsCard("${k}")} style={settingsToggleRow(openSettingsCards.${k})}>\n`), 1, k + ": the toggle row");
+        assert.strictEqual(SDcount(`<div role="group" id="panel-${k}" aria-labelledby="toggle-${k}" hidden={!openSettingsCards.${k}}>`), 1);
         assert.strictEqual(SDcount(`{settingsChevron(openSettingsCards.${k})}`), 1, k + ": the chevron");
         assert.ok(!SD.includes(`{openSettingsCards.${k} ? "-" : "+"}`), k + ": the +/- glyph is gone");
       }
@@ -8995,8 +9005,16 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const col = SD.slice(SD.indexOf("function Collapsible("), SD.indexOf("// --- Rules-context helpers"));
       assert.ok(col.includes('className="cardtoggle"') && col.includes('color: "#676B6A"') && col.includes('data-testid={"card-summary-" + ck}'), "Collapsible: the cardtoggle class, the muted chevron (the dark sheet maps it to #ACAFAE), the summary line's test id");
       assert.ok(col.includes("readCollapseFlag(ck)") && col.includes("writeCollapseFlag(ck, n)"), "Collapsible's persistence is unchanged");
-      const mq = SD.indexOf("@media (max-width: 600px) {"), ct = SD.indexOf(".cardtoggle { min-height: 36px; }");
-      assert.ok(mq > 0 && ct > SD.indexOf("button { min-height: 36px; }", mq) && ct < SD.indexOf(".cal-grid {", mq), "a title row is a 36 px phone tap target (the first phone block, beside the button rule)");
+      const mq = SD.indexOf("@media (max-width: 600px) {"), ct = SD.indexOf(".cardtoggle { min-height: 44px; }");
+      assert.ok(mq > 0 && ct > SD.indexOf("button { min-height: 36px; }", mq) && ct < SD.indexOf(".cal-grid {", mq), "a title row is a 44 px phone tap target beside the button rule");
+    });
+    check("C8: keyboard disclosure leaves right-hand actions independent and names its panel", () => {
+      const col = SD.slice(SD.indexOf("function Collapsible("), SD.indexOf("// --- Rules-context helpers"));
+      const a = col.indexOf('<button type="button" data-testid={"card-toggle-" + ck}'), b = col.indexOf("</button>", a);
+      assert.ok(a > 0 && b > a && b < col.indexOf("{right}") && col.slice(a,b).includes("{title}"));
+      assert.ok(col.slice(a,b).includes('aria-expanded={open} aria-controls={"panel-" + ck} onClick={toggle}'));
+      assert.ok(col.includes('id={"panel-" + ck} aria-labelledby={"toggle-" + ck} hidden={!open}'));
+      assert.ok(SD.includes('[data-testid="theme-choice"] button, button[data-testid^="week-start-"] { min-height: 44px;'));
     });
     check("SD3: stale developer copy is gone from Settings (Prompt 10, 'Edge functions are deployed'); the long notes are one sentence with the rest behind an in-memory More / Less; the calendar-sync card ends at its own marker", () => {
       assert.ok(!/Prompt 10/.test(settings) && !settings.includes("Edge functions are deployed") && !SD.includes("Requires the calendar-sync edge function"), "no stale Prompt 10 copy");
@@ -16584,7 +16602,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       Object.assign(box, {
         React: { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), Fragment: "Fragment" },
         useState: (v) => { const o = states.shift(); return [o === undefined ? v : o, () => {}]; },
-        useEffect: () => {},
+        useEffect: () => {}, useRef: (current) => ({ current }),
         downloadTextFile: (txt, name) => { downloads.push({ text: txt, name }); return true; },
       });
       const TotalsCard = vm.runInContext(code + "\n;TotalsCard", box, { filename: "TotalsCard.jsx" });
@@ -16613,6 +16631,41 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       return { render, csvOf, box };
     };
     const SEEDW = { shiftAccounting: { weights: { primary: 1, backup: 0.5 } } };
+
+    check("C10: regular Totals keeps the surgeon visible and hints only on real overflow", () => {
+      const { render, box } = lift();
+      const tree = render({ groupRules: SEEDW });
+      const region = byId(tree, "totals-scroll")[0], table = byId(tree, "totals-table")[0];
+      assert.ok(region && region.props["aria-label"] && region.props.role === "region" && region.props.tabIndex === 0);
+      assert.strictEqual(byId(region, "totals-table")[0], table);
+      assert.strictEqual(table.props.style.minWidth, undefined);
+      assert.ok(all(table, x => x.type === "th").every(x => x.props.style.whiteSpace === "normal"));
+      assert.ok(all(table, x => x.type === "td" && x.props["data-col"]).every(x => x.props.style.whiteSpace === "nowrap"));
+      assert.ok(SRC.includes(".totals-scroll tr > :first-child { position: sticky; left: 0;") && SRC.includes("background: var(--totals-surface)"));
+      assert.ok(SRC.includes('.totals-scroll[data-overflow="1"] + .totals-hint'));
+      assert.strictEqual(byId(render({mode:"fairness"}), "totals-scroll").length, 0);
+      const observed = [], child = {};
+      let resize, disconnected = false;
+      box.ResizeObserver = class { constructor(fn) { resize = fn; } observe(n) { observed.push(n); } disconnect() { disconnected = true; } };
+      const node = { dataset: {}, firstElementChild: child, clientWidth: 324, scrollWidth: 742 };
+      const stop = box.watchTotalsWidth(node);
+      assert.deepStrictEqual(observed, [node, child]);
+      assert.strictEqual(node.dataset.overflow, "1");
+      node.clientWidth = 954; resize(); assert.strictEqual(node.dataset.overflow, "0");
+      node.scrollWidth = 955; resize(); assert.strictEqual(node.dataset.overflow, "1");
+      node.clientWidth = 955; resize(); assert.strictEqual(node.dataset.overflow, "0");
+      stop(); assert.ok(disconnected);
+    });
+
+    // C10 follow-up (SIL 12/16, from the smoke's screenshots): the first C10 set the name badge to overflow-wrap: anywhere,
+    // which makes a word's minimum width one letter, so the auto table layout cut the names - "Burchet / t" at 1180 px, every
+    // name at 390 px. break-word keeps a word whole unless it alone is wider than the badge's 108 px.
+    check("C10 follow-up: a surgeon's name in the pinned Totals column wraps only at its spaces (overflow-wrap: break-word, never anywhere)", () => {
+      const rule = SRC.split("\n").find(l => l.includes(".totals-scroll td:first-child > span {")) || "";
+      assert.ok(rule.includes("max-width: 108px") && rule.includes("white-space: normal !important"), "the badge rule: " + rule.trim());
+      assert.ok(rule.includes("overflow-wrap: break-word;"), "the badge keeps a word whole: " + rule.trim());
+      assert.ok(!/overflow-wrap:\s*anywhere|word-break:\s*break-all/.test(rule), "no letter-level break on the name: " + rule.trim());
+    });
 
     check("P32-1 table (TotalsCard lifted and run): a 'Weighted' column right after Total, before Weekend days; each row's cell and data-weighted = P x 1 + B x 0.5 (Khan 7 + 3 -> 8.5, Burchett 6 + 4 -> 8, Acton 3 + 1 -> 3.5); the header names the weights; raw Primary / Backup / Total unchanged", () => {
       const { render } = lift();

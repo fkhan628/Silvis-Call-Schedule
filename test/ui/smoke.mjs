@@ -4231,7 +4231,7 @@ try {
         else if (/East-derived/.test(legendS) || /East forecast/.test(legendS)) fail(`Item E (surgeon, 390 ${theme}): the legend still carries the East lines: ${legendS.slice(0, 220)}`);
         else ok(`Item E (surgeon, 390 ${theme}): November 2026 grid has no E / F / f badge and no 'East-derived:' hover bit (${cellsS.length} cells, ${filledS} filled; ${novEastSummary}) and the legend has no 'East-derived' / 'East forecast' line`);
         // item 1 (11/1): the surgeon's first screen at 390 px - On call now opens the calendar card with Share on its first line;
-        // prev / the month title / next / Today are one row of 44 px targets; the six code chips + only OPEN one row (at 360 px
+        // prev / title / next / Today keep one row. Codes wrap below 289 px of room (320 px viewport
         // too); the title opens the month select and the year field (typed key by key, as vis-002 at 1180) and a second tap closes them
         if (theme === "light") {
           try {
@@ -4251,10 +4251,11 @@ try {
             if (!f1.first) fail("item 1 (surgeon, 390): On call now is not the first element of the calendar card");
             else if (!f1.label || !f1.share || Math.abs(f1.share.mid - f1.label.mid) > 4) fail(`item 1 (surgeon, 390): Share is not on the banner's first line (label ${JSON.stringify(f1.label)}, Share ${JSON.stringify(f1.share)})`);
             else if (!oneRow(f1.nav) || f1.nav.some(b => b.h < 44 || b.w < 44)) fail("item 1 (surgeon, 390): prev / the title / next / Today are not one row of 44 px targets: " + JSON.stringify(f1.nav));
-            else if (f1.row.length !== 7 || !oneRow(f1.row) || f1.row.some(b => b.h < 44)) fail("item 1 (surgeon, 390): the six code chips and only OPEN are not one row of 44 px: " + JSON.stringify(f1.row));
+            // pin moved deliberately 12/16 (Astra C5): allow the full label on its own row. Measure both axes.
+            else if (f1.row.length !== 7 || !oneRow(f1.row.slice(0,6)) || f1.row.some(b => !b || b.h < 44 || b.w < 44) || f1.row[6].top < f1.row[0].top + 44) fail("C5 (390): six full targets then only OPEN: " + JSON.stringify(f1.row));
             else if (f1.picks) fail("item 1 (surgeon, 390): the month select / year field show before the title is tapped");
             else if (f1.pageW > 392) fail(`item 1 (surgeon, 390): the page scrolls sideways (${f1.pageW})`);
-            else ok(`item 1 (surgeon, 390): On call now opens the card with Share on its first line; the month controls one 44 px row; the six chips + only OPEN one row; the grid starts at ${f1.gridTop} px`);
+            else ok(`item 1 (surgeon, 390): On call now opens the card with Share on its first line; the month controls one 44 px row; the six chips above only OPEN; the grid starts at ${f1.gridTop} px`);
             await sp.click("[data-testid=cal-month-toggle]");
             await sp.click("[data-testid=cal-year-input]");
             await sp.keyboard.press("Control+A");
@@ -4272,8 +4273,8 @@ try {
             await sp.setViewportSize({ width: 360, height: 780 });
             await sp.waitForTimeout(250);
             const f4 = await firstScreen();
-            if (f4.row.length !== 7 || !oneRow(f4.row) || !oneRow(f4.nav) || f4.pageW > 362) fail("item 1 (surgeon, 360): the chips + only OPEN or the month controls left one row: " + JSON.stringify({ row: f4.row, nav: f4.nav, pageW: f4.pageW }));
-            else ok("item 1 (surgeon, 360): the six chips + only OPEN and the month controls each stay one row");
+            if (f4.row.length !== 7 || !oneRow(f4.row.slice(0,6)) || f4.row.some(b => !b || b.w < 44 || b.h < 44) || f4.row[6].top < f4.row[0].top + 44 || !oneRow(f4.nav) || f4.pageW > 362) fail("C5 (360): full filters or month controls: " + JSON.stringify(f4));
+            else ok("C5 (360): six full codes above only OPEN and one row of month controls");
             // the 320 px title (fix check + review 11/1): under the 340 px rule (a 12 px title, 4 px gaps) "Month Year" keeps its year
             // with room to spare - November and September, the longest name. The room is the title box less the caret; the text
             // is measured fractionally (canvas, the element's own font) - scrollWidth only snaps to whole px. The smoke stubs
@@ -4312,6 +4313,7 @@ try {
                 return rows;
               });
               if (!fit.every(r => r.ok && (r.inset > 6 ? r.n < 7 && r.labelled : r.n === 7))) fail("C6: calendar targets at 320: " + JSON.stringify(fit));
+              if (f5.row.length !== 7 || f5.row.some(b => !b || b.w < 44 || b.h < 44) || !oneRow(f5.row.slice(0,3)) || !oneRow(f5.row.slice(3,6)) || f5.row[3].top < f5.row[0].top + 44 || f5.row[6].top < f5.row[3].top + 44) fail("C5 (320): expected two rows of three full targets above only OPEN: " + JSON.stringify(f5.row));
               await goMonth("Previous month", "October 2026"); await goMonth("Previous month", "September 2026");
               const s320 = await title320();
               const whole = (t) => !!t && /^[A-Z][a-z]+ \d{4}$/.test(t.text) && t.sw <= t.cw && t.spare >= 2;
@@ -7080,7 +7082,15 @@ try {
     if (!(await btn.isVisible().catch(() => false))) { await page.click("text=Office notifications"); }
     await btn.click();
     await page.waitForSelector("h3:has-text('Publish schedule changes')", { timeout: 5000 });
-    const dlg = page.locator("div:has(> h3:has-text('Publish schedule changes'))");
+    // pin moved deliberately 12/16 (Astra C9): inspect the complete named dialog including the footer outside the review pane.
+    const dlg = page.getByRole("dialog", { name: "Publish schedule changes", exact: true });
+    const frameOK = await dlg.evaluate(d => {
+      const scroll = [...d.querySelectorAll("*")].filter(el => getComputedStyle(el).overflowY === "auto");
+      const pane = d.querySelector(".publish-review");
+      return scroll.length === 1 && scroll[0] === pane && pane.contains(document.activeElement) &&
+        d.scrollWidth <= d.clientWidth + 1 && [...d.querySelectorAll("button")].every(b => b.offsetHeight >= 44);
+    });
+    if (!frameOK) fail("C9: Publish should have one scrollable review, focus inside and reachable actions");
     const text = await dlg.innerText();
     await page.screenshot({ path: path.join(OUT, "publish-dialog.png"), fullPage: true });
     const arrowLines = text.split("\n").filter(l => /\u2192/.test(l));
@@ -7280,6 +7290,18 @@ try {
     if (!capCells.some(c => c && c !== "-")) fail("Totals: no surgeon shows a cap (rules context missing?): " + capCells.join(",")); else ok("Totals: cap column filled from the rules (" + capCells.join(", ") + "; '-' = no cap)");
     const eastHdr = await page.$$eval("[data-testid=totals-table] thead th", ths => ths.map(t => t.textContent.trim()));
     if (!eastHdr.includes("East days")) fail("Totals: the East days column is missing (Fierce's 14-day cap counts East days): " + eastHdr.join(" | ")); else ok("Totals columns: " + eastHdr.join(" | "));
+    // C10 follow-up (SIL 12/16): no one-word name breaks inside the word - the first C10 showed "Burchet / t" here at 1180 px.
+    const splitNames = await page.$$eval("[data-testid=totals-table] tbody td:first-child > span", spans => spans.filter(s => {
+      const tops = new Set();
+      const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const r = document.createRange(); r.selectNodeContents(n);
+        for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+      }
+      return !/\s/.test(s.textContent.trim()) && tops.size > 1;
+    }).map(s => s.textContent.trim()));
+    if (splitNames.length) fail("Totals (1180 px): a one-word surgeon name breaks inside the word: " + splitNames.join(", "));
+    else ok("Totals (1180 px): every one-word surgeon name stays on one line");
     await page.screenshot({ path: path.join(OUT, "totals-oct-2026.png"), fullPage: true });
     ok("screenshot test/ui/out/totals-oct-2026.png");
     // ---- vis-004: the warning colours survive dark mode (computed colours) ----
@@ -7322,8 +7344,31 @@ try {
     await page.waitForTimeout(300);
     const totMobile = await page.evaluate(() => {
       const wrap = document.querySelector("[data-testid=totals-table]").parentElement;
-      return { pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
+      const first = [...wrap.querySelectorAll("tr > :first-child")];
+      const original = first.map(el => el.getBoundingClientRect().left);
+      const old = wrap.scrollLeft;
+      wrap.scrollLeft = wrap.scrollWidth;
+      const pinned = first.length > 1 && first.every((el,i) => Math.abs(el.getBoundingClientRect().left - original[i]) < 1 &&
+        getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
+      const end = wrap.querySelector("thead th:last-child").getBoundingClientRect();
+      const reachable = end.left >= first[0].getBoundingClientRect().right - 1 && end.right <= wrap.getBoundingClientRect().right + 1;
+      wrap.scrollLeft = old;
+      // C10 follow-up (SIL 12/16): the first C10 split every name here ("Kha / n", "Bur / chet / t") - a one-word name stays on one line.
+      const splitNames = [...wrap.querySelectorAll("tbody td:first-child > span")].filter(s => {
+        const tops = new Set();
+        const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const r = document.createRange(); r.selectNodeContents(n);
+          for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+        }
+        return !/\s/.test(s.textContent.trim()) && tops.size > 1;
+      }).map(s => s.textContent.trim());
+      return { pinned, reachable, keyboard: wrap.tabIndex === 0 && wrap.getAttribute("aria-label"), hint: wrap.nextElementSibling.offsetHeight, splitNames,
+        pageScroll: document.documentElement.scrollWidth, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth, overflowX: getComputedStyle(wrap).overflowX };
     });
+    if (!totMobile.pinned || !totMobile.keyboard || !totMobile.reachable || !totMobile.hint) fail("C10: missing identity, hint or end column " + JSON.stringify(totMobile));
+    if (totMobile.splitNames.length) fail("Totals mobile 390px: a one-word surgeon name breaks inside the word: " + totMobile.splitNames.join(", "));
+    else ok("Totals mobile 390px: every one-word surgeon name stays on one line in the pinned column");
     if (totMobile.pageScroll > 392) fail(`Totals mobile 390px: the page scrolls horizontally (scrollWidth ${totMobile.pageScroll})`);
     else if (!(totMobile.wrapScroll > totMobile.wrapClient + 1) || !/auto|scroll/.test(totMobile.overflowX)) fail(`Totals mobile 390px: the table does not scroll inside its card wrapper (${JSON.stringify(totMobile)})`);
     else ok(`Totals mobile 390px: no page scroll (${totMobile.pageScroll}px); the table scrolls inside the card (${totMobile.wrapScroll} > ${totMobile.wrapClient}, overflow-x ${totMobile.overflowX})`);
