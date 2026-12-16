@@ -4293,6 +4293,25 @@ try {
               });
               const goMonth = async (label, want) => { await sp.click(`button[aria-label='${label}']`); await sp.waitForFunction((w) => document.querySelector("[data-testid=cal-month]").textContent.trim() === w, want, { timeout: 5000 }); };
               const n320 = await title320(), f5 = await firstScreen();
+              const fit = await sp.$eval(".cal-fit", box => {
+                const cells = [...box.querySelectorAll(".cal-cell")];
+                const rows = [];
+                try {
+                  for (const inset of [0, 3, 6, 10]) {
+                    box.style.setProperty("--cal-left", inset + "px");
+                    box.style.setProperty("--cal-right", inset + "px");
+                    const rects = cells.map(c => c.getBoundingClientRect());
+                    const n = rects.filter(r => r.top === rects[0].top).length;
+                    const ok = rects.every((r,i) => r.width >= 44 && r.height >= 44 && r.left >= inset && r.right <= 320 - inset &&
+                      (i % 7 !== 0 || r.left === rects[0].left));
+                    rows.push({ inset, n, ok, labelled: getComputedStyle(cells[0], "::before").content.includes(cells[0].dataset.weekday) });
+                  }
+                } finally {
+                  for (const side of ["left","right"]) box.style.setProperty("--cal-" + side, "env(safe-area-inset-" + side + ", 0px)");
+                }
+                return rows;
+              });
+              if (!fit.every(r => r.ok && (r.inset > 6 ? r.n < 7 && r.labelled : r.n === 7))) fail("C6: calendar targets at 320: " + JSON.stringify(fit));
               await goMonth("Previous month", "October 2026"); await goMonth("Previous month", "September 2026");
               const s320 = await title320();
               const whole = (t) => !!t && /^[A-Z][a-z]+ \d{4}$/.test(t.text) && t.sw <= t.cw && t.spare >= 2;

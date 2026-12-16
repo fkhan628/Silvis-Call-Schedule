@@ -177,6 +177,19 @@
        harness asserts no pill is clipped), the padlock shrinks to 7px. */
     @media (max-width: 600px) {
       .cal-grid { gap: 2px; }
+      /* Only the grid borrows from the 14px page and 19px card gutters.
+         Leave 33px per side wherever seven 44px days and six gaps fit. */
+      .cal-fit { margin: 0 -33px; padding: 0 var(--cal-right) 0 var(--cal-left); container: weeks / inline-size; }
+      .cal-grid { margin-inline: clamp(0px, 50% - 160px, 33px); }
+      .cal-grid .cal-cell:focus-visible { outline-offset: -3px; outline-style: solid; opacity: 1 !important; }
+      @container weeks (width < 320px) { .cal-grid { column-gap: 1px; } }
+      @container weeks (width < 314px) { .cal-grid { column-gap: 0; } }
+      @container weeks (width < 308px) {
+        .cal-grid { grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 2px; }
+        .cal-hdr { display: none; }
+        .cal-cell[data-new-week] { grid-column-start: 1; }
+        .cal-cell::before { content: attr(data-weekday); font-weight: 700; }
+      }
       .cal-cell { min-height: 66px; padding: 3px 2px 2px; font-size: 10px; border-radius: 4px; }
       .cal-vac { margin-bottom: -2px; padding: 1px 2px; font-size: 8.5px; border-radius: 4px; }
       .cal-vac.cal-vac-l { margin-left: -2px; }
@@ -192,6 +205,12 @@
       .cal-hol { display: none; }
       .cal-mobile-note { display: inline; }
       .cal-badges { top: 2px; right: 2px; }
+      @container weeks (width < 386px) {
+        .cal-cell > div:first-child { padding-right: 0 !important; }
+        .cal-badges { position: static; flex-wrap: wrap; }
+        .cal-line { flex-wrap: wrap; }
+        .cal-line .cal-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+      }
       .cal-os-long { display: none; }
       .cal-os-short { display: inline; }
       .ob-role-long { display: none; }
@@ -9439,6 +9458,7 @@ function CallSchedule() {
             {!rulesImported && loaded && <p style={{...muted,marginBottom:8}}>Rules not imported yet: holiday units{eastDetailsVisible ? " (and the day editor's East status)" : ""} appear once Setup imports the seed (Slice E).</p>}
 
             {/* The grid */}
+            <div className="cal-fit" style={css.calInsets}>
             <div className="cal-grid" data-testid="cal-grid" data-week-start={weekStartsOn}>
               {weekdayLabels(weekStartsOn).map((h, i) => {
                 // Weekend-unit tint on Fri, Sat and Sun wherever they fall; the tinted run is rounded at
@@ -9504,6 +9524,7 @@ function CallSchedule() {
                 // A day the filters leave out (dim) keeps 0.28.
                 return (
                   <div key={d} className={"cal-cell" + (isPreview ? " cal-preview" : "")} role="button" tabIndex={0} data-day={d} data-preview={isPreview ? "1" : ""} data-primary={(a && a.primary) || ""} data-backup={bH || ""} data-cover={cov ? cov.id : ""} data-ext={(a && a.externalCover) || ""} data-open={(openP ? "P" : "") + (openB ? "B" : "")} data-held={(heldP ? "P" : "") + (heldB ? "B" : "")}
+                    data-new-week={col === 0 ? "1" : undefined} data-weekday={DAY_HDR[dow]}
                     onClick={()=>openCellDay(d)} onKeyDown={e=>{ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCellDay(d); } }}
                     title={titleBits.join(" | ")}
                     style={{background:bg, border: isToday ? "2px solid " + T.accent : "1px solid " + dkCardBorder, ...bracket, opacity: dim ? 0.28 : inMonth ? 1 : 0.7, color:dkText, boxShadow: isToday ? "0 0 0 2px rgba(255,95,5,0.18)" : "none"}}>
@@ -9544,6 +9565,7 @@ function CallSchedule() {
                   </div>
                 );
               })}
+            </div>
             </div>
 
             {/* Legend */}

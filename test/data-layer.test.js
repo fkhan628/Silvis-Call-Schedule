@@ -4506,6 +4506,21 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(ph1 > 0 && wide > wideFrom && wide < wideTo && hid > wideFrom && hid < wideTo && wideTo < ph1, "a wide screen: the wrappers lay out as before, no toggle, no caret - outside every @media (after .ob-role-short, before the landscape block)");
     for (const r of [".ocn-until, .ocn-share-long { display: none; }", ".ocn-share { margin-top: -4px; margin-bottom: -4px; }", ".cal-navbtn { min-height: 44px; min-width: 44px !important; }", ".cal-title { display: flex; position: relative; flex: 1 1 0;", ".cal-picks { display: none; }", ".cal-picks.cal-picks-open { display: flex;", ".cal-chip { flex: 1 1 0; min-width: 28px; min-height: 44px;", ".cal-onlyopen { min-height: 44px;"]) assert.ok(style.indexOf(r, ph1) > ph1, "the grid's phone block: " + r);
   });
+  check("C6: recover only the missing width, then sacrifice gaps before wrapping whole weeks", () => {
+    assert.ok(src.includes('<div className="cal-fit" style={css.calInsets}>'));
+    assert.ok(src.includes("margin: 0 -33px; padding: 0 var(--cal-right) 0 var(--cal-left); container: weeks / inline-size;"));
+    assert.ok(src.includes("margin-inline: clamp(0px, 50% - 160px, 33px);"));
+    for (const [width, gap] of [[320,2],[319,1],[314,1],[313,0],[308,0],[390,2]]) {
+      const margin = Math.max(0, Math.min(33, width / 2 - 160));
+      assert.ok((width - margin * 2 - 6 * gap) / 7 >= 44);
+    }
+    assert.ok(src.includes('@container weeks (width < 320px) { .cal-grid { column-gap: 1px; } }'));
+    assert.ok(src.includes('@container weeks (width < 314px) { .cal-grid { column-gap: 0; } }'));
+    assert.ok(src.includes('@container weeks (width < 308px)') && src.includes('repeat(auto-fit, minmax(60px, 1fr))'));
+    assert.ok(src.includes('data-new-week={col === 0 ? "1" : undefined}') && src.includes('data-weekday={DAY_HDR[dow]}'));
+    assert.ok(src.includes('content: attr(data-weekday)') && src.includes('.cal-cell[data-new-week] { grid-column-start: 1; }'));
+    assert.ok(src.includes('.cal-grid .cal-cell:focus-visible { outline-offset: -3px;'));
+  });
   check("empty-schedule note and legend say OPEN is today onward", () => {
     assert.ok(src.includes("No schedule days in the database yet - every day from today shows OPEN."), "empty-schedule note");
     // TH: the legend's OPEN is the theme's red token (T.open = #B91C1C light / #F06060 dark), same wording.
