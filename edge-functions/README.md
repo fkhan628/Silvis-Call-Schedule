@@ -1697,6 +1697,60 @@ is. With v9 back, a publish rewrites the whole baseline again (the gap this clos
 `publication_ref` is refused 400 (unknown key) - roll the page back first. No data and no database change is involved: the
 baseline row keeps its shape.
 
+### 2026-12-16 - the clock changes (daily-reminder v15; Astra's G3)
+
+*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g3-dst-reminders` - Astra's G3 in the
+12/15 review, on Faraz's go of 12/16 (11:51 CT, "Just put things live. Let's get this thing rolled out. Don't wait for Dec 22";
+his answers the same minute: each fix goes live once it passes all its checks, SIL telling him after with how to undo it; no
+holiday pause).*
+
+Why: the hourly job (`silvis-daily-reminder-hourly`, section 4) runs on UTC hours, and v14 sent a reminder at the tick whose
+Central hour equals the person's hour. On the day the clocks spring forward (2027-03-14) Central goes from 1:59 to 3:00, so a
+2 AM reminder was never sent; on the day they fall back (2027-11-07) 1:00 comes twice, so a 1 AM reminder was sent twice - the
+person's e-mail, each follower's and the phone push alike (Astra's recording of the real handler, 12/15). Today nobody has either
+hour (the two stored hours are 7 and 8; everyone else takes the default, 17), and the next clock change is 2027-03-14.
+
+The change, in `daily-reminder` only (v14 -> v15):
+- Each tick serves the Central hours of its own date from the hour after the previous tick's (the wall clock an hour earlier) up
+  to its own (`reminderDueHours`, the plain-JS `@reminderClock` block). Normally that is its own hour alone; on the spring-forward
+  day the 3:00 tick serves 2 and 3; on the fall-back day the second 1:00 tick serves none - the first one served 1. So every hour
+  of every Central date is served once.
+- The person's loop reads his hour against those hours; the follower plan and the push plan read each hour as the tick serves it
+  (`reminderServedPrefs` / `reminderServedHour`: a served hour reads as the tick's hour, `reminderTickHour`; the second 1:00
+  tick's -1 matches no one). The `@followers` block (send-notification's mirror) and the `@reminderPush` block are unchanged.
+- A clock-change tick's answer adds `served_hours` (`[2,3]`, or `[]`) and its log a `clock change` line; every other tick is
+  answered, mailed, pushed and logged byte for byte as in v14.
+- Not in this change: a tick the job misses is not made up - nothing records what was sent. Astra's G3 also proposed a delivery
+  record with catch-up to the shift's start; that needs a table of its own and is left for its own decision. The modes
+  `open-shifts` and `offers` do not read the hour and are untouched.
+
+The deploy (the Supabase connector's deploy, on Faraz's go of 12/16; not from :55 to :05 of an hour - the hourly run):
+1. Back up the live v14: read it back and hash it - `fa6a08e86182227d5fccb6ee67ae4a30549eaa6cf70ab14859deb34631d71ae0`
+   (`GAP6_DEPLOYED_SHA256["daily-reminder"]` in `test/edge-functions.test.js`). Any other hash: stop.
+2. Deploy the merged source (`verify_jwt` false); its sha256 is the one `DST_PREPARED_SHA256` pins in
+   `test/edge-functions.test.js`.
+3. Read it back and hash it. Through the connector its one non-ASCII escape - the byte-order mark of `reminderBody` - arrives as
+   the character itself (section 3's "2026-12-16 - the gap weeks" says why); written back as the escape, the same bytes.
+4. An unauthenticated POST: 401 `{"error":"unauthorized"}`.
+5. The hourly dry run through pg_net (the cron secret read from Vault inside the database, never typed), read back by its id:
+```sql
+select net.http_post(
+  url := 'https://bzhsroegtagqhutbnsrp.supabase.co/functions/v1/daily-reminder',
+  headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',
+    coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')),
+  body := '{"dryRun":true}'::jsonb,
+  timeout_milliseconds := 60000);
+-- pg_net answers asynchronously: wait 20-30 s, then, with the id the statement returned
+select status_code, content::jsonb->'date_tomorrow' as tomorrow, content::jsonb->'current_hour' as hour,
+  content::jsonb->'dry_run' as dry_run, content::jsonb->'sent' as sent, content::jsonb ? 'served_hours' as served
+from net._http_response where id = <the id>;
+```
+   [`200`, `dry_run` `true`, `sent` `0`, and no `served_hours` - an ordinary hour.]
+6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
+
+Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it. With v14 back, a 2 AM reminder on the
+spring-forward day is not sent and a 1 AM reminder on the fall-back day is sent twice. No data and no database change is involved.
+
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
 Both jobs were created 2026-09-22, AFTER the secret was set and the functions
