@@ -628,6 +628,39 @@ const LC = require(path.join(REPO, "scripts", "live-ctx.js"));
 const G = require(path.join(REPO, "generator.js"));
 const { spawnSync } = require("child_process");
 async function p41() {
+  // A19: exercise the page with recording functions only. An HTTP success can
+  // still mean nobody got mail, some failed, or the counts were unreadable.
+  {
+    const page = fs.readFileSync(path.join(REPO, "index-source.html"), "utf8").replace(/\r\n/g, "\n");
+    const code = page.slice(page.indexOf("  const closePublishDialog = "), page.indexOf("  const triggerDigestTest = "));
+    for (const [body, expected] of [
+      [{ sent: 0, failed: 1 }, /0 sent.*1 failed/], [{ sent: 2, failed: 1 }, /2 sent.*1 failed/],
+      [{ sent: 0, message: "No active office contacts" }, /no active office contacts/i],
+      [{ sent: 0, failed: 0 }, /0 sent/], [{}, /unconfirmed/i], [null, /unconfirmed/i],
+      [{ sent: 1, failed: 0 }, null],
+    ]) {
+      const calls = [], notes = [], ref = { current: true };
+      const ctx = {
+        officeContacts: [{ active: true }], publishChanges: [{ day: "2027-02-15" }], publishLabel: "Feb", confirm: () => true,
+        publishSendingRef: { current: false }, pendingOpenShiftsNoticeRef: ref, setOfficeNotifBusy() {}, setShowPublishDialog() {},
+        nameOf: id => id, formatDayChange: () => "change", publishedAsSchedule: () => ({}), lastPublished: null,
+        schedule: {}, officePublishChange: v => v, describePublishDiff: () => [], EDGE_FN_BASE: "offline",
+        authFetch: async () => ({ ok: true, status: 200, json: async () => body }), snapshotForPublish: () => ({}),
+        setLastPublished: () => calls.push("mark"), logAudit() {}, schedulePublishedMsg: () => "",
+        addNotification: async () => calls.push("feed"), sendEmailNotif: async () => { calls.push("mail"); return { ok: true, sent: 1, failed: 0 }; },
+        announceOpenShiftsAfterPublish: async () => { calls.push("slots"); return null; },
+        showToast: (s, tone) => notes.push([s, tone]),
+      };
+      const app = require("vm").runInNewContext(code + "\n({ triggerPublishNotify, closePublishDialog })", ctx);
+      await app.triggerPublishNotify();
+      app.closePublishDialog();
+      eq(calls.join(","), expected ? "" : "mark,feed,mail,slots", "A19 office result gates the watermark and group, including a later close");
+      eq(notes.length, 1, "one outcome");
+      eq(notes[0][1], expected ? "error" : "success", "delivery tone");
+      if (expected) ok(expected.test(notes[0][0]), "counts or reason in " + notes[0][0]);
+      eq(ctx.publishSendingRef.current, false, "publish released");
+    }
+  }
   const blob = { roster: seed.roster, surgeonRules: SA.seedToSurgeonRules(seed), groupRules: seed.groupRules, holidays: seed.holidays };
   const feedWeek = (monday, vacations) => ({ week_monday: monday, data: { vacations: vacations || [], dayCall: {}, nights: {}, off: {}, isBackup: false, isFierceBackup: false, holidayCoverage: {} } });
   const DAY = "2027-03-08"; // a Monday: Khan's weekday, no Tue/Thu rule

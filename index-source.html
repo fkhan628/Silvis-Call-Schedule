@@ -6380,6 +6380,17 @@ function CallSchedule() {
         showToast(res.status === 404 ? "office-notifications is not deployed yet (Prompt 10) - nothing sent, watermark unchanged." : "Publish failed: " + JSON.stringify(body).slice(0, 200), "error");
         return;
       }
+      // A19: a completed office request can still have zero or partial delivery.
+      // Do not announce to the group on Send or a later close in that case.
+      const sent = body?.sent, failed = body?.failed;
+      const countsKnown = Number.isSafeInteger(sent) && sent >= 0 && Number.isSafeInteger(failed) && failed >= 0;
+      if (!countsKnown || sent === 0 || failed > 0) {
+        pendingOpenShiftsNoticeRef.current = false;
+        const status = countsKnown ? sent + " sent, " + failed + " failed" :
+          sent === 0 && body.message === "No active office contacts" ? "no active office contacts, 0 sent" : "delivery unconfirmed";
+        showToast("Office email: " + status + ". Publish record unchanged. No group notice sent. Check delivery before resending.", "error");
+        return;
+      }
       const ts = new Date().toISOString();
       setLastPublished({ at: ts, days: snapshotForPublish(schedule) }); // autosaved into the blob
       logAudit("schedule.publish", `Published ${publishChanges.length} change(s) to the office (${publishLabel || "no label"})`, { count: publishChanges.length, sent: body.sent ?? null });
