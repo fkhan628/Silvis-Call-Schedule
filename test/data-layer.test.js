@@ -782,6 +782,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       for (const stage of ["confirm", "snapshot"]) {
         const a = make(); a.pv.respectLocks = stage !== "confirm";
         const p = a.acceptPreview();
+        // SIL on review (12/15): the lock holds from the click, but the buttons go busy only from the snapshot on - while the
+        // confirm is open Accept stays enabled, so the dialog hands the focus back to it when cancelled (the smoke's C3 check)
+        if (stage === "confirm") { await new Promise(resolve => setImmediate(resolve)); assert.ok(!a.events.includes("busy") && a.c.previewActionRef.current === "accept", "not busy while the confirm is open, the lock held"); }
         a.c.previewGenRef.current = stage === "confirm" ? null : { ...a.pv, schedule: {} };
         a.confirm.done({ ok: true }); a.snap.done({ ok: true }); a.sync.done({ ok: false, conflict: true }); await p;
         assert.ok(!a.events.includes("sync") && !a.c.previewActionRef.current);

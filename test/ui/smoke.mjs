@@ -2407,6 +2407,19 @@ const routeSupabase = async (route, scope, asProfile) => {
       return json(200, { sent: ids.length, failed: 0, skipped_no_email: 0, skipped_pref_off: 0, results: ids.map(id => ({ person_id: id, status: "sent" })) });
     }
   }
+  // 12/15 (Astra A19): the page reads the office function's publish answer - sent / failed - and treats a 200 without them as
+  // "delivery unconfirmed" (no publish). The publish mode is answered like the deployed function
+  // (edge-functions/office-notifications/index.ts: { mode, period_label, changes_rendered, changes_dropped, snapshot_updated,
+  // sent, failed, results }) with one office e-mail sent; every other mode keeps the generic answer below.
+  if (method === "POST" && url.pathname === "/functions/v1/office-notifications") {
+    const body = req.postData() || "";
+    let b = {}; try { b = JSON.parse(body || "{}"); } catch (e) { b = {}; }
+    if (b && b.mode === "publish") {
+      writes.push({ method, path: url.pathname + url.search, body, prefer: req.headers()["prefer"] || "" });
+      const n = Array.isArray(b.changes) ? b.changes.length : 0;
+      return json(200, { mode: "publish", period_label: typeof b.period_label === "string" ? b.period_label : "", changes_rendered: n, changes_dropped: 0, snapshot_updated: true, sent: 1, failed: 0, results: [{ status: "sent" }] });
+    }
+  }
   if (url.pathname === "/rest/v1/rpc/save_offers" || url.pathname === "/rest/v1/rpc/set_offer_mode") {
     const body = req.postData() || "";
     writes.push({ method, path: url.pathname + url.search, body, prefer: req.headers()["prefer"] || "" });

@@ -4908,7 +4908,8 @@ function CallSchedule() {
     if (!isScheduler || !previewGen) return;
     const pv = previewGen;
     if (!beginPreviewAction("accept", pv)) return;
-    setGenBusy(true);
+    // SIL on review (12/15): the lock holds from here; the buttons go busy only from the snapshot on (acceptCurrentPreview),
+    // so the confirm dialog can hand the focus back to an enabled Accept when it is cancelled (the smoke's C3 check)
     try { await acceptCurrentPreview(pv); }
     finally { previewActionRef.current = null; setGenBusy(false); }
   };
@@ -4982,6 +4983,7 @@ function CallSchedule() {
         if (staleD === null || staleD.length) { showToast(previewStaleText(staleD, "while the dialog was open", "Nothing was written", pv.fillOpenOnly === true), "error"); return; }
       }
     }
+    setGenBusy(true);
     setSaveStatus("Saving backup snapshot");
     const snap = await snapshots.capture("generate_publish");
     if (!samePreview(pv)) { setSaveStatus(""); return; }
@@ -8923,7 +8925,7 @@ function CallSchedule() {
             {/* Prompt 14 part 3b: Periods - create from the presets, per-surgeon status, Remind, Close now, Enter for someone, Generate over the period. */}
             <PeriodsSection css={css} periods={periodRows} offers={offerRows} timeOff={timeOffRows} roster={surgeons} groupRules={groupRules} today={todayStr} nameOf={nameOf} notifPrefs={notifPrefs} busy={prdBusy || genBusy} remindState={prdRemind} selfId={mySurgeon} draft={prdDraft} setDraft={setPrdDraft}
               openCounts={prdOpenCounts} onCreate={createPeriod} onCloseNow={closePeriodNow} onRemind={remindOffers} onEnterFor={enterOffersFor} onGenerate={generatePeriod}/>
-            <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} accepting={previewActionRef.current === "accept"} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
+            <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} accepting={genBusy && previewActionRef.current === "accept"} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
           </Collapsible>
 
           <Collapsible css={css} ck="setup_vacations" defaultOpen={false} title="Vacations (everyone)"
