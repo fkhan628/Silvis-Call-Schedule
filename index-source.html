@@ -1020,6 +1020,7 @@ function CallSchedule() {
   const [showPublishDialog, setShowPublishDialog] = useState(false);
   const [publishLabel, setPublishLabel] = useState("");
   const [publishChanges, setPublishChanges] = useState([]); // diffScheduleDays output (primary / backup / day cover only)
+  const publishReviewRef = useRef(null);
   const [publishOverSoft, setPublishOverSoft] = useState([]); // Prompt 32 step 4: the over-soft-limit days this publish gave a primary (listed first)
 
   // --- Shift Trade Requests (by day + role) ---
@@ -6356,7 +6357,7 @@ function CallSchedule() {
   };
   const snapshotForPublish = (sched) => {
     const days = {};
-    Object.keys(sched).forEach(d => {
+    Object.keys(sched).sort().forEach(d => {
       const a = sched[d];
       if (a && (a.primary || a.backup || a.externalCover)) days[d] = { primary: a.primary || null, backup: a.backup || null, externalCover: a.externalCover || null };
       // Prompt 43: a day cover rides in the watermark only when one is set (helpers.dayCoverOf - the ONE reading), with the
@@ -6366,7 +6367,7 @@ function CallSchedule() {
     });
     return days;
   };
-  const computePeriodLabel = () => {
+  const computePeriodLabel = (schedule) => {
     try {
       const days = Object.keys(schedule).filter(d => schedule[d] && (schedule[d].primary || schedule[d].backup)).sort();
       if (days.length === 0) return "";
@@ -6376,17 +6377,20 @@ function CallSchedule() {
     } catch(e) { console.warn("computePeriodLabel failed - the publish dialog opens with a blank period label:", e); return ""; }
   };
   const openPublishDialog = () => {
+    const schedule = scheduleRef.current;
     // Prompt 19 S4: a change a give made reads "10/10 P Acton -> Burchett (give)" - schedule_days only says source 'trade',
     // so helpers.labelGiveChanges finds the latest applied shift_trade_requests leg that put the holder there.
     // Prompt 43: a day cover set, changed or taken off since the last publish is a change of who is on call - its "D" line
     // rides in the list, after its day's primary line
     const changes = labelGiveChanges(diffScheduleDays(publishedAsSchedule(lastPublished), schedule).filter(c => c.role === "primary" || c.role === "backup" || c.role === "dayCover"), schedule, tradeRequests, tradeIsGiveProposal);
+    // Keep the office-visible rows, including cover hours, with their reviewed baseline.
+    publishReviewRef.current = { changes, days: snapshotForPublish(schedule), was: publishedAsSchedule(lastPublished), baseline: JSON.stringify(lastPublished) };
     setPublishChanges(changes);
     // Prompt 32 step 4 (Faraz 10/11 decision 5): the days this publish puts over a holder's soft limit - the ONE helper over the
     // schedule, trimmed to the (holder, month) pairs these changes gave a primary - listed FIRST in the dialog
     // (Prompt 43: the schedule rides along - a day cover taken off gives the half back to that day's primary, read there)
     setPublishOverSoft(overSoftLimitForChanges(rulesCtx && typeof overSoftLimitDays === "function" ? overSoftLimitDays(rulesCtx, schedule) : [], changes, schedule));
-    setPublishLabel(computePeriodLabel());
+    setPublishLabel(computePeriodLabel(schedule));
     setShowPublishDialog(true);
   };
   publishRef.current = openPublishDialog; // latest closure for acceptPreview (conventions item 1)
@@ -6409,6 +6413,14 @@ function CallSchedule() {
     announceOpenShiftsAfterPublish(false);
   };
   const triggerPublishNotify = async () => {
+    if (publishSendingRef.current) return;
+    const review = publishReviewRef.current;
+    if (!review || review.changes !== publishChanges || review.baseline !== JSON.stringify(lastPublished) ||
+        JSON.stringify(review.days) !== JSON.stringify(snapshotForPublish(scheduleRef.current))) {
+      openPublishDialog();
+      showToast("The schedule or last publication changed. Review the updated list before sending. Nothing was sent.", "error");
+      return;
+    }
     const active = officeContacts.filter(c => c.active).length;
     if (!confirm(`Send the publish notice (${publishChanges.length} change(s)) to ${active} active office contact(s) and post it in the app?`)) return;
     publishSendingRef.current = true; // S74: Skip and the backdrop wait for this Send
@@ -6417,13 +6429,13 @@ function CallSchedule() {
       const lines = publishChanges.map(c => formatDayChange(c, nameOf));
       // Prompt 43: the office function prints primary and backup items only - a day cover change goes out as a primary
       // item with display strings (helpers.officePublishChange), so the office reads it without a deploy
-      const was = publishedAsSchedule(lastPublished);
+      const was = review.was;
       const res = await authFetch(`${EDGE_FN_BASE}/office-notifications`, {
         method: "POST", // scheduler JWT through authFetch (Prompt 16 A3)
         body: JSON.stringify({
           mode: "publish",
           period_label: publishLabel || "",
-          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], schedule[c.day])).filter(Boolean),
+          changes: publishChanges.map(c => officePublishChange(c, nameOf, was[c.day], review.days[c.day])).filter(Boolean),
           change_lines: lines,
           groups: describePublishDiff(publishChanges, nameOf),
         }),
@@ -6445,7 +6457,7 @@ function CallSchedule() {
         return;
       }
       const ts = new Date().toISOString();
-      setLastPublished({ at: ts, days: snapshotForPublish(schedule) }); // autosaved into the blob
+      setLastPublished({ at: ts, days: review.days }); // autosaved into the blob
       logAudit("schedule.publish", `Published ${publishChanges.length} change(s) to the office (${publishLabel || "no label"})`, { count: publishChanges.length, sent: body.sent ?? null });
       await addNotification("schedule_published", "Schedule published", publishLabel ? `Call schedule ${publishLabel} was published.` : "The call schedule was published.", {});
       // Broadcast (no targetIds): the period plus the change lines, composed here.
