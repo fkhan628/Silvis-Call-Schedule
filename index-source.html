@@ -12721,9 +12721,19 @@ function DayEditor(props) {
   // S57 (review 12/5): the Override panel opens under the role pickers - on a phone below the fold, so a pick looked as if
   // it did nothing. When it opens it is scrolled into view ("nearest": no jump when it is already on screen).
   const pendingPanelRef = React.useRef(null);
+  const overridePickerRef = React.useRef(null);
   React.useEffect(() => {
-    if (!pending || !pendingPanelRef.current) return;
+    if (!pending) {
+      const back = overridePickerRef.current;
+      overridePickerRef.current = null;
+      if (back && back.isConnected) back.focus();
+      return;
+    }
+    if (!pendingPanelRef.current) return;
+    const role = pending.role === "dayCover" ? "daycover" : pending.role;
+    overridePickerRef.current = document.querySelector('[data-testid="editor-' + role + '"]');
     try { pendingPanelRef.current.scrollIntoView({ block: "nearest" }); } catch (e) { console.warn("Override panel: scrollIntoView failed", e); }
+    pendingPanelRef.current.querySelector('[data-testid="override-keep"]')?.focus();
   }, [pending]);
   const [hint, setHint] = React.useState("");
   const [info, setInfo] = React.useState("");   // M: the hand-written outside-surgeon note (an info line, never the red error hint)
@@ -12991,6 +13001,7 @@ function DayEditor(props) {
   React.useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") { e.preventDefault(); if (pending) setPending(null); else requestClose(); return; }
+      if (pending && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
       const tag = (e.target && e.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -13338,15 +13349,15 @@ function DayEditor(props) {
         {appEditorBlock()}
 
         {pending && (
-          <div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
-            <div style={{fontSize:13,fontWeight:800,color:"#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible {pending.role === "dayCover" ? "as the day cover" : "for " + pending.role} on {fmtMD(day)}</div>
-            <ul style={{margin:"0 0 8px",paddingLeft:18,fontSize:12,color: dk ? "#e0b0b0" : "#8a3030",lineHeight:1.5}}>
+          <div data-testid="override-confirm" ref={pendingPanelRef} role="alertdialog" aria-labelledby="override-title" aria-describedby="override-reasons override-note" style={{border:"1px solid #c05050",background: dk ? "#3a1a1a" : "#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:10}}>
+            <div id="override-title" style={{fontSize:13,fontWeight:800,color: dk ? T.text : "#a83232",marginBottom:4}}>{nameOf(pending.id)} is not eligible {pending.role === "dayCover" ? "as the day cover" : "for " + pending.role} on {fmtMD(day)}</div>
+            <ul id="override-reasons" style={{margin:"0 0 8px",paddingLeft:18,fontSize:12,color: dk ? "#e0b0b0" : "#8a3030",lineHeight:1.5}}>
               {pending.reasons.map(r => <li key={r}><span style={{fontFamily:mono}}>{r}</span> - {reasonLabel(r, nameOf)}</li>)}
             </ul>
-            <div data-testid="override-note" style={{fontSize:11,color:sub,marginBottom:8}}>Overriding assigns anyway; the audit log records it with these reasons. The day's note gets no reasons (anyone can read it).</div>
-            <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-              <button type="button" onClick={() => setPending(null)} style={{...css.btn(false),padding:"5px 12px",fontSize:12}}>Keep as is</button>
-              <button type="button" data-testid="override-accept" onClick={confirmOverride} style={{...css.btn(true),padding:"5px 12px",fontSize:12,background:"linear-gradient(135deg,#a83232,#c04a4a)",borderColor:"#a83232"}}>Override and assign</button>
+            <div data-testid="override-note" id="override-note" style={{fontSize:11,color:sub,marginBottom:8}}>Overriding assigns anyway; the audit log records it with these reasons. The day's note gets no reasons (anyone can read it).</div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:8,justifyContent:"flex-end"}}>
+              <button type="button" data-testid="override-keep" onClick={() => setPending(null)} style={{...css.btn(false),minHeight:44,padding:"5px 12px",fontSize:12}}>Keep as is</button>
+              <button type="button" data-testid="override-accept" onClick={confirmOverride} style={{...css.btn(true),minHeight:44,padding:"5px 12px",fontSize:12,background:"linear-gradient(135deg,#a83232,#c04a4a)",borderColor:"#a83232"}}>Override and assign</button>
             </div>
           </div>
         )}

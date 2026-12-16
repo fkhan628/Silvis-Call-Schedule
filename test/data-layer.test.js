@@ -1059,6 +1059,23 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.strictEqual(SRC15.split("<ReviewDialog ").length - 1, 4, "publish, vacations, linked and unlinked offers");
       assert.ok(SRC15.includes('close={closePublishDialog}') && SRC15.includes('close={doClose}'));
     });
+    await acheck("U8: Override names the reasons, focuses Keep and restores the exact role picker", async () => {
+      const i = SRC15.indexOf("const pendingPanelRef = React.useRef(null);");
+      const body = SRC15.slice(i, SRC15.indexOf("}, [pending]);", i) + "}, [pending]);".length);
+      const trace = [], picker = { focus: () => trace.push("picker"), isConnected: true };
+      const panel = { scrollIntoView: () => trace.push("scroll"), querySelector: s => {
+        assert.strictEqual(s, '[data-testid="override-keep"]'); return { focus: () => trace.push("keep") };
+      } };
+      const refs = [{ current: panel }, { current: null }];
+      for (const pending of [{ role: "dayCover" }, null]) {
+        let j = 0;
+        vm.runInNewContext(body, { pending, document: { querySelector: s => { assert.strictEqual(s, '[data-testid="editor-daycover"]'); return picker; } },
+          React: { useRef: () => refs[j++], useEffect: f => f() } });
+      }
+      assert.deepStrictEqual(trace, ["scroll", "keep", "picker"]);
+      assert.ok(SRC15.includes('aria-labelledby="override-title" aria-describedby="override-reasons override-note"'));
+      for (const id of ["override-title", "override-reasons", "override-note"]) assert.ok(SRC15.includes(' id="' + id + '"'));
+    });
     await acheck("A15: the mount and refresh credit the starting session only on successful schedule reads", async () => {
       for (const [fn, end] of [["legB", "\n      };"], ["refreshDays", "\n    };"]]) {
         const start = SRC15.indexOf("const " + fn + " = async () => {");
@@ -17631,7 +17648,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.includes('<EastVacWarnBox css={css} dk={dk} warnings={eastVacWarnings} nameOf={nameOf} onEditDay={goToDay} testid="eastvac-timeoff-warnings"/>'), "the Time off East card");
       assert.ok(src.includes('{eastDetailsVisible && eastVacPeople.length > 0 && (\n                    <button type="button" data-testid="cov-eastvac-warn" data-count={eastVacWarnings.length} onClick={openEastVacPanel}'), "the strip's count");
       assert.ok(src.includes("eastVacWarn={eastDetailsVisible ? (eastVacWarnByDay[editorDay] || []) : []}"), "the day editor gets the day's items");
-      const de = src.slice(src.indexOf("function DayEditor(props) {"), src.indexOf("function DayEditor(props) {") + 60000);
+      // pin moved deliberately 12/15 (Astra U8): bound the editor by its closing brace (it read a 60000-character slice); kept intent: require the exact East warning inside DayEditor.
+      const de = src.slice(src.indexOf("function DayEditor(props) {"), src.indexOf("\n}\n", src.indexOf("function DayEditor(props) {")));
       assert.ok(de.includes('{eastDetailsVisible && (eastVacWarn || []).map((w, i) => <div key={"evw" + i} data-testid="east-vac-warn" data-kind={w.kind}'), "its East lines");
     });
     check("P31A3 pins: the in-app refresh - the A7 guard before the plan, a trusted read only plans / resets, the ONE reset through runEastReviewResets (the RPC, the loop while it is missing), ok / error / errors / source 'app' / trusted / guard / reviewResetVia in the audit, the guard and a failed reset turn the toast to error; the newest east.refresh row re-read after", () => {
