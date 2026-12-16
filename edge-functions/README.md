@@ -10,7 +10,7 @@ retargeted from the Davenport (DSG) functions on 2026-09-22
 | `calendar-sync` | `edge-functions/calendar-sync/index.ts` | calendar apps + the Settings "subscribe" URLs (unauthenticated GET); since Item D (2026-09-24) also `?surgeon=<CODE>&east=1`, the combined Silvis + Davenport feed for office staff (all-day Davenport events from `east_feed` + `east_vacation_reviews`, read with the service role); v8 (the PGRST303 retry) deployed 2026-10-27 03:30:11 UTC; v9 (the day cover: the cover's own events and the Day cover line - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:25 UTC | never |
 | `office-notifications` | `edge-functions/office-notifications/index.ts` | app (publish / digest buttons, scheduler JWT) + weekly pg_cron (`x-cron-secret`); v7 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:15 UTC; v8 (the body fails closed, section 3's "2026-11-28 - the body fails closed") deployed 2026-11-28 17:54:16 UTC; v9 (the day cover: the digest's Day cover lines - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:27 UTC; v10 (what the office was told - Astra's A23 + A19, section 3's "2026-12-16 - what the office was told") deployed 2026-12-16 18:29:50 UTC through the Supabase connector, live as the platform's version 10 (its digest dry run `200`, nothing sent or written; the live copy stores the en dash and byte-order-mark escapes as the characters themselves - the same behaviour) | yes - `publish`, live `digest`, `test` |
 | `send-notification` | `edge-functions/send-notification/index.ts` | app `sendEmailNotif` (verified user JWT whose `user_profiles.role` is admin / scheduler, or a linked surgeon for his own targeted categories - audit RLS-1, 2026-09-23); since Prompt 30 (phone push - v12, deployed 2026-10-03 16:37:59 UTC; record in section 3) also the Settings "Phone notifications" box: `GET ?vapid=public` (the VAPID public key, no auth) and `POST ?push=test` (any verified session, its own devices) | yes - any non-empty send the gate lets through; since Prompt 30 each such send also pushes to the same people's phones (Web Push / VAPID, `push_subscriptions`) on their `*_push` switches |
-| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's "2026-12-07 - the offers mode asks only those whose call dates meet the period") deployed 2026-12-09 03:18:42 UTC |
+| `daily-reminder` | `edge-functions/daily-reminder/index.ts` | hourly pg_cron (`x-cron-secret`, default mode) + Monday pg_cron (`silvis-open-shifts-weekly`, section 4 - active; first observed run 2026-09-28 12:00Z) with body `{"mode":"open-shifts"}` (same gate) + daily pg_cron (`silvis-offers-daily`) with body `{"mode":"offers"}` (same gate) | yes - at a matching reminder hour; mode `open-shifts`: every linked surgeon with `schedule_updates_email` on, while any published slot in the next 30 days is open; mode `offers`: on a reminder day the heads-up before a freeze to every pool surgeon with `schedule_updates_email` on (the office coordinators too on the first reminder), on the freeze day the roll call to the scheduler / admin accounts. Revision z (v10, deployed 2026-10-22 23:18:10 UTC; its first live push not observed yet - section 3's "Deploy record - push reminders (revision z)"): v10 also pushes the day-before reminder to the same people's phones, and their followers', on `shift_reminders_push` (the hourly default mode only); v11 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:19 UTC; v12 (the close summary as text - Prompt 38, section 3's "2026-11-27 - the close summary as text") deployed 2026-11-28 15:41:28 UTC; v13 (the day cover: the cover is reminded, every reminder of a covered day names the hours - section 3's "2026-12-04 - the day cover in the calendars, the reminder and the digest") deployed 2026-12-05 15:21:30 UTC; v14 (the period's own pool: a surgeon whose call dates leave a whole period is not asked, reminded or rolled for it - section 3's "2026-12-07 - the offers mode asks only those whose call dates meet the period") deployed 2026-12-09 03:18:42 UTC; v15 (the clock changes: every reminder hour of every Central date served once - Astra's G3, section 3's "2026-12-16 - the clock changes") deployed 2026-12-16 19:51:06 UTC through the Supabase connector, live as the platform's version 15 (its hourly dry run `200`, nothing sent; the live copy stores the byte-order-mark escape as the character itself - the same behaviour) |
 | `east-feed-refresh` | `edge-functions/east-feed-refresh/index.ts` | daily pg_cron `silvis-east-feed-daily` (`x-cron-secret`, 10:30 UTC) - Prompt 31 Part A, v1 deployed 2026-10-20 01:42:59 UTC, the job created the same day (jobid 8; its first scheduled run 2026-10-20 10:30 UTC, its audit row `ok` `true`); record in section 3's "Deploy record - Prompt 31 Part A"; v2 (the PGRST303 retry, section 3's "2026-10-26 - the PGRST303 retry") deployed 2026-10-27 03:30:13 UTC (its first scheduled run 2026-10-27 10:30 UTC, its audit row `ok` `true`); v3 (the East week lists - Prompt 34, section 3's "2026-11-11 - the East week lists") deployed 2026-11-30 18:43:25 UTC (its dry-run proof `200`, `ok` `true`; both lists cached by a first refresh at 18:44 UTC); v4 (the gap weeks - Astra's A9, section 3's "2026-12-16 - the gap weeks") deployed 2026-12-16 16:58:42 UTC through the Supabase connector, live as the platform's version 6 (its dry-run proof `200`, `ok` `true`; the live copy stores line 1018's byte-order-mark escape as the character itself - the same behaviour) | never |
 
 These are deployed BY HAND with the Supabase CLI. A `git push` never deploys a
@@ -1699,10 +1699,13 @@ baseline row keeps its shape.
 
 ### 2026-12-16 - the clock changes (daily-reminder v15; Astra's G3)
 
-*Status: PREPARED - NOT deployed. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g3-dst-reminders` - Astra's G3 in the
-12/15 review, on Faraz's go of 12/16 (11:51 CT, "Just put things live. Let's get this thing rolled out. Don't wait for Dec 22";
-his answers the same minute: each fix goes live once it passes all its checks, SIL telling him after with how to undo it; no
-holiday pause).*
+*Status: DEPLOYED 2026-12-16 19:51:06 UTC by Claude Code (SIL) through the Supabase connector, on Faraz's go in chat (11:51 CT -
+see below): `daily-reminder` v14 -> v15, live as the platform's version 15. Its live copy is this file with ONE character stored
+as itself - the escape of the byte-order mark in `reminderBody` (the observed paragraph says why); the same regex, the same
+behaviour. Prepared 2026-12-16 by Claude Code (SIL) on branch `claude/g3-dst-reminders` (PR #62, main `327c1c9`) - Astra's G3 in
+the 12/15 review, on Faraz's go of 12/16 (11:51 CT, "Just put things live. Let's get this thing rolled out. Don't wait for Dec
+22"; his answers the same minute: each fix goes live once it passes all its checks, SIL telling him after with how to undo it; no
+holiday pause). The paragraphs below are the plan as prepared, then the observed paragraph (the deploy).*
 
 Why: the hourly job (`silvis-daily-reminder-hourly`, section 4) runs on UTC hours, and v14 sent a reminder at the tick whose
 Central hour equals the person's hour. On the day the clocks spring forward (2027-03-14) Central goes from 1:59 to 3:00, so a
@@ -1727,8 +1730,8 @@ The change, in `daily-reminder` only (v14 -> v15):
 The deploy (the Supabase connector's deploy, on Faraz's go of 12/16; not from :55 to :05 of an hour - the hourly run):
 1. Back up the live v14: read it back and hash it - `fa6a08e86182227d5fccb6ee67ae4a30549eaa6cf70ab14859deb34631d71ae0`
    (`GAP6_DEPLOYED_SHA256["daily-reminder"]` in `test/edge-functions.test.js`). Any other hash: stop.
-2. Deploy the merged source (`verify_jwt` false); its sha256 is the one `DST_PREPARED_SHA256` pins in
-   `test/edge-functions.test.js`.
+2. Deploy the merged source (`verify_jwt` false); its sha256 is the one `DST_DEPLOYED_SHA256` pins in
+   `test/edge-functions.test.js` (`DST_PREPARED_SHA256` until the deploy).
 3. Read it back and hash it. Through the connector its one non-ASCII escape - the byte-order mark of `reminderBody` - arrives as
    the character itself (section 3's "2026-12-16 - the gap weeks" says why); written back as the escape, the same bytes.
 4. An unauthenticated POST: 401 `{"error":"unauthorized"}`.
@@ -1748,8 +1751,32 @@ from net._http_response where id = <the id>;
    [`200`, `dry_run` `true`, `sent` `0`, and no `served_hours` - an ordinary hour.]
 6. The record: this section reads DEPLOYED with the time; the header's paragraph flips at the next source change.
 
-Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it. With v14 back, a 2 AM reminder on the
-spring-forward day is not sent and a 1 AM reminder on the fall-back day is sent twice. No data and no database change is involved.
+**Observed** (deploy, 2026-12-16 CT - SIL, through the Supabase connector and pg_net; each step read back before the next; the
+coordination folder read first - nothing new - and a DEPLOYING note left at 13:39 CT, DEPLOYED at 13:52 CT). Step 1: the live
+function read back at 19:38Z - `daily-reminder` version 14, ACTIVE, `verify_jwt` false; its `index.ts` 164,123 bytes, sha256
+`fa6a08e86182...` - main `1fd50f7`'s file, `GAP6_DEPLOYED_SHA256["daily-reminder"]` - kept as the rollback copy. Step 2: main
+`327c1c9`'s file uploaded once (`deploy_edge_function`, `verify_jwt` false): version 15, 19:51:06 UTC. Step 3: it read back
+168,552 bytes, sha256 `080a5e340e9b...`: the file's one six-character escape - the byte-order mark `reminderBody` strips from a
+body - arrived as the character itself, as predicted (a Claude session's tool-call path turns a typed non-ASCII escape into its
+character - section 3's "2026-12-16 - the gap weeks"). Written back as the escape it is this file byte for byte
+(`27e9c5fecbb6...`, `DST_DEPLOYED_SHA256` - checked by script); the same regex, the same behaviour. Its own sha256 is
+`DST_LIVE_SHA256` (`080a5e340e9b...`), which `test/edge-functions.test.js` derives from this file. Step 4: an unauthenticated
+POST (curl, the body `{}`) - 401 `{"error":"unauthorized"}`. Step 5: the hourly dry run - the statement above, through the
+connector's `execute_sql` (the cron secret read from Vault inside the database, never typed), read back by its id:
+`net._http_response` id 2250, `200`, created 19:51:36Z - `date_tomorrow` 2026-12-17, `current_hour` 13, `dry_run` true, `sent`
+0, no `served_hours`; 2 on call, both at another hour; 1 follower entry planned, none sent; the push dry run composed 0, no error.
+Nothing was sent. The first scheduled tick on v15, 20:00 UTC (14:00 CT - nobody's hour), read back the same way:
+`net._http_response` id 2251, `200`, `timed_out` false - `current_hour` 14, `dry_run` false, `sent` 0, `failed` 0, no
+`served_hours`, the push no error. The source's own header still reads `v15 on base v14 - prepared, NOT deployed` (pinned in
+`test/edge-functions.test.js`) on purpose: the repo copy stays the deployed v15's bytes with the escape as written - that wording
+flips, with its pin, at the next source change. A deploy from the CLI carries the file as written; through the connector from a
+Claude session the escape comes out as the character again, the v14 backup's too. Not observed yet: the first tick on v15 at a
+reminder hour (17:00 CT, the default - 2026-12-16 23:00 UTC) and the first clock-change tick (2027-03-14 08:00 UTC, the 3:00 tick
+serving 2 and 3).
+
+Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it - section 7 says where this deploy's backup
+is. With v14 back, a 2 AM reminder on the spring-forward day is not sent and a 1 AM reminder on the fall-back day is sent twice.
+No data and no database change is involved.
 
 ## 4. pg_cron schedules (pg_net; the secret comes from Vault at run time)
 
@@ -2314,6 +2341,16 @@ The CLI carries the file as written; through the connector from a Claude session
 byte-order mark) arrive as the characters themselves (section 3's record says why) - two characters off the backup, the same
 behaviour. With v9 back, a publish rewrites the whole baseline again and a send that failed moves it too. No data and no database
 change is involved: the baseline row keeps its shape.
+
+The clock changes (section 3, "2026-12-16 - the clock changes"; `daily-reminder` v15 - deployed 2026-12-16 19:51:06 UTC by Claude
+Code (SIL) through the Supabase connector, live as the platform's version 15): the backup is the live v14 that step 1 read back
+(`fa6a08e86182...`, `GAP6_DEPLOYED_SHA256["daily-reminder"]`) - main `1fd50f7`'s `edge-functions/daily-reminder/index.ts`, the
+same bytes. Deploy that file with the same flags, not from :55 to :05 of an hour (the hourly run) - `supabase functions deploy
+daily-reminder --workdir <a workdir holding it> --project-ref bzhsroegtagqhutbnsrp --no-verify-jwt --use-api` - then download it
+back and hash it. The CLI carries the file as written; through the connector from a Claude session its byte-order-mark escape
+arrives as the character itself (section 3's record says why) - one character off the backup, the same behaviour. With v14 back, a
+2 AM reminder on the spring-forward day (2027-03-14) is not sent and a 1 AM reminder on the fall-back day (2027-11-07) is sent
+twice; nobody has either hour today. No data and no database change is involved; the client needs no rollback.
 
 `east-feed-refresh` (Prompt 31 Part A), in this order. Stop the job first, in the SQL editor:
 `select cron.unschedule('silvis-east-feed-daily');`. Then leave the function (it is gated and nothing else calls it)
