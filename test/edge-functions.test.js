@@ -7184,8 +7184,11 @@ check("A9 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - t
     "The source's own header still reads `v4 on base v3 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
     "that wording flips, with its pin, at the next source change.",
     "A deploy from the CLI carries the file as written; through the connector from a Claude session the escape comes out as the character again, the v3 backup's line too.",
-    "Not observed yet: the first scheduled run of v4, 2026-12-17 10:30 UTC.",
+    // pin moved deliberately 12/17 (the first scheduled run, observed): it read "Not observed yet: the first scheduled run of v4,
+    // 2026-12-17 10:30 UTC."; kept intent: the paragraph ends with what is known of the first scheduled run
+    "The first scheduled run of v4, 2026-12-17 10:30 UTC, observed the same morning (SIL, read-only): its `east.refresh` audit row from `cron` at 10:30:07Z, `ok` true, `error` null - 14 weeks, no missing Monday, no forecast row deleted, coverage 2026-11-16 to 2027-02-21; `east_feed`'s newest fetch 10:30:06Z.",
   ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
+  assert.ok(!/not observed yet/i.test(ob), "nothing of v4's deploy is left unobserved");
   assert.ok(flat.slice(iRb).includes("With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again; the client keeps reading the set - nothing else to undo."), "the rollback line keeps what v3 back means");
   assert.ok(rec.includes("  content::jsonb->'missingMondays' as missing, content::jsonb->'would'->'prune' as prune\nfrom net._http_response where content::text like '{\"dryRun\":true%' order by created desc limit 1;") && !/eyJ|sb_secret_/.test(rec), "the dry-run read-back names the gap; no key or secret value in the record");
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(rec), "the record is ASCII - its escapes as written, no byte-order-mark character in it");
@@ -8215,7 +8218,11 @@ check("G3 record (12/16): edge-functions/README.md - section 3's '2026-12-16 - t
     "The source's own header still reads `v15 on base v14 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose",
     "that wording flips, with its pin, at the next source change.",
     "A deploy from the CLI carries the file as written; through the connector from a Claude session the escape comes out as the character again, the v14 backup's too.",
-    "Not observed yet: the first tick on v15 at a reminder hour (17:00 CT, the default - 2026-12-16 23:00 UTC) and the first clock-change tick (2027-03-14 08:00 UTC, the 3:00 tick serving 2 and 3).",
+    // pin moved deliberately 12/17 (the first tick at a reminder hour, observed): it read "Not observed yet: the first tick on v15 at
+    // a reminder hour (17:00 CT, the default - 2026-12-16 23:00 UTC) and the first clock-change tick (...)"; kept intent: the
+    // paragraph ends with what is still not observed - the first clock-change tick
+    "The first tick at a reminder hour, 23:00 UTC (17:00 CT, the default), read back the same way: `net._http_response` id 2254, `200`, `timed_out` false - `current_hour` 17, `dry_run` false, `sent` 2, `failed` 0, no `served_hours`; the follower's reminder 1 sent, 0 failed; the push no error (no device to send to).",
+    "Not observed yet: the first clock-change tick (2027-03-14 08:00 UTC, the 3:00 tick serving 2 and 3).",
   ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
   assert.ok(flat.slice(iRb).includes("With v14 back, a 2 AM reminder on the spring-forward day is not sent and a 1 AM reminder on the fall-back day is sent twice. No data and no database change is involved."), "the rollback line keeps what v14 back means");
   assert.ok(rec.includes("coalesce((select decrypted_secret from vault.decrypted_secrets where name = 'silvis_cron_secret' limit 1), 'unset')") && !/eyJ|sb_secret_/.test(rec), "the secret comes from Vault; no key or secret value in the record");
@@ -8295,7 +8302,9 @@ check("G4 (12/16) the watch job (README section 4): silvis-east-feed-watch at 10
     "The statement above, run once: `cron.schedule` answered jobid 9.",
     "Read back at 20:15:02Z: six jobs (jobids 1, 2, 3, 5, 8 and 9), all active; jobid 9 `silvis-east-feed-watch`, `45 10 * * *`, user `postgres`, database `postgres`, its command 1,461 characters, md5 `9093f6528d35...` - the statement's body (from after its opening `$$` to before its closing one) as this section prints it, checked by script.",
     "Its `select` alone, the same minute: no row (today's 10:30 UTC refresh left one `east.refresh` row of actor `cron` reading `ok` true), and no `east_refresh_alert` row exists.",
-    "Still ahead: its first run, 2026-12-17 10:45 UTC.", // not "not observed yet": A2's section 4 pin keeps that phrase out
+    // pin moved deliberately 12/17 (the first run, observed): it read "Still ahead: its first run, 2026-12-17 10:45 UTC."; kept
+    // intent: the paragraph says what is known of the job's first run (never "not observed yet": A2's section 4 pin keeps it out)
+    "Its first run, 2026-12-17 10:45 UTC, observed the same morning (read-only): `cron.job_run_details` run 2391, `succeeded`, `INSERT 0 0`, 10:45:00.19Z to 10:45:00.28Z - the 10:30 refresh had left its `east.refresh` row of actor `cron` reading `ok` true, and no `east_refresh_alert` row exists.",
   ].forEach((s) => assert.ok(ob.includes(s), "the observed paragraph says: " + s.slice(0, 100)));
   // the md5 the observed paragraph names is the statement's body as printed - derived here, so the record cannot drift from it
   const body = job.slice(job.indexOf("$$") + 2, job.lastIndexOf("$$"));

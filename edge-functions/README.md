@@ -1607,7 +1607,9 @@ vacations trusted. Nothing was written: no `east.refresh` audit row since 16:00Z
 own header still reads `v4 on base v3 - prepared, NOT deployed` (pinned in `test/edge-functions.test.js`) on purpose: the repo
 copy stays the deployed v4's bytes with the escape as written - that wording flips, with its pin, at the next source change. A
 deploy from the CLI carries the file as written; through the connector from a Claude session the escape comes out as the
-character again, the v3 backup's line too. Not observed yet: the first scheduled run of v4, 2026-12-17 10:30 UTC.
+character again, the v3 backup's line too. The first scheduled run of v4, 2026-12-17 10:30 UTC, observed the same morning (SIL,
+read-only): its `east.refresh` audit row from `cron` at 10:30:07Z, `ok` true, `error` null - 14 weeks, no missing Monday, no
+forecast row deleted, coverage 2026-11-16 to 2027-02-21; `east_feed`'s newest fetch 10:30:06Z.
 
 Rollback: deploy the v3 backup from step 1 (the same flags), download it back, hash it - section 7 says where this deploy's
 backup is. With v3 back, the next 10:30 UTC run deletes a skipped week's forecast again; the client keeps reading the set -
@@ -1771,9 +1773,10 @@ Nothing was sent. The first scheduled tick on v15, 20:00 UTC (14:00 CT - nobody'
 `served_hours`, the push no error. The source's own header still reads `v15 on base v14 - prepared, NOT deployed` (pinned in
 `test/edge-functions.test.js`) on purpose: the repo copy stays the deployed v15's bytes with the escape as written - that wording
 flips, with its pin, at the next source change. A deploy from the CLI carries the file as written; through the connector from a
-Claude session the escape comes out as the character again, the v14 backup's too. Not observed yet: the first tick on v15 at a
-reminder hour (17:00 CT, the default - 2026-12-16 23:00 UTC) and the first clock-change tick (2027-03-14 08:00 UTC, the 3:00 tick
-serving 2 and 3).
+Claude session the escape comes out as the character again, the v14 backup's too. The first tick at a reminder hour, 23:00 UTC
+(17:00 CT, the default), read back the same way: `net._http_response` id 2254, `200`, `timed_out` false - `current_hour` 17,
+`dry_run` false, `sent` 2, `failed` 0, no `served_hours`; the follower's reminder 1 sent, 0 failed; the push no error (no device
+to send to). Not observed yet: the first clock-change tick (2027-03-14 08:00 UTC, the 3:00 tick serving 2 and 3).
 
 Rollback: deploy the v14 backup from step 1 (`verify_jwt` false), read it back, hash it - section 7 says where this deploy's backup
 is. With v14 back, a 2 AM reminder on the spring-forward day is not sent and a 1 AM reminder on the fall-back day is sent twice.
@@ -1974,7 +1977,9 @@ above, run once: `cron.schedule` answered jobid 9. Read back at 20:15:02Z: six j
 jobid 9 `silvis-east-feed-watch`, `45 10 * * *`, user `postgres`, database `postgres`, its command 1,461 characters, md5
 `9093f6528d35...` - the statement's body (from after its opening `$$` to before its closing one) as this section prints it,
 checked by script. Its `select` alone, the same minute: no row (today's 10:30 UTC refresh left one `east.refresh` row of actor
-`cron` reading `ok` true), and no `east_refresh_alert` row exists. Still ahead: its first run, 2026-12-17 10:45 UTC.
+`cron` reading `ok` true), and no `east_refresh_alert` row exists. Its first run, 2026-12-17 10:45 UTC, observed the same morning
+(read-only): `cron.job_run_details` run 2391, `succeeded`, `INSERT 0 0`, 10:45:00.19Z to 10:45:00.28Z - the 10:30 refresh had left
+its `east.refresh` row of actor `cron` reading `ok` true, and no `east_refresh_alert` row exists.
 
 ## 5. Verification - safe steps (no mail can result)
 
