@@ -364,7 +364,7 @@ check("obLastAnnounced(notifications, day, role): newest 'open_shifts' row whose
   });
   check("index-source.html: the only-OPEN Set overlays a generator preview with the cells' own rule (previewGen.schedule[d] || schedule[d] per grid day), not Object.assign", () => {
     const i = appSrc.indexOf("const openKeys = useMemo");
-    const j = appSrc.indexOf("}, [schedule, previewGen, gridDays, todayStr]);", i);
+    const j = appSrc.indexOf("}, [schedule, previewGen, gridDays, todayStr, callCutoff]);", i);
     assert.ok(i > 0 && j > i, "the openKeys memo is located");
     const memo = appSrc.slice(i, j);
     assert.ok(!/Object\.assign\(/.test(memo), "no Object.assign overlay in the openKeys memo (a falsy preview row would hide the live row)");
@@ -1356,6 +1356,66 @@ check("obUnitMates(slots, slot): the other OPEN days of the same unit in the sam
     assert.ok(smoke.indexOf('"openshifts.png"') < smoke.indexOf('page.click("[data-testid=ob-copy]")'), "openshifts.png is taken before the Copy list click (no 'Copied' toast over the rows)");
     assert.ok(/"openshifts-sheet\.png"\), fullPage: false/.test(smoke), "the confirm-sheet screenshot is a viewport shot (no full-page stitching band under a fixed overlay)");
     assert.ok(/const clearToast = /.test(smoke) && (smoke.match(/await clearToast\(\)/g) || []).length >= 4, "the harness dismisses the toast before each review screenshot");
+  });
+}
+
+/* ---- the posting cutoff (Faraz 12/23): settings.callCutoff ---- */
+{
+  const CUT = "2026-11-10", CUT_LABEL = "No call schedule posted after Nov 10, 2026";
+  const cutSched = { "2026-11-09": { primary: "s1", backup: "s2" }, "2026-11-10": { primary: "s1", backup: null }, "2026-11-11": { primary: "s3", backup: "s2" }, "2026-11-12": { primary: null, backup: null } };
+  const cutRoster = [{ id: "s1", name: "Alpha", code: "AAA" }, { id: "s2", name: "Bravo", code: "BBB" }, { id: "s3", name: "Charlie", code: "CCC" }];
+  check("cutoff: only a real ISO date counts; the label is the plain sentence", () => {
+    assert.strictEqual(H.callCutoffOf({ callCutoff: CUT }), CUT);
+    [undefined, null, {}, { callCutoff: "" }, { callCutoff: null }, { callCutoff: "2026-02-31" }, { callCutoff: "11/10/2026" }].forEach(x => assert.strictEqual(H.callCutoffOf(x), null, JSON.stringify(x)));
+    assert.strictEqual(H.callCutoffLabel(CUT), CUT_LABEL);
+    assert.strictEqual(H.callCutoffLabel(null), "");
+    assert.ok(!H.afterCallCutoff(CUT, CUT) && H.afterCallCutoff("2026-11-11", CUT) && !H.afterCallCutoff("2099-01-01", null));
+  });
+  check("cutoff: no slot after it is open - openSlots, the board (so no claim), the 60-day glance", () => {
+    const opts = { cutoff: CUT };
+    assert.deepStrictEqual(dayRole(H.openSlots(cutSched, "2026-11-09", "2026-11-14", "2026-11-09", opts)), [{ day: CUT, role: "backup" }]);
+    assert.ok(H.openSlots(cutSched, "2026-11-09", "2026-11-14", "2026-11-09").some(s => s.day === "2026-11-12"), "without a cutoff nothing changes");
+    assert.deepStrictEqual(dayRole(H.obBoardSlots(cutSched, "2026-11-09", "2026-11-12", opts).slots), [{ day: CUT, role: "backup" }]);
+    const g = H.suCoverageGlance(cutSched, "2026-11-09", 60, {}, 0.5, CUT);
+    assert.deepStrictEqual([g.openPrimary, g.openBackup], [[], [CUT]]);
+  });
+  check("cutoff: week rows, share page, printable month and ER panels carry the label and no name or OPEN after it", () => {
+    const rows = H.buildWeekRows(cutSched, cutRoster, "2026-11-09", "2026-11-22", { today: "2026-11-09", cutoff: CUT });
+    assert.deepStrictEqual(rows.map(r => [r.primary.map(e => e.text), r.backup.map(e => e.text)]), [[["11/9-11/10 Alpha"], ["11/9 Bravo", "11/10 OPEN"]], [[], []]]);
+    const vacations = { s2: [["2026-11-10", "2026-11-12", "v1", null]], s3: [["2026-11-20", "2026-11-21", "v2", null]] };
+    const base = { vacations, months: ["2026-11"], today: "2026-11-09", generatedAt: "2026-11-09T12:00:00Z" };
+    const pr = { vacations, startYear: 2026, startMonth: 10, numMonths: 1, schedule: cutSched, roster: cutRoster, today: "2026-11-09" };
+    const cellOf = (html, d) => { const i = html.indexOf('data-day="' + d + '"'), j = html.indexOf('data-day="', i + 12); assert.ok(i > 0, d + " is drawn"); return html.slice(i, j < 0 ? i + 400 : j); };
+    [["share", o => H.generateShareHTML(cutSched, cutRoster, { ...base, ...o })], ["print", o => H.buildPrintableCalendarHTML({ ...pr, ...o })]].forEach(([n, make]) => {
+      const html = make({ cutoff: CUT });
+      assert.ok(html.includes(CUT_LABEL), n + ": the label");
+      ["2026-11-11", "2026-11-12", "2026-11-20"].forEach(d => assert.ok(!/Alpha|Bravo|Charlie|OPEN/.test(cellOf(html, d)), n + " " + d));
+      assert.strictEqual((html.match(/Charlie VAC|VAC [^<]*Charlie/g) || []).length, 0, n + ": no vacation name after it");
+      assert.ok(/Charlie VAC|VAC [^<]*Charlie/.test(make({})), n + ": the vacation shows without a cutoff");
+      assert.ok(/Alpha/.test(cellOf(html, "2026-11-09")), n + ": days before it stay");
+      assert.ok(!/cutnote/.test(make({})), n + ": nothing without a cutoff");
+      assert.strictEqual(make({}), make({ cutoff: null }), n + ": null = none");
+      assert.ok(!make({ cutoff: "2026-11-30" }).includes("No call schedule posted"), n + ": a month that ends on the cutoff has no label");
+    });
+    const er = { today: "2026-11-09", cutoff: CUT };
+    const erHtml = H.buildErCallPanelsHTML(cutSched, cutRoster, "2026-11-09", "2026-11-22", er);
+    assert.ok(erHtml.includes(CUT_LABEL) && !/Charlie/.test(erHtml));
+    assert.ok(H.buildErCallPanelsText(cutSched, cutRoster, "2026-11-09", "2026-11-22", er).endsWith(CUT_LABEL));
+  });
+  check("cutoff: a blocked action gets the sentence; an undo or restore is judged on the days it would change after it", () => {
+    assert.strictEqual(H.callCutoffRefusal([CUT, "2026-11-11"], CUT), CUT_LABEL + " - nothing was changed.");
+    assert.strictEqual(H.callCutoffRefusal(CUT, CUT), "");
+    assert.strictEqual(H.callCutoffRefusal("2026-11-11", null), "");
+    assert.deepStrictEqual(H.callCutoffChanges(cutSched, { ...cutSched, "2026-11-09": null, "2026-11-11": null }, CUT), ["2026-11-11"]);
+    assert.deepStrictEqual(H.callCutoffChanges(cutSched, {}, null), []);
+  });
+  check("cutoff: every path that writes a day or a trade asks it (source pins)", () => {
+    const src = fs.readFileSync(path.join(ROOT, "index-source.html"), "utf8");
+    const body = (name) => { const i = src.indexOf("  const " + name + " = "); assert.ok(i >= 0, name); const j = src.indexOf("\n  };", i); return src.slice(i, j < 0 ? i + 2600 : j); };
+    ["saveDayEdit", "runGenerate", "acceptPreview", "submitTradeRequest", "acceptTrade", "acceptHolidayPlan"].forEach(n => assert.ok(body(n).includes("callCutoffRefusal("), n));
+    assert.ok(body("applyScheduleViaCAS").includes("callCutoffChanges("), "restore / import");
+    assert.ok(/const undoLastChange = useCallback\(\(\) => \{[\s\S]{0,400}callCutoffChanges\(/.test(src), "undo");
+    assert.ok(!/callCutoff:\s*["']\d{4}-/.test(src), "no date in the code - it is data");
   });
 }
 

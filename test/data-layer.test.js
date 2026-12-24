@@ -751,7 +751,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const pv = { schedule: {}, diagnostics: {}, ranAt: "x", base: {}, start: "2027-02-15", end: "2027-02-16", respectLocks: true, vacationKey: "[]" };
         const c = {
           timeOffRowsRef: { current: [] }, loadTimeOff: async () => true,
-          suAddDays: H.suAddDays,
+          suAddDays: H.suAddDays, callCutoff: null, callCutoffRefusal: H.callCutoffRefusal,
           isScheduler: true, previewGen: pv, previewGenRef: { current: pv }, previewActionRef: { current: null },
           setGenBusy: b => events.push(b ? "busy" : "free"), setPreviewGen: v => { c.previewGenRef.current = v; },
           setSaveStatus() {}, scheduleRef: { current: {} }, showToast: m => events.push(m), nameOf: id => id,
@@ -2483,7 +2483,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     const stamp2 = (i) => "[unit weekend-block 2026-10-10 2: weekend block unit 10/10-10/11 (2 days), day " + (i + 1) + " of 2]";
     const base = (o) => ({ id: "g1", from_surgeon_id: "s3", from_surgeon_name: "stored-name", to_surgeon_id: "s2", to_surgeon_name: "stored-name", day: "2026-10-10", role: "primary", return_day: null, return_role: null, kind: "give", status: "pending", submitted_at: "2026-09-24T12:00:00.000Z", detail: "x", ...o });
     const unitRows = () => [base({ detail: "d " + stamp2(0) }), base({ id: "g2", day: "2026-10-11", detail: "d " + stamp2(1) })];
-    const PARAMS = ["fetch", "SUPABASE_URL", "dbAuthHeaders", "describeDbError", "console", "authFetch", "setTradeApplyErr", "showToast", "refreshTradesRef", "setTradeRequests", "refreshDaysRef",
+    const PARAMS = ["callCutoff", "callCutoffRefusal", "fetch", "SUPABASE_URL", "dbAuthHeaders", "describeDbError", "console", "authFetch", "setTradeApplyErr", "showToast", "refreshTradesRef", "setTradeRequests", "refreshDaysRef",
       "tradeAppliedMsg", "addNotification", "sendEmailNotif", "slotLabel", "tradeBusy", "isScheduler", "mySurgeon", "tradeRequests", "tradeEligibilityOver", "tradeEligibility", "tradeReasonText",
       "rulesUnknownGate", "nameOf", "confirm", "fmtMD", "setTradeBusy", "tradeAcceptMsg", "tradeDeclineMsg", "tradeCancelMsg", "tradeLegsText", "logAudit", "schedulerIdsLoud",
       "tradeIsGive", "tradeGroupIsGive", "tradeGiveLine", "giveAcceptedNotes", "giveAppliedNotes", "tradeGiveDeclineMsg", "tradeGiveCancelMsg", "tradeProposalIsGive",
@@ -2511,7 +2511,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, trade_id: b.p_trade_id }) };
       };
       const elig = (days, role, cand, rel) => { st.elig.push([days, role, cand]); st.rel.push(rel || []); return o.elig || { ok: true, hard: [], soft: [] }; };
-      const args = [fetchStub, "https://x.supabase.co", () => ({ Authorization: "Bearer t" }), (t) => String(t), { warn: () => {} }, authFetch, () => {}, (m) => st.toasts.push(m), { current: null }, () => {},
+      const args = [null, H.callCutoffRefusal, fetchStub, "https://x.supabase.co", () => ({ Authorization: "Bearer t" }), (t) => String(t), { warn: () => {} }, authFetch, () => {}, (m) => st.toasts.push(m), { current: null }, () => {},
         // Prompt 19 S5: o.recordRefresh records the calendar refetch (refreshDaysRef) in the order - the rows apply_trade wrote
         { current: o.recordRefresh ? async () => { st.order.push("REFRESH"); } : async () => {} },
         H.tradeAppliedMsg, async (type, title, message, data) => { st.notifs.push({ type, title, message, data }); st.order.push("NOTIF " + type); },
@@ -3492,7 +3492,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
     assert.ok(!/East|Davenport|forecast/.test(ungated), "the coverage strip says something East outside the gated items: " + (ungated.split("\n").filter(l => /East|Davenport|forecast/.test(l)).join(" | ")).slice(0, 300));
     assert.ok(src.includes(`Rules not imported yet: holiday units{eastDetailsVisible ? " (and the day editor's East status)" : ""} appear`), "the rules-not-imported line names the East status to the scheduler only");
     // (4) the day editor: the prop, the East block, the locked-holder line, the Source masking
-    assert.ok(src.includes("canEdit={isScheduler && !isPublicMode} eastDetailsVisible={eastDetailsVisible}"), "DayEditor gets the App's flag");
+    // pin moved deliberately 12/23 (the posting cutoff, Faraz): a day after it is read-only for the scheduler too; kept intent: the App's East flag reaches the editor
+    assert.ok(src.includes("canEdit={isScheduler && !isPublicMode && !afterCallCutoff(editorDay, callCutoff)} eastDetailsVisible={eastDetailsVisible}"), "DayEditor gets the App's flag");
     const de = src.slice(src.indexOf("function DayEditor(props) {"), src.indexOf("// ===================== SETUP VIEW COMPONENTS"));
     assert.ok(de.includes("const { day, entry, roster, ctxInputs, ctxError, canEdit, eastDetailsVisible,"), "DayEditor reads the flag from its props");
     assert.ok(de.includes('{eastDetailsVisible && (east.length === 0 ? <div>East: {rulesImported ? "no East features configured" : "rules not imported yet"}</div> : east.map('), "the East block (lines + placeholder) is the scheduler's only");
@@ -4632,7 +4633,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       assert.ok(src.slice(at, at + h.length + 60).includes("if (refuseUnreadExport()) return;"), h + " refuses first");
     });
     assert.ok(src.includes("if (!erRangeOk || refuseUnreadExport()) return;") && count("if (!erRangeOk || refuseUnreadExport()) return;") === 2, "ER copy + download refuse");
-    assert.ok(src.includes("const erPanelHtml = useMemo(() => (daysShown && erRangeOk) ? buildErCallPanelsHTML(") && src.includes("erRangeOk, todayStr, daysShown]);"), "the ER preview memo is gated on daysShown");
+    assert.ok(src.includes("const erPanelHtml = useMemo(() => (daysShown && erRangeOk) ? buildErCallPanelsHTML(") && src.includes("erRangeOk, todayStr, daysShown, callCutoff]);"), "the ER preview memo is gated on daysShown");
     assert.ok(src.includes('data-testid="er-preview-unread"'), "the ER preview placeholder");
     ['data-testid="ics-all" onClick={downloadGroupCal} disabled={!daysShown}', 'data-testid="share-download" onClick={downloadSharePage} disabled={!daysShown}', 'data-testid="share-copy" onClick={copySharePage} disabled={!daysShown}', 'data-testid="print-open" onClick={openPrintable} disabled={!daysShown}', 'data-testid="er-copy" onClick={copyErForWord} disabled={!erRangeOk || !daysShown}', 'data-testid="er-download" onClick={downloadErHtml} disabled={!erRangeOk || !daysShown}', 'onClick={()=>downloadMyCal(s.id)} disabled={!daysShown}', 'data-testid="download-my-calendar" onClick={()=>downloadMyCal(pid)} disabled={!daysShown}', 'data-testid="totals-csv" onClick={exportCsv} disabled={!!daysUnread}'].forEach(b => assert.ok(src.includes(b), "disabled while unread: " + b));
   });
@@ -9091,7 +9092,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       steps.forEach((at, i) => assert.ok(at >= 0 && (i === 0 || at > steps[i - 1]), "Setup order broken at step " + i));
       // integration 9/27: the call pay tracker's Setup > Pay rates (setup_pay) is the thirteenth card, in Configuration
       // pin moved deliberately 11/17 (Prompt 35): Setup > APP shifts (setup_app_shifts, the shift types) is the fourteenth, after Users
-      assert.strictEqual((setup.match(/<Collapsible css=\{css\} ck="setup_/g) || []).length, 14, "all fourteen cards stay (smoke SETUP_CARDS, setup_pay and setup_app_shifts included)");
+      // pin moved deliberately 12/23 (the posting cutoff, Faraz): setup_cutoff is the fifteenth card (it read 14)
+      assert.strictEqual((setup.match(/<Collapsible css=\{css\} ck="setup_/g) || []).length, 15, "all fifteen cards stay (smoke SETUP_CARDS, setup_pay and setup_app_shifts included)");
       for (const t of ["Every cycle", "Configuration", "Rarely used"]) SMOKE_TEXT.forEach(x => assert.ok(!t.toLowerCase().includes(x), `heading '${t}' holds '${x}'`));
       for (const ck of ["setup_vacations", "setup_roster", "setup_rules", "setup_holidays", "setup_office"]) {
         const at = setup.indexOf(`ck="${ck}"`); const open = setup.slice(at, setup.indexOf("\n", setup.indexOf("\n", at) + 1) + 400);
@@ -12018,8 +12020,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const gen = async (daysRead, loaded, taRead) => {
         const st = { toasts: [], verdict: 0 };
         const ta = taRead || [true, true];
-        const fn = new Function("isScheduler", "suIsIso", "suDaysBetween", "rulesImported", "showToast", "daysReadOkRef", "loaded", "GEN_DAYS_UNREAD_MSG", "GEN_DAYS_LOADING_MSG", "offersLoadVerdict", "offersLoad", "timeOffReadSeqRef", "availabilityReadSeqRef", "GEN_TA_UNREAD_MSG", "beginPreviewAction", "previewGen",
-          head + "    return \"ran\";\n  };\n  return runGenerate;")(true, (s) => /^\d{4}-\d{2}-\d{2}$/.test(s), () => 30, true, (m, tone) => st.toasts.push(tone + " " + m), ref(daysRead), loaded, UNREAD, LOADING, () => { st.verdict++; return { verdict: "ok" }; }, {},
+        const fn = new Function("callCutoff", "callCutoffRefusal", "isScheduler", "suIsIso", "suDaysBetween", "rulesImported", "showToast", "daysReadOkRef", "loaded", "GEN_DAYS_UNREAD_MSG", "GEN_DAYS_LOADING_MSG", "offersLoadVerdict", "offersLoad", "timeOffReadSeqRef", "availabilityReadSeqRef", "GEN_TA_UNREAD_MSG", "beginPreviewAction", "previewGen",
+          head + "    return \"ran\";\n  };\n  return runGenerate;")(null, H.callCutoffRefusal, true, (s) => /^\d{4}-\d{2}-\d{2}$/.test(s), () => 30, true, (m, tone) => st.toasts.push(tone + " " + m), ref(daysRead), loaded, UNREAD, LOADING, () => { st.verdict++; return { verdict: "ok" }; }, {},
           ref({ started: 3, adopted: ta[0] ? 2 : 0 }), ref({ started: 3, adopted: ta[1] ? 3 : 0 }), TA, () => true, null);
         st.r = await fn({ start: "2026-11-02", end: "2026-11-30", bestOf: 10 });
         return st;
@@ -12719,8 +12721,8 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       // pin moved deliberately 12/3 (Prompt 43, revision ad): both regexes end with DAY_COVER_[A-Z_]+ AFTER NO_PRIMARY_[A-Z_]+ - the
       // day-cover guard's DAY_COVER_BACKUP reaches the page out of apply_trade / claim_open_slot (a trade or a claim that would make a
       // day's cover its backup) and is shown verbatim like the rest; kept intent: our own tokens, nothing else.
-      assert.ok(src.includes("const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+/;"), "the OWN token list");
-      assert.ok(src.includes("const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+)[^\"}\\\\]*/.exec(s);"), "the extracting regex");
+      assert.ok(src.includes("const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+|CALL_CUTOFF/;"), "the OWN token list"); // pin moved deliberately 12/23 (the posting cutoff, Faraz): CALL_CUTOFF is our own token too
+      assert.ok(src.includes("const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+|CALL_CUTOFF)[^\"}\\\\]*/.exec(s);"), "the extracting regex");
       assert.ok(src.includes('eastVacPeople.forEach(p => { const rs = (p.ranges || []).filter(r => r.state !== "home").map(r => ({ start: r.start, end: r.end, state: r.state })); if (rs.length) m[p.id] = rs; });'), "vacEastAway: unreviewed / away ranges, home left out");
       // pin moved deliberately 10/1 (review item 1): vacGuardFor also passes eastReviewsLoaded (the East review rows loaded -
       // eastVacReviewState 'ok'), and the preview memo depends on that state too; kept intent: one call into the pure helper over
@@ -17873,11 +17875,11 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const roster = [{ id: "s1", name: "Khan", code: "FAK", active: true }, { id: "s2", name: "Burchett", code: "MAB", active: true }];
       const names = { s1: "Khan", s2: "Burchett" };
       const run = (o) => {
-        const fn = new Function("useMemo", "isPublicMode", "authUser", "eastDetailsVisible", "derivedVacationMap", "derivedVacRows", "vacationMapWithExtra", "vacations",
+        const fn = new Function("callCutoff", "useMemo", "isPublicMode", "authUser", "eastDetailsVisible", "derivedVacationMap", "derivedVacRows", "vacationMapWithExtra", "vacations",
           "gridDays", "parse", "fmt", "addD", "onVac", "nameOf", "rulesCtx", "suCoverageGlance", "schedule", "todayStr", "ctxInputs", "coverageOf", "eastFeedRows",
           "eastVacations", "derivedEastVacations", "surgeons", "surgeonRules", "eastVacationPerson", "eastVacationReviewRows",
           block + "\nreturn { vacNamesOn, vacByDay };");
-        return fn((f) => f(), !!o.pub, o.pub || o.signedOut ? null : { id: "u1" }, !!o.sched, H.derivedVacationMap, o.derived || [], H.vacationMapWithExtra, o.vacations || {},
+        return fn(null, (f) => f(), !!o.pub, o.pub || o.signedOut ? null : { id: "u1" }, !!o.sched, H.derivedVacationMap, o.derived || [], H.vacationMapWithExtra, o.vacations || {},
           [DAY], H.parse, H.fmt, H.addD, H.onVac, (id) => names[id] || id, null, () => ({}), {}, "2026-10-16", {}, EF.coverageOf, feedRows,
           EF.eastVacations, H.derivedEastVacations, roster, { s1: { eastFeed: { enabled: true } } }, (s, ef) => !!(ef && ef.enabled), o.reviews || []);
       };
@@ -19173,9 +19175,9 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
       const schedule = { [D]: onScreen };
       // pin moved deliberately 12/15 (Astra A13): confirm before checking notices (it read them synchronously); kept intent: exact audit, recipients and cover line.
       const ds = H.makeDaySync();
-      const params = ["isScheduler", "isPublicMode", "showToast", "refuseUnreadDay", "schedule", "emptyDayAssignment", "scheduleRef", "sameAssignment", "suStaleDayText", "nameOf", "dayCoverReady", "dayCoverProblem", "dayCoverClock", "lastSyncRef", "dayCoverWriteSteps", "fmtMD", "sMap", "pushUndo", "setSchedule", "diffScheduleDays", "formatDayChange", "logAudit", "assignmentToDayRow", "dayCoverOf", "dayCoverKey", "manualEditMsg", "userProfile", "mySurgeon", "addNotification", "sendEmailNotif", "console", "daySyncRef"];
+      const params = ["callCutoff", "callCutoffRefusal", "isScheduler", "isPublicMode", "showToast", "refuseUnreadDay", "schedule", "emptyDayAssignment", "scheduleRef", "sameAssignment", "suStaleDayText", "nameOf", "dayCoverReady", "dayCoverProblem", "dayCoverClock", "lastSyncRef", "dayCoverWriteSteps", "fmtMD", "sMap", "pushUndo", "setSchedule", "diffScheduleDays", "formatDayChange", "logAudit", "assignmentToDayRow", "dayCoverOf", "dayCoverKey", "manualEditMsg", "userProfile", "mySurgeon", "addNotification", "sendEmailNotif", "console", "daySyncRef"];
       const save = new Function(...params, src.slice(sde0, sde1) + "\nreturn saveDayEdit;")(
-        true, false, (m, k) => st.toasts.push([m, k]), () => false, schedule, H.emptyDayAssignment, ref(schedule), H.sameDayAssignment, H.suStaleDayText, (id) => NAMES43[id] || id, ready !== false, H.dayCoverProblem, H.dayCoverClock,
+        null, H.callCutoffRefusal, true, false, (m, k) => st.toasts.push([m, k]), () => false, schedule, H.emptyDayAssignment, ref(schedule), H.sameDayAssignment, H.suStaleDayText, (id) => NAMES43[id] || id, ready !== false, H.dayCoverProblem, H.dayCoverClock,
         ref(onFile === undefined ? {} : { [D]: onFile }), H.dayCoverWriteSteps, H.fmtMD, {}, () => { st.undo++; }, (f) => st.set.push(typeof f === "function" ? f(schedule) : f), H.diffScheduleDays, H.formatDayChange,
         (action, summary, detail) => { st.audits.push([action, summary, detail]); return Promise.resolve(true); }, H.assignmentToDayRow, H.dayCoverOf, H.dayCoverKey, H.manualEditMsg, { display_name: "Khan" }, "s1",
         (kind, title, msg, data) => st.notes.push([kind, msg, data]), (kind, body, to) => st.mails.push([kind, body, to]), { warn: () => {} }, ref(ds));
@@ -19913,7 +19915,7 @@ check("snapshots.normalizePayload accepts the daily shape and rejects the rest w
         const edit = id => {
           const schedule = t.refs.scheduleRef.current;
           const save = vm.runInNewContext(dsBetween("  const saveDayEdit = (day, next, meta) => {", "  // Land on the Propose card") + "\nsaveDayEdit", {
-            ...H, ...t.refs, schedule, isScheduler: true, isPublicMode: false, refuseUnreadDay: () => false,
+            ...H, ...t.refs, callCutoff: null, schedule, isScheduler: true, isPublicMode: false, refuseUnreadDay: () => false,
             sameAssignment: sameDS, sMap: {}, nameOf: s => s, pushUndo() {}, setSchedule: f => t.refs.scheduleRef.current = f(schedule),
             userProfile: { display_name: "Scheduler" }, mySurgeon: "s1", showToast() {},
             logAudit: (action, text, detail) => { events.push([action, detail.before.primary_id, detail.after.primary_id]); return Promise.resolve(true); },

@@ -284,6 +284,8 @@
 -- last applied before it.
 -- Two same-day migrations redefining one function are ordered by a `-- supersedes:` header line in the one applied
 -- later that names the earlier file (never by file name, never by renaming an applied file); the suite fails without it.
+-- Revision 2026-12-23 ap (sql/migrations/2026-12-23-call-cutoff.sql - REPORT-FIRST, not applied; Faraz 12/23): the posting cutoff -
+-- silvis_call_cutoff() and two guard triggers; past settings.callCutoff no schedule_days row is written and no trade is proposed.
 -- ============================================================================
 
 create extension if not exists pgcrypto;
@@ -3446,6 +3448,57 @@ drop policy if exists push_subscriptions_own_read on public.push_subscriptions;
 create policy push_subscriptions_own_read on public.push_subscriptions for select to authenticated using (profile_id = auth.uid());
 drop policy if exists push_subscriptions_own_delete on public.push_subscriptions;
 create policy push_subscriptions_own_delete on public.push_subscriptions for delete to authenticated using (profile_id = auth.uid());
+
+-- ---------- the posting cutoff (revision ap, Faraz 12/23): call_schedule_data 'main' settings.callCutoff = the last day with a posted
+-- call schedule ('YYYY-MM-DD'; absent = no cutoff). Past it no schedule_days row is written (a claim, a trade, Generate, the day
+-- editor, a restore, an import) and no trade is proposed or accepted; deleting rows stays possible. The scheduler sets and clears it
+-- in Setup > Posting cutoff. Both triggers are SECURITY INVOKER: the row they read is readable to every role that writes.
+create or replace function public.silvis_call_cutoff() returns date
+language plpgsql stable security invoker set search_path = public as $$
+declare v text; d date;
+begin
+  select data#>>'{settings,callCutoff}' into v from public.call_schedule_data where id = 'main';
+  if v is null or v !~ '^\d{4}-\d{2}-\d{2}$' then return null; end if;
+  d := to_date(v, 'YYYY-MM-DD');
+  return case when to_char(d, 'YYYY-MM-DD') = v then d end;   -- to_date reads 2027-01-00 as Jan 1
+exception when datetime_field_overflow or invalid_datetime_format then
+  return null;   -- not a real date reads as no cutoff, as in the page (helpers.callCutoffOf)
+end $$;
+revoke execute on function public.silvis_call_cutoff() from public, anon;
+grant execute on function public.silvis_call_cutoff() to authenticated, service_role;
+
+create or replace function public.schedule_days_call_cutoff_guard() returns trigger
+language plpgsql security invoker set search_path = public as $$
+declare cut date := public.silvis_call_cutoff();
+begin
+  if cut is not null and new.day > cut then
+    raise exception 'CALL_CUTOFF: No call schedule posted after % - nothing was changed', to_char(cut, 'FMMon FMDD, YYYY') using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.schedule_days_call_cutoff_guard() from public, anon, authenticated;
+drop trigger if exists schedule_days_call_cutoff_guard_trg on public.schedule_days;
+create trigger schedule_days_call_cutoff_guard_trg
+  before insert or update on public.schedule_days
+  for each row execute function public.schedule_days_call_cutoff_guard();
+
+create or replace function public.trade_call_cutoff_guard() returns trigger
+language plpgsql security invoker set search_path = public as $$
+declare cut date := public.silvis_call_cutoff();
+begin
+  if tg_op = 'UPDATE' then
+    if new.status = old.status and new.day = old.day and new.return_day is not distinct from old.return_day then return new; end if;   -- nothing proposed or accepted here
+  end if;
+  if cut is not null and new.status in ('pending', 'accepted') and (new.day > cut or new.return_day > cut) then
+    raise exception 'CALL_CUTOFF: No call schedule posted after % - nothing was changed', to_char(cut, 'FMMon FMDD, YYYY') using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.trade_call_cutoff_guard() from public, anon, authenticated;
+drop trigger if exists trade_call_cutoff_guard_trg on public.shift_trade_requests;
+create trigger trade_call_cutoff_guard_trg
+  before insert or update on public.shift_trade_requests
+  for each row execute function public.trade_call_cutoff_guard();
 
 -- ---------- RLS on every new table: the platform's event trigger (revision ag notes it; this file does not create it)
 -- The live project has an event trigger ensure_rls (ddl_command_end on CREATE TABLE, CREATE TABLE AS and SELECT INTO) that calls

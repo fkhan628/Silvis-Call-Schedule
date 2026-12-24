@@ -157,6 +157,9 @@
     /* Generate preview (Prompt 6 Slice E): a previewed day is drawn with a
        dashed violet outline and a light hatch so it can never pass for a
        saved assignment. Nothing is written until Accept & Publish. */
+    /* The posting cutoff: a shaded day and the label above the grid */
+    .cal-cell.cal-cut, .cal-cutoff-label { background: repeating-linear-gradient(135deg, rgba(110,120,130,0.30) 0 6px, rgba(110,120,130,0.18) 6px 12px); }
+    .cal-cutoff-label { margin: 0 0 8px; padding: 6px 10px; border: 1px solid; border-radius: 6px; font-size: 13px; font-weight: 700; text-align: center; }
     .cal-cell.cal-preview { outline: 2px dashed #7a4fbf; outline-offset: -2px; background-image: repeating-linear-gradient(135deg, rgba(122,79,191,0.08) 0 6px, transparent 6px 12px) !important; }
     .cal-preview-tag { position: static; display: block; flex: none; margin-top: 3px; border-radius: 3px; text-align: center; font-size: 10px; line-height: 1.3; font-weight: 800; color: #4a2a80; background: #f4eefb; overflow-wrap: anywhere; }
     .preview-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -772,6 +775,10 @@ function CallSchedule() {
   const [groupRules, setGroupRules] = useState(undefined);
   const [holidays, setHolidays] = useState(undefined);
   const [settings, setSettings] = useState({});
+  // The posting cutoff (Faraz 12/23): settings.callCutoff, read only through helpers.callCutoffOf; null = no cutoff. The ref is for
+  // the callbacks that must read the latest one (undo, restore, import).
+  const callCutoff = useMemo(() => callCutoffOf(settings), [settings]);
+  const callCutoffRef = useRef(null); callCutoffRef.current = callCutoff;
   // The office-notification watermark: { at, days: { day: { primary, backup, externalCover } } }.
   const [lastPublished, setLastPublished] = useState(null);
   // The last generate's operational record, blob key lastGenerate (Prompt 13
@@ -1154,6 +1161,7 @@ function CallSchedule() {
     const h = scheduleHistoryRef.current;
     if (h.length === 0) return;
     const r = undoApply(h[h.length - 1], scheduleRef.current || {}, dayVersionsRef.current);
+    if (callCutoffChanges(scheduleRef.current, r.next, callCutoffRef.current).length) { showToast(callCutoffLabel(callCutoffRef.current) + " - that change can't be undone while the cutoff is set. Nothing was changed.", "error"); return; }
     setHistory(h.slice(0, -1));
     if (r.restored.length) { scheduleRef.current = r.next; setSchedule(r.next); }
     showToast(r.message, r.skipped.length ? "error" : "info");
@@ -2672,11 +2680,11 @@ function CallSchedule() {
     // TRADE_IMMUTABLE / TRADE_NOT_ACCEPTED / TRADE_NOT_FOUND from the trade
     // guard and apply_trade) is shown VERBATIM (PostgREST wraps it as
     // { message, code, details, hint }).
-    const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+/; // DAY_COVER_* = the day-cover guard's DAY_COVER_BACKUP raised inside apply_trade / claim_open_slot (Prompt 43, revision ad: a trade or a claim that would make a day's cover its backup); CLAIM_* = claim_open_slot's nine refusals (Prompt 13 part 2); OFFER_* = the call_offers guards OF001-OF003, OFFERS_* / MODE_* = save_offers / set_offer_mode (Prompt 14 part 3a); VACATION_* = the vacation guard's VG001 VACATION_TOO_FEW_AROUND (Prompt 27, the time_off trigger time_off_vacation_guard); NO_PRIMARY_* = save_no_primary's NP001-NP009 (Prompt 28; the painter's error box drops the token, helpers.noPrimaryErrorWords) - all shown verbatim
+    const OWN = /ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+|CALL_CUTOFF/; // DAY_COVER_* = the day-cover guard's DAY_COVER_BACKUP raised inside apply_trade / claim_open_slot (Prompt 43, revision ad: a trade or a claim that would make a day's cover its backup); CLAIM_* = claim_open_slot's nine refusals (Prompt 13 part 2); OFFER_* = the call_offers guards OF001-OF003, OFFERS_* / MODE_* = save_offers / set_offer_mode (Prompt 14 part 3a); VACATION_* = the vacation guard's VG001 VACATION_TOO_FEW_AROUND (Prompt 27, the time_off trigger time_off_vacation_guard); NO_PRIMARY_* = save_no_primary's NP001-NP009 (Prompt 28; the painter's error box drops the token, helpers.noPrimaryErrorWords) - all shown verbatim
     if (OWN.test(s)) {
       let verbatim = "";
       try { const o = typeof err === "string" ? JSON.parse(err) : err; verbatim = String((o && (o.message || o.details)) || ""); } catch (e) { console.warn("describeDbError: error body is not JSON - extracting the raised message by regex", e); verbatim = ""; }
-      if (!OWN.test(verbatim)) { const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+)[^"}\\]*/.exec(s); verbatim = m ? m[0] : s.slice(0, 240); }
+      if (!OWN.test(verbatim)) { const m = /(ON_CALL_CONFLICT|TRADE_[A-Z_]+|CLAIM_[A-Z_]+|OFFERS?_[A-Z_]+|MODE_[A-Z_]+|VACATION_[A-Z_]+|NO_PRIMARY_[A-Z_]+|DAY_COVER_[A-Z_]+|CALL_CUTOFF)[^"}\\]*/.exec(s); verbatim = m ? m[0] : s.slice(0, 240); }
       return verbatim;
     }
     if (/23514|check constraint|distinct/i.test(s)) return "The database refused the change (a check constraint failed - e.g. the same person in both roles on one day): " + s.slice(0, 160);
@@ -4283,6 +4291,7 @@ function CallSchedule() {
   // reloaded").
   const saveDayEdit = (day, next, meta) => {
     if (!isScheduler || isPublicMode) { showToast("Only the scheduler can change the schedule.", "error"); return false; }
+    const cutNo = callCutoffRefusal(day, callCutoff); if (cutNo) { showToast(cutNo, "error"); return false; }
     if (refuseUnreadDay()) return false; // review 9/28: an edit over the unread (empty) map would be CAS-written over the real row after recovery
     const before = schedule[day] || emptyDayAssignment();
     // Prompt 41 (11/30): the editor sends the row it OPENED on (meta.base); a newer row on file - a claim, a trade, another
@@ -5058,6 +5067,7 @@ function CallSchedule() {
     if (!isScheduler) return;
     const start = o.start, end = o.end;
     if (!suIsIso(start) || !suIsIso(end) || end < start) { showToast("Pick a valid range (start on or before end).", "error"); return; }
+    const cutNo = callCutoffRefusal(end, callCutoff); if (cutNo) { showToast(cutNo, "error"); return; }
     if (suDaysBetween(start, end) > 400) { showToast("That range is longer than 400 days - generate at most a year at a time.", "error"); return; }
     if (!rulesImported) { showToast("Rules are not imported yet - import the seed first.", "error"); return; }
     // Review 9/27 Do first 4: an explicit refusal while no schedule_days read has been taken in this session (the days
@@ -5136,6 +5146,7 @@ function CallSchedule() {
   const acceptPreview = async () => {
     if (!isScheduler || !previewGen) return;
     const pv = previewGen;
+    const cutNo = callCutoffRefusal(pv.end, callCutoff); if (cutNo) { showToast(cutNo, "error"); return; }
     if (!beginPreviewAction("accept", pv)) return;
     // SIL on review (12/15): the lock holds from here; the buttons go busy only from the snapshot on (acceptCurrentPreview),
     // so the confirm dialog can hand the focus back to an enabled Accept when it is cancelled (the smoke's C3 check)
@@ -5355,6 +5366,7 @@ function CallSchedule() {
     const opts = { holidays, today: todayCentral(), only: Array.isArray(m.only) ? m.only : null };
     const cur = scheduleRef.current || schedule;
     const acc = holidayPlanAcceptRows(year, plan, cur, opts);
+    if (callCutoffRefusal(acc.days, callCutoff)) { showToast(callCutoffRefusal(acc.days, callCutoff), "error"); return false; }
     const same = acc.skipped.filter(s => s.samePerson);
     if (same.length) { showToast(`Nothing was locked: ${same.map(s => s.unit + " has " + nameOf(s.id) + " as primary AND backup").join("; ")} - one surgeon cannot hold both roles of a unit (the database refuses the row). Swap one of them first.`, "error"); return false; }
     const started = acc.skipped.filter(s => s.started);
@@ -6032,6 +6044,7 @@ function CallSchedule() {
     const give = tradeKind === "give";
     const fromId = isScheduler ? tradeFrom : (mySurgeon || "");
     if (!fromId || !tradeTo || !tradeDay || !tradeRole) { showToast("Pick both surgeons, the day and the role.", "error"); return; }
+    const cutNo = callCutoffRefusal([tradeDay].concat(!give && tradeReturnDay ? [tradeReturnDay] : []), callCutoff); if (cutNo) { showToast(cutNo, "error"); return; }
     if (fromId === tradeTo) { showToast(give ? "Pick a different surgeon to give the day to." : "Pick a different surgeon to trade with.", "error"); return; }
     if (!isScheduler && fromId !== mySurgeon) { showToast("You can only propose trades for your own days.", "error"); return; }
     const sched = scheduleRef.current || {};
@@ -6211,6 +6224,7 @@ function CallSchedule() {
     // fg-2: both checks fail closed (unknown -> member stopped, scheduler confirms).
     const group = tradeGroupOf(t, "pending").map(tradeNamed);
     const gDays = group.map(g => g.day);
+    const cutNo = callCutoffRefusal(gDays.concat(group.map(g => g.return_day).filter(Boolean)), callCutoff); if (cutNo) { showToast(cutNo, "error"); return; }
     const tag = tradeUnitTag(t);
     const what = group.length > 1 ? "the " + (tag ? tag.text : gDays.length + " unit days") : slotLabel(t.day, t.role);
     // S1 (review 12/5): each leg is judged on the holdings after BOTH legs - the receiver gives the return days back, the
@@ -7228,10 +7242,22 @@ function CallSchedule() {
     seed_import: "Before seed import (app)",
     before_seed_import: "Before seed import (importer)",
   }[r] || r || "manual");
+  // Setup > Posting cutoff: the one setting (a blob key, saved by the autosave like the rest). null clears it.
+  const saveCallCutoff = (day) => {
+    if (!isScheduler || isPublicMode) { showToast("Only the scheduler can change the posting cutoff.", "error"); return; }
+    const next = callCutoffOf({ callCutoff: day });
+    if (day && !next) { showToast("Pick a valid date.", "error"); return; }
+    if (next && previewGen && afterCallCutoff(previewGen.end, next)) { showToast("Discard the Generate preview first - it runs past that date.", "error"); return; }
+    setSettings(prev => { const s2 = { ...(prev || {}) }; if (next) s2.callCutoff = next; else delete s2.callCutoff; return s2; });
+    logAudit("settings.call_cutoff", next ? callCutoffLabel(next) : "Posting cutoff cleared", { from: callCutoff, to: next });
+    awaitBlobWrite("Posting cutoff"); // "saved." only once the write is confirmed, like Group rules
+  };
   // The schedule leg of restore/import - the SAME CAS path every schedule
   // write uses. A confirmed restore may legitimately empty many days, so the
   // one-shot is armed and ALWAYS disarmed after.
   const applyScheduleViaCAS = async (sched) => {
+    const cutDays = callCutoffChanges(scheduleRef.current, sched, callCutoffRef.current);
+    if (cutDays.length) return { ok: false, error: callCutoffLabel(callCutoffRef.current) + " - it changes " + cutDays.length + " day(s) after it. Clear the cutoff in Setup first" };
     if (Object.keys(scheduleRef.current || {}).length > 0) pushUndo(scheduleRef.current, sched);
     setSchedule(sched);
     scheduleRef.current = sched;
@@ -7618,7 +7644,7 @@ function CallSchedule() {
   // primary (should be 0), the East feed's coverage end, the last publish and
   // the newest snapshot's age. helpers.js suCoverageGlance is pure; each count
   // links to its first day through goToDay.
-  const glance = useMemo(() => suCoverageGlance(schedule, todayStr, 60, ctxInputs.eastForecast, forecastThreshold), [schedule, todayStr, ctxInputs, forecastThreshold]);
+  const glance = useMemo(() => suCoverageGlance(schedule, todayStr, 60, ctxInputs.eastForecast, forecastThreshold, callCutoff), [schedule, todayStr, ctxInputs, forecastThreshold, callCutoff]);
   const eastCoverageEnd = useMemo(() => {
     if (typeof coverageOf !== "function") return null;
     const cov = coverageOf(eastFeedRows.map(r => ({ weekMonday: r.week_monday, data: r.data || {} })));
@@ -7813,7 +7839,7 @@ function CallSchedule() {
     if (h < 48) return h + " h ago";
     return Math.floor(h / 24) + " days ago";
   };
-  const weekRows = useMemo(() => buildWeekRows(schedule, surgeons, monthStartStr, monthEndStr, { today: todayStr }), [schedule, surgeons, monthStartStr, monthEndStr, todayStr]);
+  const weekRows = useMemo(() => buildWeekRows(schedule, surgeons, monthStartStr, monthEndStr, { today: todayStr, cutoff: callCutoff }), [schedule, surgeons, monthStartStr, monthEndStr, todayStr, callCutoff]);
   // ONE definition of OPEN (Prompt 13 part 1): the "only OPEN" filter dims
   // every day without an entry in helpers.js openSlots() over the grid's span
   // (the month plus its leading/trailing cells) - the same list the coverage
@@ -7828,8 +7854,8 @@ function CallSchedule() {
       base = {};
       gridDays.forEach(d => { base[d] = previewGen.schedule[d] || schedule[d] || null; });
     }
-    return new Set(openSlots(base, gridDays[0], gridDays[gridDays.length - 1], todayStr).map(s => openSlotKey(s.day, s.role)));
-  }, [schedule, previewGen, gridDays, todayStr]);
+    return new Set(openSlots(base, gridDays[0], gridDays[gridDays.length - 1], todayStr, { cutoff: callCutoff }).map(s => openSlotKey(s.day, s.role)));
+  }, [schedule, previewGen, gridDays, todayStr, callCutoff]);
 
   // ====================================================================
   // OPEN SHIFTS BOARD (Prompt 13 part 3). One list - helpers.js openSlots over
@@ -7931,8 +7957,8 @@ function CallSchedule() {
   // holiday unit weeks beyond the block is claimable - claim_open_slot's range
   // is min..max of schedule_days). No published day -> no rows.
   const board = useMemo(() => obBoardSlots(schedule, todayStr, lastPublishedDay, {
-    holidayByDay: rulesCtx ? rulesCtx.holidayByDay : null, weekendKinds: boardWeekendKinds, reasons: boardReasons,
-  }), [schedule, todayStr, lastPublishedDay, rulesCtx, boardWeekendKinds, boardReasons]);
+    holidayByDay: rulesCtx ? rulesCtx.holidayByDay : null, weekendKinds: boardWeekendKinds, reasons: boardReasons, cutoff: callCutoff,
+  }), [schedule, todayStr, lastPublishedDay, rulesCtx, boardWeekendKinds, boardReasons, callCutoff]);
   const boardSlots = board.slots;
   const boardEnd = board.end;          // last day of the published block, or null with no schedule on file
   const boardRanges = board.ranges;    // later assigned [{ start, end }] whose open slots are listed too
@@ -7970,9 +7996,9 @@ function CallSchedule() {
     if (!daysShown) return { from: todayStr, through, primary: 0, backup: 0, unread: true };
     const from = boardEnd && boardEnd >= todayStr ? suAddDays(boardEnd, 1) : todayStr;
     const listed = new Set(boardSlots.map(s => openSlotKey(s.day, s.role)));
-    const counts = from <= through ? openSlotCounts(openSlots(schedule, from, through, todayStr).filter(s => !listed.has(openSlotKey(s.day, s.role)))) : { primary: 0, backup: 0, total: 0 };
+    const counts = from <= through ? openSlotCounts(openSlots(schedule, from, through, todayStr, { cutoff: callCutoff }).filter(s => !listed.has(openSlotKey(s.day, s.role)))) : { primary: 0, backup: 0, total: 0 };
     return { from, through, primary: counts.primary, backup: counts.backup };
-  }, [schedule, todayStr, boardEnd, boardSlots, daysShown]);
+  }, [schedule, todayStr, boardEnd, boardSlots, daysShown, callCutoff]);
   // Eligibility per open slot for every active surgeon (hard rules decide the
   // button; soft entries feed the sheet). Only computed while the board is
   // showing - a few hundred eligibility() calls at most.
@@ -8190,7 +8216,7 @@ function CallSchedule() {
       const sched = scheduleRef.current || schedule;
       const through = suLastContiguousDay(sched);
       if (!through || through < todayStr) return null;
-      const slots = openSlots(sched, todayStr, through, todayStr, { holidayByDay: rulesCtx ? rulesCtx.holidayByDay : null, weekendKinds: boardWeekendKinds, reasons: boardReasons });
+      const slots = openSlots(sched, todayStr, through, todayStr, { holidayByDay: rulesCtx ? rulesCtx.holidayByDay : null, weekendKinds: boardWeekendKinds, reasons: boardReasons, cutoff: callCutoff });
       if (!slots.length) return null;
       return await sendOpenShiftsNotice("publish", composeOpenShiftsNotice(slots, through), quiet);
     } catch (e) {
@@ -8277,7 +8303,7 @@ function CallSchedule() {
       downloadICS(generateICS(events, "Silvis Call - All"), icsFileName(null));
     } catch(e) { console.error("Group calendar export failed:", e); showToast("Calendar export failed: " + errText(e), "error"); }
   };
-  const buildSharePage = () => generateShareHTML(schedule, surgeons, { months: toolMonthList(), holidays, vacations, generatedAt: new Date(), appUrl: location.origin + location.pathname, today: todayStr, weekStartsOn, groupRules });
+  const buildSharePage = () => generateShareHTML(schedule, surgeons, { months: toolMonthList(), holidays, vacations, generatedAt: new Date(), appUrl: location.origin + location.pathname, today: todayStr, cutoff: callCutoff, weekStartsOn, groupRules });
   const downloadSharePage = () => {
     if (refuseUnreadExport()) return;
     try {
@@ -8297,7 +8323,7 @@ function CallSchedule() {
   const openPrintable = () => {
     if (refuseUnreadExport()) return;
     try {
-      const html = buildPrintableCalendarHTML({ startYear: calYear, startMonth: calMonth, numMonths: toolMonths, schedule, roster: surgeons, holidays, vacations, today: todayStr, weekStartsOn, groupRules });
+      const html = buildPrintableCalendarHTML({ startYear: calYear, startMonth: calMonth, numMonths: toolMonths, schedule, roster: surgeons, holidays, vacations, today: todayStr, cutoff: callCutoff, weekStartsOn, groupRules });
       const w = window.open("", "_blank");
       if (!w) { showToast("Popup blocked - allow popups for this site and try again.", "error"); return; }
       w.document.open(); w.document.write(html); w.document.close();
@@ -8315,7 +8341,7 @@ function CallSchedule() {
   // call stays on the paper copy), on a Sunday the week starting the next day - a finished week is never printed. monOf is the
   // Monday helper the week rows and erPanelSpan use; 41 days on is the sixth week's Sunday, so the span is never widened.
   const erSixWeeks = (() => { const mon = monOf(addD(parse(todayStr), 1)); return { from: fmt(mon), to: fmt(addD(mon, 41)) }; })();
-  const erPanelHtml = useMemo(() => (daysShown && erRangeOk) ? buildErCallPanelsHTML(schedule, surgeons, erFrom, erTo, { today: todayStr }) : "", [schedule, surgeons, erFrom, erTo, erRangeOk, todayStr, daysShown]); // review 9/28: no all-OPEN preview while unread
+  const erPanelHtml = useMemo(() => (daysShown && erRangeOk) ? buildErCallPanelsHTML(schedule, surgeons, erFrom, erTo, { today: todayStr, cutoff: callCutoff }) : "", [schedule, surgeons, erFrom, erTo, erRangeOk, todayStr, daysShown, callCutoff]); // review 9/28: no all-OPEN preview while unread
   // Copy for Word: text/html + text/plain in one ClipboardItem so Word pastes
   // a real table. When the rich clipboard is unavailable (http, an old
   // browser, permission denied) the rendered preview is selected instead and
@@ -8323,7 +8349,7 @@ function CallSchedule() {
   const copyErForWord = async () => {
     if (!erRangeOk || refuseUnreadExport()) return;
     const html = erPanelHtml;
-    const text = buildErCallPanelsText(schedule, surgeons, erFrom, erTo, { today: todayStr });
+    const text = buildErCallPanelsText(schedule, surgeons, erFrom, erTo, { today: todayStr, cutoff: callCutoff });
     try {
       if (!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && window.isSecureContext)) throw new Error("rich clipboard unavailable");
       await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
@@ -8341,7 +8367,7 @@ function CallSchedule() {
   };
   const downloadErHtml = () => {
     if (!erRangeOk || refuseUnreadExport()) return;
-    try { downloadTextFile(buildErCallPanelsDocument(schedule, surgeons, erFrom, erTo, { today: todayStr }), `silvis-er-call-panels-${erSpan.from}-${erSpan.to}.html`, "text/html"); }
+    try { downloadTextFile(buildErCallPanelsDocument(schedule, surgeons, erFrom, erTo, { today: todayStr, cutoff: callCutoff }), `silvis-er-call-panels-${erSpan.from}-${erSpan.to}.html`, "text/html"); }
     catch(e) { console.error("ER panel download failed:", e); showToast("Download failed: " + errText(e), "error"); }
   };
   // Arrow keys in the editor move a day; the grid follows into the new month.
@@ -9254,6 +9280,10 @@ function CallSchedule() {
             <GeneratePanel css={css} presets={genPresets} opts={genOpts} setOpts={setGenOpts} busy={genBusy} accepting={genBusy && previewActionRef.current === "accept"} busyMode={genWorkerOk ? "worker" : "inline"} preview={previewGen} onRun={runGenerate} onReroll={rerollGenerate} onAccept={acceptPreview} onDiscard={discardPreview} nameOf={nameOf} roster={surgeons} rulesImported={rulesImported} lastPublishedDay={lastPublishedDay} genStart={genStart} genFirstOpenDay={genFirstOpenDay} laterRanges={laterAssignedRanges} holidayNames={holidayNameByDay(holidays)}/>
           </Collapsible>
 
+          <Collapsible css={css} ck="setup_cutoff" defaultOpen={false} title="Posting cutoff" summary={cardSummary(callCutoff ? "Through " + fmtMD(callCutoff) + "/" + callCutoff.slice(0, 4) : "Not set")}>
+            <CallCutoffCard css={css} cutoff={callCutoff} heldAfter={callCutoff ? Object.keys(schedule).filter(d => afterCallCutoff(d, callCutoff) && (dayHolder(schedule[d], "primary") || schedule[d].backup)).length : 0} onSave={saveCallCutoff}/>
+          </Collapsible>
+
           <Collapsible css={css} ck="setup_vacations" defaultOpen={false} title="Vacations (everyone)"
             summary={cardSummary(plural(groupVacationRows(vacations, surgeons.map(s => s.id), todayStr, false, vacListExtra).reduce((n, g) => n + g.upcoming, 0), "upcoming vacation", "upcoming vacations"))}
             right={<button onClick={(e)=>{e.stopPropagation(); setPaintSheet(true);}} style={{...css.btn(false),padding:"3px 10px",fontSize:11}}>Paint month</button>}>
@@ -9580,6 +9610,8 @@ function CallSchedule() {
             {daysShown && Object.keys(schedule).length === 0 && <p style={{...muted,fontStyle:"italic",marginBottom:8}}>No schedule days in the database yet - every day from today shows OPEN.</p>}
             {!rulesImported && loaded && <p style={{...muted,marginBottom:8}}>Rules not imported yet: holiday units{eastDetailsVisible ? " (and the day editor's East status)" : ""} appear once Setup imports the seed (Slice E).</p>}
 
+            {gridDays.some(d => afterCallCutoff(d, callCutoff)) && <p data-testid="cal-cutoff-label" className="cal-cutoff-label" style={{color:dkText,borderColor:dkCardBorder}}>{callCutoffLabel(callCutoff)}</p>}
+
             {/* The grid */}
             <div className="cal-fit" style={css.calInsets}>
             <div className="cal-grid" data-testid="cal-grid" data-week-start={weekStartsOn}>
@@ -9592,7 +9624,21 @@ function CallSchedule() {
                 <div key={h} data-dow={h} data-weekend={wk ? "1" : "0"} className="cal-hdr" style={{color: wk ? (dk ? T.muted : T.title) : dkSubtext, background: wk ? (dk ? "#1E2322" : "#f2f2f2") : "transparent", borderRadius: radius}}>{h}</div>
                 );
               })}
-              {gridDays.map(d => {
+              {gridDays.map((d, gi) => {
+                // After the posting cutoff: a shaded cell - no names (vacations included: they stay in Time off), no OPEN, nothing to open
+                if (afterCallCutoff(d, callCutoff)) {
+                  const cutHol = rulesCtx ? isHolidayDay(rulesCtx, d) : null;
+                  return (
+                    <div key={d} className="cal-cell cal-cut" data-testid="cal-cut" data-day={d} data-cut="1" data-new-week={gi % 7 === 0 ? "1" : undefined} data-weekday={DAY_HDR[parse(d).getDay()]}
+                      title={DAY_HDR[parse(d).getDay()] + " " + fmtMD(d) + " | " + callCutoffLabel(callCutoff)}
+                      style={{border: d === todayStr ? "2px solid " + T.accent : "1px solid " + dkCardBorder, color:dkText, cursor:"default"}}>
+                      <div style={{display:"flex",alignItems:"center",gap:4,minWidth:0}}>
+                        <span style={{fontFamily:mono,fontSize:11,fontWeight:600,color:dkText}}>{parse(d).getDate()}</span>
+                        {cutHol && <span className="cal-hol" style={{fontSize:10,fontWeight:700,color:T.warnText,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",minWidth:0}}>{cutHol.name}</span>}
+                      </div>
+                    </div>
+                  );
+                }
                 // A generator preview (Setup > Generate) overlays its days: drawn
                 // from previewGen, styled cal-preview, never persisted until accepted.
                 const pv = previewGen && previewGen.schedule ? previewGen.schedule[d] : null;
@@ -9744,6 +9790,7 @@ function CallSchedule() {
                       <td style={{...tdS,fontFamily:font}}>{r.backup.map(e => <div key={e.start} data-kind={e.kind} style={entryStyle(e)}>{e.text}</div>)}</td>
                     </tr>
                   ))}
+                  {daysShown && afterCallCutoff(monthEndStr, callCutoff) && <tr data-testid="week-rows-cutoff" style={{borderTop:"1px solid " + dkCardBorder}}><td colSpan={3} style={{...tdS,fontFamily:font,fontWeight:700}}>{callCutoffLabel(callCutoff)}</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -9796,7 +9843,7 @@ function CallSchedule() {
         {(view==="calendar" || view==="openshifts") && editorDay && (loaded && daysReadOk) && (
           <DayEditor key={editorDay} day={editorDay} entry={schedule[editorDay] || null}
             roster={surgeons} ctxInputs={ctxInputs} ctxError={rulesCtxState.error}
-            canEdit={isScheduler && !isPublicMode} eastDetailsVisible={eastDetailsVisible} rulesImported={rulesImported} isPublicMode={isPublicMode}
+            canEdit={isScheduler && !isPublicMode && !afterCallCutoff(editorDay, callCutoff)} eastDetailsVisible={eastDetailsVisible} rulesImported={rulesImported} isPublicMode={isPublicMode}
             nameOf={nameOf} codeOf={codeOf} colorOf={colorOf} mySurgeon={mySurgeon}
             vacationNames={vacNamesOn(editorDay)} focusExternal={editorFocus === "external"}
             held={heldFor(editorDay)}
@@ -16127,6 +16174,24 @@ function PeriodsSection({ css, periods, offers, timeOff, roster, groupRules, tod
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// Setup > Posting cutoff: the last day with a posted schedule. The label is the one everybody sees; the card gives no reason either.
+function CallCutoffCard({ css, cutoff, heldAfter, onSave }) {
+  const [day, setDay] = React.useState(cutoff || "");
+  React.useEffect(() => { setDay(cutoff || ""); }, [cutoff]);
+  return (
+    <div data-testid="call-cutoff-card">
+      <p style={{ fontSize: 12, color: "#676B6A", margin: "0 0 8px", lineHeight: 1.5 }}>The last day with a posted call schedule. Later days are shaded for everyone, show no names, and take no claims, trades, Generate or manual assignments until you clear it.</p>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <input type="date" data-testid="cutoff-date" aria-label="Last posted day" value={day} onChange={e => setDay(e.target.value)} style={{ fontSize: 13, padding: "6px 8px" }}/>
+        <button type="button" data-testid="cutoff-save" disabled={!day || day === cutoff} onClick={() => onSave(day)} style={{ ...css.btn(true), minHeight: 44 }}>Save</button>
+        <button type="button" data-testid="cutoff-clear" disabled={!cutoff} onClick={() => onSave(null)} style={{ ...css.btn(false), minHeight: 44 }}>Clear</button>
+      </div>
+      {cutoff && <p data-testid="cutoff-now" style={{ fontSize: 12.5, margin: "8px 0 0" }}>Shown now: <strong>{callCutoffLabel(cutoff)}</strong></p>}
+      {heldAfter > 0 && <p data-testid="cutoff-held" style={{ ...css.warnBox, marginTop: 8 }}>{heldAfter} day(s) after it still have someone on call in the database. The calendar hides them, but the calendar feeds and e-mails still use them.</p>}
     </div>
   );
 }

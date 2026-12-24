@@ -10085,7 +10085,7 @@ try {
   // snapshot (no writes) -> Accept & Publish for real (snapshot before the
   // first schedule_days write, publish dialog), Import seed dry run (zero
   // changes, no writes) and a seed with an injected contact KEY (refused).
-  const SETUP_CARDS = ["setup_issues", "setup_roster", "setup_users", "setup_app_shifts", "setup_rules", "setup_availability", "setup_vacations", "setup_holidays", "setup_pay", "setup_east", "setup_generate", "setup_import", "setup_office", "setup_clear"];
+  const SETUP_CARDS = ["setup_issues", "setup_roster", "setup_users", "setup_app_shifts", "setup_rules", "setup_availability", "setup_vacations", "setup_holidays", "setup_pay", "setup_east", "setup_generate", "setup_cutoff", "setup_import", "setup_office", "setup_clear"];
   // (openCard is defined above, before the Totals section that also needs it.)
   try {
     await clickTab(page, "setup");
