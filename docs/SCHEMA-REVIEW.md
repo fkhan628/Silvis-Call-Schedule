@@ -7786,3 +7786,11 @@ SIL's anon read (the public key; anon reads only the `main` row) answered HTTP 2
 next read of the row. Nothing is forced: the banner neither reloads the page nor stops a write.
 
 **Rollback** (one statement, guarded the same way): `UPDATE public.client_versions SET min_version = '2026.12.07c', updated_at = now() WHERE id = 'main' AND min_version = '2026.12.15e';`.
+
+## 2026-12-23 - the posting cutoff (revision ap) - REPORT-FIRST, not applied
+
+`sql/migrations/2026-12-23-call-cutoff.sql`: `silvis_call_cutoff()` reads `settings.callCutoff` from the shared setup row; a guard
+trigger on `schedule_days` refuses an insert or update after that day, and one on `shift_trade_requests` refuses a proposal or an
+accept that touches one (`CALL_CUTOFF`). Deleting a row, and cancelling or declining a trade, stay possible. With no cutoff set
+every write passes as before, so the apply alone changes nothing. Apply it before the cutoff is set in Setup > Posting cutoff.
+Rollback: the statements in the file's header.

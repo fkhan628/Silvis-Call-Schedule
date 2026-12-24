@@ -393,6 +393,33 @@ function slotIsOpen(dateStr, holder, today) {
   return String(dateStr || "") >= todayOrCentral(today);
 }
 
+/* ═══ The posting cutoff (Faraz 12/23) ═══
+   settings.callCutoff = 'YYYY-MM-DD' is the last day the group has a posted call schedule for; unset (null, "" or anything that is
+   not a real date) = no cutoff and nothing changes anywhere. One setting (Setup > Posting cutoff), read ONLY through callCutoffOf.
+   A day after it is shown shaded with no names and no OPEN (calendar, ?public=1, week rows, the share page, the printable month, the
+   ER panels), is never an open shift, and takes no claim, trade, Generate, holiday plan or manual assignment. The database holds the
+   same line (silvis_call_cutoff() - sql/migrations/2026-12-23-call-cutoff.sql). The label gives no reason, by design. Pure. */
+function callCutoffOf(settings) {
+  const v = settings && typeof settings === "object" ? settings.callCutoff : null;
+  return suIsIso(v) && fmt(parse(v)) === v ? v : null;
+}
+function afterCallCutoff(day, cutoff) { return !!cutoff && String(day || "").slice(0, 10) > cutoff; }
+function callCutoffLabel(cutoff) {
+  if (!cutoff) return "";
+  const d = parse(cutoff);
+  return "No call schedule posted after " + EXPORT_MONTH_NAMES[d.getMonth()].slice(0, 3) + " " + d.getDate() + ", " + d.getFullYear();
+}
+// callCutoffRefusal(days, cutoff) -> "" when every day is on or before the cutoff, else the sentence a blocked action shows.
+function callCutoffRefusal(days, cutoff) {
+  return (Array.isArray(days) ? days : [days]).some(d => afterCallCutoff(d, cutoff)) ? callCutoffLabel(cutoff) + " - nothing was changed." : "";
+}
+// callCutoffChanges(cur, next, cutoff) -> the days after the cutoff whose assignment `next` would change (an undo, a restore, an import).
+function callCutoffChanges(cur, next, cutoff) {
+  if (!cutoff) return [];
+  const a = cur || {}, b = next || {};
+  return Object.keys(Object.assign({}, a, b)).filter(d => afterCallCutoff(d, cutoff) && !sameDayAssignment(d, a[d], b[d])).sort();
+}
+
 /* ═══ ONE definition of "open" (Faraz 9/22, Prompt 13 part 1) ═══
    openSlots(schedule, from, to, today, opts) -> [{ day, role, unit, reason }]
    for every day in [from, to] (inclusive, ISO strings) that is >= today
@@ -471,6 +498,7 @@ function openSlots(schedule, from, to, today, opts) {
   const n = suDaysBetween(start, to);
   for (let k = 0; k <= n; k++) {
     const d = suAddDays(start, k);
+    if (afterCallCutoff(d, o.cutoff)) break; // nothing is posted after the cutoff, so nothing is open there
     const a = sched[d] || null;
     let unit;
     OPEN_SLOT_ROLES.forEach(role => {
@@ -1989,6 +2017,7 @@ function buildWeekRows(schedule, roster, rangeStart, rangeEnd, opts) {
     const column = (role) => {
       const out = [];
       days.forEach(d => {
+        if (afterCallCutoff(d, o.cutoff)) return; // after the posting cutoff: no name and no OPEN
         const h = holderOf(d, role);
         if (h.kind === "open" && !slotIsOpen(d, null, today)) return; // past + unassigned: blank, no entry
         const last = out[out.length - 1];
@@ -2384,6 +2413,9 @@ const GROUP_CALL_SHARE_CSS = ".hd p.gc{margin-top:6px;color:#13294B;font-size:12
 // The day cover (Prompt 43): the hours beside the D line's name - appended only when a shown day has a cover, like the
 // group-call styles above, so a share page or a printable month without one is exactly what it was.
 const DAY_COVER_SHARE_CSS = ".hrs{font-size:9px;color:#6a7a88;white-space:nowrap;flex-shrink:0}\n";
+// The posting cutoff (12/23): shaded days and the label - appended only when a shown month reaches past the cutoff.
+const CUTOFF_SHARE_CSS = ".cd.cut,.cd.cut.we,.cd.cut.hol{background:repeating-linear-gradient(135deg,#e4e7eb 0 6px,#d9dde2 6px 12px);border-color:#c4cad1}\n.cutnote{text-align:center;margin:0 0 10px;padding:6px 10px;background:#e4e7eb;border:1px solid #c4cad1;border-radius:6px;font-size:12px;font-weight:700;color:#2c3e50}\n";
+const CUTOFF_PRINT_CSS = "    .cell.cut { background: repeating-linear-gradient(135deg, #e4e7eb 0 6px, #d9dde2 6px 12px); }\n    .cutnote { text-align: center; font-family: Arial, Helvetica, sans-serif; font-size: 9.5pt; font-weight: 700; color: #202020; padding: 0 16px 8px; }\n";
 const DAY_COVER_PRINT_CSS = "    .shift .hrs { font-size: 7.5pt; color: #505860; }\n";
 const GROUP_CALL_PRINT_CSS = "    .group-call-rule { text-align: center; font-family: Arial, Helvetica, sans-serif; font-size: 8.5pt; color: #3a2030; padding: 0 16px 8px; line-height: 1.35; }\n";
 function generateShareHTML(schedule, roster, opts) {
@@ -2410,6 +2442,7 @@ function generateShareHTML(schedule, roster, opts) {
   };
   const entryHtml = (e) => e.kind === "open" ? `<div class="wr-open">${escHtml(e.text)}</div>` : e.kind === "external" ? `<div class="wr-ext">${escHtml(e.text)}</div>` : `<div class="wr-s" style="color:${(colorById[e.id] || EXPORT_PAL[6]).tx}">${escHtml(e.text)}</div>`;
 
+  let anyCut = false; // a shown month reaches past the posting cutoff
   let anyCover = false; // Prompt 43: a shown day has a day cover - the D legend entry and its styles follow
   let body = "";
   months.forEach(ym => {
@@ -2419,27 +2452,30 @@ function generateShareHTML(schedule, roster, opts) {
     monthGridDays(first.getFullYear(), first.getMonth(), weekStartsOn).forEach(ds => {
       const d = parse(ds);
       if (ds < range.start || ds > range.end) { grid += `<div class="ce"></div>`; return; }
-      const a = sched[ds] || null;
+      const cut = afterCallCutoff(ds, o.cutoff);
+      const a = cut ? null : sched[ds] || null;
       const dow = d.getDay();
       const isWk = dow === 5 || dow === 6 || dow === 0;
       const hol = holByDay[ds];
-      const cls = "cd" + (hol ? " hol" : isWk ? " we" : "");
+      const cls = "cd" + (hol ? " hol" : isWk ? " we" : "") + (cut ? " cut" : "");
       let inner = `<div class="dn"><span>${d.getDate()}</span>${hol ? `<span class="ht">${escHtml(hol)}</span>` : ""}</div>`;
-      inner += `<div class="ln"><span class="rl">P</span>${holderHtml(a, "primary", ds)}</div>`;
+      if (!cut) inner += `<div class="ln"><span class="rl">P</span>${holderHtml(a, "primary", ds)}</div>`;
       const cov = dayCoverOf(a);
       if (cov) { anyCover = true; inner += `<div class="ln" data-daycover="1"><span class="rl">D</span>${pill(cov.id)}<span class="hrs">${escHtml(dayCoverHoursLabel(cov.start, cov.end))}</span></div>`; }
-      inner += `<div class="ln"><span class="rl">B</span>${holderHtml(a, "backup", ds)}</div>`;
-      const vac = list.filter(s => onVac(s.id, ds, vacations)).map(s => escHtml(s.name));
+      if (!cut) inner += `<div class="ln"><span class="rl">B</span>${holderHtml(a, "backup", ds)}</div>`;
+      const vac = cut ? [] : list.filter(s => onVac(s.id, ds, vacations)).map(s => escHtml(s.name));
       if (vac.length) inner += `<div class="vl">VAC ${vac.join(", ")}</div>`;
       if (a && a.note) inner += `<div class="nt" title="${escHtml(a.note)}">NOTE</div>`;
       grid += `<div class="${cls}" data-day="${ds}">${inner}</div>`;
     });
     grid += `</div>`;
-    const rows = buildWeekRows(sched, list, range.start, range.end, { today });
+    const rows = buildWeekRows(sched, list, range.start, range.end, { today, cutoff: o.cutoff });
+    const cutNote = afterCallCutoff(range.end, o.cutoff) ? `<p class="cutnote">${escHtml(callCutoffLabel(o.cutoff))}</p>` : "";
+    if (cutNote) anyCut = true;
     let table = `<table class="wr" data-month="${range.start.slice(0, 7)}"><thead><tr><th>MON/SUN DATES</th><th>TRAUMA</th><th>TRAUMA BACKUP</th></tr></thead><tbody>`;
     rows.forEach(r => { table += `<tr data-week="${r.monday}"><td class="wd">${escHtml(r.label)}</td><td>${r.primary.map(entryHtml).join("")}</td><td>${r.backup.map(entryHtml).join("")}</td></tr>`; });
     table += `</tbody></table>`;
-    body += `<section class="mo" data-month="${range.start.slice(0, 7)}"><h2 class="mh">${escHtml(monthLabel(ym))}</h2>${grid}<h3 class="wh">Week rows - ${escHtml(monthLabel(ym))}</h3><div class="tw">${table}</div></section>`;
+    body += `<section class="mo" data-month="${range.start.slice(0, 7)}"><h2 class="mh">${escHtml(monthLabel(ym))}</h2>${cutNote}${grid}<h3 class="wh">Week rows - ${escHtml(monthLabel(ym))}</h3><div class="tw">${table}</div></section>`;
   });
 
   const legend = list.map((s, i) => { const c = colorById[s.id]; return `<span><span class="sw" style="background:${c.tg};border-color:${c.bd}${c.dashed ? ";border-style:dashed" : ""}"></span>${escHtml(s.name)} <code>${escHtml(s.code || "")}</code></span>`; }).join("");
@@ -2489,7 +2525,7 @@ body{font-family:'Outfit',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Hel
 <title>Silvis Call Schedule - ${escHtml(span)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
-<style>${css}${gcRule ? GROUP_CALL_SHARE_CSS : ""}${anyCover ? DAY_COVER_SHARE_CSS : ""}</style></head>
+<style>${css}${gcRule ? GROUP_CALL_SHARE_CSS : ""}${anyCover ? DAY_COVER_SHARE_CSS : ""}${anyCut ? CUTOFF_SHARE_CSS : ""}</style></head>
 <body>
 <div class="hd"><h1>Silvis Surgical Care - Trauma / Acute Care Surgery Call</h1><p>${escHtml(span)} &middot; primary (P, in Silvis) and backup (B) &middot; one 24-hour shift per day, 07:00 to 07:00${o.appUrl ? ` &middot; live schedule: <a href="${escHtml(o.appUrl)}">${escHtml(o.appUrl)}</a>` : ""}</p>${gcRule ? `<p class="gc">${escHtml(gcRule)}</p>` : ""}</div>
 <div class="ro">Read-only snapshot generated ${escHtml(stamp)}. Changes made after this time are not shown - the live app is the source of truth.</div>
@@ -2535,11 +2571,14 @@ function buildPrintableCalendarHTML(opts) {
   const bars = [];
   Object.keys(vacations).forEach(pid => {
     if (!nameById[pid]) return;
-    (vacations[pid] || []).forEach(([start, end]) => { if (start && end) bars.push({ label: `${nameOf(pid)} VAC`, start, end, type: "surgeon" }); });
+    (vacations[pid] || []).forEach(([start, end]) => { const last = afterCallCutoff(end, o.cutoff) ? o.cutoff : end; // no name after the posting cutoff
+      if (start && last && start <= last) bars.push({ label: `${nameOf(pid)} VAC`, start, end: last, type: "surgeon" }); });
   });
 
   let printHasCover = false; // Prompt 43: a printed day has a day cover - DAY_COVER_PRINT_CSS follows
+  let printHasCut = false; // a printed month reaches past the posting cutoff - CUTOFF_PRINT_CSS follows
   function cellLinesFor(ds) {
+    if (afterCallCutoff(ds, o.cutoff)) return "";
     const a = sched[ds] || null;
     const openOrBlank = (h) => slotIsOpen(ds, h, today) ? `<span class="open">OPEN</span>` : "";
     const p = (a && a.primary) ? `<span class="who">${escHtml(nameOf(a.primary))}</span>`
@@ -2628,6 +2667,7 @@ function buildPrintableCalendarHTML(opts) {
     let html = `<div class="page" data-month="${year}-${String(month + 1).padStart(2, "0")}">`;
     html += `<div class="month-title">${MONTH_NAMES[month]} ${year}</div>`;
     if (gcRule) html += `<div class="group-call-rule">${escHtml(gcRule)}</div>`;
+    if (afterCallCutoff(fmt(new Date(year, month + 1, 0)), o.cutoff)) { printHasCut = true; html += `<div class="cutnote">${escHtml(callCutoffLabel(o.cutoff))}</div>`; }
     html += `<div class="dow-row">`;
     weekdayLabels(weekStartsOn, ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]).forEach(d => html += `<div class="dow">${d}</div>`);
     html += `</div>`;
@@ -2636,13 +2676,13 @@ function buildPrintableCalendarHTML(opts) {
       const { bars: weekBars, laneCount } = computeBarsForWeek(week);
       const barZoneHeight = laneCount * 14 + 4;
       // Prompt 43: a week with a day cover has one more line in a cell - room for it above the vacation bars
-      const cellMinHeight = 85 + barZoneHeight + (week.some(wd => wd.inMonth && dayCoverOf(sched[wd.ds])) ? 17 : 0);
+      const cellMinHeight = 85 + barZoneHeight + (week.some(wd => wd.inMonth && !afterCallCutoff(wd.ds, o.cutoff) && dayCoverOf(sched[wd.ds])) ? 17 : 0);
       html += `<div class="week-row" style="min-height:${cellMinHeight}px">`;
       week.forEach((d, col) => {
         if (weekIdx === 0 && miniPrev && col === miniPrev.col) { html += `<div class="cell empty">${buildMiniCal(prevMonth.y, prevMonth.m)}</div>`; return; }
         if (weekIdx === 0 && miniNext && col === miniNext.col) { html += `<div class="cell empty">${buildMiniCal(nextMonth.y, nextMonth.m)}</div>`; return; }
         if (!d.inMonth) { html += `<div class="cell empty"></div>`; return; }
-        html += `<div class="cell" data-day="${d.ds}">`;
+        html += `<div class="cell${afterCallCutoff(d.ds, o.cutoff) ? " cut" : ""}" data-day="${d.ds}">`;
         html += `<div class="day-num">${d.dayNum}</div>`;
         html += cellLinesFor(d.ds);
         const hol = holByDay[d.ds];
@@ -2664,7 +2704,7 @@ function buildPrintableCalendarHTML(opts) {
 
     const today = new Date();
     const printed = `${today.getMonth() + 1}/${today.getDate()}/${today.getFullYear()}`;
-    const monthHasCover = weeks.some(w => w.some(wd => wd.inMonth && dayCoverOf(sched[wd.ds])));
+    const monthHasCover = weeks.some(w => w.some(wd => wd.inMonth && !afterCallCutoff(wd.ds, o.cutoff) && dayCoverOf(sched[wd.ds])));
     html += `<div class="footer">Silvis Surgical Care - Trauma / Acute Care Surgery Call &middot; P = primary (in Silvis), B = backup${monthHasCover ? ", D = day cover for its hours (the primary keeps the rest)" : ""} &middot; 07:00 to 07:00 &middot; Printed ${printed}</div>`;
     html += `</div>`;
     return html;
@@ -2732,7 +2772,7 @@ function buildPrintableCalendarHTML(opts) {
 <head>
 <meta charset="UTF-8">
 <title>${escHtml(title)}</title>
-<style>${css}${printHasCover ? DAY_COVER_PRINT_CSS : ""}</style>
+<style>${css}${printHasCover ? DAY_COVER_PRINT_CSS : ""}${printHasCut ? CUTOFF_PRINT_CSS : ""}</style>
 </head>
 <body>
 <div class="toolbar">
@@ -2783,7 +2823,7 @@ function erPanelSpan(from, to) {
 }
 function erPanelRows(schedule, roster, from, to, opts) {
   const clip = !!(opts && opts.clipToRange);
-  const rows = buildWeekRows(schedule, roster, from, to, { clipToRange: clip, today: opts && opts.today });
+  const rows = buildWeekRows(schedule, roster, from, to, { clipToRange: clip, today: opts && opts.today, cutoff: opts && opts.cutoff });
   if (clip) rows.forEach(r => { if (r.days.length) { const a = r.days[0], b = r.days[r.days.length - 1]; r.label = a === b ? fmtMD(a) : fmtMD(a) + " - " + fmtMD(b); } });
   return rows;
 }
@@ -2800,8 +2840,15 @@ function buildErCallPanelsHTML(schedule, roster, from, to, opts) {
   rows.forEach(r => {
     html += `<tr data-week="${r.monday}"><td ${tdS}>${escHtml(r.label)}</td><td ${tdS}>${r.primary.map(entry).join("<br>")}</td><td ${tdS}>${r.backup.map(entry).join("<br>")}</td></tr>`;
   });
+  const cutLabel = erPanelCutLabel(rows, opts);
+  if (cutLabel) html += `<tr data-cutoff="1"><td colspan="3" ${tdS}>${escHtml(cutLabel)}</td></tr>`;
   html += `</tbody></table>`;
   return html;
+}
+// The posting cutoff's label when the panel's weeks reach past it, else "".
+function erPanelCutLabel(rows, opts) {
+  const cut = opts && opts.cutoff;
+  return (rows || []).some(r => r.days.some(d => afterCallCutoff(d, cut))) ? callCutoffLabel(cut) : "";
 }
 
 // Plain-text twin for the clipboard's text/plain flavour and for reports: one
@@ -2810,6 +2857,8 @@ function buildErCallPanelsText(schedule, roster, from, to, opts) {
   const rows = erPanelRows(schedule, roster, from, to, opts);
   const lines = ["MON/SUN DATES\tTRAUMA\tTRAUMA BACKUP"];
   rows.forEach(r => lines.push(`${r.label}\t${r.primary.map(e => e.text).join("; ")}\t${r.backup.map(e => e.text).join("; ")}`));
+  const cutLabel = erPanelCutLabel(rows, opts);
+  if (cutLabel) lines.push(cutLabel);
   return lines.join("\n");
 }
 
@@ -2946,14 +2995,14 @@ function suOpenPrimaryDays(schedule, fromIso, count) {
 // openPrimary / openBackup come THROUGH openSlots(schedule, fromIso,
 // fromIso + count - 1, fromIso) - the ONE definition of open (Prompt 13 part
 // 1); the strip passes todayStr as fromIso, so the window is today forward.
-function suCoverageGlance(schedule, fromIso, count, eastForecast, threshold) {
+function suCoverageGlance(schedule, fromIso, count, eastForecast, threshold, cutoff) {
   const sched = schedule || {};
   const out = { openPrimary: [], openBackup: [], forecastPrimary: [] };
   if (!suIsIso(fromIso)) return out;
   const th = typeof threshold === "number" ? threshold : 0.5;
   const fc = eastForecast || {};
   const n = count || 60;
-  openSlots(sched, fromIso, suAddDays(fromIso, n - 1), fromIso).forEach(s => { (s.role === "primary" ? out.openPrimary : out.openBackup).push(s.day); });
+  openSlots(sched, fromIso, suAddDays(fromIso, n - 1), fromIso, { cutoff: cutoff }).forEach(s => { (s.role === "primary" ? out.openPrimary : out.openBackup).push(s.day); });
   for (let k = 0; k < n; k++) {
     const d = suAddDays(fromIso, k);
     const a = sched[d] || null;
@@ -8577,6 +8626,7 @@ function payLogAuditText(verb, name, row) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    callCutoffOf, afterCallCutoff, callCutoffLabel, callCutoffRefusal, callCutoffChanges,
     APP_DAYS_UNAVAILABLE_TEXT, APP_DAYS_LOAD_FAIL_TEXT, APP_DAY_CODES, APP_VACATION_CODES, APP_DAYS_MAX_SAVE, APP_VACATIONS_MAX_SAVE, appShortName, appGridLabels, appDaysLeaveWords, setupLeaveWords, appDaysReadFailureState, appDaysErrorWords, appDaysErrorCode, appDaysSaveUnsure, appPickList, appColumnState, userRoleValue, userRolePatch,
     APP_SHIFT_TYPES_DEFAULT, APP_SHIFT_ID_RE, APP_HHMM_RE, APP_SHIFT_PER_DAY_MAX, appShiftTypesOf, appHourLabel, appShiftHours, appShiftWeekdayWords, appDayIndex, appShiftSpan, appSpansOverlap, appVacationSpan, appShiftRunsOn, appShiftDayMap, appVacationRows, appVacationMap, appVacationsOn, appVacRange, appShiftKey, appShiftCellState, appShiftToggle, appShiftCellWords, appShiftPlan, appShiftDraftDiff, appShiftDraftPrune, appShiftSummary, appShiftSavedNote, appVacSavedNote, appVacationEditable, appVacationCheck,
     GEN_WORKER_MODULES, genWorkerSource, focusTrapNext, CRASH_LINE_MAX, crashLine, crashFromApp, typedConfirmReady, clearSchedulePlan, clearScheduleApply, clearSchedulePlanChangedDays, notifTestMessage, emailTestMessage, notifPermissionText, setupSaveToasts, suPatternRowIds, daysReadTripped,
